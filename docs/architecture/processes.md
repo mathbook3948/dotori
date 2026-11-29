@@ -39,7 +39,6 @@ dotori를 어떤 프로세스로 나눠 실행하는지 정한다.
 - 채팅창(`dotori window`), 설정창(`dotori settings`), 시작하기 창(`dotori onboarding`)은 각각 별도 프로세스로 뜬다.
 - 검색 평가(`dotori search-eval`)는 데몬 없이 원본 기록과 검색 색인을 직접 읽는다.
 - 모든 프로세스는 할당기로 mimalloc을 쓴다.
-- macOS의 기본 할당기는 내린 임베딩 모델의 메모리를 돌려주지 않는다.
 - MCP 서버는 빈 메모리를 바로 돌려주게 해서 모델을 올리는 동안 최대 메모리를 줄인다.
 - `dotori sandbox install`은 데몬 없이 root로 돌며 Linux에 샌드박스 환경을 설치한다.
 - 창은 dotori가 떠 있는 채로 연결만 끊기면 스스로 다시 연결하고, 다시 연결되면 받은 최근 대화로 화면을 새로 그린다.

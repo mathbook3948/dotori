@@ -68,6 +68,11 @@ impl Memory {
                 (vectored == 0).then(|| String::from("no record has a vector yet"))
             }
         };
+        if let (Some(embedder), None) = (&self.embedder, &no_meaning)
+            && let Err(error) = embedder.prepare().await
+        {
+            no_meaning = Some(format!("search by meaning failed: {error}"));
+        }
         let mut found = Vec::new();
         let mut left_out = Vec::new();
         for case in cases {

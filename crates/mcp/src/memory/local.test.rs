@@ -141,3 +141,70 @@ async fn each_question_finds_the_record_that_answers_it() {
         }
     }
 }
+
+fn output(width: usize, rows: &[&[f32]]) -> Tensor {
+    let values: Vec<f32> = rows.iter().flat_map(|row| row.iter().copied()).collect();
+    Tensor::from_shape(&[1, rows.len(), width], &values).expect("a tensor")
+}
+
+#[test]
+fn a_text_the_model_gives_no_usable_vector_for_is_refused_by_that_text() {
+    let zero = pool(&output(2, &[&[0.0, 0.0]]), Pooling::First).expect_err("zero");
+    assert!(zero.by_text);
+    let nan = pool(&output(2, &[&[f32::NAN, 1.0]]), Pooling::Mean).expect_err("nan");
+    assert!(nan.by_text);
+    let flat = Tensor::from_shape(&[2, 2], &[1.0_f32; 4]).expect("a tensor");
+    assert!(pool(&flat, Pooling::First).expect_err("shape").by_text);
+}
+
+#[test]
+fn pooling_takes_the_first_token_or_the_mean_of_all() {
+    let hidden = output(2, &[&[0.0, 3.0], &[4.0, 3.0]]);
+    let first = pool(&hidden, Pooling::First).expect("first");
+    assert_eq!(first, [0.0, 1.0]);
+    let mean = pool(&hidden, Pooling::Mean).expect("mean");
+    assert!(
+        (mean[0] - 0.5547).abs() < 1e-3 && (mean[1] - 0.8321).abs() < 1e-3,
+        "{mean:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_damaged_model_file_is_removed_so_the_next_prepare_downloads_it_again() {
+    let models = folder("damaged");
+    let local = Local::new(LocalModel::Korean, &models);
+    for source in [&KOREAN.weights, &KOREAN.tokenizer] {
+        let path = local.folder.join(source.path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+        std::fs::File::create(&path)
+            .and_then(|file| file.set_len(source.size))
+            .expect("made");
+    }
+    assert!(local.ready());
+    let refused = local
+        .embed(&[String::from("치과 예약")], Use::Query)
+        .await
+        .expect_err("damaged");
+    assert!(refused.detail.contains("damaged"), "{}", refused.detail);
+    assert!(!local.ready());
+    let _ = std::fs::remove_dir_all(&models);
+}
+
+#[test]
+fn background_embedding_waits_while_a_query_is_asked() {
+    let held = Arc::new(Mutex::new(Held::default()));
+    let queries = Arc::new(AtomicUsize::new(1));
+    let (done, finished) = std::sync::mpsc::channel();
+    let worker = {
+        let (held, queries) = (Arc::clone(&held), Arc::clone(&queries));
+        std::thread::spawn(move || {
+            let texts = [String::from("기록")];
+            let made = run(&held, &queries, false, &KOREAN, &folder("waits"), &texts);
+            done.send(made.is_err()).expect("sent");
+        })
+    };
+    assert!(finished.recv_timeout(Duration::from_millis(300)).is_err());
+    queries.store(0, Ordering::SeqCst);
+    assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok(true));
+    worker.join().expect("joined");
+}

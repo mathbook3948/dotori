@@ -1,12 +1,15 @@
 //! Embedding models that run on this PC, one for each language dotori speaks. A model is
 //! downloaded on first use, loaded when a text needs a vector, and unloaded after a while unused.
 
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -23,6 +26,7 @@ use super::embedding::unit;
 const IDLE: Duration = Duration::from_secs(300);
 const WAIT: Duration = Duration::from_secs(1800);
 const LONGEST_TOKENS: usize = 512;
+const QUERY_FIRST: Duration = Duration::from_millis(20);
 
 /// The model for the language dotori speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +114,7 @@ pub(crate) struct Local {
     folder: PathBuf,
     fetching: tokio::sync::Mutex<()>,
     held: Arc<Mutex<Held>>,
+    queries: Arc<AtomicUsize>,
 }
 
 #[derive(Default)]
@@ -122,7 +127,40 @@ struct Held {
 struct Loaded {
     tokenizer: Tokenizer,
     plan: Arc<TypedRunnableModel>,
-    inputs: usize,
+    inputs: Vec<Input>,
+}
+
+#[derive(Clone, Copy)]
+enum Input {
+    Ids,
+    Mask,
+    Types,
+}
+
+impl Input {
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "input_ids" => Some(Self::Ids),
+            "attention_mask" => Some(Self::Mask),
+            "token_type_ids" => Some(Self::Types),
+            _ => None,
+        }
+    }
+}
+
+struct Asking(Arc<AtomicUsize>);
+
+impl Asking {
+    fn new(queries: &Arc<AtomicUsize>) -> Self {
+        queries.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(queries))
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Local {
@@ -133,6 +171,7 @@ impl Local {
             folder: models.join(model.folder),
             fetching: tokio::sync::Mutex::new(()),
             held: Arc::default(),
+            queries: Arc::default(),
         }
     }
 
@@ -140,7 +179,9 @@ impl Local {
         self.model.name.to_owned()
     }
 
-    /// Downloads the model's files unless they are here, and checks their digests.
+    /// Downloads the model's files unless they are here, and checks the digests of what it
+    /// downloads. A file that fails its digest or cannot be loaded is removed, so the next call
+    /// downloads it again.
     pub(crate) async fn prepare(&self) -> Result<(), String> {
         let _only = self.fetching.lock().await;
         for source in [&self.model.weights, &self.model.tokenizer] {
@@ -181,9 +222,11 @@ impl Local {
         let held = Arc::clone(&self.held);
         let folder = self.folder.clone();
         let model = self.model;
+        let queries = Arc::clone(&self.queries);
+        let asking = matches!(wanted, Use::Query).then(|| Asking::new(&queries));
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let made = run(&held, model, &folder, &texts);
+            let made = run(&held, &queries, asking.is_some(), model, &folder, &texts);
             dotori_native::return_unused_memory();
             let mut state = lock(&held);
             if !state.sweeping && state.loaded.is_some() {
@@ -199,12 +242,17 @@ impl Local {
 
 fn run(
     held: &Mutex<Held>,
+    queries: &AtomicUsize,
+    is_query: bool,
     model: &Model,
     folder: &Path,
     texts: &[String],
 ) -> Result<Vec<Vec<f32>>, Refused> {
     let mut made = Vec::with_capacity(texts.len());
     for text in texts {
+        while !is_query && queries.load(Ordering::SeqCst) > 0 {
+            std::thread::sleep(QUERY_FIRST);
+        }
         let mut held = lock(held);
         let loaded = match &mut held.loaded {
             Some(loaded) => loaded,
@@ -231,45 +279,73 @@ impl Loaded {
             });
         }
         let shape = [1, count];
-        let mut inputs: TVec<TValue> = tvec![
-            Tensor::from_shape(&shape, &ids).map_err(fail)?.into(),
-            Tensor::from_shape(&shape, &vec![1_i64; count])
-                .map_err(fail)?
-                .into(),
-        ];
-        if self.inputs > 2 {
-            inputs.push(
-                Tensor::from_shape(&shape, &vec![0_i64; count])
-                    .map_err(fail)?
-                    .into(),
-            );
+        let mut inputs = TVec::<TValue>::new();
+        for input in &self.inputs {
+            let tensor = match input {
+                Input::Ids => Tensor::from_shape(&shape, &ids),
+                Input::Mask => Tensor::from_shape(&shape, &vec![1_i64; count]),
+                Input::Types => Tensor::from_shape(&shape, &vec![0_i64; count]),
+            };
+            inputs.push(tensor.map_err(by_text)?.into());
         }
-        let outputs = self.plan.run(inputs).map_err(fail)?;
+        let outputs = self.plan.run(inputs).map_err(by_text)?;
         let hidden = outputs
             .first()
-            .ok_or("the model gave no output")?
-            .to_plain_array_view::<f32>()
-            .map_err(fail)?;
-        let &[1, tokens, width] = hidden.shape() else {
-            return Err(Refused::from("the model gave an output of another shape"));
-        };
-        let vector = match pooling {
-            Pooling::First => (0..width).map(|at| hidden[[0, 0, at]]).collect(),
-            Pooling::Mean => (0..width)
-                .map(|at| {
-                    (0..tokens).map(|token| hidden[[0, token, at]]).sum::<f32>() / tokens as f32
-                })
-                .collect(),
-        };
-        Ok(unit(vector)?)
+            .ok_or_else(|| by_text("the model gave no output"))?;
+        pool(hidden, pooling)
+    }
+}
+
+fn pool(hidden: &Tensor, pooling: Pooling) -> Result<Vec<f32>, Refused> {
+    let hidden = hidden.to_plain_array_view::<f32>().map_err(by_text)?;
+    let &[1, tokens, width] = hidden.shape() else {
+        return Err(by_text("the model gave an output of another shape"));
+    };
+    let vector = match pooling {
+        Pooling::First => (0..width).map(|at| hidden[[0, 0, at]]).collect(),
+        Pooling::Mean => (0..width)
+            .map(|at| (0..tokens).map(|token| hidden[[0, token, at]]).sum::<f32>() / tokens as f32)
+            .collect(),
+    };
+    unit(vector).map_err(by_text)
+}
+
+fn by_text(error: impl std::fmt::Display) -> Refused {
+    Refused {
+        detail: format!("the embedding model failed: {error}"),
+        by_text: true,
     }
 }
 
 fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
+    let loaded = open(model, folder);
+    if loaded.is_err() {
+        for source in [&model.weights, &model.tokenizer] {
+            let _ = std::fs::remove_file(folder.join(source.path));
+        }
+    }
+    loaded
+}
+
+fn open(model: &Model, folder: &Path) -> Result<Loaded, String> {
+    for source in [&model.weights, &model.tokenizer] {
+        let digest = file_digest(&folder.join(source.path))?;
+        checked(source, source.size, &digest)?;
+    }
     let graph = tract_onnx::onnx()
         .model_for_path(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
-    let inputs = graph.input_outlets().map_err(fail)?.len();
+    let inputs = graph
+        .input_outlets()
+        .map_err(fail)?
+        .iter()
+        .map(|outlet| {
+            let name = &graph.node(outlet.node).name;
+            Input::named(name).ok_or_else(|| {
+                format!("the embedding model takes an input it does not know: {name}")
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let plan = graph
         .into_optimized()
         .and_then(|graph| graph.into_runnable())
@@ -320,6 +396,20 @@ async fn unload_when_idle(held: Arc<Mutex<Held>>) {
 
 fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn file_digest(path: &Path) -> Result<Vec<u8>, String> {
+    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 1 << 16];
+    loop {
+        let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().to_vec())
 }
 
 fn size(path: &Path) -> Option<u64> {
