@@ -65,6 +65,7 @@ pub(crate) struct Settings {
     pub(crate) browser_about: fn() -> String,
     pub(crate) browser_path: &'static str,
     pub(crate) browser_choose: &'static str,
+    pub(crate) browser_not_a_file: &'static str,
     /// The caption of the Slack card, which calls the assistant by its name.
     pub(crate) slack_about: fn() -> String,
     pub(crate) slack_steps: [&'static str; 3],
@@ -173,6 +174,7 @@ pub(crate) const KOREAN: Settings = Settings {
     browser_about: || format!("{} 쓰는 브라우저예요.", identity::called(Particle::Subject)),
     browser_path: "실행 파일",
     browser_choose: "찾아보기",
+    browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
     slack_about: || channel_about_ko("Slack", "채널"),
     slack_steps: [
         "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
@@ -301,6 +303,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     browser_about: || format!("The browser {} uses.", identity::name()),
     browser_path: "Executable",
     browser_choose: "Choose",
+    browser_not_a_file: "There is no browser file at that path. Enter the full path of its executable.",
     slack_about: || channel_about_en("Slack", "channel"),
     slack_steps: [
         "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",

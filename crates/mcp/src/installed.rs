@@ -2,15 +2,26 @@
 
 use std::path::PathBuf;
 
+use crate::browser::Chosen;
+use crate::browser::Kind;
+
 /// The Chrome or Edge already on this computer, Chrome first.
-pub(crate) fn found() -> Option<PathBuf> {
-    pick(order())
+pub(crate) fn found() -> Option<Chosen> {
+    first(chrome(), edge())
 }
 
-fn order() -> Vec<PathBuf> {
-    let mut paths = chrome();
-    paths.extend(edge());
-    paths
+fn first(chrome: Vec<PathBuf>, edge: Vec<PathBuf>) -> Option<Chosen> {
+    pick(chrome)
+        .map(|executable| Chosen {
+            executable,
+            kind: Kind::Chrome,
+        })
+        .or_else(|| {
+            pick(edge).map(|executable| Chosen {
+                executable,
+                kind: Kind::Edge,
+            })
+        })
 }
 
 fn pick(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -20,7 +31,12 @@ fn pick(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
 #[cfg(windows)]
 fn chrome() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    for key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+    for key in [
+        "ProgramFiles",
+        "ProgramW6432",
+        "ProgramFiles(x86)",
+        "LOCALAPPDATA",
+    ] {
         if let Some(base) = std::env::var_os(key) {
             paths.push(
                 PathBuf::from(base)
@@ -37,7 +53,12 @@ fn chrome() -> Vec<PathBuf> {
 #[cfg(windows)]
 fn edge() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    for key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+    for key in [
+        "ProgramFiles(x86)",
+        "ProgramFiles",
+        "ProgramW6432",
+        "LOCALAPPDATA",
+    ] {
         if let Some(base) = std::env::var_os(key) {
             paths.push(
                 PathBuf::from(base)
@@ -89,12 +110,16 @@ fn edge() -> Vec<PathBuf> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn chrome() -> Vec<PathBuf> {
-    on_path(&["google-chrome", "google-chrome-stable"])
+    let mut paths = on_path(&["google-chrome", "google-chrome-stable"]);
+    paths.push(PathBuf::from("/opt/google/chrome/chrome"));
+    paths
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn edge() -> Vec<PathBuf> {
-    on_path(&["microsoft-edge", "microsoft-edge-stable"])
+    let mut paths = on_path(&["microsoft-edge", "microsoft-edge-stable"]);
+    paths.push(PathBuf::from("/opt/microsoft/msedge/msedge"));
+    paths
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

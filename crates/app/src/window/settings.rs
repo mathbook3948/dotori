@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::mem;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -129,6 +130,7 @@ pub(crate) struct SettingsView {
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
     picking: Option<Task<()>>,
+    browsing: Option<Task<()>>,
     note: Option<Note>,
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
@@ -519,6 +521,7 @@ impl SettingsView {
             name,
             browser_path,
             picking: None,
+            browsing: None,
             note: None,
             gaps: Vec::new(),
             look_saving: None,
@@ -701,7 +704,7 @@ impl SettingsView {
                 text(&self.discord_token),
             ),
             "assistant" => text(&self.name),
-            "browser" => text(&self.browser_path),
+            "browser" => browser_file(&text(&self.browser_path)),
             "pc" => self.pcs.read(cx).typed_name(cx),
             _ => String::new(),
         }
@@ -730,6 +733,11 @@ impl SettingsView {
         let model = self.model_form(cx);
         match self.persist_with(&model, &[part], cx) {
             Ok(()) => {
+                if part == "browser" {
+                    let cleaned = self.shown_part(part, cx);
+                    self.browser_path
+                        .update(cx, |input, cx| input.set_text(&cleaned, cx));
+                }
                 self.saved.insert(part, self.shown_part(part, cx));
                 self.note = None;
             }
@@ -866,7 +874,7 @@ impl SettingsView {
                     on_disk.pc.clone()
                 },
                 browser: if owns("browser") {
-                    let typed = self.browser_path.read(cx).text().trim().to_owned();
+                    let typed = browser_file(self.browser_path.read(cx).text());
                     (!typed.is_empty()).then(|| BrowserSettings {
                         path: Some(PathBuf::from(typed)),
                         old_headless: None,
@@ -1590,6 +1598,17 @@ impl SettingsView {
             ),
         ];
         let mut gaps = Vec::new();
+        if parts.contains(&"browser") {
+            let typed = browser_file(self.browser_path.read(cx).text());
+            let path = Path::new(&typed);
+            if !typed.is_empty() && !(path.is_absolute() && path.is_file()) {
+                gaps.push(Gap {
+                    part: "browser",
+                    fields: vec![self.browser_path.entity_id()],
+                    words: SharedString::new_static(said.browser_not_a_file),
+                });
+            }
+        }
         for (part, name, on, fields, owner) in channels {
             if !on || !parts.contains(&part) {
                 continue;
@@ -2405,13 +2424,14 @@ impl SettingsView {
                     .flex()
                     .items_end()
                     .gap_3p5()
-                    .child(div().flex_1().min_w_0().child(field(
+                    .child(div().flex_1().min_w_0().child(field_ringed(
                         theme,
                         window,
                         cx,
                         said.browser_path,
                         "",
                         &self.browser_path,
+                        self.alarmed(&self.browser_path),
                     )))
                     .child(
                         div()
@@ -2430,16 +2450,20 @@ impl SettingsView {
                             .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
                     ),
             )
+            .children(self.missing_line(theme, "browser"))
     }
 
     fn pick_browser(&mut self, cx: &mut Context<Self>) {
+        if self.browsing.is_some() {
+            return;
+        }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some(SharedString::new_static(words().settings.browser_choose)),
         });
-        self.picking = Some(cx.spawn(async move |view, cx| {
+        self.browsing = Some(cx.spawn(async move |view, cx| {
             let path = match paths.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 Ok(Ok(None)) | Err(_) => None,
@@ -2454,12 +2478,13 @@ impl SettingsView {
                     None
                 }
             };
-            let Some(path) = path else {
-                return;
-            };
             let _ = view.update(cx, |view, cx| {
+                view.browsing = None;
+                let Some(path) = path else {
+                    return;
+                };
                 view.browser_path.update(cx, |input, cx| {
-                    input.set_text(&path.display().to_string(), cx)
+                    input.set_text(&browser_file(&path.display().to_string()), cx)
                 });
                 view.save_part("browser", false, cx);
             });
@@ -2973,3 +2998,32 @@ use picker::Sits;
 #[cfg(test)]
 #[path = "settings.test.rs"]
 mod tests;
+
+fn browser_file(typed: &str) -> String {
+    let mut text = typed.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = text
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            text = inner.trim();
+            break;
+        }
+    }
+    let path = Path::new(text);
+    let bundle = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    if bundle
+        && path.is_dir()
+        && let Some(stem) = path.file_stem()
+    {
+        return path
+            .join("Contents")
+            .join("MacOS")
+            .join(stem)
+            .display()
+            .to_string();
+    }
+    text.to_owned()
+}
