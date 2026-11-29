@@ -3,7 +3,6 @@
 //! the token it takes, or `None` when the server needs none.
 
 use crate::window::parts::CONTEXT7_ICON;
-use crate::window::parts::DEEPWIKI_ICON;
 use crate::window::parts::FIRECRAWL_ICON;
 use crate::window::parts::GITHUB_ICON;
 
@@ -22,7 +21,7 @@ pub(crate) struct Preset {
     pub(crate) token: Option<&'static str>,
 }
 
-pub(crate) const KOREAN: [Preset; 4] = [
+pub(crate) const KOREAN: [Preset; 3] = [
     Preset {
         name: "github",
         title: "GitHub",
@@ -47,17 +46,9 @@ pub(crate) const KOREAN: [Preset; 4] = [
         icon: CONTEXT7_ICON,
         token: Some("context7.com/dashboard에서 만들어요."),
     },
-    Preset {
-        name: "deepwiki",
-        title: "DeepWiki",
-        about: "공개 저장소를 설명해요.",
-        url: "https://mcp.deepwiki.com/mcp",
-        icon: DEEPWIKI_ICON,
-        token: None,
-    },
 ];
 
-pub(crate) const ENGLISH: [Preset; 4] = [
+pub(crate) const ENGLISH: [Preset; 3] = [
     Preset {
         name: "github",
         title: "GitHub",
@@ -81,13 +72,5 @@ pub(crate) const ENGLISH: [Preset; 4] = [
         url: "https://mcp.context7.com/mcp",
         icon: CONTEXT7_ICON,
         token: Some("Make one at context7.com/dashboard."),
-    },
-    Preset {
-        name: "deepwiki",
-        title: "DeepWiki",
-        about: "Explain public repositories.",
-        url: "https://mcp.deepwiki.com/mcp",
-        icon: DEEPWIKI_ICON,
-        token: None,
     },
 ];

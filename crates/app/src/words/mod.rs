@@ -24,7 +24,7 @@ pub(crate) struct Words {
     pub(crate) pcs: pcs::Pcs,
     pub(crate) screen: screen::Screen,
     pub(crate) routines: routines::Routines,
-    pub(crate) connectors: [connectors::Preset; 4],
+    pub(crate) connectors: [connectors::Preset; 3],
 }
 
 static KOREAN: Words = Words {

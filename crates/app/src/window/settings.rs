@@ -3159,22 +3159,16 @@ impl SettingsView {
                         .children(known_rows),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(group(said.connectors_mine))
-                    .when(self.connectors.is_empty(), |group| {
-                        group.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(said.connectors_empty),
-                        )
-                    })
-                    .children(mine),
-            )
+            .when(!self.connectors.is_empty(), |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(group(said.connectors_mine))
+                        .children(mine),
+                )
+            })
             .child(
                 div()
                     .id("connector-new")

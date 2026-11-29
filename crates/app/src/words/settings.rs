@@ -100,7 +100,6 @@ pub(crate) struct Settings {
     /// The group of ready-made connectors and the group the owner added.
     pub(crate) connectors_known: &'static str,
     pub(crate) connectors_mine: &'static str,
-    pub(crate) connectors_empty: &'static str,
     pub(crate) add_connector: &'static str,
     pub(crate) connector_kind: &'static str,
     pub(crate) connector_address: &'static str,
@@ -257,7 +256,6 @@ pub(crate) const KOREAN: Settings = Settings {
     connectors_about: "다른 앱의 기능을 도구로 더해요.",
     connectors_known: "추천",
     connectors_mine: "더한 커넥터",
-    connectors_empty: "아직 더한 커넥터가 없어요",
     add_connector: "커넥터 추가",
     connector_kind: "연결 방식",
     connector_address: "주소",
@@ -406,7 +404,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     connectors_about: "Add another app's features as tools.",
     connectors_known: "Suggested",
     connectors_mine: "Added",
-    connectors_empty: "No connectors added yet.",
     add_connector: "Add connector",
     connector_kind: "Connection",
     connector_address: "Address",
