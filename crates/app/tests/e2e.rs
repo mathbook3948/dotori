@@ -156,9 +156,11 @@ fn home(name: &str) -> PathBuf {
     home
 }
 
+/// Writes the e2e settings. The context window is pinned so the summary test knows how much a
+/// request carries.
 fn settings(home: &Path, model: std::net::SocketAddr) {
     let text = format!(
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://{model}/v1\"\nmodel = \"fake\"\napi_key_env = \"{KEY}\"\n\n[browser]\npath = \"no-browser-in-e2e\"\n"
+        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://{model}/v1\"\nmodel = \"fake\"\napi_key_env = \"{KEY}\"\nmax_tokens = 16000\ncontext_window = 346000\n\n[browser]\npath = \"no-browser-in-e2e\"\n"
     );
     std::fs::write(home.join("settings.toml"), text).expect("settings");
 }

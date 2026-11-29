@@ -53,7 +53,7 @@ pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// when the settings named none.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
 /// The context window a model is taken to have when the settings name none, in tokens.
-pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 300_000;
+pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 400_000;
 /// How many tokens a reply may have when the settings name none.
 pub(crate) const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
