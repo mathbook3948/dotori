@@ -1453,7 +1453,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.context_window,
-                words.context_window_hint,
+                "",
                 &self.context_window,
             ))
             .child(field(
@@ -1461,7 +1461,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.max_tokens,
-                words.max_tokens_hint,
+                "",
                 &self.max_tokens,
             ));
         let fields = div().flex().flex_col().gap_4();
@@ -1584,7 +1584,7 @@ impl SettingsView {
             window,
             cx,
             words.dimensions,
-            words.dimensions_hint,
+            "",
             &self.embedding_dimensions,
         ))
         .children(self.missing_line(theme, "memory"))

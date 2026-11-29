@@ -52,6 +52,10 @@ pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// The name an embedding API key is kept under once the owner gives one in the settings window,
 /// when the settings named none.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
+/// The context window a model is taken to have when the settings name none, in tokens.
+pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 300_000;
+/// How many tokens a reply may have when the settings name none.
+pub(crate) const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
@@ -622,8 +626,8 @@ impl Form {
                 model,
                 base_url,
                 api_key_env,
-                max_tokens,
-                context_window,
+                max_tokens: Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS)),
+                context_window: Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)),
                 effort,
             },
             ModelSettings::OpenaiCompatible {
@@ -637,8 +641,8 @@ impl Form {
                 model: Some(model),
                 base_url: Some(base_url),
                 api_key_env,
-                max_tokens,
-                context_window,
+                max_tokens: Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS)),
+                context_window: Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)),
                 effort: None,
             },
         }
@@ -790,10 +794,8 @@ impl Settings {
                 if let Some(base_url) = base_url {
                     config.base_url.clone_from(base_url);
                 }
-                if let Some(max_tokens) = max_tokens {
-                    config.max_tokens = *max_tokens;
-                }
-                config.context_window = *context_window;
+                config.max_tokens = max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
+                config.context_window = Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW));
                 config.effort.clone_from(effort);
                 config.delegates = delegates;
                 if let Some(system) = system {
@@ -817,8 +819,8 @@ impl Settings {
                         what: "API key",
                     })?);
                 }
-                config.max_tokens = *max_tokens;
-                config.context_window = *context_window;
+                config.max_tokens = Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS));
+                config.context_window = Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW));
                 config.delegates = delegates;
                 if let Some(system) = system {
                     config.system = system;

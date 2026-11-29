@@ -123,6 +123,14 @@ fn a_form_round_trips_through_the_settings_it_shows() {
 }
 
 #[test]
+fn a_form_fills_the_capacity_the_settings_left_out() {
+    let form = Form::of(&ModelSettings::default());
+
+    assert_eq!(form.context_window, Some(DEFAULT_CONTEXT_WINDOW));
+    assert_eq!(form.max_tokens, Some(DEFAULT_MAX_TOKENS));
+}
+
+#[test]
 fn an_openai_compatible_form_without_an_address_is_refused() {
     let form = Form {
         openai_compatible: true,
@@ -736,6 +744,6 @@ context_window = 400000
     );
     assert_eq!(
         Settings::default().model(key).expect("built").room(),
-        Room::DEFAULT
+        Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS)
     );
 }
