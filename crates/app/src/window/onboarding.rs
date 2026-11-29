@@ -701,6 +701,7 @@ impl SettingsView {
                 "join-code",
                 &join.code,
                 code_wrong,
+                Ground::Canvas,
             ))
             .children(under(code_wrong))
             .child(div().h_3p5())
@@ -712,6 +713,7 @@ impl SettingsView {
                 "join-address",
                 &join.address,
                 address_wrong,
+                Ground::Canvas,
             ))
             .children(under(!code_wrong))
             .children(joined.map(|(name, ready)| {
@@ -821,6 +823,7 @@ impl SettingsView {
                     "base-url",
                     &self.base_url,
                     no_address,
+                    Ground::Pane,
                 ))
                 .child(div().h_3p5())
                 .child(label(theme, words.model_label))
@@ -850,6 +853,7 @@ impl SettingsView {
             "api-key",
             &self.api_key,
             failed.is_some() && anthropic,
+            Ground::Pane,
         ));
         if let Some(error) = failed {
             return self.under_tabs(
@@ -1010,7 +1014,15 @@ impl SettingsView {
                             .flex_col()
                             .flex_1()
                             .child(label(theme, words.name_label))
-                            .child(field(theme, window, cx, "name", &self.name, false)),
+                            .child(field(
+                                theme,
+                                window,
+                                cx,
+                                "name",
+                                &self.name,
+                                false,
+                                Ground::Pane,
+                            )),
                     ),
             )
             .child(div().mt_4().child(label(theme, words.theme_label)))
@@ -1061,7 +1073,15 @@ impl SettingsView {
                         .flex_col()
                         .gap_2()
                         .children(inputs.into_iter().map(|(id, input)| {
-                            field(theme, window, cx, id, input, self.alarmed(input))
+                            field(
+                                theme,
+                                window,
+                                cx,
+                                id,
+                                input,
+                                self.alarmed(input),
+                                Ground::Pane,
+                            )
                         }))
                         .children(
                             self.missing_line(theme, part)
@@ -1294,6 +1314,14 @@ fn ring(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Ground {
+    /// The window's canvas, as on the join step, where a field is a card.
+    Canvas,
+    /// A step's `surface` pane, where a field takes `canvas`.
+    Pane,
+}
+
 fn field(
     theme: &Theme,
     window: &Window,
@@ -1301,6 +1329,7 @@ fn field(
     id: &'static str,
     input: &Entity<TextInput>,
     alarm: bool,
+    ground: Ground,
 ) -> Div {
     let focus = input.focus_handle(cx);
     let width = hairline(window);
@@ -1309,7 +1338,10 @@ fn field(
         FIELD - width,
         width,
         div()
-            .bg(theme.canvas)
+            .map(|fill| match ground {
+                Ground::Canvas => fill.card(theme),
+                Ground::Pane => fill.bg(theme.canvas),
+            })
             .id(id)
             .flex()
             .items_center()
