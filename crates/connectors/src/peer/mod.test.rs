@@ -78,24 +78,30 @@ fn a_moved_pc_keeps_its_last_known_address_when_it_names_none() {
 }
 
 #[test]
-fn a_code_reads_back_with_and_without_an_address() {
+fn a_code_reads_back_with_several_addresses_one_or_none() {
     let code = Code {
         key: [7; KEY],
         secret: [9; SECRET],
-        address: Some(String::from("laptop.tail.ts.net:47820")),
+        addresses: vec![
+            String::from("100.101.102.103:47820"),
+            String::from("192.168.0.5:47820"),
+        ],
     };
     let written = code.write();
-    assert!(
-        written
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-    );
+    assert!(written.starts_with("dotori://100.101.102.103:47820,192.168.0.5:47820#"));
     assert_eq!(Code::read(&format!(" {written}\n")), Some(code.clone()));
+    let one = Code {
+        addresses: vec![String::from("laptop.tail.ts.net:47820")],
+        ..code.clone()
+    };
+    assert_eq!(Code::read(&one.write()), Some(one));
     let bare = Code {
-        address: None,
+        addresses: Vec::new(),
         ..code
     };
     assert_eq!(Code::read(&bare.write()), Some(bare));
+    assert_eq!(Code::read(written.trim_start_matches("dotori://")), None);
+    assert_eq!(Code::read("dotori://10.0.0.1:1#short"), None);
     assert_eq!(Code::read("short"), None);
     assert_eq!(Code::read("not base64!"), None);
 }

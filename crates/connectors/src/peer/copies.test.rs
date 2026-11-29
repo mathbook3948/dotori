@@ -104,7 +104,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     let code = Code {
         key: a.config.identity.public,
         secret,
-        address: None,
+        addresses: Vec::new(),
     };
     let hello = Hello {
         device: String::from("b"),
@@ -112,9 +112,15 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
         address: None,
     };
     let address = a_hub.listening().expect("listening").to_string();
-    join(&b.config.identity, &hello, &code, &address, &b.config.book)
-        .await
-        .expect("joined");
+    join(
+        &b.config.identity,
+        &hello,
+        &code,
+        std::slice::from_ref(&address),
+        &b.config.book,
+    )
+    .await
+    .expect("joined");
     let (b_hub, b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     let b_copies = Copies::start(Arc::clone(&b_hub), b.store.clone());
     hear_all(Arc::clone(&b_copies), b_heard);
@@ -152,7 +158,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
     let code = Code {
         key: a.config.identity.public,
         secret,
-        address: None,
+        addresses: Vec::new(),
     };
     let hello = Hello {
         device: String::from("forget-b"),
@@ -160,9 +166,15 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
         address: None,
     };
     let address = a_hub.listening().expect("listening").to_string();
-    join(&b.config.identity, &hello, &code, &address, &b.config.book)
-        .await
-        .expect("joined");
+    join(
+        &b.config.identity,
+        &hello,
+        &code,
+        std::slice::from_ref(&address),
+        &b.config.book,
+    )
+    .await
+    .expect("joined");
     let (b_hub, b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     let b_copies = Copies::start(Arc::clone(&b_hub), b.store.clone());
     hear_all(Arc::clone(&b_copies), b_heard);

@@ -2743,7 +2743,7 @@ fn channel_card(
     )
 }
 
-fn switch(
+pub(super) fn switch(
     theme: &Theme,
     id: &'static str,
     on: bool,

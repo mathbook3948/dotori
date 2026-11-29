@@ -178,7 +178,7 @@ pub(crate) struct WindowSettings {
 /// How the owner's other PCs reach this one. With the section, this PC listens on `listen`, or
 /// on every address at the usual port. `address` is what the others should dial, such as its
 /// Tailscale name. `name` is where this PC's name was kept before `[pc]`, and is read only when
-/// `[pc]` names none.
+/// `[pc]` names none. `off` keeps the section's values while the others may not reach this PC.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeerSettings {
@@ -188,6 +188,8 @@ pub(crate) struct PeerSettings {
     pub(crate) address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) off: bool,
 }
 
 /// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
@@ -638,6 +640,11 @@ impl Form {
 }
 
 impl Settings {
+    /// `[peers]` while it lets the others reach this PC.
+    pub(crate) fn reachable(&self) -> Option<&PeerSettings> {
+        self.peers.as_ref().filter(|peers| !peers.off)
+    }
+
     pub(crate) fn load(path: &Path) -> Result<Self, String> {
         match fs::read_to_string(path) {
             Ok(text) => {

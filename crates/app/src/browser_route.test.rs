@@ -159,7 +159,7 @@ mod linked {
         let code = Code {
             key: b_config.identity.public,
             secret,
-            address: None,
+            addresses: Vec::new(),
         };
         let hello = Hello {
             device: String::from("a"),
@@ -167,9 +167,15 @@ mod linked {
             address: None,
         };
         let address = b.hub.listening().expect("listening").to_string();
-        join(&a_config.identity, &hello, &code, &address, &a_config.book)
-            .await
-            .expect("joined");
+        join(
+            &a_config.identity,
+            &hello,
+            &code,
+            std::slice::from_ref(&address),
+            &a_config.book,
+        )
+        .await
+        .expect("joined");
         let (a_route, a) = start(a_config, &["main"], "A").await;
         let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
         let b_key = b.own.clone();
@@ -229,7 +235,7 @@ mod linked {
         let code = Code {
             key: b_config.identity.public,
             secret,
-            address: None,
+            addresses: Vec::new(),
         };
         let hello = Hello {
             device: String::from("slow-a"),
@@ -237,9 +243,15 @@ mod linked {
             address: None,
         };
         let address = b.hub.listening().expect("listening").to_string();
-        join(&a_config.identity, &hello, &code, &address, &a_config.book)
-            .await
-            .expect("joined");
+        join(
+            &a_config.identity,
+            &hello,
+            &code,
+            std::slice::from_ref(&address),
+            &a_config.book,
+        )
+        .await
+        .expect("joined");
         let (a_route, a) = start(a_config, &["main"], "A").await;
         let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
         let b_key = b.own.clone();

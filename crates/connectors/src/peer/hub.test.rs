@@ -57,14 +57,14 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
     let code = Code {
         key: a.config.identity.public,
         secret,
-        address: None,
+        addresses: Vec::new(),
     };
 
     let joined = join(
         &b.config.identity,
         &hello(&b),
         &code,
-        &address,
+        std::slice::from_ref(&address),
         &b.config.book,
     )
     .await
@@ -80,7 +80,7 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
         &b.config.identity,
         &hello(&b),
         &code,
-        &address,
+        std::slice::from_ref(&address),
         &b.config.book,
     )
     .await;
@@ -107,6 +107,47 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
 }
 
 #[tokio::test]
+async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers() {
+    let a = pc("later", "a", false);
+    let b = pc("later", "b", false);
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    assert_eq!(a_hub.listening(), None);
+    let listening = a_hub
+        .listen_at("127.0.0.1:0".parse().expect("address"))
+        .await
+        .expect("listens");
+    assert_eq!(a_hub.listening(), Some(listening));
+    let port_no_test_listens_on = String::from("127.0.0.1:1");
+    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let code = Code {
+        key: a.config.identity.public,
+        secret,
+        addresses: Vec::new(),
+    };
+
+    let joined = join(
+        &b.config.identity,
+        &hello(&b),
+        &code,
+        &[port_no_test_listens_on, listening.to_string()],
+        &b.config.book,
+    )
+    .await
+    .expect("joined");
+
+    assert_eq!(joined.address, Some(listening.to_string()));
+    a_hub.stop_listening();
+    assert_eq!(a_hub.listening(), None);
+    until("the port is let go", || {
+        std::net::TcpListener::bind(listening).is_ok()
+    })
+    .await;
+    for folder in [a.folder, b.folder] {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+#[tokio::test]
 async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
     let a = pc("gossip", "a", true);
     let b = pc("gossip", "b", false);
@@ -118,13 +159,13 @@ async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
         let code = Code {
             key: a.config.identity.public,
             secret,
-            address: None,
+            addresses: Vec::new(),
         };
         join(
             &joiner.config.identity,
             &hello(joiner),
             &code,
-            &address,
+            std::slice::from_ref(&address),
             &joiner.config.book,
         )
         .await
@@ -162,7 +203,7 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
     let code = Code {
         key: a.config.identity.public,
         secret,
-        address: None,
+        addresses: Vec::new(),
     };
     let mut silent = Vec::new();
     for _ in 0..GREETING {
@@ -174,7 +215,7 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
         &b.config.identity,
         &hello(&b),
         &code,
-        &address,
+        std::slice::from_ref(&address),
         &b.config.book,
     )
     .await;
@@ -186,7 +227,7 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
         &b.config.identity,
         &hello(&b),
         &code,
-        &address,
+        std::slice::from_ref(&address),
         &b.config.book,
     )
     .await
@@ -215,13 +256,13 @@ async fn joined(a: &Pc, b: &Pc, address: &str) {
     let code = Code {
         key: a.config.identity.public,
         secret,
-        address: None,
+        addresses: Vec::new(),
     };
     join(
         &b.config.identity,
         &hello(b),
         &code,
-        address,
+        &[address.to_owned()],
         &b.config.book,
     )
     .await
