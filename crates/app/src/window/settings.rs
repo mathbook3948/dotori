@@ -1690,10 +1690,10 @@ impl SettingsView {
                         .child(words.effort_hint),
                 );
             fields
+                .child(address)
                 .child(model)
                 .child(key)
                 .child(effort)
-                .child(address)
                 .child(capacity)
         };
         div()

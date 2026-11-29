@@ -1378,6 +1378,76 @@ fn saved_model(home: &Home) -> ModelSettings {
     Settings::load(&home.settings()).expect("loaded").model
 }
 
+fn anthropic_address(home: &Home) -> Option<String> {
+    match saved_model(home) {
+        ModelSettings::Anthropic { base_url, .. } => base_url,
+        ModelSettings::OpenaiCompatible { .. } => panic!("the model is Claude's"),
+    }
+}
+
+fn typed_address(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |view, cx| view.base_url.read(cx).text().to_owned())
+}
+
+#[gpui::test]
+fn a_claude_address_is_saved_and_an_empty_one_goes_back_to_anthropics_own(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("claude-address", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    view.update(cx, |view, _| view.list = unlisted);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "https://proxy.example/anthropic",
+    );
+    assert_eq!(
+        anthropic_address(&home).as_deref(),
+        Some("https://proxy.example/anthropic")
+    );
+
+    type_and_leave(&view, cx, |view, _| view.base_url.clone(), "");
+    assert_eq!(anthropic_address(&home), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("claude-address-tabs", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    view.update(cx, |view, _| view.list = unlisted);
+    cx.run_until_parked();
+    click(cx, "section-model");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "https://proxy.example/anthropic",
+    );
+
+    click(cx, "openai");
+    assert_eq!(typed_address(&view, cx), "");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    click(cx, "anthropic");
+    assert_eq!(typed_address(&view, cx), "https://proxy.example/anthropic");
+    assert_eq!(
+        anthropic_address(&home).as_deref(),
+        Some("https://proxy.example/anthropic")
+    );
+    click(cx, "openai");
+    assert_eq!(typed_address(&view, cx), "http://127.0.0.1:1/v1");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[gpui::test]
 fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("claude-picks", "");
