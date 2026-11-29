@@ -105,3 +105,135 @@ fn a_card_without_an_email_is_named_by_its_plan() {
     };
     assert_eq!(unnamed.named(), None);
 }
+
+#[test]
+fn what_the_agent_says_may_be_cut_in_the_middle_of_a_character() {
+    let mut seen = Seen::default();
+    for _ in 0..400 {
+        seen.follow("Opening the browser to sign in…", RunnerKind::ClaudeCode);
+    }
+    assert!(seen.said.len() <= SAID);
+    assert!(seen.said.ends_with("sign in…\n"));
+}
+
+#[test]
+fn the_sign_in_address_wins_over_other_addresses_the_agent_prints() {
+    let mut seen = Seen::default();
+    seen.follow(
+        "Docs at https://docs.example.com/help",
+        RunnerKind::ClaudeCode,
+    );
+    seen.follow("https://other.example.com/status", RunnerKind::ClaudeCode);
+    assert_eq!(
+        seen.url.as_deref(),
+        Some("https://other.example.com/status")
+    );
+    seen.follow(
+        "visit https://claude.ai/oauth/authorize?code=1",
+        RunnerKind::ClaudeCode,
+    );
+    seen.follow("See https://docs.example.com/more", RunnerKind::ClaudeCode);
+    assert_eq!(
+        seen.url.as_deref(),
+        Some("https://claude.ai/oauth/authorize?code=1")
+    );
+}
+
+#[test]
+fn a_sign_in_folder_without_an_account_is_abandoned() {
+    let root = std::env::temp_dir().join(format!("dotori-abandon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let empty = root.join("claude-1");
+    let kept = root.join("claude-2");
+    std::fs::create_dir_all(&empty).expect("a folder");
+    std::fs::create_dir_all(&kept).expect("a folder");
+    std::fs::write(kept.join(CARD), "{}").expect("a card");
+    assert!(abandon(&empty));
+    assert!(!empty.exists());
+    assert!(!abandon(&kept));
+    assert!(kept.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[test]
+    fn a_command_that_never_answers_is_stopped_at_the_limit() {
+        let started = Instant::now();
+        let error = run(shell("sleep 30"), Duration::from_millis(200)).expect_err("timed out");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_command_that_answers_gives_its_output() {
+        let output = run(shell("echo said; echo err >&2"), Duration::from_secs(5)).expect("ran");
+        assert_eq!(output.stdout, b"said\n");
+        assert_eq!(output.stderr, b"err\n");
+    }
+
+    #[test]
+    fn the_hidden_variables_never_reach_the_agent() {
+        let mut command = account_command(
+            RunnerKind::Codex,
+            Path::new("sh"),
+            None,
+            &[String::from("HOME")],
+        );
+        command.args(["-c", "echo \"${HOME-unset}\""]);
+        let output = run(command, Duration::from_secs(5)).expect("ran");
+        assert_eq!(output.stdout, b"unset\n");
+    }
+
+    fn login(script: &str) -> Login {
+        let mut command = shell(script);
+        command.stdin(Stdio::piped());
+        detach(&mut command);
+        let child = command.spawn().expect("spawned");
+        Login {
+            id: child.id(),
+            child,
+            seen: Arc::default(),
+            input: None,
+        }
+    }
+
+    fn alive(id: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &id.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[test]
+    fn dropping_a_sign_in_ends_an_agent_that_ignores_the_first_request() {
+        let login = login("trap '' TERM; sleep 30 & wait");
+        let id = login.id;
+        let started = Instant::now();
+        drop(login);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!alive(id), "the agent is gone");
+    }
+
+    #[test]
+    fn dropping_a_sign_in_that_already_ended_signals_nothing() {
+        let mut login = login("exit 0");
+        let started = Instant::now();
+        while login.finished().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let started = Instant::now();
+        drop(login);
+        assert!(started.elapsed() < Duration::from_millis(500));
+    }
+}

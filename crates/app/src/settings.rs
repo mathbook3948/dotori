@@ -94,7 +94,7 @@ pub(crate) struct Settings {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) browser: Option<BrowserSettings>,
-    #[serde(default, alias = "sub_tasks", skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sub_sessions: Option<SubSessionSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<MemorySettings>,
@@ -309,8 +309,7 @@ pub(crate) struct ProviderSettings {
 }
 
 /// What runs sub-sessions. `providers` are the ones the owner registered; `default` is the label
-/// the main session gets when it names none. A file from before providers names one `runner` and
-/// `path`, read until the next save writes them as providers.
+/// the main session gets when it names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubSessionSettings {
@@ -318,10 +317,6 @@ pub(crate) struct SubSessionSettings {
     pub(crate) default: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) providers: Vec<ProviderSettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) runner: Option<RunnerKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) path: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,21 +344,6 @@ impl SubSessionSettings {
     /// runner.
     pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
         let mut providers = self.providers.clone();
-        if providers.is_empty()
-            && let Some(kind) = self.runner
-        {
-            providers.push(ProviderSettings {
-                label: kind.default_label(),
-                kind,
-                command: if kind == RunnerKind::Llm {
-                    None
-                } else {
-                    self.path.clone()
-                },
-                model: None,
-                account: None,
-            });
-        }
         if !providers
             .iter()
             .any(|provider| provider.kind == RunnerKind::Llm)
@@ -385,15 +365,8 @@ impl SubSessionSettings {
     /// The label the main session gets when it names no provider.
     pub(crate) fn default_label(&self) -> String {
         let providers = self.effective();
-        let wanted = self.default.clone().or_else(|| {
-            self.runner.and_then(|kind| {
-                providers
-                    .iter()
-                    .find(|provider| provider.kind == kind)
-                    .map(|provider| provider.label.clone())
-            })
-        });
-        wanted
+        self.default
+            .clone()
             .filter(|label| providers.iter().any(|provider| &provider.label == label))
             .unwrap_or_else(|| providers[0].label.clone())
     }

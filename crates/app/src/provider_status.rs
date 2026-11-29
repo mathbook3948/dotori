@@ -3,15 +3,21 @@
 
 use std::io::BufRead;
 use std::io::BufReader;
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
 use std::process::Command;
 use std::process::ExitStatus;
+use std::process::Output;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::sync::mpsc;
+use std::time::Duration;
+use std::time::Instant;
 
 use dotori_connectors::sub_session::cli::CodingAgent;
 use serde::Deserialize;
@@ -22,6 +28,10 @@ use crate::settings::RunnerKind;
 const CARD: &str = "dotori-account.json";
 
 const SAID: usize = 600;
+
+const LIMIT: Duration = Duration::from_secs(8);
+
+const GRACE: Duration = Duration::from_millis(1500);
 
 /// What a coding agent provider is doing now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,7 +111,20 @@ pub(crate) fn remember(root: &Path, kind: RunnerKind, id: &str, status: &Status)
     }
 }
 
-pub(crate) fn read(kind: RunnerKind, typed: Option<&Path>, account: Option<&Path>) -> Status {
+/// Removes the folder of a sign-in that never finished, unless it already holds an account.
+/// Says whether it was removed.
+pub(crate) fn abandon(folder: &Path) -> bool {
+    !folder.join(CARD).exists() && std::fs::remove_dir_all(folder).is_ok()
+}
+
+/// Looks at the agent without a terminal. Anything it takes longer than a few seconds to answer
+/// is `Failed`. The variables in `hidden` never reach it.
+pub(crate) fn read(
+    kind: RunnerKind,
+    typed: Option<&Path>,
+    account: Option<&Path>,
+    hidden: &[String],
+) -> Status {
     let Some(agent) = agent(kind) else {
         return Status::Ready {
             version: String::new(),
@@ -110,13 +133,13 @@ pub(crate) fn read(kind: RunnerKind, typed: Option<&Path>, account: Option<&Path
         };
     };
     let program = program(agent, typed);
-    let version = match version(kind, &program, account) {
-        Some(version) => version,
-        None => return Status::Missing,
+    let version = match version(kind, &program, account, hidden) {
+        Ok(version) => version,
+        Err(status) => return status,
     };
     match kind {
-        RunnerKind::ClaudeCode => claude(&program, account, version),
-        RunnerKind::Codex => codex(&program, account, version),
+        RunnerKind::ClaudeCode => claude(&program, account, hidden, version),
+        RunnerKind::Codex => codex(&program, account, hidden, version),
         RunnerKind::Llm => Status::Ready {
             version,
             account: None,
@@ -125,10 +148,10 @@ pub(crate) fn read(kind: RunnerKind, typed: Option<&Path>, account: Option<&Path
     }
 }
 
-fn claude(program: &Path, account: Option<&Path>, version: String) -> Status {
-    let output = account_command(RunnerKind::ClaudeCode, program, account)
-        .args(["auth", "status", "--json"])
-        .output();
+fn claude(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
+    let mut command = account_command(RunnerKind::ClaudeCode, program, account, hidden);
+    command.args(["auth", "status", "--json"]);
+    let output = run(command, LIMIT);
     let output = match output {
         Ok(output) => output,
         Err(error) => {
@@ -162,10 +185,10 @@ fn claude(program: &Path, account: Option<&Path>, version: String) -> Status {
     }
 }
 
-fn codex(program: &Path, account: Option<&Path>, version: String) -> Status {
-    let output = account_command(RunnerKind::Codex, program, account)
-        .args(["login", "status"])
-        .output();
+fn codex(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
+    let mut command = account_command(RunnerKind::Codex, program, account, hidden);
+    command.args(["login", "status"]);
+    let output = run(command, LIMIT);
     let output = match output {
         Ok(output) => output,
         Err(error) => {
@@ -189,22 +212,92 @@ fn codex(program: &Path, account: Option<&Path>, version: String) -> Status {
     Status::SignedOut { version }
 }
 
-fn version(kind: RunnerKind, program: &Path, account: Option<&Path>) -> Option<String> {
-    let output = account_command(kind, program, account)
-        .arg("--version")
-        .output()
-        .ok()?;
+fn version(
+    kind: RunnerKind,
+    program: &Path,
+    account: Option<&Path>,
+    hidden: &[String],
+) -> Result<String, Status> {
+    let mut command = account_command(kind, program, account, hidden);
+    command.arg("--version");
+    let output = match run(command, LIMIT) {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            eprintln!("dotori: {} --version did not answer", program.display());
+            return Err(Status::Failed);
+        }
+        Err(_) => return Err(Status::Missing),
+    };
     if !output.status.success() {
-        return None;
+        return Err(Status::Missing);
     }
     let said = String::from_utf8_lossy(&output.stdout);
-    let line = said.lines().next()?.trim();
-    let version = match kind {
+    let line = said.lines().next().map(str::trim).ok_or(Status::Missing)?;
+    match kind {
         RunnerKind::ClaudeCode => line.split_whitespace().next(),
         RunnerKind::Codex => line.split_whitespace().last(),
         RunnerKind::Llm => None,
-    }?;
-    Some(version.to_owned())
+    }
+    .map(str::to_owned)
+    .ok_or(Status::Missing)
+}
+
+fn run(mut command: Command, limit: Duration) -> std::io::Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    detach(&mut command);
+    let mut child = command.spawn()?;
+    let id = child.id();
+    let stdout = collect(child.stdout.take());
+    let stderr = collect(child.stderr.take());
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            signal_group(id, true);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let rest = Duration::from_secs(1);
+    Ok(Output {
+        status,
+        stdout: stdout.recv_timeout(rest).unwrap_or_default(),
+        stderr: stderr.recv_timeout(rest).unwrap_or_default(),
+    })
+}
+
+fn collect(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel();
+    if let Some(mut pipe) = pipe {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = sender.send(bytes);
+        });
+    }
+    receiver
+}
+
+fn detach(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = command;
 }
 
 /// What a sign-in has said so far: where to go, the code to type there, and everything it printed.
@@ -229,8 +322,8 @@ impl Login {
     pub(crate) fn seen(&self) -> Seen {
         self.seen
             .lock()
-            .map(|seen| seen.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Gives the agent the code the owner read from the browser.
@@ -248,41 +341,51 @@ impl Login {
 
 impl Drop for Login {
     fn drop(&mut self) {
-        drop(Together(Some(self.id)));
+        if self.finished().is_some() {
+            return;
+        }
+        signal_group(self.id, false);
+        let stop = Instant::now() + GRACE;
+        while Instant::now() < stop {
+            if self.finished().is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        signal_group(self.id, true);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
-struct Together(Option<u32>);
-
-impl Drop for Together {
-    fn drop(&mut self) {
-        let Some(id) = self.0 else {
-            return;
-        };
-        let mut kill = if cfg!(windows) {
-            let mut kill = Command::new("taskkill");
-            kill.args(["/T", "/F", "/PID", &id.to_string()]);
-            kill
-        } else {
-            let mut kill = Command::new("kill");
-            kill.args(["-TERM", "--", &format!("-{id}")]);
-            kill
-        };
-        let _ = kill
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+fn signal_group(id: u32, force: bool) {
+    let mut kill = if cfg!(windows) {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/T", "/F", "/PID", &id.to_string()]);
+        kill
+    } else {
+        let mut kill = Command::new("kill");
+        kill.args([
+            if force { "-KILL" } else { "-TERM" },
+            "--",
+            &format!("-{id}"),
+        ]);
+        kill
+    };
+    let _ = kill
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
-/// Starts signing `account` in to `kind` without a terminal of its own.
+/// Starts signing `account` in to `kind` without a terminal of its own. The variables in `hidden`
+/// never reach the agent.
 pub(crate) fn start(
     kind: RunnerKind,
     typed: Option<&Path>,
     account: &Path,
+    hidden: &[String],
 ) -> Result<Login, String> {
     let Some(agent) = agent(kind) else {
         return Err(String::from("the built-in loop has no account"));
@@ -295,20 +398,13 @@ pub(crate) fn start(
     };
     std::fs::create_dir_all(account)
         .map_err(|error| format!("cannot make {}: {error}", account.display()))?;
-    let mut command = Command::new(&program);
+    let mut command = account_command(kind, &program, Some(account), hidden);
     command
         .args(arguments)
-        .env(variable(kind), account)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    command.process_group(0);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    detach(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
@@ -331,10 +427,17 @@ pub(crate) fn start(
         let seen = seen.clone();
         let agent = kind;
         std::thread::spawn(move || {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                if let Ok(mut seen) = seen.lock() {
-                    seen.follow(&line, agent);
+            let mut lines = BufReader::new(stream);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                if !matches!(lines.read_until(b'\n', &mut line), Ok(read) if read > 0) {
+                    break;
                 }
+                let text = String::from_utf8_lossy(&line);
+                seen.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .follow(text.trim_end_matches('\n'), agent);
             }
         });
     }
@@ -349,8 +452,8 @@ pub(crate) fn start(
 impl Seen {
     fn follow(&mut self, line: &str, kind: RunnerKind) {
         let line = plain(line);
-        if self.url.is_none()
-            && let Some(url) = url_in(&line)
+        if let Some(url) = url_in(&line)
+            && (is_sign_in(&url) || !self.url.as_deref().is_some_and(is_sign_in))
         {
             self.url = Some(url);
         }
@@ -369,7 +472,10 @@ impl Seen {
         self.said.push_str(&line);
         self.said.push('\n');
         if self.said.len() > SAID {
-            let cut = self.said.len() - SAID;
+            let mut cut = self.said.len() - SAID;
+            while !self.said.is_char_boundary(cut) {
+                cut += 1;
+            }
             self.said.drain(..cut);
         }
     }
@@ -390,6 +496,12 @@ fn plain(line: &str) -> String {
         plain.push(character);
     }
     plain.trim_end_matches('\r').to_owned()
+}
+
+fn is_sign_in(url: &str) -> bool {
+    ["oauth", "authorize", "device", "login"]
+        .iter()
+        .any(|word| url.contains(word))
 }
 
 fn url_in(line: &str) -> Option<String> {
@@ -416,8 +528,16 @@ fn program(agent: CodingAgent, typed: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(agent.program()))
 }
 
-fn account_command(kind: RunnerKind, program: &Path, account: Option<&Path>) -> Command {
+fn account_command(
+    kind: RunnerKind,
+    program: &Path,
+    account: Option<&Path>,
+    hidden: &[String],
+) -> Command {
     let mut command = Command::new(program);
+    for name in hidden {
+        command.env_remove(name);
+    }
     if let Some(account) = account {
         command.env(variable(kind), account);
     }

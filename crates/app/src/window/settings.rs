@@ -133,7 +133,7 @@ pub(crate) struct SettingsView {
     effort: Entity<TextInput>,
     providers: Vec<ProviderDraft>,
     provider_status: Vec<ProviderStatus>,
-    provider_status_task: Option<Task<()>>,
+    provider_status_tasks: Vec<Task<()>>,
     provider_form_task: Option<Task<()>>,
     provider_login_task: Option<Task<()>>,
     provider_status_seq: usize,
@@ -423,6 +423,27 @@ struct ProviderForm {
     removing: Option<String>,
     note: Option<SharedString>,
     bad_label: bool,
+    signing: Option<Signing>,
+}
+
+struct Signing {
+    previous: Option<String>,
+    id: String,
+}
+
+impl ProviderForm {
+    fn give_up_login(&mut self, home: &Home) {
+        let Some(signing) = self.signing.take() else {
+            return;
+        };
+        self.login = None;
+        self.code = None;
+        self.seen = LoginSeen::default();
+        if provider_status::abandon(&home.account(&signing.id)) {
+            self.accounts.retain(|account| account.id != signing.id);
+        }
+        self.account = signing.previous;
+    }
 }
 
 impl SettingsView {
@@ -570,7 +591,7 @@ impl SettingsView {
             effort: field("", form.effort, cx),
             providers,
             provider_status,
-            provider_status_task: None,
+            provider_status_tasks: Vec::new(),
             provider_form_task: None,
             provider_login_task: None,
             provider_status_seq: 0,
@@ -722,8 +743,6 @@ impl SettingsView {
                     account: provider.account.clone(),
                 })
                 .collect(),
-            runner: None,
-            path: None,
         })
     }
 
@@ -1651,7 +1670,7 @@ impl SettingsView {
                         .text_color(theme.muted),
                 )
         });
-        let remove = (!editing && kind != RunnerKind::Llm).then(|| {
+        let remove = (form.is_none() && kind != RunnerKind::Llm).then(|| {
             let id = SharedString::from(format!("remove-provider-{at}"));
             let name = id.to_string();
             div()
@@ -2436,6 +2455,17 @@ impl SettingsView {
 
     fn remove_account(&mut self, id: String, cx: &mut Context<Self>) {
         let _ = std::fs::remove_dir_all(self.home.account(&id));
+        let mut used = false;
+        for provider in &mut self.providers {
+            if provider.account.as_deref() == Some(id.as_str()) {
+                provider.account = None;
+                used = true;
+            }
+        }
+        if used {
+            self.save_part("sub_sessions", false, cx);
+            self.refresh_provider_status(cx);
+        }
         let selected = {
             let Some(form) = self.provider_form.as_mut() else {
                 return;
@@ -2517,6 +2547,7 @@ impl SettingsView {
             removing: None,
             note: None,
             bad_label: false,
+            signing: None,
         });
         self.open_picker = None;
         self.note = None;
@@ -2527,6 +2558,9 @@ impl SettingsView {
     fn close_provider(&mut self, cx: &mut Context<Self>) {
         if self.provider_form.is_none() || self.provider_closing.is_some() {
             return;
+        }
+        if let Some(form) = self.provider_form.as_mut() {
+            form.give_up_login(&self.home);
         }
         let fresh = self
             .provider_form
@@ -2653,10 +2687,11 @@ impl SettingsView {
     }
 
     fn remove_provider(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self
-            .providers
-            .get(at)
-            .is_none_or(|provider| provider.kind == RunnerKind::Llm)
+        if self.provider_form.is_some()
+            || self
+                .providers
+                .get(at)
+                .is_none_or(|provider| provider.kind == RunnerKind::Llm)
         {
             return;
         }
@@ -2690,6 +2725,7 @@ impl SettingsView {
             return;
         }
         let home = self.home.clone();
+        let hidden = self.earlier.secret_names();
         let snapshot: Vec<(RunnerKind, Option<PathBuf>, Option<PathBuf>)> = self
             .providers
             .iter()
@@ -2702,24 +2738,33 @@ impl SettingsView {
                 )
             })
             .collect();
-        self.provider_status_task = Some(cx.spawn(async move |view, cx| {
-            let results = cx
-                .background_spawn(async move {
-                    snapshot
-                        .into_iter()
-                        .map(|(kind, program, account)| {
-                            provider_status::read(kind, program.as_deref(), account.as_deref())
+        self.provider_status_tasks = snapshot
+            .into_iter()
+            .enumerate()
+            .map(|(at, (kind, program, account))| {
+                let hidden = hidden.clone();
+                cx.spawn(async move |view, cx| {
+                    let status = cx
+                        .background_spawn(async move {
+                            provider_status::read(
+                                kind,
+                                program.as_deref(),
+                                account.as_deref(),
+                                &hidden,
+                            )
                         })
-                        .collect::<Vec<_>>()
+                        .await;
+                    let _ = view.update(cx, |view, cx| {
+                        if view.provider_status_seq == seq
+                            && let Some(slot) = view.provider_status.get_mut(at)
+                        {
+                            *slot = status;
+                            cx.notify();
+                        }
+                    });
                 })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                if view.provider_status_seq == seq && view.provider_status.len() == results.len() {
-                    view.provider_status = results;
-                    cx.notify();
-                }
-            });
-        }));
+            })
+            .collect();
     }
 
     fn refresh_form_status(&mut self, cx: &mut Context<Self>) {
@@ -2742,10 +2787,11 @@ impl SettingsView {
         if cfg!(test) {
             return;
         }
+        let hidden = self.earlier.secret_names();
         self.provider_form_task = Some(cx.spawn(async move |view, cx| {
             let status = cx
                 .background_spawn(async move {
-                    provider_status::read(kind, program.as_deref(), account.as_deref())
+                    provider_status::read(kind, program.as_deref(), account.as_deref(), &hidden)
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -2769,6 +2815,7 @@ impl SettingsView {
             if form.account == account {
                 return;
             }
+            form.give_up_login(&self.home);
             form.account = account;
             form.login = None;
             form.code = None;
@@ -2804,12 +2851,17 @@ impl SettingsView {
             (kind, program, id)
         };
         let folder = self.home.account(&id);
-        match provider_status::start(kind, program.as_deref(), &folder) {
+        let hidden = self.earlier.secret_names();
+        match provider_status::start(kind, program.as_deref(), &folder, &hidden) {
             Ok(login) => {
                 let words = &words().settings;
                 let code = (kind == RunnerKind::ClaudeCode)
                     .then(|| Self::text_field(words.account_code_hint, None, cx));
                 if let Some(form) = self.provider_form.as_mut() {
+                    form.signing = Some(Signing {
+                        previous: form.account.clone(),
+                        id: id.clone(),
+                    });
                     form.account = Some(id.clone());
                     form.status = ProviderStatus::Checking;
                     form.seen = LoginSeen::default();
@@ -2831,6 +2883,7 @@ impl SettingsView {
                 self.poll_login(kind, program, id, cx);
             }
             Err(error) => {
+                provider_status::abandon(&folder);
                 if let Some(form) = self.provider_form.as_mut() {
                     form.note = Some(SharedString::from(error));
                 }
@@ -2844,11 +2897,10 @@ impl SettingsView {
             let Some(form) = self.provider_form.as_mut() else {
                 return;
             };
-            if form.login.take().is_none() {
+            if form.login.is_none() {
                 false
             } else {
-                form.code = None;
-                form.seen = LoginSeen::default();
+                form.give_up_login(&self.home);
                 form.status = ProviderStatus::Checking;
                 true
             }
@@ -2895,6 +2947,7 @@ impl SettingsView {
             return;
         }
         let folder = self.home.account(&id);
+        let hidden = self.earlier.secret_names();
         self.provider_login_task = Some(cx.spawn(async move |view, cx| {
             let mut exited = false;
             for _ in 0..1800 {
@@ -2925,9 +2978,9 @@ impl SettingsView {
             let read = program.clone();
             let at = folder.clone();
             let status = cx
-                .background_spawn(
-                    async move { provider_status::read(kind, read.as_deref(), Some(&at)) },
-                )
+                .background_spawn(async move {
+                    provider_status::read(kind, read.as_deref(), Some(&at), &hidden)
+                })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 let Some(form) = view.provider_form.as_mut() else {
@@ -2936,20 +2989,26 @@ impl SettingsView {
                 if form.account.as_deref() != Some(id.as_str()) || form.login.is_none() {
                     return;
                 }
-                form.status = status.clone();
                 if matches!(status, ProviderStatus::Ready { .. }) {
+                    form.status = status.clone();
                     provider_status::remember(&view.home.root, kind, &id, &status);
                     form.accounts = provider_status::accounts(&view.home.root, kind);
                     form.note = None;
+                    form.signing = None;
+                    form.login = None;
+                    form.code = None;
+                    form.seen = LoginSeen::default();
                 } else {
+                    form.give_up_login(&view.home);
+                    form.status = ProviderStatus::Checking;
                     form.note = Some(SharedString::new_static(
                         words().settings.account_login_failed,
                     ));
                 }
-                form.login = None;
-                form.code = None;
-                form.seen = LoginSeen::default();
                 cx.notify();
+                if !matches!(status, ProviderStatus::Ready { .. }) {
+                    view.refresh_form_status(cx);
+                }
             });
         }));
     }

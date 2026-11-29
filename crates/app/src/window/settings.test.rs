@@ -1787,3 +1787,122 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+const CLAUDE_ACCOUNT_SETTINGS: &str = "[sub_sessions]\ndefault = \"Claude\"\n\n\
+     [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"\naccount = \"claude-1\"\n\n\
+     [[sub_sessions.providers]]\nlabel = \"Work\"\nkind = \"claude-code\"\naccount = \"claude-1\"\n";
+
+fn keep_account(home: &Home, id: &str) {
+    let folder = home.account(id);
+    std::fs::create_dir_all(&folder).expect("an account folder");
+    std::fs::write(
+        folder.join("dotori-account.json"),
+        format!(r#"{{"id":"{id}","kind":"claude-code","email":"owner@example.com"}}"#),
+    )
+    .expect("a card");
+}
+
+#[gpui::test]
+fn a_runner_cannot_be_removed_while_another_is_being_edited(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-edit-remove", CLAUDE_ACCOUNT_SETTINGS);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .as_ref()
+            .and_then(|form| form.at)),
+        Some(1)
+    );
+    view.update(cx, |view, cx| view.remove_provider(2, cx));
+    click(cx, "remove-provider-2");
+    fill_provider(&view, cx, "Claude 2", "", "");
+    click(cx, "provider-save");
+    settle(cx);
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let labels: Vec<String> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.label)
+        .collect();
+    assert_eq!(labels.len(), 3);
+    assert_eq!(labels[1..], ["Claude 2", "Work"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-account-remove", CLAUDE_ACCOUNT_SETTINGS);
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    click(cx, "provider-account-remove-claude-1");
+    click(cx, "provider-account-remove-yes");
+    settle(cx);
+
+    assert!(!home.account("claude-1").exists(), "the folder is gone");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let accounts: Vec<Option<String>> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.account)
+        .collect();
+    assert_eq!(accounts[1..], [None, None]);
+    assert!(view.read_with(cx, |view, _| {
+        view.providers
+            .iter()
+            .all(|provider| provider.account.is_none())
+    }));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-login-undone", CLAUDE_ACCOUNT_SETTINGS);
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    let fresh = home.account("claude-2");
+    std::fs::create_dir_all(&fresh).expect("a folder the sign-in made");
+    view.update(cx, |view, _| {
+        let form = view.provider_form.as_mut().expect("a form");
+        form.signing = Some(Signing {
+            previous: form.account.clone(),
+            id: String::from("claude-2"),
+        });
+        form.account = Some(String::from("claude-2"));
+    });
+    view.update(cx, |view, cx| {
+        view.set_account(Some(String::from("claude-1")), cx)
+    });
+
+    assert!(!fresh.exists(), "the empty folder is gone");
+    assert!(home.account("claude-1").exists(), "a real account stays");
+    let account = view.read_with(cx, |view, _| {
+        view.provider_form
+            .as_ref()
+            .and_then(|form| form.account.clone())
+    });
+    assert_eq!(account.as_deref(), Some("claude-1"));
+    let _ = std::fs::remove_dir_all(&root);
+}

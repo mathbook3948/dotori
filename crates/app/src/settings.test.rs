@@ -260,18 +260,8 @@ fn the_sub_session_section_registers_providers_and_a_default() {
 }
 
 #[test]
-fn a_file_written_before_providers_still_names_the_runner() {
-    let settings = parse("[sub_tasks]\nrunner = \"codex\"\npath = \"/opt/codex\"").expect("parsed");
-    let chosen = settings.sub_sessions.expect("a section");
-    let providers = chosen.effective();
-    assert_eq!(providers.len(), 2);
-    assert_eq!(providers[0].kind, RunnerKind::Llm);
-    assert_eq!(providers[1].kind, RunnerKind::Codex);
-    assert_eq!(
-        providers[1].command,
-        Some(std::path::PathBuf::from("/opt/codex"))
-    );
-    assert_eq!(chosen.default_label(), providers[1].label);
+fn the_old_table_name_is_not_read() {
+    assert!(parse("[sub_tasks]\ndefault = \"x\"").is_err());
 }
 
 #[test]
