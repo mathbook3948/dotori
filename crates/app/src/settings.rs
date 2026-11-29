@@ -49,6 +49,10 @@ pub(crate) const SLACK_BOT_KEY: &str = "SLACK_BOT_TOKEN";
 /// window, when the settings named none. It is dotori's own, so no key set for another tool is
 /// sent in its place.
 pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
+/// The name an embedding API key is kept under once the owner gives one in the settings window,
+/// when the settings named none. It is dotori's own, so no key set for another tool is sent in
+/// its place.
+pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
 
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
@@ -820,10 +824,7 @@ impl Settings {
         Ok(match self.embedding(key)? {
             Some(config) => Embedding::Api(config),
             None => Embedding::Local {
-                model: match language {
-                    Language::Korean => LocalModel::Korean,
-                    Language::English => LocalModel::English,
-                },
+                model: local_model(language),
                 models,
             },
         })
@@ -846,6 +847,7 @@ impl Settings {
     pub(crate) fn secret_names(&self) -> Vec<String> {
         let mut names = [
             MODEL_KEY,
+            EMBEDDING_KEY,
             ANTHROPIC_KEY,
             SLACK_APP_KEY,
             SLACK_BOT_KEY,
@@ -885,6 +887,60 @@ impl Settings {
             .cloned(),
         );
         names.retain(|name| !reserved(name));
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The names the settings read a key under now, with the default name of each channel that is
+    /// set up. The sub-session model reads the main session's key, so it adds none.
+    pub(crate) fn used_secrets(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        match &self.model {
+            ModelSettings::Anthropic { api_key_env, .. } => {
+                names.push(api_key_env.as_deref().unwrap_or(ANTHROPIC_KEY).to_owned());
+            }
+            ModelSettings::OpenaiCompatible { api_key_env, .. } => {
+                names.extend(api_key_env.clone());
+            }
+        }
+        names.extend(
+            self.memory
+                .as_ref()
+                .and_then(|memory| memory.embeddings.as_ref())
+                .and_then(|embeddings| embeddings.api_key_env.clone()),
+        );
+        if let Some(slack) = &self.slack {
+            for (named, default) in [
+                (&slack.app_token_env, SLACK_APP_KEY),
+                (&slack.bot_token_env, SLACK_BOT_KEY),
+            ] {
+                names.push(named.as_deref().unwrap_or(default).to_owned());
+            }
+        }
+        if let Some(telegram) = &self.telegram {
+            names.push(
+                telegram
+                    .token_env
+                    .as_deref()
+                    .unwrap_or(TELEGRAM_KEY)
+                    .to_owned(),
+            );
+        }
+        if let Some(discord) = &self.discord {
+            names.push(
+                discord
+                    .token_env
+                    .as_deref()
+                    .unwrap_or(DISCORD_KEY)
+                    .to_owned(),
+            );
+        }
+        names.extend(
+            self.mcp
+                .iter()
+                .filter_map(|server| server.token_env.clone()),
+        );
         names.sort();
         names.dedup();
         names
@@ -1058,6 +1114,14 @@ impl Settings {
         );
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
+    }
+}
+
+/// The model memory search runs on this PC for `language`.
+pub(crate) fn local_model(language: Language) -> LocalModel {
+    match language {
+        Language::Korean => LocalModel::Korean,
+        Language::English => LocalModel::English,
     }
 }
 

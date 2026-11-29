@@ -289,6 +289,7 @@ impl SettingsView {
         };
         for (input, placeholder) in [
             (&self.api_key, key),
+            (&self.embedding.key, words.key_optional),
             (&self.base_url, address),
             (
                 &self.slack_app_token,
