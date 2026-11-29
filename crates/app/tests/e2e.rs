@@ -24,7 +24,6 @@ use support::model;
 use support::model::Script;
 
 const WAIT: Duration = Duration::from_secs(120);
-const KEY: &str = "DOTORI_E2E_KEY";
 const OFFLINE: &str = "http://127.0.0.1:9";
 
 struct Running {
@@ -158,7 +157,7 @@ fn home(name: &str) -> PathBuf {
 
 fn settings(home: &Path, model: std::net::SocketAddr) {
     let text = format!(
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://{model}/v1\"\nmodel = \"fake\"\napi_key_env = \"{KEY}\"\n\n[browser]\npath = \"no-browser-in-e2e\"\n"
+        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://{model}/v1\"\nmodel = \"fake\"\n\n[browser]\npath = \"no-browser-in-e2e\"\n"
     );
     std::fs::write(home.join("settings.toml"), text).expect("settings");
 }
@@ -168,7 +167,6 @@ fn daemon(home: &Path) -> Child {
     Command::new(env!("CARGO_BIN_EXE_dotori"))
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
         .env("DOTORI_HOME", home)
-        .env(KEY, "fake")
         .env("HTTPS_PROXY", OFFLINE)
         .env("HTTP_PROXY", OFFLINE)
         .env("ALL_PROXY", OFFLINE)

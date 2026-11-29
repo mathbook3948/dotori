@@ -248,16 +248,13 @@ fn a_change_is_noticed_even_behind_a_key_dated_ahead() {
 }
 
 #[test]
-fn a_set_environment_variable_wins_over_the_vault() {
+fn a_key_is_read_from_the_vault_whatever_the_environment_holds() {
     let folder = folder();
     let vault = vault(&folder);
-    let unset = format!("DOTORI_VAULT_TEST_{}", std::process::id());
-    vault.set(&unset, "from the vault", 10).expect("kept");
     vault.set("PATH", "from the vault", 10).expect("kept");
-    let read = lookup(&vault);
 
-    assert_eq!(read(&unset).as_deref(), Some("from the vault"));
-    assert_eq!(read("PATH"), std::env::var("PATH").ok());
+    assert_eq!(lookup(&vault)("PATH").as_deref(), Some("from the vault"));
+    assert_eq!(lookup(&vault)("ANOTHER"), None);
     let _ = std::fs::remove_dir_all(&folder);
 }
 

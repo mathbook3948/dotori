@@ -39,8 +39,6 @@ use tokio::time;
 
 use crate::main_session::Linked;
 use crate::settings::Settings;
-use crate::settings::environment;
-use crate::settings::reserved;
 use crate::versioned;
 
 const VERSION: i64 = 1;
@@ -662,7 +660,7 @@ fn write_keychain(account: &str, key: &Key) -> bool {
 pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     let mut names = settings.secret_names();
     match vault.names() {
-        Ok(kept) => names.extend(kept.into_iter().filter(|name| !reserved(name))),
+        Ok(kept) => names.extend(kept),
         Err(error) => eprintln!("dotori: the vault's names cannot be read: {error}"),
     }
     names.sort();
@@ -670,21 +668,14 @@ pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     names
 }
 
-/// Reads a key or token by the name it goes by: from the environment variable of that name when
-/// one is set, which wins, or else from the vault.
+/// Reads a key or token from the vault by the name it is kept under.
 pub(crate) fn lookup(vault: &Vault) -> impl Fn(&str) -> Option<String> + '_ {
-    move |name| {
-        if crate::accounts::is_account(name) {
-            eprintln!("dotori: {name} is a linked account, which is never used as a key or token");
-            return None;
+    move |name| match vault.get(name) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("dotori: {name} could not be read from the vault: {error}");
+            None
         }
-        environment(name).or_else(|| match vault.get(name) {
-            Ok(value) => value,
-            Err(error) => {
-                eprintln!("dotori: {name} could not be read from the vault: {error}");
-                None
-            }
-        })
     }
 }
 

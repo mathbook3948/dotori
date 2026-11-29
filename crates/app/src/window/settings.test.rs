@@ -443,13 +443,13 @@ fn walk_to(view: &Entity<SettingsView>, cx: &mut VisualTestContext, step: Step) 
     cx.run_until_parked();
 }
 
-const NAMED_KEY_ABSENT: &str = "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\napi_key_env = \"DOTORI_TEST_KEY_THAT_IS_NEVER_SET\"\n";
+const KEY_ABSENT: &str = "[model]\nprovider = \"anthropic\"\nmodel = \"m\"\n";
 
 #[gpui::test]
 fn onboarding_starts_at_the_greeting_and_holds_on_the_key_until_one_is_there(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("onboarding-key", NAMED_KEY_ABSENT);
+    let (home, root) = onboarding_home("onboarding-key", KEY_ABSENT);
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::onboarding(home, settings, cx));
     cx.run_until_parked();
@@ -466,7 +466,7 @@ fn onboarding_starts_at_the_greeting_and_holds_on_the_key_until_one_is_there(
 }
 
 #[gpui::test]
-fn a_model_without_a_key_name_passes_the_key_step(cx: &mut TestAppContext) {
+fn an_openai_compatible_model_without_a_key_passes_the_key_step(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "onboarding-keyless",
         "[model]
@@ -1016,7 +1016,7 @@ fn a_join_that_failed_on_this_pc_says_so_instead_of_blaming_the_other(cx: &mut T
 
 #[gpui::test]
 fn setting_up_here_after_a_join_shows_the_settings_that_arrived(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-reload", NAMED_KEY_ABSENT);
+    let (home, root) = onboarding_home("join-reload", KEY_ABSENT);
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
@@ -1027,7 +1027,7 @@ fn setting_up_here_after_a_join_shows_the_settings_that_arrived(cx: &mut TestApp
     click(cx, "next");
     std::fs::write(
         home.settings(),
-        NAMED_KEY_ABSENT.replace("model = \"m\"", "model = \"arrived\""),
+        KEY_ABSENT.replace("model = \"m\"", "model = \"arrived\""),
     )
     .expect("the other PC's model arrives");
 
@@ -1043,7 +1043,7 @@ fn setting_up_here_after_a_join_shows_the_settings_that_arrived(cx: &mut TestApp
 fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("join-waiting", NAMED_KEY_ABSENT);
+    let (home, root) = onboarding_home("join-waiting", KEY_ABSENT);
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
@@ -2020,7 +2020,13 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let notes = &saved.mcp[0];
     assert_eq!(notes.name, "notes");
     assert_eq!(notes.url.as_deref(), Some("https://notes.example/mcp"));
-    assert_eq!(notes.token_env.as_deref(), Some("NOTES_TOKEN"));
+    assert_eq!(
+        Vault::new(&root)
+            .get(&notes.token_name())
+            .expect("read")
+            .as_deref(),
+        Some("notes-secret")
+    );
     assert_eq!(notes.confirm, ["*"]);
     assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
     assert_eq!(
@@ -2185,7 +2191,6 @@ fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppCo
         .expect("embeddings");
     assert_eq!(saved.base_url, "http://127.0.0.1:1/v1");
     assert_eq!(saved.model, "text-embedding-3-small");
-    assert_eq!(saved.api_key_env, None);
 
     click(cx, "search-local");
     assert_eq!(
@@ -2208,16 +2213,14 @@ fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn removing_a_connector_keeps_a_token_it_did_not_make_and_one_another_connector_uses(
-    cx: &mut TestAppContext,
-) {
+fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "connector-keeps",
-        "[[mcp]]\nname = \"mine\"\nurl = \"https://a.example/mcp\"\ntoken_env = \"MINE_TOKEN\"\n\n[[mcp]]\nname = \"twin\"\nurl = \"https://b.example/mcp\"\ntoken_env = \"MINE_TOKEN\"\n\n[[mcp]]\nname = \"hand\"\nurl = \"https://c.example/mcp\"\ntoken_env = \"SHARED_KEY\"\n",
+        "[[mcp]]\nname = \"mine\"\nurl = \"https://a.example/mcp\"\n\n[[mcp]]\nname = \"other\"\nurl = \"https://b.example/mcp\"\n",
     );
     let vault = Vault::new(&root);
-    vault.set("SHARED_KEY", "kept", 1).expect("kept");
-    vault.set("MINE_TOKEN", "used", 1).expect("kept");
+    vault.set("MINE_TOKEN", "mine", 1).expect("kept");
+    vault.set("OTHER_TOKEN", "other", 1).expect("kept");
     vault
         .set("site:https://x.example#1", "account", 1)
         .expect("kept");
@@ -2226,17 +2229,11 @@ fn removing_a_connector_keeps_a_token_it_did_not_make_and_one_another_connector_
     cx.run_until_parked();
 
     view.update(cx, |view, cx| view.remove_connector("mine", cx));
-    view.update(cx, |view, cx| view.remove_connector("hand", cx));
 
+    assert_eq!(vault.get("MINE_TOKEN").expect("read"), None);
     assert_eq!(
-        vault.get("MINE_TOKEN").expect("read").as_deref(),
-        Some("used"),
-        "twin still reads it"
-    );
-    assert_eq!(
-        vault.get("SHARED_KEY").expect("read").as_deref(),
-        Some("kept"),
-        "a name the owner chose is not the connector's to delete"
+        vault.get("OTHER_TOKEN").expect("read").as_deref(),
+        Some("other")
     );
     assert!(
         vault
@@ -2270,10 +2267,17 @@ fn a_token_left_in_the_vault_is_not_given_to_a_connector_added_without_one(
         "a connector that needs a token is not added with another's"
     );
 
+    Vault::new(&root)
+        .set("NOTES_TOKEN", "left from before", 1)
+        .expect("kept");
     fill_connector(&view, cx, "notes", "");
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
-    assert_eq!(saved.mcp[0].token_env, None);
+    assert_eq!(
+        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
+        None,
+        "a connector added without a token is sent none"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2370,7 +2374,6 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     let saved = memory_of(&root)
         .and_then(|memory| memory.embeddings)
         .expect("embeddings");
-    assert_eq!(saved.api_key_env.as_deref(), Some(EMBEDDING_KEY));
     assert_eq!(saved.dimensions, Some(256), "dimensions are kept");
     let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
     assert!(!file.contains("sk-embedding"));
@@ -2506,7 +2509,6 @@ fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) 
 const EMBEDDING_API: &str = "[memory.embeddings]
 base_url = \"http://127.0.0.1:1/v1\"
 model = \"m\"
-api_key_env = \"DOTORI_EMBEDDING_API_KEY\"
 ";
 
 fn keep(root: &std::path::Path, names: &[&str]) {
@@ -2626,11 +2628,10 @@ fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
     click(cx, "search-api");
     view.update(cx, |view, cx| view.save_all(cx));
 
-    assert_eq!(
+    assert!(
         memory_of(&root)
             .and_then(|memory| memory.embeddings)
-            .and_then(|api| api.api_key_env),
-        Some(EMBEDDING_KEY.to_owned())
+            .is_some()
     );
     assert_eq!(kept_in(&root), [EMBEDDING_KEY]);
     let _ = std::fs::remove_dir_all(&root);
@@ -2734,18 +2735,10 @@ fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_key_another_part_still_reads_stays_in_the_vault(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
-        "prune-shared",
-        "[memory.embeddings]
-base_url = \"http://127.0.0.1:1/v1\"
-model = \"m\"
-api_key_env = \"ANTHROPIC_API_KEY\"
-",
-    );
-    keep(&root, &[ANTHROPIC_KEY]);
+fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("server-key", "");
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2759,41 +2752,17 @@ api_key_env = \"ANTHROPIC_API_KEY\"
     );
     click(cx, "model-picker");
     click(cx, "model-picker-qwen3");
+    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-server");
     view.update(cx, |view, cx| view.save_all(cx));
 
-    let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
     assert!(matches!(
-        saved.model,
+        Settings::load(&home.settings()).expect("loaded").model,
         ModelSettings::OpenaiCompatible { .. }
     ));
-    assert_eq!(kept_in(&root), [ANTHROPIC_KEY]);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn an_account_is_never_removed_as_a_key(cx: &mut TestAppContext) {
-    let account = "site:https://mail.example#tail1";
-    let (home, root) = onboarding_home(
-        "prune-account",
-        &format!(
-            "[memory.embeddings]
-base_url = \"http://127.0.0.1:1/v1\"
-model = \"m\"
-api_key_env = \"{account}\"
-"
-        ),
+    assert_eq!(
+        Vault::new(&root).get(MODEL_KEY).expect("read").as_deref(),
+        Some("sk-server")
     );
-    keep(&root, &[account]);
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-model");
-
-    click(cx, "search-local");
-    view.update(cx, |view, cx| view.save_all(cx));
-
-    assert_eq!(memory_of(&root), None);
-    assert_eq!(kept_in(&root), [account]);
     let _ = std::fs::remove_dir_all(&root);
 }
 

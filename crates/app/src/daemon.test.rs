@@ -14,10 +14,7 @@ fn home_needing_a_key(name: &str) -> Home {
     fs::create_dir_all(&root).expect("a home");
     fs::write(
         root.join("settings.toml"),
-        format!(
-            "[model]\nprovider = \"anthropic\"\napi_key_env = \"DOTORI_TEST_ABSENT_KEY_{}\"\n",
-            std::process::id()
-        ),
+        "[model]\nprovider = \"anthropic\"\n",
     )
     .expect("settings");
     Home { root }
@@ -291,22 +288,15 @@ async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
 
 #[tokio::test]
 async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at_any_time() {
-    let key = format!("DOTORI_TEST_JOINED_KEY_{}", std::process::id());
+    let key = crate::settings::ANTHROPIC_KEY;
     let other = home_set_up_to(
         "joined-other",
-        &format!(
-            "[model]
-provider = \"openai-compatible\"
-base_url = \"http://127.0.0.1:1/v1\"
-model = \"m\"
-api_key_env = \"{key}\"
-"
-        ),
+        "[model]\nprovider = \"anthropic\"\nmodel = \"claude-from-the-other-pc\"\n",
         FirstRun::Done,
     );
     let other_vault = Vault::without_keychain(&other.root);
     other_vault
-        .set(&key, "sk-from-the-other-pc", vault::now_ms())
+        .set(key, "sk-from-the-other-pc", vault::now_ms())
         .expect("kept there");
     let home = home_needing_a_key("joined");
     first_run::write(&home.first_run(), FirstRun::At(Step::Welcome)).expect("first run");
@@ -368,7 +358,7 @@ api_key_env = \"{key}\"
         Settings::load(&other.settings()).expect("there").model
     );
     assert_eq!(
-        vault.get(&key).expect("read").as_deref(),
+        vault.get(key).expect("read").as_deref(),
         Some("sk-from-the-other-pc")
     );
     let passed = rest.recv().await.expect("passed on");

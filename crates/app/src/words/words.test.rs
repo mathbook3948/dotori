@@ -123,10 +123,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),
         ("settings.discord_about", (settings.discord_about)()),
-        (
-            "settings.not_a_key_name",
-            (settings.not_a_key_name)("xoxb-1"),
-        ),
         ("settings.notes_about", (settings.notes_about)(3, 20)),
         ("settings.search_about", (settings.search_about)()),
         (
@@ -136,10 +132,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.channel_missing",
             (settings.channel_missing)("Slack", &[settings.missing_bot_token]),
-        ),
-        (
-            "settings.name_is_an_account",
-            (settings.name_is_an_account)("ACCOUNT_1"),
         ),
         (
             "settings.connector_add_named",

@@ -16,7 +16,6 @@ fn save(copies: &SettingsCopies, settings: &Settings) {
 fn slack(owner: &str) -> SlackSettings {
     SlackSettings {
         owner: Some(owner.to_owned()),
-        ..SlackSettings::default()
     }
 }
 
@@ -60,7 +59,6 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     changed.model = ModelSettings::OpenaiCompatible {
         base_url: String::from("http://x"),
         model: String::from("m"),
-        api_key_env: None,
         max_tokens: None,
         context_window: None,
     };
@@ -99,7 +97,6 @@ fn a_pc_joining_in_first_run_takes_settings_as_old_as_its_own_and_a_set_up_pc_do
     let model = |url: &str| ModelSettings::OpenaiCompatible {
         base_url: url.to_owned(),
         model: String::from("m"),
-        api_key_env: None,
         max_tokens: None,
         context_window: None,
     };
@@ -158,7 +155,6 @@ fn a_pc_joining_keeps_what_its_owner_set_here_since_even_against_an_older_time()
     let model = |url: &str| ModelSettings::OpenaiCompatible {
         base_url: url.to_owned(),
         model: String::from("m"),
-        api_key_env: None,
         max_tokens: None,
         context_window: None,
     };

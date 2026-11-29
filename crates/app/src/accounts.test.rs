@@ -252,16 +252,6 @@ fn a_full_vault_keeps_no_new_account() {
 }
 
 #[test]
-fn an_account_is_never_read_as_a_key_or_token() {
-    let accounts = accounts(&folder());
-    accounts.keep(&coupang()).expect("kept");
-    let name = sites(&accounts.vault).expect("listed")[0].name.clone();
-
-    assert_eq!(crate::vault::lookup(&accounts.vault)(&name), None);
-    assert_eq!(crate::settings::environment(&name), None);
-}
-
-#[test]
 fn two_copies_of_one_account_read_as_the_later_one() {
     let accounts = accounts(&folder());
     let older = Account {

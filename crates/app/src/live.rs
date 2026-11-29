@@ -243,28 +243,22 @@ fn channels_of(settings: &Settings, vault: &Vault) -> Vec<(&'static str, u64)> {
         }
         hasher.finish()
     };
-    let slack = settings.slack.as_ref().map_or_else(Vec::new, |slack| {
-        vec![
-            slack.app_token_env.as_deref().unwrap_or(SLACK_APP_KEY),
-            slack.bot_token_env.as_deref().unwrap_or(SLACK_BOT_KEY),
-        ]
-    });
-    let telegram = settings
-        .telegram
-        .as_ref()
-        .map_or_else(Vec::new, |telegram| {
-            vec![telegram.token_env.as_deref().unwrap_or(TELEGRAM_KEY)]
-        });
-    let discord = settings.discord.as_ref().map_or_else(Vec::new, |discord| {
-        vec![discord.token_env.as_deref().unwrap_or(DISCORD_KEY)]
-    });
     vec![
-        (SLACK, print(format!("{:?}", settings.slack), slack)),
+        (
+            SLACK,
+            print(
+                format!("{:?}", settings.slack),
+                vec![SLACK_APP_KEY, SLACK_BOT_KEY],
+            ),
+        ),
         (
             TELEGRAM,
-            print(format!("{:?}", settings.telegram), telegram),
+            print(format!("{:?}", settings.telegram), vec![TELEGRAM_KEY]),
         ),
-        (DISCORD, print(format!("{:?}", settings.discord), discord)),
+        (
+            DISCORD,
+            print(format!("{:?}", settings.discord), vec![DISCORD_KEY]),
+        ),
     ]
 }
 
