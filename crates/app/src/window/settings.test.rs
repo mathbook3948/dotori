@@ -983,6 +983,126 @@ fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn browser_file_in(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    std::fs::create_dir_all(root).expect("a folder");
+    let path = root.join(name);
+    std::fs::write(&path, "").expect("a file");
+    path
+}
+
+fn saved_browser(home: &Home) -> Option<std::path::PathBuf> {
+    Settings::load(&home.settings())
+        .expect("saved")
+        .browser
+        .and_then(|browser| browser.path)
+}
+
+#[gpui::test]
+fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("browser-path", "");
+    let browser = browser_file_in(&root.join("bin"), "chrome");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &browser.display().to_string(),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser));
+
+    type_and_leave(&view, cx, |view, _| view.browser_path.clone(), "");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.browser.is_none(), "an empty path finds one instead");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("browser-quoted", "");
+    let browser = browser_file_in(&root.join("Program Files"), "chrome.exe");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &format!("  \"{}\"  ", browser.display()),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser.clone()));
+    cx.update(|_, cx| {
+        let shown = view.read(cx).browser_path.read(cx).text().to_owned();
+        assert_eq!(shown, browser.display().to_string());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("browser-missing", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    for typed in [
+        root.join("no-such-browser").display().to_string(),
+        root.display().to_string(),
+        String::from("chrome"),
+    ] {
+        type_and_leave(&view, cx, |view, _| view.browser_path.clone(), &typed);
+
+        assert_eq!(saved_browser(&home), None, "{typed}");
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(view.gaps.iter().any(|gap| gap.part == "browser"), "{typed}");
+            assert!(view.alarmed(&view.browser_path), "{typed}");
+        });
+    }
+
+    let browser = browser_file_in(&root.join("bin"), "chrome");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &browser.display().to_string(),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser));
+    cx.update(|_, cx| assert!(view.read(cx).gaps.is_empty()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_mac_app_bundle_stands_for_the_program_inside_it() {
+    let root = std::env::temp_dir().join(format!("dotori-bundle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let bundle = root.join("Google Chrome.app");
+    let program = browser_file_in(&bundle.join("Contents").join("MacOS"), "Google Chrome");
+
+    assert_eq!(
+        browser_file(&bundle.display().to_string()),
+        program.display().to_string()
+    );
+    assert_eq!(
+        browser_file(&program.display().to_string()),
+        program.display().to_string()
+    );
+    assert_eq!(
+        browser_file("  'C:\\a b\\chrome.exe' "),
+        "C:\\a b\\chrome.exe"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[gpui::test]
 fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("switch", "");

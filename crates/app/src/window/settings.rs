@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::mem;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -46,6 +48,7 @@ use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
+use crate::settings::BrowserSettings;
 use crate::settings::DISCORD_KEY;
 use crate::settings::DiscordForm;
 use crate::settings::Form;
@@ -129,7 +132,9 @@ pub(crate) struct SettingsView {
     sites: Vec<Site>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
+    browser_path: Entity<TextInput>,
     picking: Option<Task<()>>,
+    browsing: Option<Task<()>>,
     note: Option<Note>,
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
@@ -175,7 +180,7 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
-const ALL_PARTS: [&str; 7] = [
+const ALL_PARTS: [&str; 8] = [
     "model",
     "memory",
     "slack",
@@ -183,6 +188,7 @@ const ALL_PARTS: [&str; 7] = [
     "discord",
     "assistant",
     "pc",
+    "browser",
 ];
 
 impl Step {
@@ -284,6 +290,7 @@ pub(crate) enum Part {
     Look,
     Language,
     Zone,
+    Browser,
     Model,
     Search,
     Slack,
@@ -297,11 +304,12 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Identity,
         Self::Look,
         Self::Language,
         Self::Zone,
+        Self::Browser,
         Self::Model,
         Self::Search,
         Self::Slack,
@@ -316,7 +324,9 @@ impl Part {
 
     fn section(self) -> Section {
         match self {
-            Self::Identity | Self::Look | Self::Language | Self::Zone => Section::General,
+            Self::Identity | Self::Look | Self::Language | Self::Zone | Self::Browser => {
+                Section::General
+            }
             Self::Model | Self::Search => Section::Model,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Notes => Section::Memory,
@@ -332,6 +342,7 @@ impl Part {
             Self::Look => "part-look",
             Self::Language => "part-language",
             Self::Zone => "part-zone",
+            Self::Browser => "part-browser",
             Self::Model => "part-model",
             Self::Slack => "part-slack",
             Self::Telegram => "part-telegram",
@@ -473,6 +484,20 @@ impl SettingsView {
                 .and_then(|assistant| assistant.name.clone()),
             cx,
         );
+        let browser_path = cx.new(|cx| {
+            let placeholder = dotori_mcp::browser::automatic(&home.chrome())
+                .map(|path| path.display().to_string())
+                .unwrap_or_default();
+            let mut input = TextInput::new(placeholder, cx);
+            if let Some(path) = settings
+                .browser
+                .as_ref()
+                .and_then(|browser| browser.path.as_ref())
+            {
+                input.set_text(&path.display().to_string(), cx);
+            }
+            input
+        });
         let mut view = Self {
             title: walk
                 .is_some()
@@ -507,7 +532,9 @@ impl SettingsView {
             sites,
             _watch_vault: watch_vault,
             name,
+            browser_path,
             picking: None,
+            browsing: None,
             note: None,
             gaps: Vec::new(),
             look_saving: None,
@@ -711,6 +738,7 @@ impl SettingsView {
             ),
             "memory" => self.shown_search(cx),
             "assistant" => text(&self.name),
+            "browser" => browser_file(&text(&self.browser_path)),
             "pc" => self.pcs.read(cx).typed_name(cx),
             _ => String::new(),
         }
@@ -742,6 +770,11 @@ impl SettingsView {
         let model = self.model_form(cx);
         match self.persist_with(&model, &[part], cx) {
             Ok(()) => {
+                if part == "browser" {
+                    let cleaned = self.shown_part(part, cx);
+                    self.browser_path
+                        .update(cx, |input, cx| input.set_text(&cleaned, cx));
+                }
                 self.saved.insert(part, self.shown_part(part, cx));
                 self.note = None;
             }
@@ -790,6 +823,7 @@ impl SettingsView {
             (&self.discord_owner, "discord"),
             (&self.discord_token, "discord"),
             (&self.name, "assistant"),
+            (&self.browser_path, "browser"),
             (&self.pcs.read(cx).name, "pc"),
         ]
         .map(|(input, part)| (input.focus_handle(cx), part));
@@ -891,6 +925,15 @@ impl SettingsView {
                     pc_named(&typed_pc)?
                 } else {
                     on_disk.pc.clone()
+                },
+                browser: if owns("browser") {
+                    let typed = browser_file(self.browser_path.read(cx).text());
+                    (!typed.is_empty()).then(|| BrowserSettings {
+                        path: Some(PathBuf::from(typed)),
+                        old_headless: None,
+                    })
+                } else {
+                    on_disk.browser.clone()
                 },
                 ..on_disk
             })
@@ -1253,6 +1296,7 @@ impl SettingsView {
                     Part::Look => self.look_card(theme, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
+                    Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
                     Part::Model => self.model_card(theme, window, cx).into_any_element(),
                     Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
@@ -1677,6 +1721,17 @@ impl SettingsView {
             ),
         ];
         let mut gaps = Vec::new();
+        if parts.contains(&"browser") {
+            let typed = browser_file(self.browser_path.read(cx).text());
+            let path = Path::new(&typed);
+            if !typed.is_empty() && !(path.is_absolute() && path.is_file()) {
+                gaps.push(Gap {
+                    part: "browser",
+                    fields: vec![self.browser_path.entity_id()],
+                    words: SharedString::new_static(said.browser_not_a_file),
+                });
+            }
+        }
         if parts.contains(&"model") {
             let counts = [
                 (&self.context_window, LARGEST_CONTEXT_WINDOW),
@@ -2321,6 +2376,102 @@ impl SettingsView {
             .child(self.zone_picker(theme, window, cx))
     }
 
+    fn browser_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let said = &words().settings;
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(said.browser_title),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child((said.browser_about)()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_3p5()
+                    .child(div().flex_1().min_w_0().child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        said.browser_path,
+                        "",
+                        &self.browser_path,
+                        self.alarmed(&self.browser_path),
+                    )))
+                    .child(
+                        div()
+                            .id("browser-choose")
+                            .debug_selector(|| "browser-choose".to_owned())
+                            .flex_none()
+                            .px_4()
+                            .py_1p5()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::MEDIUM)
+                            .bg(theme.canvas)
+                            .text_color(theme.text)
+                            .hover(|button| button.bg(theme.bubble))
+                            .child(said.browser_choose)
+                            .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
+                    ),
+            )
+            .children(self.missing_line(theme, "browser"))
+    }
+
+    fn pick_browser(&mut self, cx: &mut Context<Self>) {
+        if self.browsing.is_some() {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(SharedString::new_static(words().settings.browser_choose)),
+        });
+        self.browsing = Some(cx.spawn(async move |view, cx| {
+            let path = match paths.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) | Err(_) => None,
+                Ok(Err(error)) => {
+                    eprintln!("dotori: no file picker: {error}");
+                    let _ = view.update(cx, |view, cx| {
+                        view.note = Some(Note::Failed(SharedString::new_static(
+                            words().settings.no_picker,
+                        )));
+                        cx.notify();
+                    });
+                    None
+                }
+            };
+            let _ = view.update(cx, |view, cx| {
+                view.browsing = None;
+                let Some(path) = path else {
+                    return;
+                };
+                view.browser_path.update(cx, |input, cx| {
+                    input.set_text(&browser_file(&path.display().to_string()), cx)
+                });
+                view.save_part("browser", false, cx);
+            });
+        }));
+    }
+
     fn set_zone(&mut self, name: Option<String>, cx: &mut Context<Self>) {
         let routines = Routines::new(self.home.routines());
         match routines.set_zone(name.as_deref(), now_ms()) {
@@ -2836,3 +2987,32 @@ use picker::Sits;
 #[cfg(test)]
 #[path = "settings.test.rs"]
 mod tests;
+
+fn browser_file(typed: &str) -> String {
+    let mut text = typed.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = text
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            text = inner.trim();
+            break;
+        }
+    }
+    let path = Path::new(text);
+    let bundle = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    if bundle
+        && path.is_dir()
+        && let Some(stem) = path.file_stem()
+    {
+        return path
+            .join("Contents")
+            .join("MacOS")
+            .join(stem)
+            .display()
+            .to_string();
+    }
+    text.to_owned()
+}
