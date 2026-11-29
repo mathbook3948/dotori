@@ -620,6 +620,78 @@ fn a_message_shows_its_copy_action_while_the_pointer_rests_on_it(cx: &mut TestAp
     view.read_with(cx, |view, _| assert_eq!(view.copied, Some(0)));
 }
 
+/// Lets what already moves settle, runs `act` and returns the motion tokens that moved meanwhile.
+fn moved_while(
+    cx: &mut VisualTestContext,
+    act: impl FnOnce(&mut VisualTestContext),
+) -> Vec<&'static str> {
+    std::thread::sleep(crate::window::motion::MESSAGE_ENTER.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let _ = crate::window::motion::seen::take();
+    act(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    crate::window::motion::seen::take()
+}
+
+fn point_at(view: &Entity<ChatView>, cx: &mut VisualTestContext, at: Option<usize>) {
+    view.update(cx, |view, cx| {
+        let left = view.hovered.filter(|n| Some(*n) != at);
+        view.hovered = at;
+        if let Some(n) = left {
+            view.let_go(n, cx);
+        }
+        cx.notify();
+    });
+}
+
+#[gpui::test]
+fn the_copy_row_fades_in_and_out_and_its_icon_turns_into_a_check(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [Update::Connected, reply("복사할 답")] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    assert_eq!(
+        moved_while(cx, |cx| point_at(&view, cx, Some(0))),
+        ["hover"],
+        "the row fades in as the pointer comes"
+    );
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "copy-0")),
+        ["cross-fade"],
+        "the copy icon turns into a check and the row stays still"
+    );
+
+    point_at(&view, cx, None);
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.leaving.is_empty(),
+            "the check keeps the row while it shows"
+        );
+    });
+    cx.executor().advance_clock(COPIED_FOR);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.copied, None);
+        assert!(view.leaving.contains_key(&0), "then the row fades out");
+    });
+    cx.executor().advance_clock(HOVER.duration);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.leaving.is_empty(), "and is gone")
+    });
+
+    point_at(&view, cx, Some(0));
+    assert_eq!(
+        moved_while(cx, |cx| point_at(&view, cx, None)),
+        ["hover"],
+        "leaving fades the row out"
+    );
+}
+
 #[gpui::test]
 fn a_result_copies_what_it_shows_and_not_the_words_for_the_model(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);

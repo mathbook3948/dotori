@@ -81,6 +81,8 @@ pub(crate) const STEP: Motion = Motion::new("step", 240, Curve::EaseOut);
 pub(crate) const SWITCH: Motion = Motion::new("switch", 180, Curve::EaseOut);
 /// The settings pane gliding down to the part a link names.
 pub(crate) const GLIDE: Motion = Motion::new("glide", 320, Curve::EaseInOut);
+/// One mark giving way to another in its place, such as the copy icon turning into a check.
+pub(crate) const CROSS_FADE: Motion = Motion::new("cross-fade", 180, Curve::EaseInOut);
 /// The conversation following new text.
 pub(crate) const FOLLOW: Motion = Motion::new("follow", 180, Curve::EaseOut);
 /// One breath of the logo while dotori works or starts. The only motion that repeats.
