@@ -2832,7 +2832,7 @@ impl SettingsView {
                 .bg(theme.bubble)
                 .child(svg().path(icon).size(px(side / 2.)).text_color(theme.text))
         };
-        let mut pairs: Vec<Vec<AnyElement>> = Vec::new();
+        let mut cards: Vec<AnyElement> = Vec::new();
         for (at, preset) in words().connectors.iter().enumerate() {
             if self
                 .connectors
@@ -2846,7 +2846,7 @@ impl SettingsView {
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector.clone())
                 .flex()
-                .flex_1()
+                .w_full()
                 .min_w_0()
                 .h(px(66.))
                 .items_center()
@@ -2887,23 +2887,8 @@ impl SettingsView {
                 )
                 .on_click(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
                 .into_any_element();
-            if pairs.last().is_none_or(|pair| pair.len() == 2) {
-                pairs.push(Vec::new());
-            }
-            pairs.last_mut().expect("a row to fill").push(card);
+            cards.push(card);
         }
-        let known_rows: Vec<AnyElement> = pairs
-            .into_iter()
-            .map(|pair| {
-                let lone = pair.len() == 1;
-                let row = div().flex().gap_3().children(pair);
-                if lone {
-                    row.child(div().flex_1()).into_any_element()
-                } else {
-                    row.into_any_element()
-                }
-            })
-            .collect();
         let mine_rows: Vec<AnyElement> = self
             .connectors
             .iter()
@@ -3237,14 +3222,14 @@ impl SettingsView {
             .flex_col()
             .gap_5()
             .child(heading())
-            .when(!known_rows.is_empty(), |card| {
+            .when(!cards.is_empty(), |card| {
                 card.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_2()
                         .child(group(said.connectors_known))
-                        .children(known_rows),
+                        .child(div().grid().grid_cols(2).gap_3().children(cards)),
                 )
             })
             .when(!self.connectors.is_empty(), |card| {

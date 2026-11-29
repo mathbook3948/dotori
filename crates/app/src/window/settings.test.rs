@@ -1704,10 +1704,19 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
         cx.run_until_parked();
         let github = cx.debug_bounds("preset-github").expect("github");
         let firecrawl = cx.debug_bounds("preset-firecrawl").expect("firecrawl");
+        let context7 = cx.debug_bounds("preset-context7").expect("context7");
         assert_eq!(github.size.width, firecrawl.size.width, "width at {width}");
+        assert_eq!(
+            github.size.width, context7.size.width,
+            "context7 width at {width}"
+        );
         assert_eq!(
             github.size.height, firecrawl.size.height,
             "height at {width}"
+        );
+        assert_eq!(
+            github.size.height, context7.size.height,
+            "context7 height at {width}"
         );
     }
     let _ = std::fs::remove_dir_all(&root);
