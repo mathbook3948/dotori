@@ -86,14 +86,14 @@ use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
-use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOCK_ICON;
-use crate::window::parts::COPY_ICON;
+use crate::window::parts::COPIED_FOR;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
+use crate::window::parts::copy_mark;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
@@ -121,7 +121,6 @@ use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
 
-const COPIED_FOR: Duration = Duration::from_millis(1500);
 const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 18.;
@@ -748,12 +747,7 @@ impl ChatView {
         if !shown && !self.leaving.contains_key(&n) {
             return None;
         }
-        let icon = |check: bool| {
-            svg()
-                .path(if check { CHECK_ICON } else { COPY_ICON })
-                .size(px(META_ICON))
-                .text_color(if check { theme.text } else { theme.muted })
-        };
+        let icon = |check: bool| copy_mark(theme, check, META_ICON);
         let copy = text.map(str::to_owned).map(|text| {
             let button = div()
                 .id(("copy", n))

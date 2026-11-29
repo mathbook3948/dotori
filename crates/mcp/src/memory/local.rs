@@ -106,6 +106,14 @@ impl LocalModel {
             Self::English => &ENGLISH,
         }
     }
+
+    /// The name of the model as the owner knows it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Korean => "KoEn-E5-Tiny",
+            Self::English => "snowflake-arctic-embed-s",
+        }
+    }
 }
 
 /// A model on this PC, kept in its own folder under the folder of models.

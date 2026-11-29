@@ -9,6 +9,8 @@ pub(crate) struct Settings {
     pub(crate) general: &'static str,
     /// The section of the sandbox and the vault.
     pub(crate) safety: &'static str,
+    /// The section of the chat model and the embedding model.
+    pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
     /// The caption under the model card's title, which calls the assistant by its name.
     pub(crate) model_about: fn() -> String,
@@ -36,6 +38,22 @@ pub(crate) struct Settings {
     pub(crate) effort_hint: &'static str,
     /// The thinking efforts, from `low` to `max`.
     pub(crate) efforts: [&'static str; 5],
+    pub(crate) context_window: &'static str,
+    /// Under the context window: what an empty field means.
+    pub(crate) context_window_about: &'static str,
+    pub(crate) max_tokens: &'static str,
+    /// Under the reply limit for Anthropic: what an empty field means.
+    pub(crate) max_tokens_about: &'static str,
+    /// Under the reply limit for an OpenAI compatible server: what an empty field means.
+    pub(crate) max_tokens_about_openai: &'static str,
+    /// The placeholder of an empty context window.
+    pub(crate) default_size: &'static str,
+    /// The placeholder of an empty reply limit for an OpenAI compatible server.
+    pub(crate) server_chooses: &'static str,
+    /// The refusal of a capacity that is not a whole number from 1 to the given most.
+    pub(crate) capacity_range: fn(u32) -> String,
+    /// The refusal of a reply limit larger than the context window.
+    pub(crate) reply_exceeds_window: &'static str,
     pub(crate) key_on_save: &'static str,
     pub(crate) key_from_environment: &'static str,
     pub(crate) key_kept: &'static str,
@@ -60,6 +78,12 @@ pub(crate) struct Settings {
     pub(crate) name_control: &'static str,
     pub(crate) theme: &'static str,
     pub(crate) theme_overridden: &'static str,
+    /// The section of the browser the agent drives.
+    pub(crate) browser_title: &'static str,
+    pub(crate) browser_about: fn() -> String,
+    pub(crate) browser_path: &'static str,
+    pub(crate) browser_choose: &'static str,
+    pub(crate) browser_not_a_file: &'static str,
     /// The caption of the Slack card, which calls the assistant by its name.
     pub(crate) slack_about: fn() -> String,
     pub(crate) slack_steps: [&'static str; 3],
@@ -81,6 +105,22 @@ pub(crate) struct Settings {
     /// The refusal of a token pasted where the name of its environment variable goes.
     pub(crate) not_a_key_name: fn(&str) -> String,
     pub(crate) openai_needs_address: &'static str,
+    /// The section of the notes.
+    pub(crate) memory: &'static str,
+    pub(crate) search_title: &'static str,
+    /// The caption under the search card's title, which calls the assistant by its name.
+    pub(crate) search_about: fn() -> String,
+    pub(crate) search_local: &'static str,
+    /// Under the name of the model on this PC, for each language.
+    pub(crate) search_for_korean: &'static str,
+    pub(crate) search_for_english: &'static str,
+    /// What sending the recorded conversations to an API costs the owner.
+    pub(crate) search_api_about: &'static str,
+    pub(crate) dimensions: &'static str,
+    /// Under the vector size: what an empty field means.
+    pub(crate) dimensions_about: &'static str,
+    /// The refusal of a vector size that is not a whole number of at least 1.
+    pub(crate) whole_number: &'static str,
     pub(crate) notes_title: &'static str,
     /// The caption of the notes card, given how many notes there are and how many fit.
     pub(crate) notes_about: fn(usize, i64) -> String,
@@ -126,18 +166,7 @@ pub(crate) struct Settings {
     pub(crate) connector_token_taken: fn(&str) -> String,
     pub(crate) vault_title: &'static str,
     pub(crate) vault_about: &'static str,
-    pub(crate) keys_group: &'static str,
-    pub(crate) sites_group: &'static str,
-    pub(crate) no_keys: &'static str,
     pub(crate) no_sites: &'static str,
-    pub(crate) anthropic_key: &'static str,
-    pub(crate) slack_app_key: &'static str,
-    pub(crate) slack_bot_key: &'static str,
-    pub(crate) telegram_key: &'static str,
-    pub(crate) discord_key: &'static str,
-    pub(crate) other_use: &'static str,
-    /// The line under a key read from an environment variable, given where the key is used.
-    pub(crate) read_from_environment: fn(&str) -> String,
     pub(crate) no_id: &'static str,
     pub(crate) trusted: &'static str,
 }
@@ -146,6 +175,7 @@ pub(crate) const KOREAN: Settings = Settings {
     key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요.",
     general: "일반",
     safety: "안전",
+    models: "모델",
     model_title: "대화 모델",
     model_about: || {
         format!(
@@ -171,6 +201,15 @@ pub(crate) const KOREAN: Settings = Settings {
     effort: "생각하는 정도",
     effort_hint: "높을수록 더 깊이 생각하지만 답이 느려지고 비용이 늘어요.",
     efforts: ["낮음", "보통", "높음", "아주 높음", "최대"],
+    context_window: "문맥 크기",
+    context_window_about: "비워 두면 기본 크기를 써요.",
+    max_tokens: "답 길이 한도",
+    max_tokens_about: "비워 두면 1만 6천 토큰이에요.",
+    max_tokens_about_openai: "비워 두면 서버가 정해요.",
+    default_size: "기본값",
+    server_chooses: "서버가 정해요",
+    capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요."),
+    reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요.",
     key_on_save: "붙여 넣으면 암호화되어 보관돼요",
     key_from_environment: "이 PC의 환경 변수에 있는 키를 써요",
     key_kept: "키가 암호화되어 보관돼 있어요",
@@ -194,6 +233,11 @@ pub(crate) const KOREAN: Settings = Settings {
     name_control: "이름에는 글자만 써 주세요",
     theme: "테마",
     theme_overridden: "DOTORI_THEME이 정해져 있어서 창은 그 테마로 그려요. 고른 것은 저장돼요.",
+    browser_title: "브라우저",
+    browser_about: || format!("{} 쓰는 브라우저예요.", identity::called(Particle::Subject)),
+    browser_path: "실행 파일",
+    browser_choose: "찾아보기",
+    browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
     slack_about: || channel_about_ko("Slack", "채널"),
     slack_steps: [
         "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
@@ -227,6 +271,21 @@ pub(crate) const KOREAN: Settings = Settings {
         format!("`{name}`은 키 이름이 아니에요. 토큰은 설정창의 칸에 붙여 넣어 주세요")
     },
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
+    memory: "기억",
+    search_title: "임베딩 모델",
+    search_about: || {
+        format!(
+            "{} 지난 대화를 뜻으로 찾을 때 쓰는 모델이에요.",
+            identity::called(Particle::Subject)
+        )
+    },
+    search_local: "이 PC에서",
+    search_for_korean: "한국어에 맞춘 모델이에요",
+    search_for_english: "영어에 맞춘 모델이에요",
+    search_api_about: "기록한 대화의 글이 이 서버로 나가요.",
+    dimensions: "벡터 길이",
+    dimensions_about: "비워 두면 서버가 정한 길이를 써요.",
+    whole_number: "1 이상의 정수를 적어 주세요.",
     notes_title: "메모",
     notes_about: |count, most| {
         format!(
@@ -281,18 +340,8 @@ pub(crate) const KOREAN: Settings = Settings {
         format!("이 이름이면 토큰이 `{name}`로 저장돼요. 그 이름은 이미 써요")
     },
     vault_title: "금고",
-    vault_about: "API 키, 토큰, 연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
-    keys_group: "API 키와 토큰",
-    sites_group: "연동된 사이트",
-    no_keys: "아직 보관한 키가 없어요",
+    vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
-    anthropic_key: "Anthropic API 키",
-    slack_app_key: "Slack 앱 토큰",
-    slack_bot_key: "Slack 봇 토큰",
-    telegram_key: "Telegram 봇 토큰",
-    discord_key: "Discord 봇 토큰",
-    other_use: "다른 연동",
-    read_from_environment: |what| format!("{what}, 환경 변수에서 읽어요"),
     no_id: "아이디 없음",
     trusted: "묻지 않고 로그인",
 };
@@ -301,6 +350,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     key_needed: "Paste a key to continue.",
     general: "General",
     safety: "Safety",
+    models: "Models",
     model_title: "Chat model",
     model_about: || format!("The model {} thinks and replies with.", identity::name()),
     openai_compatible: "OpenAI compatible",
@@ -321,6 +371,15 @@ pub(crate) const ENGLISH: Settings = Settings {
     effort: "Thinking effort",
     effort_hint: "Higher thinks deeper, but replies come slower and cost more.",
     efforts: ["Low", "Medium", "High", "Extra high", "Max"],
+    context_window: "Context window",
+    context_window_about: "Leave it empty to use the default size.",
+    max_tokens: "Reply limit",
+    max_tokens_about: "Leave it empty for 16000 tokens.",
+    max_tokens_about_openai: "Leave it empty to let the server decide.",
+    default_size: "Default",
+    server_chooses: "The server decides",
+    capacity_range: |most| format!("Enter a whole number from 1 to {most}."),
+    reply_exceeds_window: "The reply limit cannot be larger than the context window.",
     key_on_save: "I'll encrypt and keep it once you paste it.",
     key_from_environment: "I'm using the key from an environment variable on this PC.",
     key_kept: "The key is kept encrypted.",
@@ -344,6 +403,11 @@ pub(crate) const ENGLISH: Settings = Settings {
     name_control: "Remove line breaks and tabs from the name.",
     theme: "Theme",
     theme_overridden: "DOTORI_THEME is set, so windows use that theme. I still save what you pick.",
+    browser_title: "Browser",
+    browser_about: || format!("The browser {} uses.", identity::name()),
+    browser_path: "Executable",
+    browser_choose: "Choose",
+    browser_not_a_file: "There is no browser file at that path. Enter the full path of its executable.",
     slack_about: || channel_about_en("Slack", "channel"),
     slack_steps: [
         "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
@@ -377,6 +441,21 @@ pub(crate) const ENGLISH: Settings = Settings {
         format!("`{name}` isn't a key name. Paste the token into its field in the settings.")
     },
     openai_needs_address: "Enter the address and choose a model.",
+    memory: "Memory",
+    search_title: "Embedding model",
+    search_about: || {
+        format!(
+            "The model {} uses to find past conversations by meaning.",
+            identity::name()
+        )
+    },
+    search_local: "On this PC",
+    search_for_korean: "Made for Korean",
+    search_for_english: "Made for English",
+    search_api_about: "Your recorded conversations are sent to this server.",
+    dimensions: "Vector size",
+    dimensions_about: "Leave it empty to use the server's size.",
+    whole_number: "Enter a whole number of at least 1.",
     notes_title: "Notes",
     notes_about: |count, most| {
         format!(
@@ -430,18 +509,8 @@ pub(crate) const ENGLISH: Settings = Settings {
         format!("This name would keep its token as `{name}`, which is already used.")
     },
     vault_title: "Vault",
-    vault_about: "API keys, tokens and linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
-    keys_group: "API keys and tokens",
-    sites_group: "Linked sites",
-    no_keys: "No keys kept yet.",
+    vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
-    anthropic_key: "Anthropic API key",
-    slack_app_key: "Slack app token",
-    slack_bot_key: "Slack bot token",
-    telegram_key: "Telegram bot token",
-    discord_key: "Discord bot token",
-    other_use: "Other connection",
-    read_from_environment: |what| format!("{what}, from the environment"),
     no_id: "No username",
     trusted: "Logs in without asking",
 };

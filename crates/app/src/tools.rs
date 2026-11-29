@@ -20,6 +20,7 @@ use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
 use dotori_mcp::browser::Logins;
 use dotori_mcp::fetch::WebFetch;
+use dotori_mcp::memory::Embedding;
 use dotori_mcp::memory::Memory;
 use dotori_mcp::memory::MemoryConfig;
 use dotori_mcp::relay::RelaySet;
@@ -49,6 +50,7 @@ use crate::live::Looked;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::stamp;
 
 const START_WAIT: Duration = Duration::from_secs(30);
 const RELAY_LOOK: Duration = Duration::from_secs(1);
@@ -74,6 +76,55 @@ pub(crate) fn holds_job(jobs: &std::path::Path, job: &str) -> bool {
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|jobs| jobs.get(job).and_then(serde_json::Value::as_bool))
         .unwrap_or(true)
+}
+
+fn search_embedding(settings: &Settings, vault: &Vault, home: &Home) -> Option<Embedding> {
+    settings
+        .search_embedding(vault::lookup(vault), language::current(), home.models())
+        .map(Some)
+        .unwrap_or_else(|error| {
+            eprintln!("dotori: memory search matches words only: {error}");
+            None
+        })
+}
+
+async fn follow_embedding(memory: Arc<Memory>, home: Home, vault: Arc<Vault>) {
+    let path = home.settings();
+    let mut seen = None;
+    loop {
+        time::sleep(Duration::from_secs(1)).await;
+        let now = {
+            let path = path.clone();
+            let vault = Arc::clone(&vault);
+            tokio::task::spawn_blocking(move || (stamp(&path), vault.changes().ok()))
+                .await
+                .ok()
+        };
+        if now.is_none() || now == seen {
+            continue;
+        }
+        seen = now;
+        let (home, vault) = (home.clone(), Arc::clone(&vault));
+        let embedding = tokio::task::spawn_blocking(move || {
+            let settings = match Settings::load(&home.settings()) {
+                Ok(settings) => settings,
+                Err(error) => {
+                    eprintln!(
+                        "dotori: the changed settings do not read, so memory search keeps its embedding: {error}"
+                    );
+                    return None;
+                }
+            };
+            language::choose(language::saved(&home.settings()));
+            Some(search_embedding(&settings, &vault, &home))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(embedding) = embedding {
+            memory.use_embedding(embedding);
+        }
+    }
 }
 
 pub(crate) async fn serve(home: Home) -> Result<(), String> {
@@ -122,13 +173,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(WebFetch::new()?)];
     base.extend(browser.tools().into_iter().map(Arc::from));
     language::choose(language::saved(&home.settings()));
-    let embedding = settings
-        .search_embedding(vault::lookup(&vault), language::current(), home.models())
-        .map(Some)
-        .unwrap_or_else(|error| {
-            eprintln!("dotori: memory search matches words only: {error}");
-            None
-        });
+    let embedding = search_embedding(&settings, &vault, &home);
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
         index: home.search_index(),
@@ -137,6 +182,11 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         jobs: Some(home.jobs()),
     });
     base.extend(memory.tools().into_iter().map(Arc::from));
+    tokio::spawn(follow_embedding(
+        Arc::clone(&memory),
+        home.clone(),
+        Arc::clone(&vault),
+    ));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();

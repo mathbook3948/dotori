@@ -1,4 +1,8 @@
+use crate::settings::EMBEDDING_KEY;
+use crate::settings::MemorySettings;
+use crate::settings::local_model;
 use dotori_connectors::peer::hub::JoinError;
+use dotori_mcp::memory::LocalModel;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -61,7 +65,7 @@ fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn a_pasted_key_goes_into_the_vault_and_can_be_forgotten(cx: &mut TestAppContext) {
+fn a_pasted_key_goes_into_the_vault_and_not_the_settings_file(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-keys-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
@@ -85,10 +89,6 @@ fn a_pasted_key_goes_into_the_vault_and_can_be_forgotten(cx: &mut TestAppContext
         !file.contains("sk-ant-pasted"),
         "the key never reaches the settings file"
     );
-
-    view.update(cx, |view, cx| view.forget(ANTHROPIC_KEY, cx));
-
-    assert_eq!(vault.get(ANTHROPIC_KEY).expect("read"), None);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -110,39 +110,6 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn forgetting_the_key_dotori_named_lets_the_model_go_without_one(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-keyless-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    std::fs::write(
-        root.join("settings.toml"),
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n",
-    )
-    .expect("settings");
-    let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-model");
-    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-local");
-    let named = Settings::load(&root.join("settings.toml")).expect("loaded");
-    assert!(
-        named
-            .model(|name| (name == MODEL_KEY).then(|| String::from("v")))
-            .is_ok()
-    );
-
-    view.update(cx, |view, cx| view.forget(MODEL_KEY, cx));
-
-    let keyless = Settings::load(&root.join("settings.toml")).expect("loaded");
-    assert!(
-        keyless.model(|_| None).is_ok(),
-        "no key name is left behind"
-    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -241,10 +208,6 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     assert_eq!(
         ids,
         [Some("family@mail.com"), Some("minji.example@mail.com")]
-    );
-    assert!(
-        view.read_with(cx, |view, _| view.kept_keys().is_empty()),
-        "an account is not listed with the keys"
     );
     click(cx, "section-safety");
     let name = shown[1].name.clone();
@@ -708,7 +671,7 @@ fn a_code() -> String {
     dotori_connectors::peer::Code {
         key: [1; 32],
         secret: [2; 16],
-        address: Some(String::from("127.0.0.1:1")),
+        addresses: vec![String::from("127.0.0.1:1")],
     }
     .write()
 }
@@ -717,7 +680,7 @@ fn joined_laptop(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Ok(dotori_connectors::peer::Peer {
@@ -734,7 +697,7 @@ fn refused(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Err(JoinError::There(String::from(
@@ -747,7 +710,7 @@ fn kept_nowhere(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Err(JoinError::Here(String::from("the book is locked"))));
@@ -1017,6 +980,126 @@ fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
             .and_then(|assistant| assistant.name)
             .as_deref(),
         Some("별")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn browser_file_in(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    std::fs::create_dir_all(root).expect("a folder");
+    let path = root.join(name);
+    std::fs::write(&path, "").expect("a file");
+    path
+}
+
+fn saved_browser(home: &Home) -> Option<std::path::PathBuf> {
+    Settings::load(&home.settings())
+        .expect("saved")
+        .browser
+        .and_then(|browser| browser.path)
+}
+
+#[gpui::test]
+fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("browser-path", "");
+    let browser = browser_file_in(&root.join("bin"), "chrome");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &browser.display().to_string(),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser));
+
+    type_and_leave(&view, cx, |view, _| view.browser_path.clone(), "");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.browser.is_none(), "an empty path finds one instead");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("browser-quoted", "");
+    let browser = browser_file_in(&root.join("Program Files"), "chrome.exe");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &format!("  \"{}\"  ", browser.display()),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser.clone()));
+    cx.update(|_, cx| {
+        let shown = view.read(cx).browser_path.read(cx).text().to_owned();
+        assert_eq!(shown, browser.display().to_string());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("browser-missing", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    for typed in [
+        root.join("no-such-browser").display().to_string(),
+        root.display().to_string(),
+        String::from("chrome"),
+    ] {
+        type_and_leave(&view, cx, |view, _| view.browser_path.clone(), &typed);
+
+        assert_eq!(saved_browser(&home), None, "{typed}");
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(view.gaps.iter().any(|gap| gap.part == "browser"), "{typed}");
+            assert!(view.alarmed(&view.browser_path), "{typed}");
+        });
+    }
+
+    let browser = browser_file_in(&root.join("bin"), "chrome");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        &browser.display().to_string(),
+    );
+
+    assert_eq!(saved_browser(&home), Some(browser));
+    cx.update(|_, cx| assert!(view.read(cx).gaps.is_empty()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_mac_app_bundle_stands_for_the_program_inside_it() {
+    let root = std::env::temp_dir().join(format!("dotori-bundle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let bundle = root.join("Google Chrome.app");
+    let program = browser_file_in(&bundle.join("Contents").join("MacOS"), "Google Chrome");
+
+    assert_eq!(
+        browser_file(&bundle.display().to_string()),
+        program.display().to_string()
+    );
+    assert_eq!(
+        browser_file(&program.display().to_string()),
+        program.display().to_string()
+    );
+    assert_eq!(
+        browser_file("  'C:\\a b\\chrome.exe' "),
+        "C:\\a b\\chrome.exe"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1696,6 +1779,122 @@ fn two_names_that_share_a_token_name_do_not_share_a_token(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("invite", "# mine\n[pc]\nname = \"서재\"\n");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(
+        saved.reachable().is_some(),
+        "the others can reach this PC now"
+    );
+    assert_eq!(
+        saved.pc.as_ref().and_then(|pc| pc.name.as_deref()),
+        Some("서재")
+    );
+    assert!(
+        std::fs::read_to_string(home.settings())
+            .expect("read")
+            .contains("# mine")
+    );
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .expect("copied");
+    let code = dotori_connectors::peer::Code::read(&copied).expect("a code");
+    assert_eq!(
+        code.addresses,
+        crate::peers::offered(None, &crate::peers::reaches(&saved))
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
+    Settings::load(&root.join("settings.toml"))
+        .expect("loaded")
+        .memory
+}
+
+#[gpui::test]
+fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-local", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-model");
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.embedding.by),
+        search::SearchBy::Local
+    );
+    let title = local_model(language::current()).title();
+    let selector: &'static str = format!("search-model-{title}").leak();
+    assert!(cx.debug_bounds(selector).is_some(), "{title} is drawn");
+    assert_eq!(memory_of(&root), None, "looking saves nothing");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-api", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-api");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    assert_eq!(memory_of(&root), None, "an API with no model saves nothing");
+    assert!(
+        view.read_with(cx, |view, _| view.note.is_none()),
+        "and says nothing"
+    );
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.model.clone(),
+        "text-embedding-3-small",
+    );
+    let saved = memory_of(&root)
+        .and_then(|memory| memory.embeddings)
+        .expect("embeddings");
+    assert_eq!(saved.base_url, "http://127.0.0.1:1/v1");
+    assert_eq!(saved.model, "text-embedding-3-small");
+    assert_eq!(saved.api_key_env, None);
+
+    click(cx, "search-local");
+    assert_eq!(
+        memory_of(&root),
+        None,
+        "the model on this PC leaves no table"
+    );
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(!file.contains("memory"), "{file}");
+
+    click(cx, "search-api");
+    assert_eq!(
+        memory_of(&root)
+            .and_then(|memory| memory.embeddings)
+            .map(|api| api.model),
+        Some("text-embedding-3-small".to_owned()),
+        "what was typed is kept"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn removing_a_connector_keeps_a_token_it_did_not_make_and_one_another_connector_uses(
     cx: &mut TestAppContext,
 ) {
@@ -1825,6 +2024,97 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
 }
 
 #[gpui::test]
+fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "search-key",
+        "[memory.embeddings]\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\ndimensions = 256\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.embedding.by),
+        search::SearchBy::Api,
+        "a table in the settings opens as the API"
+    );
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.key.clone(),
+        "sk-embedding",
+    );
+
+    assert_eq!(
+        Vault::new(&root)
+            .get(EMBEDDING_KEY)
+            .expect("read")
+            .as_deref(),
+        Some("sk-embedding")
+    );
+    assert!(view.read_with(cx, |view, cx| view.embedding.key.read(cx).text().is_empty()));
+    let saved = memory_of(&root)
+        .and_then(|memory| memory.embeddings)
+        .expect("embeddings");
+    assert_eq!(saved.api_key_env.as_deref(), Some(EMBEDDING_KEY));
+    assert_eq!(saved.dimensions, Some(256), "dimensions are kept");
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(!file.contains("sk-embedding"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_join_screen_starts_with_the_copied_code(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("join-copied", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::onboarding(home, settings, cx));
+    cx.run_until_parked();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(" {}\n", a_code())));
+
+    click(cx, "join-pc");
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.join
+            .as_ref()
+            .map(|join| join.code.read(cx).text().to_owned())
+    });
+    assert_eq!(typed, Some(a_code()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_answer(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("join-paste", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::onboarding(home, settings, cx));
+    view.update(cx, |view, _| view.joiner = refused);
+    cx.run_until_parked();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::from("nothing")));
+    click(cx, "join-pc");
+    let asks_address = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.join.as_ref().is_some_and(|join| join.typing_address)
+        })
+    };
+    assert!(!asks_address(&view, cx));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(a_code()));
+
+    click(cx, "next");
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.join
+            .as_ref()
+            .map(|join| join.code.read(cx).text().to_owned())
+    });
+    assert_eq!(typed, Some(a_code()));
+    assert!(asks_address(&view, cx));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("presets", "");
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1867,6 +2157,92 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
 }
 
 #[gpui::test]
+fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "search-size",
+        "[memory.embeddings]\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let size = |root: &std::path::Path| {
+        memory_of(root)
+            .and_then(|memory| memory.embeddings)
+            .and_then(|api| api.dimensions)
+    };
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.dimensions.clone(),
+        "512",
+    );
+    assert_eq!(size(&root), Some(512));
+
+    type_and_leave(&view, cx, |view, _| view.embedding.dimensions.clone(), "0");
+    assert_eq!(size(&root), Some(512), "a wrong size saves nothing");
+    assert!(view.read_with(cx, |view, _| view.alarmed(&view.embedding.dimensions)));
+
+    type_and_leave(&view, cx, |view, _| view.embedding.dimensions.clone(), "");
+    assert_eq!(size(&root), None, "an empty field lets the server choose");
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.embedding.dimensions)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const EMBEDDING_API: &str = "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"DOTORI_EMBEDDING_API_KEY\"
+";
+
+fn keep(root: &std::path::Path, names: &[&str]) {
+    let vault = Vault::new(root);
+    for name in names {
+        vault.set(name, "sk-ant-listed", now_ms()).expect("kept");
+    }
+}
+
+fn kept_in(root: &std::path::Path) -> Vec<String> {
+    Vault::new(root).names().expect("names")
+}
+
+#[gpui::test]
+fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settings(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("prune-embedding", EMBEDDING_API);
+    keep(&root, &[EMBEDDING_KEY, "NOT_NAMED_BY_ANY_SETTING"]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    assert_eq!(
+        kept_in(&root).len(),
+        2,
+        "opening the window removes nothing"
+    );
+
+    click(cx, "search-local");
+
+    assert_eq!(memory_of(&root), None);
+    assert_eq!(
+        kept_in(&root).len(),
+        2,
+        "the key stays while the settings are open"
+    );
+
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
+        kept_in(&root),
+        ["NOT_NAMED_BY_ANY_SETTING"],
+        "only the key the old settings named is gone"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("card-size", "");
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1897,6 +2273,298 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    let peers_on = || {
+        Settings::load(&home.settings())
+            .expect("saved")
+            .reachable()
+            .is_some()
+    };
+
+    click(cx, "reach-switch");
+    assert!(peers_on());
+    click(cx, "reach-switch");
+    assert!(!peers_on());
+
+    click(cx, "invite");
+    assert!(peers_on(), "a code opens this PC to the others");
+    assert!(home.invite().exists());
+    click(cx, "revoke");
+    assert!(!home.invite().exists(), "a revoked code cannot be used");
+    assert!(!peers_on(), "this PC is closed again as before the code");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("prune-round-trip", EMBEDDING_API);
+    keep(&root, &[EMBEDDING_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-local");
+    click(cx, "search-api");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
+        memory_of(&root)
+            .and_then(|memory| memory.embeddings)
+            .and_then(|api| api.api_key_env),
+        Some(EMBEDDING_KEY.to_owned())
+    );
+    assert_eq!(kept_in(&root), [EMBEDDING_KEY]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach-before", "[peers]\n");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+    click(cx, "revoke");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.reachable().is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn turning_the_others_away_and_back_keeps_what_the_owner_wrote(cx: &mut TestAppContext) {
+    let written =
+        "[peers]\nlisten = \"0.0.0.0:5000\"\naddress = \"desk.tail.net:5000\"\nname = \"desk\"\n";
+    let (home, root) = onboarding_home("reach-keeps", written);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    let kept = || {
+        let saved = Settings::load(&home.settings()).expect("saved");
+        (
+            saved.reachable().is_some(),
+            saved
+                .peers
+                .map(|peers| (peers.listen, peers.address, peers.name)),
+        )
+    };
+    let values = Some((
+        Some(String::from("0.0.0.0:5000")),
+        Some(String::from("desk.tail.net:5000")),
+        Some(String::from("desk")),
+    ));
+
+    click(cx, "reach-switch");
+    assert_eq!(kept(), (false, values.clone()));
+    click(cx, "reach-switch");
+    assert_eq!(kept(), (true, values));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_model_key_leaves_the_vault_when_the_model_changes_to_one_that_names_no_key(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("prune-model", "");
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    assert_eq!(kept_in(&root), [ANTHROPIC_KEY], "nothing is saved yet");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    click(cx, "model-picker");
+    click(cx, "model-picker-qwen3");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
+    assert!(matches!(
+        saved.model,
+        ModelSettings::OpenaiCompatible { .. }
+    ));
+    assert!(kept_in(&root).is_empty(), "{:?}", kept_in(&root));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach-failed", "");
+    std::fs::create_dir_all(home.invite()).expect("a folder where the invite goes");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.reachable().is_none(), "nothing listens for no code");
+    assert!(cx.read_from_clipboard().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_key_another_part_still_reads_stays_in_the_vault(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "prune-shared",
+        "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"ANTHROPIC_API_KEY\"
+",
+    );
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    click(cx, "model-picker");
+    click(cx, "model-picker-qwen3");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
+    assert!(matches!(
+        saved.model,
+        ModelSettings::OpenaiCompatible { .. }
+    ));
+    assert_eq!(kept_in(&root), [ANTHROPIC_KEY]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_account_is_never_removed_as_a_key(cx: &mut TestAppContext) {
+    let account = "site:https://mail.example#tail1";
+    let (home, root) = onboarding_home(
+        "prune-account",
+        &format!(
+            "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"{account}\"
+"
+        ),
+    );
+    keep(&root, &[account]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-local");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(memory_of(&root), None);
+    assert_eq!(kept_in(&root), [account]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-motion", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "section-model")),
+        Vec::<&str>::new(),
+        "opening the section moves nothing"
+    );
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "search-api")),
+        ["switch"],
+        "the tab the owner picks slides"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
+    let code = a_code();
+    let target = |text: &str| {
+        crate::window::pcs::join_target(text, "")
+            .map(|(code, addresses)| (code.addresses, addresses))
+    };
+    let read = Ok((
+        vec![String::from("127.0.0.1:1")],
+        vec![String::from("127.0.0.1:1")],
+    ));
+
+    for text in [
+        format!("<{code}>"),
+        format!("({code})."),
+        format!("\"{code}\";"),
+        format!("`{code}`"),
+        format!(" {}\n{} ", &code[..20], &code[20..]),
+    ] {
+        assert_eq!(target(&text), read, "{text}");
+    }
+    assert_eq!(
+        target(
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ),
+        Err(crate::window::pcs::Unjoinable::UnreadableCode),
+        "a code from before the address was written in it is not read"
+    );
+}
+
+#[test]
+fn the_local_model_is_the_one_for_the_language() {
+    assert_eq!(local_model(Language::Korean), LocalModel::Korean);
+    assert_eq!(local_model(Language::English), LocalModel::English);
+}
+
+#[gpui::test]
+fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "400000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
+
+    let ModelSettings::Anthropic {
+        context_window,
+        max_tokens,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, Some(400_000));
+    assert_eq!(max_tokens, Some(8_000));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("form-scroll", "");
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1917,5 +2585,176 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
         assert_eq!(max.height, px(0.), "program scroll at {width}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-unpinned", MODEL_HERE);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:2/v1",
+    );
+
+    let ModelSettings::OpenaiCompatible {
+        base_url,
+        max_tokens,
+        context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(base_url, "http://127.0.0.1:2/v1");
+    assert_eq!((max_tokens, context_window), (None, None));
+    let text = std::fs::read_to_string(home.settings()).expect("settings");
+    assert!(!text.contains("max_tokens") && !text.contains("context_window"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_anthropic_reply_limit_typed_as_the_default_is_left_out_of_the_file(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-default", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "16000");
+
+    let ModelSettings::Anthropic { max_tokens, .. } = saved_model(&home) else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(max_tokens, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "capacity-providers",
+        "[model]\nprovider = \"anthropic\"\nmax_tokens = 8000\ncontext_window = 200000\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            (
+                view.context_window.read(cx).text().to_owned(),
+                view.max_tokens.read(cx).text().to_owned(),
+            )
+        })
+    };
+    assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
+
+    click(cx, "openai");
+    assert_eq!(shown(cx), (String::new(), String::new()));
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "32000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "4000");
+
+    click(cx, "anthropic");
+    assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
+    click(cx, "openai");
+    assert_eq!(shown(cx), (String::from("32000"), String::from("4000")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_capacity_that_is_not_a_sane_whole_number_is_refused(cx: &mut TestAppContext) {
+    for (name, typed) in [
+        ("words", "lots"),
+        ("zero", "0"),
+        ("negative", "-5"),
+        ("huge", "4000000000"),
+    ] {
+        let (home, root) = onboarding_home(&format!("capacity-bad-{name}"), "");
+        let settings = Settings::load(&home.settings()).expect("loaded");
+        let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+        cx.run_until_parked();
+        click(cx, "section-model");
+
+        type_and_leave(&view, cx, |view, _| view.context_window.clone(), typed);
+
+        let ModelSettings::Anthropic { context_window, .. } = saved_model(&home) else {
+            panic!("the provider is still Anthropic");
+        };
+        assert_eq!(context_window, None, "{typed} is not saved");
+        assert!(
+            view.read_with(cx, |view, _| view.alarmed(&view.context_window)),
+            "{typed} marks the field"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[gpui::test]
+fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-over", MODEL_HERE);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "8000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "9000");
+
+    let ModelSettings::OpenaiCompatible {
+        max_tokens,
+        context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(max_tokens, None, "the larger limit is not saved");
+    assert_eq!(context_window, Some(8000), "the window that fit was saved");
+    assert!(view.read_with(cx, |view, _| view.alarmed(&view.max_tokens)));
+
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "2000");
+
+    let ModelSettings::OpenaiCompatible { max_tokens, .. } = saved_model(&home) else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(max_tokens, Some(2000));
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.max_tokens)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-others", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "lots");
+
+    view.update(cx, |view, cx| {
+        view.name.update(cx, |input, cx| input.set_text("Mori", cx));
+        view.save_all(cx);
+    });
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert_eq!(
+        saved
+            .assistant
+            .and_then(|assistant| assistant.name)
+            .as_deref(),
+        Some("Mori")
+    );
+    let ModelSettings::Anthropic { context_window, .. } = saved.model else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, None);
     let _ = std::fs::remove_dir_all(&root);
 }

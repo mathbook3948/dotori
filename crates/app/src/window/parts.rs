@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::AnimationExt;
 use gpui::AssetSource;
@@ -74,6 +75,19 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .bg(theme.tile())
         .lifted(theme)
         .child(shown)
+}
+
+/// How long a copy button shows its check after copying.
+pub(crate) const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+/// The mark on every copy button: the copy icon in `muted`, or a check in `text` for
+/// `COPIED_FOR` after copying.
+pub(crate) fn copy_mark(theme: &Theme, copied: bool, size: f32) -> Svg {
+    svg()
+        .path(if copied { CHECK_ICON } else { COPY_ICON })
+        .flex_none()
+        .size(px(size))
+        .text_color(if copied { theme.text } else { theme.muted })
 }
 
 /// The bolt that marks an account dotori logs in with without asking, in `primary`.
@@ -162,6 +176,7 @@ impl AssetSource for Assets {
             SharedString::new_static(MAXIMIZE_ICON),
             SharedString::new_static(RESTORE_ICON),
             SharedString::new_static(THINKING_ICON),
+            SharedString::new_static(PLUS_ICON),
         ])
     }
 }

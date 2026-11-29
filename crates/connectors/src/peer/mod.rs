@@ -261,13 +261,16 @@ impl Invite {
     }
 }
 
+const CODE_START: &str = "dotori://";
+
 /// What the owner copies from one PC to another: the inviting PC's key, the invite's secret, and
-/// where the inviting PC can be reached, if it knows.
+/// the addresses of the one way the owner picked to reach the inviting PC. It is written as
+/// `dotori://<addresses joined by commas>#<key and secret>` so the owner sees where it leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     pub key: [u8; KEY],
     pub secret: [u8; SECRET],
-    pub address: Option<String>,
+    pub addresses: Vec<String>,
 }
 
 impl Code {
@@ -275,22 +278,29 @@ impl Code {
         let mut bytes = Vec::with_capacity(KEY + SECRET);
         bytes.extend_from_slice(&self.key);
         bytes.extend_from_slice(&self.secret);
-        if let Some(address) = &self.address {
-            bytes.extend_from_slice(address.as_bytes());
-        }
-        base64url(&bytes)
+        format!(
+            "{CODE_START}{}#{}",
+            self.addresses.join(","),
+            base64url(&bytes)
+        )
     }
 
     pub fn read(text: &str) -> Option<Self> {
-        let bytes = unbase64url(text.trim())?;
-        if bytes.len() < KEY + SECRET {
+        let rest = text.trim().strip_prefix(CODE_START)?;
+        let (addresses, secret) = rest.split_once('#')?;
+        let bytes = unbase64url(secret)?;
+        if bytes.len() != KEY + SECRET {
             return None;
         }
-        let address = String::from_utf8(bytes[KEY + SECRET..].to_vec()).ok()?;
         Some(Self {
             key: bytes[..KEY].try_into().ok()?,
             secret: bytes[KEY..KEY + SECRET].try_into().ok()?,
-            address: (!address.is_empty()).then_some(address),
+            addresses: addresses
+                .split(',')
+                .map(str::trim)
+                .filter(|address| !address.is_empty())
+                .map(str::to_owned)
+                .collect(),
         })
     }
 }
