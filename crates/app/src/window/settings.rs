@@ -2855,7 +2855,6 @@ impl SettingsView {
                 .rounded_xl()
                 .card(theme)
                 .cursor_pointer()
-                .hover(|card| card.bg(theme.canvas))
                 .child(tile(preset.icon, 36.))
                 .child(
                     div()
