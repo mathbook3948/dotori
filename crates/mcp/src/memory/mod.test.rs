@@ -153,6 +153,14 @@ fn a_record_file_without_its_table_yet_is_empty() {
 }
 
 pub(super) async fn embedding_api(failing: bool) -> String {
+    held_embedding_api(failing, None).await
+}
+
+/// An embedding API that, with `held`, says when it is asked and answers once let go.
+async fn held_embedding_api(
+    failing: bool,
+    held: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Semaphore>)>,
+) -> String {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bound");
@@ -162,6 +170,7 @@ pub(super) async fn embedding_api(failing: bool) -> String {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
             };
+            let held = held.clone();
             tokio::spawn(async move {
                 use tokio::io::AsyncReadExt;
                 use tokio::io::AsyncWriteExt;
@@ -224,6 +233,10 @@ pub(super) async fn embedding_api(failing: bool) -> String {
                     "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
                     answer.len()
                 );
+                if let Some((asked, answer)) = held {
+                    asked.notify_one();
+                    answer.acquire().await.expect("let go").forget();
+                }
                 stream.write_all(response.as_bytes()).await.expect("wrote");
             });
         }
@@ -400,6 +413,65 @@ async fn another_embedding_waits_for_its_vectors_and_then_searches_with_them() {
         .call(json!({ "query": "meeting" }))
         .await
         .expect("searched");
+    assert!(found.starts_with("[record r0001]"), "{found}");
+}
+
+#[tokio::test]
+async fn vectors_of_a_model_swapped_out_while_they_were_made_are_not_kept() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let asked = Arc::new(tokio::sync::Notify::new());
+    let answer = Arc::new(tokio::sync::Semaphore::new(0));
+    let slow = held_embedding_api(false, Some((Arc::clone(&asked), Arc::clone(&answer)))).await;
+    let fast = embedding_api(false).await;
+    let memory = Memory::make(config.clone(), Some(api_embedding(&slow, "first")));
+    memory.filling.store(true, Ordering::SeqCst);
+    let filling = tokio::spawn({
+        let memory = Arc::clone(&memory);
+        async move { memory.fill_once().await }
+    });
+    asked.notified().await;
+
+    memory.use_embedding(Some(api_embedding(&fast, "second")));
+    answer.add_permits(1);
+
+    filling.await.expect("joined").expect("filled");
+    assert!(
+        kept_models(&config).is_empty(),
+        "{:?}",
+        kept_models(&config)
+    );
+    assert!(!memory.meaning_ready.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_query_is_compared_with_the_vectors_of_the_model_that_embedded_it() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let base_url = embedding_api(false).await;
+    let memory = Memory::make(config, Some(api_embedding(&base_url, "first")));
+    memory.filling.store(true, Ordering::SeqCst);
+    while memory.fill_once().await.expect("filled") {}
+    let first = memory.embedder().expect("an embedder").name();
+
+    memory.use_embedding(Some(api_embedding(&base_url, "second")));
+    let found = memory
+        .search(
+            "meeting",
+            10,
+            Some(Meaning {
+                model: first,
+                wanted: Ok(vec![1.0, 0.0, 0.1]),
+            }),
+        )
+        .expect("searched");
+
     assert!(found.starts_with("[record r0001]"), "{found}");
 }
 

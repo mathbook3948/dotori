@@ -286,6 +286,9 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
+            if !memory.embedder().is_some_and(|now| now.name() == model) {
+                return Ok(());
+            }
             memory.opened(&mut state)?;
             let index = state.index.as_mut().ok_or("no index")?;
             vectors::store(index, &model, &made, last)?;
@@ -318,7 +321,7 @@ impl Memory {
         state: &mut State,
         query: &str,
         limit: u64,
-        meaning: Option<Result<Vec<f32>, String>>,
+        meaning: Option<Meaning>,
     ) -> Result<Option<Ranked>, String> {
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed
@@ -350,10 +353,13 @@ impl Memory {
         }
         let terms = analyzer.terms(query);
         let mut note = None;
-        let by_meaning = match (meaning, self.embedder()) {
-            (Some(Ok(wanted)), Some(embedder)) => {
+        let by_meaning = match meaning {
+            Some(Meaning {
+                model,
+                wanted: Ok(wanted),
+            }) => {
                 match vectors
-                    .load(index, &embedder.name())
+                    .load(index, &model)
                     .map_err(|error| error.to_string())
                     .and_then(|()| vectors.nearest(&wanted, CANDIDATES as usize))
                 {
@@ -366,13 +372,15 @@ impl Memory {
                     }
                 }
             }
-            (Some(Err(error)), _) => {
+            Some(Meaning {
+                wanted: Err(error), ..
+            }) => {
                 note = Some(format!(
                     "(Only words were matched: search by meaning failed. {error})"
                 ));
                 None
             }
-            _ => None,
+            None => None,
         };
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
@@ -409,12 +417,7 @@ impl Memory {
         }))
     }
 
-    fn search(
-        &self,
-        query: &str,
-        limit: u64,
-        meaning: Option<Result<Vec<f32>, String>>,
-    ) -> Result<String, String> {
+    fn search(&self, query: &str, limit: u64, meaning: Option<Meaning>) -> Result<String, String> {
         let mut state = self.lock();
         let Some(Ranked {
             by_words,
@@ -529,6 +532,13 @@ async fn fill(memory: Weak<Memory>) {
             () = wake_fill.notified() => {}
         }
     }
+}
+
+/// A query embedded for search by meaning, and the model that made it, whose vectors it is
+/// compared with.
+struct Meaning {
+    model: String,
+    wanted: Result<Vec<f32>, String>,
 }
 
 struct Ranked {
@@ -974,8 +984,9 @@ impl Tool for MemorySearch {
                     .ok_or_else(|| format!("`limit` must be from 1 to {MAX_LIMIT}"))?,
             };
             let meaning = match memory.embedder() {
-                Some(embedder) if memory.meaning_ready.load(Ordering::SeqCst) => Some(
-                    match tokio::time::timeout(
+                Some(embedder) if memory.meaning_ready.load(Ordering::SeqCst) => Some(Meaning {
+                    model: embedder.name(),
+                    wanted: match tokio::time::timeout(
                         QUERY_WAIT,
                         embedder.embed(
                             &[query.chars().take(vectors::LONGEST).collect()],
@@ -990,7 +1001,7 @@ impl Tool for MemorySearch {
                         Ok(Err(refused)) => Err(refused.detail),
                         Err(_) => Err(String::from("the embedding took too long")),
                     },
-                ),
+                }),
                 _ => None,
             };
             tokio::task::spawn_blocking(move || memory.search(&query, limit, meaning))

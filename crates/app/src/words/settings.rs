@@ -110,7 +110,6 @@ pub(crate) struct Settings {
     pub(crate) vault_title: &'static str,
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
-    /// The line under a key read from an environment variable, given where the key is used.
     pub(crate) no_id: &'static str,
     pub(crate) trusted: &'static str,
 }

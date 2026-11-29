@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 
 use super::DEFAULT_LIMIT;
+use super::Meaning;
 use super::Memory;
 use super::NO_WORDS;
 use super::QUERY_WAIT;
@@ -80,8 +81,9 @@ impl Memory {
             let meaning = match &embedder {
                 Some(embedder) if no_meaning.is_none() => {
                     let wanted = case.question.chars().take(vectors::LONGEST).collect();
-                    Some(
-                        match tokio::time::timeout(
+                    Some(Meaning {
+                        model: embedder.name(),
+                        wanted: match tokio::time::timeout(
                             QUERY_WAIT,
                             embedder.embed(&[wanted], Use::Query),
                         )
@@ -91,14 +93,17 @@ impl Memory {
                             Ok(Err(refused)) => Err(refused.detail),
                             Err(_) => Err(String::from("the embedding took too long")),
                         },
-                    )
+                    })
                 }
                 _ => None,
             };
-            if let Some(Err(error)) = &meaning {
+            if let Some(Meaning {
+                wanted: Err(error), ..
+            }) = &meaning
+            {
                 no_meaning = Some(format!("search by meaning failed: {error}"));
             }
-            let asked_meaning = matches!(meaning, Some(Ok(_)));
+            let asked_meaning = matches!(meaning, Some(Meaning { wanted: Ok(_), .. }));
             match rank(self, &case, meaning).await? {
                 Outcome::Scored(ranked, expected) => {
                     if asked_meaning && ranked.by_meaning.is_none() && no_meaning.is_none() {
@@ -145,7 +150,7 @@ enum Outcome {
 async fn rank(
     memory: &Arc<Memory>,
     case: &Case,
-    meaning: Option<Result<Vec<f32>, String>>,
+    meaning: Option<Meaning>,
 ) -> Result<Outcome, String> {
     let memory = Arc::clone(memory);
     let case = case.clone();
