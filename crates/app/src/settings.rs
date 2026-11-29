@@ -168,8 +168,7 @@ pub(crate) struct WindowSettings {
 
 /// How the owner's other PCs reach this one. With the section, this PC listens on `listen`, or
 /// on every address at the usual port. `address` is what the others should dial, such as its
-/// Tailscale name. `via` is the way this PC hands its address out by, `tailscale` or
-/// `local`, where Tailscale goes first without it. `name` is where this PC's name was kept before
+/// Tailscale name. `name` is where this PC's name was kept before
 /// `[pc]`, and is read only when `[pc]` names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -178,8 +177,6 @@ pub(crate) struct PeerSettings {
     pub(crate) listen: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) via: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
 }

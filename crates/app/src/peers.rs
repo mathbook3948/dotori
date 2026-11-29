@@ -49,47 +49,29 @@ pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, Stri
 }
 
 /// The address this PC gives the others to reach it at: none unless `[peers]` lets them, else
-/// the likeliest of the addresses its invite codes carry.
+/// the first it has, Tailscale before the local network.
 pub(crate) fn advertised(settings: &Settings) -> Option<String> {
     settings.peers.as_ref()?;
-    offered(settings)
+    reaches(settings)
         .into_iter()
         .next()
         .map(|reach| reach.address)
 }
 
-/// The way the owner keeps this PC's addresses to, from `[peers]`'s `via`, or none for both.
-pub(crate) fn via(settings: &Settings) -> Option<Route> {
-    match settings.peers.as_ref()?.via.as_deref()? {
-        "tailscale" => Some(Route::Tailscale),
-        "local" => Some(Route::Local),
-        _ => None,
-    }
-}
-
-/// What `via` is written as in `[peers]` for `route`.
-pub(crate) fn via_word(route: Route) -> Option<&'static str> {
-    match route {
-        Route::Tailscale => Some("tailscale"),
-        Route::Local => Some("local"),
-        Route::Set => None,
-    }
-}
-
-/// The way this PC hands its address out by: the one the owner chose while it has an address,
-/// else the first it has, Tailscale before the local network.
-pub(crate) fn picked(settings: &Settings, reaches: &[Reach]) -> Option<Route> {
-    via(settings)
+/// The way a code goes by: `chosen` while this PC has an address on it, else the first it has.
+pub(crate) fn picked(chosen: Option<Route>, reaches: &[Reach]) -> Option<Route> {
+    chosen
         .filter(|route| reaches.iter().any(|reach| reach.route == *route))
         .or_else(|| reaches.first().map(|reach| reach.route))
 }
 
-/// The address this PC hands out, by the way [`picked`] gives, or none when it has none.
-pub(crate) fn offered(settings: &Settings) -> Vec<Reach> {
-    let all = reaches(settings);
-    let route = picked(settings, &all);
-    all.into_iter()
+/// The addresses a code carries, those of the way [`picked`] gives.
+pub(crate) fn offered(chosen: Option<Route>, reaches: &[Reach]) -> Vec<String> {
+    let route = picked(chosen, reaches);
+    reaches
+        .iter()
         .filter(|reach| Some(reach.route) == route)
+        .map(|reach| reach.address.clone())
         .collect()
 }
 

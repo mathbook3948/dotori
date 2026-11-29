@@ -135,29 +135,7 @@ fn a_pc_gives_the_others_its_likeliest_address_only_while_they_may_reach_it() {
 }
 
 #[test]
-fn a_pc_hands_out_one_way_the_chosen_one_while_it_has_an_address_else_the_first() {
-    let on = |via: &str| Settings {
-        peers: Some(PeerSettings {
-            listen: Some(String::from("192.168.0.5:5000")),
-            via: Some(via.to_owned()),
-            ..PeerSettings::default()
-        }),
-        ..Settings::default()
-    };
-
-    assert_eq!(via(&on("local")), Some(Route::Local));
-    assert_eq!(
-        offered(&on("local")),
-        [Reach {
-            route: Route::Local,
-            address: String::from("192.168.0.5:5000"),
-        }]
-    );
-    assert_eq!(via(&on("tailscale")), Some(Route::Tailscale));
-    assert_eq!(offered(&on("tailscale")), offered(&on("local")));
-    assert_eq!(via(&on("anything")), None);
-    assert_eq!(via_word(Route::Local), Some("local"));
-
+fn a_code_carries_one_way_the_chosen_one_while_it_has_an_address_else_the_first() {
     let both = [
         Reach {
             route: Route::Tailscale,
@@ -168,8 +146,9 @@ fn a_pc_hands_out_one_way_the_chosen_one_while_it_has_an_address_else_the_first(
             address: String::from("192.168.0.5:5000"),
         },
     ];
-    assert_eq!(picked(&on("anything"), &both), Some(Route::Tailscale));
-    assert_eq!(picked(&on("local"), &both), Some(Route::Local));
-    assert_eq!(picked(&on("local"), &both[..1]), Some(Route::Tailscale));
-    assert_eq!(picked(&on("local"), &[]), None);
+    assert_eq!(offered(None, &both), ["100.64.0.5:5000"]);
+    assert_eq!(offered(Some(Route::Local), &both), ["192.168.0.5:5000"]);
+    assert_eq!(offered(Some(Route::Local), &both[..1]), ["100.64.0.5:5000"]);
+    assert_eq!(offered(Some(Route::Local), &[]), Vec::<String>::new());
+    assert_eq!(picked(Some(Route::Local), &both), Some(Route::Local));
 }

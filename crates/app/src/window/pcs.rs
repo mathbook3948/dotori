@@ -59,6 +59,7 @@ pub(crate) struct PcsView {
     book: Book,
     seen: Seen,
     reaches: Vec<Reach>,
+    via: Option<Route>,
     invite: Option<(String, u64)>,
     flips: Option<usize>,
     copied: bool,
@@ -87,6 +88,7 @@ impl PcsView {
         cx.observe(&name, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             reaches: peers::reaches(&settings),
+            via: None,
             name,
             home,
             settings,
@@ -135,10 +137,7 @@ impl PcsView {
             let code = Code {
                 key: identity.public,
                 secret,
-                addresses: peers::offered(&self.settings)
-                    .into_iter()
-                    .map(|reach| reach.address)
-                    .collect(),
+                addresses: peers::offered(self.via, &self.reaches),
             };
             Ok((code.write(), until))
         });
@@ -173,24 +172,13 @@ impl PcsView {
         Ok(())
     }
 
-    fn choose_via(&mut self, route: Option<Route>, cx: &mut Context<Self>) {
-        let path = self.home.settings();
-        let saved = Settings::load(&path).and_then(|mut on_disk| {
-            let Some(peers) = on_disk.peers.as_mut() else {
-                return Ok(on_disk);
-            };
-            peers.via = route.and_then(peers::via_word).map(str::to_owned);
-            on_disk.save_parts(&path, &["peers"])?;
-            Ok(on_disk)
-        });
-        match saved {
-            Ok(on_disk) => {
-                self.settings.peers = on_disk.peers;
-                self.note = None;
-            }
-            Err(error) => self.note = Some(Err(SharedString::from(error))),
+    fn choose_via(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.via = Some(route);
+        if self.invite.is_some() {
+            self.make_invite(cx);
+        } else {
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn set_reachable(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -348,69 +336,10 @@ impl Render for PcsView {
             Route::Tailscale => words.tailscale_route,
             Route::Local => words.local_route,
         };
-        let reach_about = if !reachable {
-            div().child(prose(words.reach_off))
-        } else if self.reaches.len() > 1 {
-            let picked = peers::picked(&self.settings, &self.reaches);
-            let choice = |id: &'static str,
-                          on: bool,
-                          label: &'static str,
-                          detail: SharedString,
-                          mono: bool,
-                          pick: Option<Route>,
-                          cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_0p5()
-                    .cursor_pointer()
-                    .child(radio(&theme, on))
-                    .child(div().flex_none().text_color(theme.text).child(label))
-                    .child(
-                        div()
-                            .when(mono, |detail| detail.font_family(MONO))
-                            .child(detail),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
-            };
-            let mut choices = div().flex().flex_col().gap_0p5().mt_0p5();
-            for reach in &self.reaches {
-                choices = choices.child(choice(
-                    match reach.route {
-                        Route::Tailscale => "via-tailscale",
-                        _ => "via-local",
-                    },
-                    picked == Some(reach.route),
-                    route(reach.route),
-                    SharedString::from(reach.address.clone()),
-                    true,
-                    Some(reach.route),
-                    cx,
-                ));
-            }
-            choices
-        } else if let Some(reach) = self.reaches.first() {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(theme.text)
-                        .child(route(reach.route)),
-                )
-                .child(div().font_family(MONO).child(reach.address.clone()))
-        } else {
-            div().child(prose(words.reach_unknown))
-        };
         let reach_row = row(
             &theme,
             words.reach_title,
-            reach_about,
+            div().child(prose(words.reach_about)),
             super::settings::switch(&theme, "reach-switch", reachable, self.flips).on_click(
                 cx.listener(|view, _, _, cx| {
                     view.set_reachable(!view.settings.peers.is_some(), cx)
@@ -418,11 +347,52 @@ impl Render for PcsView {
             ),
         );
 
+        let choosing = self.reaches.len() > 1;
+        let picked = peers::picked(self.via, &self.reaches);
+        let ways = if self.reaches.is_empty() {
+            self.invite
+                .is_none()
+                .then(|| div().mt_1p5().child(prose(words.reach_unknown)))
+        } else {
+            let mut ways = div().flex().flex_col().gap_0p5().mt_1p5();
+            for reach in &self.reaches {
+                let id = match reach.route {
+                    Route::Tailscale => "via-tailscale",
+                    Route::Local => "via-local",
+                    Route::Set => "via-set",
+                };
+                let pick = reach.route;
+                ways = ways.child(
+                    div()
+                        .id(id)
+                        .debug_selector(move || id.to_owned())
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_0p5()
+                        .when(choosing, |way| {
+                            way.cursor_pointer()
+                                .child(radio(&theme, picked == Some(reach.route)))
+                                .on_click(
+                                    cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)),
+                                )
+                        })
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.text)
+                                .child(route(reach.route)),
+                        )
+                        .child(div().font_family(MONO).child(reach.address.clone())),
+                );
+            }
+            Some(ways)
+        };
         let invite_row = match &self.invite {
             None => row(
                 &theme,
                 words.invite_title,
-                div().child(prose(words.invite_about)),
+                div().child(prose(words.invite_about)).children(ways),
                 button(
                     &theme,
                     "invite",
@@ -434,11 +404,13 @@ impl Render for PcsView {
             Some((_, until)) => row(
                 &theme,
                 words.invite_title,
-                div().child(prose(&if self.reaches.is_empty() {
-                    String::from(words.invite_without_address)
-                } else {
-                    (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
-                })),
+                div()
+                    .child(prose(&if self.reaches.is_empty() {
+                        String::from(words.invite_without_address)
+                    } else {
+                        (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
+                    }))
+                    .children(ways),
                 div()
                     .flex()
                     .gap_1()

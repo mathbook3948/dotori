@@ -1620,11 +1620,10 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
         .and_then(|item| item.text())
         .expect("copied");
     let code = dotori_connectors::peer::Code::read(&copied).expect("a code");
-    let addresses: Vec<String> = crate::peers::offered(&saved)
-        .into_iter()
-        .map(|reach| reach.address)
-        .collect();
-    assert_eq!(code.addresses, addresses);
+    assert_eq!(
+        code.addresses,
+        crate::peers::offered(None, &crate::peers::reaches(&saved))
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

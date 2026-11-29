@@ -117,11 +117,7 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
         .await
         .expect("listens");
     assert_eq!(a_hub.listening(), Some(listening));
-    let closed = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bound")
-        .local_addr()
-        .expect("address")
-        .to_string();
+    let port_no_test_listens_on = String::from("127.0.0.1:1");
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
         key: a.config.identity.public,
@@ -133,7 +129,7 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
         &b.config.identity,
         &hello(&b),
         &code,
-        &[closed, listening.to_string()],
+        &[port_no_test_listens_on, listening.to_string()],
         &b.config.book,
     )
     .await

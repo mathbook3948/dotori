@@ -11,7 +11,7 @@ pub(crate) struct Pcs {
     pub(crate) name_hint: &'static str,
     pub(crate) reach_title: &'static str,
     /// Under the reach switch while it is off.
-    pub(crate) reach_off: &'static str,
+    pub(crate) reach_about: &'static str,
     /// Under the reach switch while it is on and no address was found.
     pub(crate) reach_unknown: &'static str,
     /// What an address in `[peers]` is called beside it.
@@ -46,7 +46,7 @@ pub(crate) const KOREAN: Pcs = Pcs {
     name_title: "이 PC의 이름",
     name_hint: "다른 PC에는 이 이름으로 보여요.",
     reach_title: "다른 PC가 찾아오기",
-    reach_off: "켜면 다른 PC가 이 PC로 연결해 올 수 있어요.",
+    reach_about: "켜 두면 다른 PC가 이 PC로 연결해 올 수 있어요.",
     reach_unknown: "이 PC의 주소를 찾지 못했어요. 새 PC에서 주소와 포트를 직접 적어 주세요.",
     set_route: "설정한 주소",
     tailscale_route: "Tailscale",
@@ -79,7 +79,7 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     name_title: "This PC's name",
     name_hint: "Your other PCs see this name.",
     reach_title: "Reachable by your other PCs",
-    reach_off: "Turn on to let your other PCs connect to this one.",
+    reach_about: "While on, your other PCs can connect to this one.",
     reach_unknown: "I couldn't find this PC's address. Enter it with the port on the new PC.",
     set_route: "Your address",
     tailscale_route: "Tailscale",
