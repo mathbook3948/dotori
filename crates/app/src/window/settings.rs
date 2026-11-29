@@ -3089,7 +3089,6 @@ impl SettingsView {
                         .text_xs()
                         .line_height(px(18.))
                         .text_color(theme.muted)
-                        .child(said.connector_token_page)
                         .child(
                             div()
                                 .id("connector-token-page")
