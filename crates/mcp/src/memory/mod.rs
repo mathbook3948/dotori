@@ -534,8 +534,6 @@ async fn fill(memory: Weak<Memory>) {
     }
 }
 
-/// A query embedded for search by meaning, and the model that made it, whose vectors it is
-/// compared with.
 struct Meaning {
     model: String,
     wanted: Result<Vec<f32>, String>,

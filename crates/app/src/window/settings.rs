@@ -161,8 +161,6 @@ pub(crate) struct SettingsView {
     zone: Option<String>,
     search: Entity<TextInput>,
     embedding: search::Search,
-    /// The key names a save in this window stopped reading. They leave the vault when the owner
-    /// leaves the settings, if nothing reads them by then.
     unused: Vec<String>,
     glide: Option<Glide>,
 }

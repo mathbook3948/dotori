@@ -156,7 +156,6 @@ pub(super) async fn embedding_api(failing: bool) -> String {
     held_embedding_api(failing, None).await
 }
 
-/// An embedding API that, with `held`, says when it is asked and answers once let go.
 async fn held_embedding_api(
     failing: bool,
     held: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Semaphore>)>,
