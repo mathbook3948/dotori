@@ -33,6 +33,8 @@ const BETAS: &str = "server-side-fallback-2026-07-01,thinking-binding-controls-2
 
 /// The model a Claude API key thinks with when the settings name none.
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+/// How many tokens a reply may have when the config names none.
+pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
 /// Settings for the Claude API. `new` fills in everything but the key.
 #[derive(Clone)]
@@ -57,7 +59,7 @@ impl AnthropicConfig {
             api_key: api_key.into(),
             model: String::from(DEFAULT_MODEL),
             base_url: String::from("https://api.anthropic.com"),
-            max_tokens: 16000,
+            max_tokens: DEFAULT_MAX_TOKENS,
             context_window: None,
             effort: None,
             system: String::from(DEFAULT_SYSTEM),

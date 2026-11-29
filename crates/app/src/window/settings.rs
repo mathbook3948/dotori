@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::mem;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -46,9 +48,12 @@ use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
+use crate::settings::BrowserSettings;
 use crate::settings::DISCORD_KEY;
 use crate::settings::DiscordForm;
 use crate::settings::Form;
+use crate::settings::LARGEST_CONTEXT_WINDOW;
+use crate::settings::LARGEST_MAX_TOKENS;
 use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
@@ -108,6 +113,8 @@ pub(crate) struct SettingsView {
     base_url: Entity<TextInput>,
     api_key_env: Option<String>,
     api_key: Entity<TextInput>,
+    context_window: Entity<TextInput>,
+    max_tokens: Entity<TextInput>,
     effort: Entity<TextInput>,
     other: Form,
     slack_on: bool,
@@ -125,7 +132,9 @@ pub(crate) struct SettingsView {
     sites: Vec<Site>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
+    browser_path: Entity<TextInput>,
     picking: Option<Task<()>>,
+    browsing: Option<Task<()>>,
     note: Option<Note>,
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
@@ -160,6 +169,8 @@ pub(crate) struct SettingsView {
     served_watch: Vec<Subscription>,
     zone: Option<String>,
     search: Entity<TextInput>,
+    embedding: search::Search,
+    unused: Vec<String>,
     glide: Option<Glide>,
 }
 
@@ -169,7 +180,16 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
-const ALL_PARTS: [&str; 6] = ["model", "slack", "telegram", "discord", "assistant", "pc"];
+const ALL_PARTS: [&str; 8] = [
+    "model",
+    "memory",
+    "slack",
+    "telegram",
+    "discord",
+    "assistant",
+    "pc",
+    "browser",
+];
 
 impl Step {
     fn parts(self) -> &'static [&'static str] {
@@ -239,9 +259,9 @@ impl Section {
         let all = words();
         match self {
             Self::General => all.settings.general,
-            Self::Model => all.settings.model_title,
+            Self::Model => all.settings.models,
             Self::Elsewhere => all.onboarding.elsewhere_step,
-            Self::Memory => all.settings.notes_title,
+            Self::Memory => all.settings.memory,
             Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
             Self::Safety => all.settings.safety,
@@ -270,7 +290,9 @@ pub(crate) enum Part {
     Look,
     Language,
     Zone,
+    Browser,
     Model,
+    Search,
     Slack,
     Telegram,
     Discord,
@@ -282,12 +304,14 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 15] = [
         Self::Identity,
         Self::Look,
         Self::Language,
         Self::Zone,
+        Self::Browser,
         Self::Model,
+        Self::Search,
         Self::Slack,
         Self::Telegram,
         Self::Discord,
@@ -300,8 +324,10 @@ impl Part {
 
     fn section(self) -> Section {
         match self {
-            Self::Identity | Self::Look | Self::Language | Self::Zone => Section::General,
-            Self::Model => Section::Model,
+            Self::Identity | Self::Look | Self::Language | Self::Zone | Self::Browser => {
+                Section::General
+            }
+            Self::Model | Self::Search => Section::Model,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Notes => Section::Memory,
             Self::Routines => Section::Routines,
@@ -316,10 +342,12 @@ impl Part {
             Self::Look => "part-look",
             Self::Language => "part-language",
             Self::Zone => "part-zone",
+            Self::Browser => "part-browser",
             Self::Model => "part-model",
             Self::Slack => "part-slack",
             Self::Telegram => "part-telegram",
             Self::Discord => "part-discord",
+            Self::Search => "part-search",
             Self::Notes => "part-notes",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
@@ -398,6 +426,7 @@ impl SettingsView {
         let zone = Routines::new(home.routines()).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        let embedding = search::Search::of(&settings, cx);
         let notes = cx.new(|cx| NotesView::new(&home, cx));
         let sandbox = {
             let home = home.clone();
@@ -455,6 +484,20 @@ impl SettingsView {
                 .and_then(|assistant| assistant.name.clone()),
             cx,
         );
+        let browser_path = cx.new(|cx| {
+            let placeholder = dotori_mcp::browser::automatic(&home.chrome())
+                .map(|path| path.display().to_string())
+                .unwrap_or_default();
+            let mut input = TextInput::new(placeholder, cx);
+            if let Some(path) = settings
+                .browser
+                .as_ref()
+                .and_then(|browser| browser.path.as_ref())
+            {
+                input.set_text(&path.display().to_string(), cx);
+            }
+            input
+        });
         let mut view = Self {
             title: walk
                 .is_some()
@@ -470,6 +513,8 @@ impl SettingsView {
             base_url: field("", form.base_url, cx),
             api_key_env: form.api_key_env,
             api_key,
+            context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
+            max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             other,
             slack_on: slack.on,
@@ -487,7 +532,9 @@ impl SettingsView {
             sites,
             _watch_vault: watch_vault,
             name,
+            browser_path,
             picking: None,
+            browsing: None,
             note: None,
             gaps: Vec::new(),
             look_saving: None,
@@ -517,6 +564,8 @@ impl SettingsView {
             served_watch: Vec::new(),
             zone,
             search,
+            embedding,
+            unused: Vec::new(),
             glide: None,
         };
         view.name_the_fields(cx);
@@ -558,6 +607,16 @@ impl SettingsView {
         self.api_key_env = next.api_key_env;
         self.api_key.update(cx, |input, cx| input.set_text("", cx));
         fill(&self.effort, next.effort, cx);
+        fill(
+            &self.context_window,
+            next.context_window.map(|tokens| tokens.to_string()),
+            cx,
+        );
+        fill(
+            &self.max_tokens,
+            next.max_tokens.map(|tokens| tokens.to_string()),
+            cx,
+        );
         self.openai_compatible = openai_compatible;
         self.served = Served::Unasked;
         self.served_for = None;
@@ -579,6 +638,12 @@ impl SettingsView {
             model: read(&self.model),
             base_url: read(&self.base_url),
             api_key_env: self.api_key_env.clone(),
+            context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
+                .ok()
+                .flatten(),
+            max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
+                .ok()
+                .flatten(),
             effort: (!self.openai_compatible)
                 .then(|| read(&self.effort))
                 .flatten(),
@@ -642,12 +707,14 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{:?}",
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{:?}",
                 self.openai_compatible,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
                 text(&self.effort),
+                text(&self.context_window),
+                text(&self.max_tokens),
                 self.api_key_env,
             ),
             "slack" => format!(
@@ -669,7 +736,9 @@ impl SettingsView {
                 text(&self.discord_owner),
                 text(&self.discord_token),
             ),
+            "memory" => self.shown_search(cx),
             "assistant" => text(&self.name),
+            "browser" => browser_file(&text(&self.browser_path)),
             "pc" => self.pcs.read(cx).typed_name(cx),
             _ => String::new(),
         }
@@ -682,6 +751,9 @@ impl SettingsView {
         }
         let unpicked = self.openai_compatible && self.model.read(cx).text().trim().is_empty();
         if part == "model" && unpicked {
+            return;
+        }
+        if part == "memory" && self.search_unfinished(cx) {
             return;
         }
         let gaps = self.gaps(&[part], cx);
@@ -698,6 +770,11 @@ impl SettingsView {
         let model = self.model_form(cx);
         match self.persist_with(&model, &[part], cx) {
             Ok(()) => {
+                if part == "browser" {
+                    let cleaned = self.shown_part(part, cx);
+                    self.browser_path
+                        .update(cx, |input, cx| input.set_text(&cleaned, cx));
+                }
                 self.saved.insert(part, self.shown_part(part, cx));
                 self.note = None;
             }
@@ -707,10 +784,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Saves every part as the owner leaves the settings, then drops the keys nothing reads any
+    /// more.
     pub(crate) fn save_all(&mut self, cx: &mut Context<Self>) {
         for part in ALL_PARTS {
             self.save_part(part, true, cx);
         }
+        self.drop_unused_keys();
     }
 
     fn watch_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -728,7 +808,13 @@ impl SettingsView {
             (&self.model, "model"),
             (&self.base_url, "model"),
             (&self.api_key, "model"),
+            (&self.context_window, "model"),
+            (&self.max_tokens, "model"),
             (&self.effort, "model"),
+            (&self.embedding.base_url, "memory"),
+            (&self.embedding.model, "memory"),
+            (&self.embedding.key, "memory"),
+            (&self.embedding.dimensions, "memory"),
             (&self.slack_owner, "slack"),
             (&self.slack_app_token, "slack"),
             (&self.slack_bot_token, "slack"),
@@ -737,6 +823,7 @@ impl SettingsView {
             (&self.discord_owner, "discord"),
             (&self.discord_token, "discord"),
             (&self.name, "assistant"),
+            (&self.browser_path, "browser"),
             (&self.pcs.read(cx).name, "pc"),
         ]
         .map(|(input, part)| (input.focus_handle(cx), part));
@@ -798,14 +885,21 @@ impl SettingsView {
         let discord = self.discord_form(cx);
         let typed_name = self.name.read(cx).text().trim().to_owned();
         let typed_pc = self.pcs.read(cx).typed_name(cx);
+        let memory = self.memory_settings(cx);
+        let search_env = self.search_key_to_save(cx);
         let owns = |part: &str| parts.contains(&part);
-        let earlier_model = &self.earlier.model;
+        let owns_search = owns("memory") && !self.search_unfinished(cx);
         let wanted = Settings::load(&self.home.settings()).and_then(|on_disk| {
             Ok(Settings {
                 model: if owns("model") {
-                    model.form.clone().settings(earlier_model)?
+                    model.form.clone().settings()?
                 } else {
                     on_disk.model.clone()
+                },
+                memory: if owns_search {
+                    memory.clone()
+                } else {
+                    on_disk.memory.clone()
                 },
                 slack: if owns("slack") {
                     slack.settings()?
@@ -832,6 +926,15 @@ impl SettingsView {
                 } else {
                     on_disk.pc.clone()
                 },
+                browser: if owns("browser") {
+                    let typed = browser_file(self.browser_path.read(cx).text());
+                    (!typed.is_empty()).then(|| BrowserSettings {
+                        path: Some(PathBuf::from(typed)),
+                        old_headless: None,
+                    })
+                } else {
+                    on_disk.browser.clone()
+                },
                 ..on_disk
             })
         });
@@ -854,14 +957,43 @@ impl SettingsView {
                 }
                 return Err(error);
             }
+            if owns_search && self.embedding.by == search::SearchBy::Api {
+                self.embedding.key_env = search_env;
+            }
+            let used_before = Settings::load(&self.home.settings())?.used_secrets();
             settings.save_parts(&self.home.settings(), parts)?;
+            let used_after = settings.used_secrets();
             self.earlier = settings;
             identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
+            for name in used_before {
+                if !used_after.contains(&name) && !self.unused.contains(&name) {
+                    self.unused.push(name);
+                }
+            }
             Ok(())
         });
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
         saved
+    }
+
+    fn drop_unused_keys(&mut self) {
+        let unused = mem::take(&mut self.unused);
+        let Ok(used) =
+            Settings::load(&self.home.settings()).map(|settings| settings.used_secrets())
+        else {
+            return;
+        };
+        let kept = self.vault.names().unwrap_or_default();
+        for name in unused {
+            if !used.contains(&name) && kept.contains(&name) && !accounts::is_account(&name) {
+                let _ = self
+                    .vault
+                    .remove(&name, now_ms())
+                    .map_err(|error| vault_failed(false, &error));
+            }
+        }
+        self.kept = self.vault.names().unwrap_or_default();
     }
 
     fn model_key_missing(&self) -> bool {
@@ -959,7 +1091,7 @@ impl SettingsView {
         &self,
         model: &ModelForm,
     ) -> Result<(ModelSettings, Option<(String, String)>), String> {
-        let settings = model.form.clone().settings(&self.earlier.model)?;
+        let settings = model.form.clone().settings()?;
         if model.key.is_empty() && self.model_key_missing() {
             return Err(String::from(words().settings.key_needed));
         }
@@ -1164,10 +1296,12 @@ impl SettingsView {
                     Part::Look => self.look_card(theme, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
+                    Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
                     Part::Model => self.model_card(theme, window, cx).into_any_element(),
                     Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
+                    Part::Search => self.search_card(theme, window, cx).into_any_element(),
                     Part::Notes => self.notes.clone().into_any_element(),
                     Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
@@ -1339,9 +1473,39 @@ impl SettingsView {
             &self.api_key,
             self.api_key_name(),
         );
+        let capacity = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                words.context_window,
+                words.context_window_about,
+                &self.context_window,
+                self.alarmed(&self.context_window),
+            ))
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                words.max_tokens,
+                if self.openai_compatible {
+                    words.max_tokens_about_openai
+                } else {
+                    words.max_tokens_about
+                },
+                &self.max_tokens,
+                self.alarmed(&self.max_tokens),
+            ));
         let fields = div().flex().flex_col().gap_4();
         let fields = if self.openai_compatible {
-            fields.child(address).child(model).child(key)
+            fields
+                .child(address)
+                .child(model)
+                .child(key)
+                .child(capacity)
         } else {
             let effort = div()
                 .flex()
@@ -1355,7 +1519,12 @@ impl SettingsView {
                         .text_color(theme.muted)
                         .child(words.effort_hint),
                 );
-            fields.child(model).child(key).child(effort).child(address)
+            fields
+                .child(model)
+                .child(key)
+                .child(effort)
+                .child(address)
+                .child(capacity)
         };
         div()
             .flex()
@@ -1389,6 +1558,7 @@ impl SettingsView {
                 ],
             ))
             .child(fields)
+            .children(self.missing_line(theme, "model"))
     }
 }
 
@@ -1470,7 +1640,11 @@ impl SettingsView {
                 value: input.read(cx).text().trim().to_owned(),
             })
         });
-        model_key.into_iter().chain(channels).collect()
+        model_key
+            .into_iter()
+            .chain(self.typed_search_key(parts, cx))
+            .chain(channels)
+            .collect()
     }
 
     fn gaps(&self, parts: &[&str], cx: &Context<Self>) -> Vec<Gap> {
@@ -1547,6 +1721,51 @@ impl SettingsView {
             ),
         ];
         let mut gaps = Vec::new();
+        if parts.contains(&"browser") {
+            let typed = browser_file(self.browser_path.read(cx).text());
+            let path = Path::new(&typed);
+            if !typed.is_empty() && !(path.is_absolute() && path.is_file()) {
+                gaps.push(Gap {
+                    part: "browser",
+                    fields: vec![self.browser_path.entity_id()],
+                    words: SharedString::new_static(said.browser_not_a_file),
+                });
+            }
+        }
+        if parts.contains(&"model") {
+            let counts = [
+                (&self.context_window, LARGEST_CONTEXT_WINDOW),
+                (&self.max_tokens, LARGEST_MAX_TOKENS),
+            ];
+            let mut unreadable = false;
+            for (input, largest) in counts {
+                if typed_count(input, largest, cx).is_err() {
+                    unreadable = true;
+                    gaps.push(Gap {
+                        part: "model",
+                        fields: vec![input.entity_id()],
+                        words: SharedString::from((said.capacity_range)(largest)),
+                    });
+                }
+            }
+            if !unreadable && self.form(cx).reply_exceeds_window() {
+                gaps.push(Gap {
+                    part: "model",
+                    fields: vec![self.max_tokens.entity_id(), self.context_window.entity_id()],
+                    words: SharedString::from(said.reply_exceeds_window),
+                });
+            }
+        }
+        if parts.contains(&"memory")
+            && self.embedding.by == search::SearchBy::Api
+            && self.typed_dimensions(cx).is_err()
+        {
+            gaps.push(Gap {
+                part: "memory",
+                fields: vec![self.embedding.dimensions.entity_id()],
+                words: SharedString::from(said.whole_number),
+            });
+        }
         for (part, name, on, fields, owner) in channels {
             if !on || !parts.contains(&part) {
                 continue;
@@ -1613,125 +1832,6 @@ impl SettingsView {
         Ok(())
     }
 
-    fn forget_model_key_name(&mut self, name: &str) -> Result<(), String> {
-        if name != MODEL_KEY || self.api_key_env.as_deref() != Some(MODEL_KEY) {
-            return Ok(());
-        }
-        self.api_key_env = None;
-        let mut settings = Settings::load(&self.home.settings())?;
-        if let ModelSettings::OpenaiCompatible { api_key_env, .. } = &mut settings.model
-            && api_key_env.as_deref() == Some(MODEL_KEY)
-        {
-            *api_key_env = None;
-            settings.save_parts(&self.home.settings(), &["model"])?;
-            self.earlier.model = settings.model;
-        }
-        Ok(())
-    }
-
-    fn forget(&mut self, name: &str, cx: &mut Context<Self>) {
-        let forgot = self
-            .vault
-            .remove(name, now_ms())
-            .map_err(|error| vault_failed(false, &error))
-            .and_then(|()| self.forget_model_key_name(name));
-        self.kept = self.vault.names().unwrap_or_default();
-        self.note = forgot
-            .err()
-            .map(|error| Note::Failed(SharedString::from(error)));
-        cx.notify();
-    }
-
-    fn kept_keys(&self) -> Vec<KeyRow> {
-        let slack = self.earlier.slack.as_ref();
-        let named = |named: Option<&String>, default: &str| {
-            named.cloned().unwrap_or_else(|| default.to_owned())
-        };
-        let mut slots: Vec<(Option<String>, &'static str, &'static str)> = vec![
-            (
-                self.api_key_name(),
-                if self.openai_compatible {
-                    words().settings.api_key
-                } else {
-                    words().settings.anthropic_key
-                },
-                words().settings.model_title,
-            ),
-            (
-                Some(named(
-                    slack.and_then(|slack| slack.app_token_env.as_ref()),
-                    SLACK_APP_KEY,
-                )),
-                words().settings.slack_app_key,
-                "Slack",
-            ),
-            (
-                Some(named(
-                    slack.and_then(|slack| slack.bot_token_env.as_ref()),
-                    SLACK_BOT_KEY,
-                )),
-                words().settings.slack_bot_key,
-                "Slack",
-            ),
-            (
-                Some(named(
-                    self.earlier
-                        .telegram
-                        .as_ref()
-                        .and_then(|telegram| telegram.token_env.as_ref()),
-                    TELEGRAM_KEY,
-                )),
-                words().settings.telegram_key,
-                "Telegram",
-            ),
-            (
-                Some(named(
-                    self.earlier
-                        .discord
-                        .as_ref()
-                        .and_then(|discord| discord.token_env.as_ref()),
-                    DISCORD_KEY,
-                )),
-                words().settings.discord_key,
-                "Discord",
-            ),
-        ];
-        let known: Vec<String> = slots
-            .iter()
-            .filter_map(|(name, _, _)| name.clone())
-            .collect();
-        let others: Vec<String> = self
-            .kept
-            .iter()
-            .filter(|name| !accounts::is_account(name) && !known.contains(name))
-            .cloned()
-            .collect();
-        slots.extend(
-            others
-                .into_iter()
-                .map(|name| (Some(name), "", words().settings.other_use)),
-        );
-        slots
-            .into_iter()
-            .filter_map(|(name, title, what)| {
-                let name = name?;
-                let kept = self.kept.contains(&name);
-                let from_environment = environment(&name).is_some();
-                (kept || from_environment).then(|| KeyRow {
-                    title: if title.is_empty() {
-                        name.clone()
-                    } else {
-                        title.to_owned()
-                    },
-                    what,
-                    name,
-                    kept,
-                    from_environment,
-                })
-            })
-            .collect()
-    }
-
     fn unlink(&mut self, name: &str, cx: &mut Context<Self>) {
         let unlinked =
             accounts::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
@@ -1784,15 +1884,6 @@ impl SettingsView {
                 .child(words)
                 .into_any_element()
         };
-        let group = |label: &'static str| {
-            div()
-                .px_3()
-                .pt_1()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted)
-                .child(label)
-        };
         let empty = |words: &'static str| {
             div()
                 .px_3()
@@ -1800,39 +1891,6 @@ impl SettingsView {
                 .text_xs()
                 .text_color(theme.muted)
                 .child(words)
-        };
-        let keys = self.kept_keys();
-        let key_rows: Vec<AnyElement> = if keys.is_empty() {
-            vec![empty(words().settings.no_keys).into_any_element()]
-        } else {
-            keys.into_iter()
-                .map(|key| {
-                    let name = key.name.clone();
-                    let under = if key.from_environment {
-                        (words().settings.read_from_environment)(key.what)
-                    } else {
-                        key.what.to_owned()
-                    };
-                    row(
-                        div().truncate().child(key.title).into_any_element(),
-                        muted(under),
-                    )
-                    .when(key.kept && !key.from_environment, |row| {
-                        row.child(
-                            action(
-                                SharedString::from(format!("forget-kept-{name}")),
-                                TRASH_ICON,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.forget(&name, cx);
-                                },
-                            )),
-                        )
-                    })
-                    .into_any_element()
-                })
-                .collect()
         };
         let site_rows: Vec<AnyElement> = if self.sites.is_empty() {
             vec![empty(words().settings.no_sites).into_any_element()]
@@ -1909,22 +1967,7 @@ impl SettingsView {
                             .child(prose(words().settings.vault_about)),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(group(words().settings.keys_group))
-                    .children(key_rows),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(group(words().settings.sites_group))
-                    .children(site_rows),
-            )
+            .child(div().flex().flex_col().gap_0p5().children(site_rows))
     }
 
     fn secret_field(
@@ -2333,6 +2376,102 @@ impl SettingsView {
             .child(self.zone_picker(theme, window, cx))
     }
 
+    fn browser_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let said = &words().settings;
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(said.browser_title),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child((said.browser_about)()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_3p5()
+                    .child(div().flex_1().min_w_0().child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        said.browser_path,
+                        "",
+                        &self.browser_path,
+                        self.alarmed(&self.browser_path),
+                    )))
+                    .child(
+                        div()
+                            .id("browser-choose")
+                            .debug_selector(|| "browser-choose".to_owned())
+                            .flex_none()
+                            .px_4()
+                            .py_1p5()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::MEDIUM)
+                            .bg(theme.canvas)
+                            .text_color(theme.text)
+                            .hover(|button| button.bg(theme.bubble))
+                            .child(said.browser_choose)
+                            .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
+                    ),
+            )
+            .children(self.missing_line(theme, "browser"))
+    }
+
+    fn pick_browser(&mut self, cx: &mut Context<Self>) {
+        if self.browsing.is_some() {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(SharedString::new_static(words().settings.browser_choose)),
+        });
+        self.browsing = Some(cx.spawn(async move |view, cx| {
+            let path = match paths.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) | Err(_) => None,
+                Ok(Err(error)) => {
+                    eprintln!("dotori: no file picker: {error}");
+                    let _ = view.update(cx, |view, cx| {
+                        view.note = Some(Note::Failed(SharedString::new_static(
+                            words().settings.no_picker,
+                        )));
+                        cx.notify();
+                    });
+                    None
+                }
+            };
+            let _ = view.update(cx, |view, cx| {
+                view.browsing = None;
+                let Some(path) = path else {
+                    return;
+                };
+                view.browser_path.update(cx, |input, cx| {
+                    input.set_text(&browser_file(&path.display().to_string()), cx)
+                });
+                view.save_part("browser", false, cx);
+            });
+        }));
+    }
+
     fn set_zone(&mut self, name: Option<String>, cx: &mut Context<Self>) {
         let routines = Routines::new(self.home.routines());
         match routines.set_zone(name.as_deref(), now_ms()) {
@@ -2528,14 +2667,6 @@ impl SettingsView {
     }
 }
 
-struct KeyRow {
-    title: String,
-    what: &'static str,
-    name: String,
-    kept: bool,
-    from_environment: bool,
-}
-
 fn vault_failed(keeping: bool, error: &str) -> String {
     eprintln!("dotori: the vault: {error}");
     let words = &words().settings;
@@ -2698,6 +2829,19 @@ fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
         }))
 }
 
+fn typed_count(input: &Entity<TextInput>, largest: u32, cx: &App) -> Result<Option<u32>, ()> {
+    let typed = input.read(cx).text().trim();
+    if typed.is_empty() {
+        return Ok(None);
+    }
+    typed
+        .parse::<u32>()
+        .ok()
+        .filter(|count| (1..=largest).contains(count))
+        .map(Some)
+        .ok_or(())
+}
+
 fn field(
     theme: &Theme,
     window: &Window,
@@ -2834,9 +2978,41 @@ mod onboarding;
 #[path = "picker.rs"]
 mod picker;
 
+#[path = "search.rs"]
+mod search;
+
 use picker::Served;
 use picker::Sits;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]
 mod tests;
+
+fn browser_file(typed: &str) -> String {
+    let mut text = typed.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = text
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            text = inner.trim();
+            break;
+        }
+    }
+    let path = Path::new(text);
+    let bundle = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    if bundle
+        && path.is_dir()
+        && let Some(stem) = path.file_stem()
+    {
+        return path
+            .join("Contents")
+            .join("MacOS")
+            .join(stem)
+            .display()
+            .to_string();
+    }
+    text.to_owned()
+}

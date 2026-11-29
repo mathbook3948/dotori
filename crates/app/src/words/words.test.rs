@@ -114,6 +114,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
         ("settings.model_about", (settings.model_about)()),
+        ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),
@@ -123,6 +124,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.not_a_key_name)("xoxb-1"),
         ),
         ("settings.notes_about", (settings.notes_about)(3, 20)),
+        ("settings.search_about", (settings.search_about)()),
+        (
+            "settings.capacity_range",
+            (settings.capacity_range)(1_000_000),
+        ),
         (
             "settings.channel_missing",
             (settings.channel_missing)("Slack", &[settings.missing_bot_token]),
@@ -130,10 +136,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.name_is_an_account",
             (settings.name_is_an_account)("ACCOUNT_1"),
-        ),
-        (
-            "settings.read_from_environment",
-            (settings.read_from_environment)("Slack"),
         ),
     ];
     said.push(("every string", format!("{words:?}")));

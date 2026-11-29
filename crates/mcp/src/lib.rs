@@ -9,6 +9,7 @@ pub mod card;
 mod cdp;
 mod chrome;
 pub mod fetch;
+mod installed;
 pub mod memory;
 mod playwright;
 pub mod relay;

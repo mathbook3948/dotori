@@ -7,6 +7,7 @@
 use std::mem;
 use std::time::Duration;
 
+use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::peer::hub::JoinError;
 use gpui::AnimationElement;
 use gpui::AnimationExt;
@@ -293,6 +294,7 @@ impl SettingsView {
         };
         for (input, placeholder) in [
             (&self.api_key, key),
+            (&self.embedding.key, words.key_optional),
             (&self.base_url, address),
             (
                 &self.slack_app_token,
@@ -315,6 +317,17 @@ impl SettingsView {
                 input.set_placeholder(SharedString::new_static(placeholder), cx)
             });
         }
+        let said = &crate::words::words().settings;
+        let reply = if self.openai_compatible {
+            SharedString::new_static(said.server_chooses)
+        } else {
+            SharedString::from(DEFAULT_MAX_TOKENS.to_string())
+        };
+        self.max_tokens
+            .update(cx, |input, cx| input.set_placeholder(reply, cx));
+        self.context_window.update(cx, |input, cx| {
+            input.set_placeholder(SharedString::new_static(said.default_size), cx)
+        });
     }
 
     fn greeting(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
