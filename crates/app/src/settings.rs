@@ -18,6 +18,7 @@ use dotori_connectors::llm::DEFAULT_SYSTEM;
 use dotori_connectors::llm::FALLBACK_LANGUAGE;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
+use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_connectors::sub_session::SUB_SESSION_SYSTEM;
@@ -50,12 +51,13 @@ pub(crate) const SLACK_BOT_KEY: &str = "SLACK_BOT_TOKEN";
 /// sent in its place.
 pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// The name an embedding API key is kept under once the owner gives one in the settings window,
-/// when the settings named none.
+/// when the settings named none. It is dotori's own, so no key set for another tool is sent in
+/// its place.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
-/// The context window a model is taken to have when the settings name none, in tokens.
-pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 400_000;
-/// How many tokens a reply may have when the settings name none.
-pub(crate) const DEFAULT_MAX_TOKENS: u32 = 16_000;
+/// The largest context window the settings window takes, in tokens.
+pub(crate) const LARGEST_CONTEXT_WINDOW: u32 = 10_000_000;
+/// The largest reply limit the settings window takes, in tokens.
+pub(crate) const LARGEST_MAX_TOKENS: u32 = 1_000_000;
 
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
@@ -297,56 +299,6 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) api_key_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dimensions: Option<u32>,
-}
-
-/// The embedding part of the settings window, each field already trimmed. Off means memory search
-/// uses the model for the product language on this PC.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EmbeddingForm {
-    pub(crate) on: bool,
-    pub(crate) base_url: Option<String>,
-    pub(crate) model: Option<String>,
-    pub(crate) api_key_env: Option<String>,
-    pub(crate) dimensions: Option<u32>,
-}
-
-impl EmbeddingForm {
-    pub(crate) fn of(memory: Option<&MemorySettings>) -> Self {
-        match memory.and_then(|memory| memory.embeddings.as_ref()) {
-            Some(embeddings) => Self {
-                on: true,
-                base_url: Some(embeddings.base_url.clone()),
-                model: Some(embeddings.model.clone()),
-                api_key_env: embeddings.api_key_env.clone(),
-                dimensions: embeddings.dimensions,
-            },
-            None => Self::default(),
-        }
-    }
-
-    /// The settings this form describes, or `None` when memory search stays on this PC.
-    pub(crate) fn settings(&self) -> Result<Option<MemorySettings>, String> {
-        if !self.on {
-            return Ok(None);
-        }
-        let said = &words().settings;
-        let base_url = self
-            .base_url
-            .clone()
-            .ok_or_else(|| said.embedding_needs_address.to_owned())?;
-        let model = self
-            .model
-            .clone()
-            .ok_or_else(|| said.embedding_needs_address.to_owned())?;
-        Ok(Some(MemorySettings {
-            embeddings: Some(EmbeddingSettings {
-                base_url,
-                model,
-                api_key_env: self.api_key_env.clone(),
-                dimensions: self.dimensions,
-            }),
-        }))
-    }
 }
 
 /// What runs sub-sessions. Without a runner the main session's model runs them in dotori's
@@ -626,8 +578,8 @@ impl Form {
                 model,
                 base_url,
                 api_key_env,
-                max_tokens: Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS)),
-                context_window: Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)),
+                max_tokens,
+                context_window,
                 effort,
             },
             ModelSettings::OpenaiCompatible {
@@ -641,21 +593,33 @@ impl Form {
                 model: Some(model),
                 base_url: Some(base_url),
                 api_key_env,
-                max_tokens: Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS)),
-                context_window: Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)),
+                max_tokens,
+                context_window,
                 effort: None,
             },
         }
     }
 
-    /// The settings this form describes.
+    /// Whether the reply limit, or the one Anthropic applies when none is named, is larger than
+    /// the context window.
+    pub(crate) fn reply_exceeds_window(&self) -> bool {
+        let reply = self
+            .max_tokens
+            .or((!self.openai_compatible).then_some(DEFAULT_MAX_TOKENS));
+        matches!((reply, self.context_window), (Some(reply), Some(window)) if reply > window)
+    }
+
+    /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
+    /// stays out of the file.
     pub(crate) fn settings(self) -> Result<ModelSettings, String> {
         if !self.openai_compatible {
             return Ok(ModelSettings::Anthropic {
                 api_key_env: self.api_key_env,
                 model: self.model,
                 base_url: self.base_url,
-                max_tokens: self.max_tokens,
+                max_tokens: self
+                    .max_tokens
+                    .filter(|tokens| *tokens != DEFAULT_MAX_TOKENS),
                 context_window: self.context_window,
                 effort: self.effort,
             });
@@ -794,8 +758,10 @@ impl Settings {
                 if let Some(base_url) = base_url {
                     config.base_url.clone_from(base_url);
                 }
-                config.max_tokens = max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-                config.context_window = Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW));
+                if let Some(max_tokens) = max_tokens {
+                    config.max_tokens = *max_tokens;
+                }
+                config.context_window = *context_window;
                 config.effort.clone_from(effort);
                 config.delegates = delegates;
                 if let Some(system) = system {
@@ -819,8 +785,8 @@ impl Settings {
                         what: "API key",
                     })?);
                 }
-                config.max_tokens = Some(max_tokens.unwrap_or(DEFAULT_MAX_TOKENS));
-                config.context_window = Some(context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW));
+                config.max_tokens = *max_tokens;
+                config.context_window = *context_window;
                 config.delegates = delegates;
                 if let Some(system) = system {
                     config.system = system;
@@ -871,10 +837,7 @@ impl Settings {
         Ok(match self.embedding(key)? {
             Some(config) => Embedding::Api(config),
             None => Embedding::Local {
-                model: match language {
-                    Language::Korean => LocalModel::Korean,
-                    Language::English => LocalModel::English,
-                },
+                model: local_model(language),
                 models,
             },
         })
@@ -937,6 +900,60 @@ impl Settings {
             .cloned(),
         );
         names.retain(|name| !reserved(name));
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The names the settings read a key under now, with the default name of each channel that is
+    /// set up. The sub-session model reads the main session's key, so it adds none.
+    pub(crate) fn used_secrets(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        match &self.model {
+            ModelSettings::Anthropic { api_key_env, .. } => {
+                names.push(api_key_env.as_deref().unwrap_or(ANTHROPIC_KEY).to_owned());
+            }
+            ModelSettings::OpenaiCompatible { api_key_env, .. } => {
+                names.extend(api_key_env.clone());
+            }
+        }
+        names.extend(
+            self.memory
+                .as_ref()
+                .and_then(|memory| memory.embeddings.as_ref())
+                .and_then(|embeddings| embeddings.api_key_env.clone()),
+        );
+        if let Some(slack) = &self.slack {
+            for (named, default) in [
+                (&slack.app_token_env, SLACK_APP_KEY),
+                (&slack.bot_token_env, SLACK_BOT_KEY),
+            ] {
+                names.push(named.as_deref().unwrap_or(default).to_owned());
+            }
+        }
+        if let Some(telegram) = &self.telegram {
+            names.push(
+                telegram
+                    .token_env
+                    .as_deref()
+                    .unwrap_or(TELEGRAM_KEY)
+                    .to_owned(),
+            );
+        }
+        if let Some(discord) = &self.discord {
+            names.push(
+                discord
+                    .token_env
+                    .as_deref()
+                    .unwrap_or(DISCORD_KEY)
+                    .to_owned(),
+            );
+        }
+        names.extend(
+            self.mcp
+                .iter()
+                .filter_map(|server| server.token_env.clone()),
+        );
         names.sort();
         names.dedup();
         names
@@ -1110,6 +1127,14 @@ impl Settings {
         );
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
+    }
+}
+
+/// The model memory search runs on this PC for `language`.
+pub(crate) fn local_model(language: Language) -> LocalModel {
+    match language {
+        Language::Korean => LocalModel::Korean,
+        Language::English => LocalModel::English,
     }
 }
 

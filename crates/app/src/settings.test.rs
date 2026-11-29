@@ -123,11 +123,104 @@ fn a_form_round_trips_through_the_settings_it_shows() {
 }
 
 #[test]
-fn a_form_fills_the_capacity_the_settings_left_out() {
+fn a_form_shows_only_the_capacity_the_settings_name() {
     let form = Form::of(&ModelSettings::default());
 
-    assert_eq!(form.context_window, Some(DEFAULT_CONTEXT_WINDOW));
-    assert_eq!(form.max_tokens, Some(DEFAULT_MAX_TOKENS));
+    assert_eq!(form.context_window, None);
+    assert_eq!(form.max_tokens, None);
+}
+
+#[test]
+fn a_form_that_names_no_capacity_writes_none_for_either_provider() {
+    let anthropic = Form::default();
+    let openai = Form {
+        openai_compatible: true,
+        base_url: Some(String::from("http://localhost:11434/v1")),
+        model: Some(String::from("qwen3")),
+        ..Form::default()
+    };
+
+    assert_eq!(
+        anthropic.settings().expect("valid"),
+        ModelSettings::default()
+    );
+    let ModelSettings::OpenaiCompatible {
+        max_tokens,
+        context_window,
+        ..
+    } = openai.settings().expect("valid")
+    else {
+        panic!("the form is OpenAI compatible");
+    };
+    assert_eq!((max_tokens, context_window), (None, None));
+}
+
+#[test]
+fn an_anthropic_reply_limit_equal_to_the_default_is_not_pinned_in_the_file() {
+    let form = Form {
+        max_tokens: Some(DEFAULT_MAX_TOKENS),
+        ..Form::default()
+    };
+
+    assert_eq!(form.settings().expect("valid"), ModelSettings::default());
+    let openai = Form {
+        openai_compatible: true,
+        base_url: Some(String::from("http://localhost:11434/v1")),
+        model: Some(String::from("qwen3")),
+        max_tokens: Some(DEFAULT_MAX_TOKENS),
+        ..Form::default()
+    };
+    let ModelSettings::OpenaiCompatible { max_tokens, .. } = openai.settings().expect("valid")
+    else {
+        panic!("the form is OpenAI compatible");
+    };
+    assert_eq!(
+        max_tokens,
+        Some(DEFAULT_MAX_TOKENS),
+        "a server has no default to match"
+    );
+}
+
+#[test]
+fn a_reply_limit_larger_than_the_context_window_is_seen() {
+    let form = |openai_compatible, max_tokens, context_window| Form {
+        openai_compatible,
+        max_tokens,
+        context_window,
+        ..Form::default()
+    };
+
+    assert!(form(false, Some(9000), Some(8000)).reply_exceeds_window());
+    assert!(form(false, None, Some(8000)).reply_exceeds_window());
+    assert!(!form(true, None, Some(8000)).reply_exceeds_window());
+    assert!(!form(false, Some(8000), Some(8000)).reply_exceeds_window());
+    assert!(!form(false, Some(9000), None).reply_exceeds_window());
+}
+
+#[test]
+fn an_openai_compatible_model_without_capacity_sends_no_reply_limit() {
+    let settings = parse(
+        r#"
+[model]
+provider = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+model = "qwen3"
+"#,
+    )
+    .expect("parsed");
+
+    let model = settings.model(|_: &str| None).expect("built");
+
+    assert_eq!(model.room(), Room::DEFAULT);
+    let ModelSettings::OpenaiCompatible {
+        max_tokens,
+        context_window,
+        ..
+    } = Form::of(&settings.model).settings().expect("valid")
+    else {
+        panic!("the form is OpenAI compatible");
+    };
+    assert_eq!((max_tokens, context_window), (None, None));
 }
 
 #[test]
@@ -292,26 +385,6 @@ fn embeddings_are_off_unless_named_and_take_their_key_from_a_variable() {
     assert!(
         parse("[memory.embeddings]\nmodel = \"x\"\nbase_url = \"y\"\napi_key = \"sk\"").is_err()
     );
-}
-
-#[test]
-fn an_embedding_form_turns_the_api_on_and_off() {
-    let off = EmbeddingForm::of(None);
-    assert_eq!(off.settings(), Ok(None));
-
-    let earlier = parse(
-        "[memory.embeddings]\nbase_url = \"https://api.openai.com/v1\"\nmodel = \"text-embedding-3-small\"\napi_key_env = \"OPENAI_API_KEY\"\ndimensions = 512",
-    )
-    .expect("parsed");
-    let form = EmbeddingForm::of(earlier.memory.as_ref());
-    assert!(form.on);
-    assert_eq!(form.settings(), Ok(earlier.memory));
-
-    let blank = EmbeddingForm {
-        on: true,
-        ..EmbeddingForm::default()
-    };
-    assert!(blank.settings().is_err());
 }
 
 #[test]
@@ -673,6 +746,71 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
 }
 
 #[test]
+fn the_names_in_use_are_the_ones_the_settings_read_keys_under() {
+    let everything = parse(
+        "[model]
+provider = \"anthropic\"
+
+         [slack]
+owner = \"U1\"
+bot_token_env = \"MY_BOT\"
+
+         [telegram]
+owner = 42
+
+         [discord]
+owner = \"123456789012345678\"
+token_env = \"MY_DISCORD\"
+
+         [memory.embeddings]
+base_url = \"http://e\"
+model = \"e\"
+api_key_env = \"MY_EMBED\"
+
+         [[mcp]]
+name = \"notes\"
+command = \"notes-mcp\"
+token_env = \"NOTES_TOKEN\"
+
+         [[mcp]]
+name = \"plain\"
+command = \"plain-mcp\"",
+    )
+    .expect("parsed");
+    assert_eq!(
+        everything.used_secrets(),
+        [
+            "ANTHROPIC_API_KEY",
+            "MY_BOT",
+            "MY_DISCORD",
+            "MY_EMBED",
+            "NOTES_TOKEN",
+            "SLACK_APP_TOKEN",
+            "TELEGRAM_BOT_TOKEN",
+        ]
+    );
+
+    let keyless = parse(
+        "[model]
+provider = \"openai-compatible\"
+base_url = \"http://a\"
+model = \"m\"",
+    )
+    .expect("parsed");
+    assert!(keyless.used_secrets().is_empty());
+
+    let named = parse(
+        "[model]
+provider = \"openai-compatible\"
+base_url = \"http://a\"
+model = \"m\"
+api_key_env = \"MY_OPENAI\"",
+    )
+    .expect("parsed");
+    assert_eq!(named.used_secrets(), ["MY_OPENAI"]);
+}
+
+#[test]
 fn a_command_server_gets_its_token_by_name_and_the_hidden_names() {
     let settings =
         parse("[[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"\ntoken_env = \"NOTES\"")
@@ -744,6 +882,6 @@ context_window = 400000
     );
     assert_eq!(
         Settings::default().model(key).expect("built").room(),
-        Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS)
+        Room::DEFAULT
     );
 }

@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 
 use super::DEFAULT_LIMIT;
+use super::Meaning;
 use super::Memory;
 use super::NO_WORDS;
 use super::QUERY_WAIT;
@@ -61,14 +62,15 @@ impl Memory {
     /// scores each way against the records that hold the expected words. Questions go to the
     /// embedding only while search by meaning can still be scored.
     pub async fn evaluate(self: &Arc<Self>, cases: Vec<Case>) -> Result<Report, String> {
-        let mut no_meaning = match &self.embedder {
+        let embedder = self.embedder();
+        let mut no_meaning = match &embedder {
             None => Some(String::from("no embedding is set up")),
             Some(embedder) => {
                 let (vectored, _) = coverage(self, embedder.name()).await?;
                 (vectored == 0).then(|| String::from("no record has a vector yet"))
             }
         };
-        if let (Some(embedder), None) = (&self.embedder, &no_meaning)
+        if let (Some(embedder), None) = (&embedder, &no_meaning)
             && let Err(error) = embedder.prepare().await
         {
             no_meaning = Some(format!("search by meaning failed: {error}"));
@@ -76,11 +78,12 @@ impl Memory {
         let mut found = Vec::new();
         let mut left_out = Vec::new();
         for case in cases {
-            let meaning = match &self.embedder {
+            let meaning = match &embedder {
                 Some(embedder) if no_meaning.is_none() => {
                     let wanted = case.question.chars().take(vectors::LONGEST).collect();
-                    Some(
-                        match tokio::time::timeout(
+                    Some(Meaning {
+                        model: embedder.name(),
+                        wanted: match tokio::time::timeout(
                             QUERY_WAIT,
                             embedder.embed(&[wanted], Use::Query),
                         )
@@ -90,14 +93,17 @@ impl Memory {
                             Ok(Err(refused)) => Err(refused.detail),
                             Err(_) => Err(String::from("the embedding took too long")),
                         },
-                    )
+                    })
                 }
                 _ => None,
             };
-            if let Some(Err(error)) = &meaning {
+            if let Some(Meaning {
+                wanted: Err(error), ..
+            }) = &meaning
+            {
                 no_meaning = Some(format!("search by meaning failed: {error}"));
             }
-            let asked_meaning = matches!(meaning, Some(Ok(_)));
+            let asked_meaning = matches!(meaning, Some(Meaning { wanted: Ok(_), .. }));
             match rank(self, &case, meaning).await? {
                 Outcome::Scored(ranked, expected) => {
                     if asked_meaning && ranked.by_meaning.is_none() && no_meaning.is_none() {
@@ -114,7 +120,7 @@ impl Memory {
                 Outcome::LeftOut(why) => left_out.push((case.question, why)),
             }
         }
-        let vectored = match (&self.embedder, &no_meaning) {
+        let vectored = match (&embedder, &no_meaning) {
             (Some(embedder), None) => Some(coverage(self, embedder.name()).await?),
             _ => None,
         };
@@ -144,7 +150,7 @@ enum Outcome {
 async fn rank(
     memory: &Arc<Memory>,
     case: &Case,
-    meaning: Option<Result<Vec<f32>, String>>,
+    meaning: Option<Meaning>,
 ) -> Result<Outcome, String> {
     let memory = Arc::clone(memory);
     let case = case.clone();
