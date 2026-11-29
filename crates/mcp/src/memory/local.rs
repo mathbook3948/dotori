@@ -180,7 +180,7 @@ impl Local {
     }
 
     /// Downloads the model's files unless they are here, and checks the digests of what it
-    /// downloads. A file that fails its digest or cannot be loaded is removed, so the next call
+    /// downloads. A file found damaged when the model loads is removed, so the next call
     /// downloads it again.
     pub(crate) async fn prepare(&self) -> Result<(), String> {
         let _only = self.fetching.lock().await;
@@ -318,19 +318,13 @@ fn by_text(error: impl std::fmt::Display) -> Refused {
 }
 
 fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
-    let loaded = open(model, folder);
-    if loaded.is_err() {
-        for source in [&model.weights, &model.tokenizer] {
-            let _ = std::fs::remove_file(folder.join(source.path));
-        }
-    }
-    loaded
-}
-
-fn open(model: &Model, folder: &Path) -> Result<Loaded, String> {
     for source in [&model.weights, &model.tokenizer] {
-        let digest = file_digest(&folder.join(source.path))?;
-        checked(source, source.size, &digest)?;
+        let path = folder.join(source.path);
+        let digest = file_digest(&path)?;
+        if let Err(error) = checked(source, source.size, &digest) {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
     }
     let graph = tract_onnx::onnx()
         .model_for_path(folder.join(model.weights.path))
