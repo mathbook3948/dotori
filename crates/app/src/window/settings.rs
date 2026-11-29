@@ -187,7 +187,7 @@ struct ConnectorForm {
     token: Entity<TextInput>,
     by_program: bool,
     ask: bool,
-    where_token: Option<&'static str>,
+    token_page: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2651,7 +2651,7 @@ impl SettingsView {
             token,
             by_program: false,
             ask: false,
-            where_token: preset.and_then(|preset| preset.token),
+            token_page: preset.and_then(|preset| preset.token_page),
         });
         self.connector_note = None;
         self.connector_bad = None;
@@ -2691,7 +2691,7 @@ impl SettingsView {
         let token = read(&form.token);
         let by_program = form.by_program;
         let ask = form.ask;
-        let where_token = form.where_token;
+        let token_page = form.token_page;
         if name.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
@@ -2730,7 +2730,7 @@ impl SettingsView {
         let variable = connector_token_name(&name);
         let given =
             !token.is_empty() || self.kept.contains(&variable) || environment(&variable).is_some();
-        if where_token.is_some() && !given {
+        if token_page.is_some() && !given {
             return self.refuse_connector(
                 Some(ConnectorBad::Token),
                 SharedString::from(said.connector_needs_token),
@@ -3083,10 +3083,38 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_token,
-                    form.where_token.unwrap_or(said.connector_token_hint),
+                    if form.token_page.is_some() {
+                        ""
+                    } else {
+                        said.connector_token_hint
+                    },
                     &form.token,
                     self.connector_bad == Some(ConnectorBad::Token),
                 ))
+                .children(form.token_page.map(|page| {
+                    let shown = page
+                        .trim_start_matches("https://")
+                        .trim_start_matches("http://")
+                        .trim_end_matches('/');
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x_1()
+                        .text_xs()
+                        .line_height(px(18.))
+                        .text_color(theme.muted)
+                        .child(said.connector_token_page)
+                        .child(
+                            div()
+                                .id("connector-token-page")
+                                .debug_selector(|| String::from("connector-token-page"))
+                                .text_color(theme.text)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .child(format!("{shown} ↗"))
+                                .on_click(move |_, _, cx| cx.open_url(page)),
+                        )
+                }))
                 .children(
                     self.connector_note
                         .clone()
