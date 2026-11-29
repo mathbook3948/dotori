@@ -40,6 +40,7 @@ use crate::card::Role;
 use crate::cdp::Cdp;
 use crate::chrome;
 use crate::fetch;
+use crate::installed;
 use crate::playwright::Driver;
 use crate::playwright::key_events;
 use crate::screen::Ask;
@@ -100,9 +101,56 @@ const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the 
                          you again; while it is closed no card shows on Telegram, Slack or Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
 
-/// How the browser runs. The profile folder keeps logins between runs. Without an executable,
-/// dotori's own Chrome for Testing in `downloads` is used, fetched there on first use. The
-/// browser has no window of its own: the owner sees it on the chat window's screen.
+/// The browser dotori drives when no path is set: a Chrome or Edge on this computer, and then the
+/// Chrome for Testing already in `downloads`.
+pub fn automatic(downloads: &Path) -> Option<PathBuf> {
+    detect(downloads).map(|chosen| chosen.executable)
+}
+
+fn detect(downloads: &Path) -> Option<Chosen> {
+    prefer(installed::found(), chrome::installed(downloads))
+}
+
+fn prefer(installed: Option<Chosen>, downloaded: Option<PathBuf>) -> Option<Chosen> {
+    installed.or_else(|| {
+        downloaded.map(|executable| Chosen {
+            executable,
+            kind: Kind::Testing,
+        })
+    })
+}
+
+fn start(config: &BrowserConfig) -> Option<Chosen> {
+    config
+        .executable
+        .clone()
+        .filter(|path| path.is_file())
+        .map(|executable| Chosen {
+            executable,
+            kind: Kind::Custom,
+        })
+        .or_else(|| detect(&config.downloads))
+}
+
+fn profile_for(base: &Path, kind: Kind) -> PathBuf {
+    let suffix = match kind {
+        Kind::Testing => return base.to_path_buf(),
+        Kind::Chrome => "chrome",
+        Kind::Edge => "edge",
+        Kind::Custom => "custom",
+    };
+    let mut name = base.file_name().unwrap_or_default().to_os_string();
+    name.push("-");
+    name.push(suffix);
+    base.with_file_name(name)
+}
+
+/// How the browser runs. The profile folder keeps logins between runs, and `profile` itself is the
+/// one dotori's own Chrome for Testing uses: every other kind of browser gets a folder of its own
+/// next to it, since one browser may refuse or reset a profile that another build wrote. Without
+/// an executable that is a file, a Chrome or Edge already on this computer is used, and then
+/// dotori's own Chrome for Testing in `downloads`, fetched there on first use. The browser has no
+/// window of its own: the owner sees it on the chat window's screen.
 #[derive(Clone, Debug)]
 pub struct BrowserConfig {
     pub executable: Option<PathBuf>,
@@ -202,10 +250,24 @@ impl Shown {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Testing,
+    Chrome,
+    Edge,
+    Custom,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Chosen {
+    pub(crate) executable: PathBuf,
+    pub(crate) kind: Kind,
+}
+
 #[derive(Debug)]
 enum Install {
     Fetching,
-    Ready(PathBuf),
+    Ready(Chosen),
     Failed(String),
 }
 
@@ -289,12 +351,8 @@ impl Browser {
         screen: Arc<Screen>,
         asks: mpsc::UnboundedReceiver<Ask>,
     ) -> Arc<Self> {
-        let install = match config
-            .executable
-            .clone()
-            .or_else(|| chrome::installed(&config.downloads))
-        {
-            Some(executable) => Install::Ready(executable),
+        let install = match start(&config) {
+            Some(chosen) => Install::Ready(chosen),
             None => Install::Fetching,
         };
         let fetching = matches!(install, Install::Fetching);
@@ -1144,14 +1202,21 @@ impl Browser {
             .collect()
     }
 
-    fn executable(&self) -> Result<PathBuf, String> {
+    fn executable(&self) -> Result<Chosen, String> {
         let mut install = self.install.lock().expect("unpoisoned");
+        if matches!(&*install, Install::Ready(chosen) if !chosen.executable.is_file()) {
+            *install = Install::Failed(String::from("the browser is no longer where it was"));
+        }
         match &*install {
-            Install::Ready(executable) => Ok(executable.clone()),
+            Install::Ready(chosen) => Ok(chosen.clone()),
             Install::Fetching => Err(String::from(
                 "dotori is downloading its own browser for the first time; try again in a few minutes",
             )),
             Install::Failed(error) => {
+                if let Some(found) = start(&self.config) {
+                    *install = Install::Ready(found.clone());
+                    return Ok(found);
+                }
                 let error =
                     format!("dotori's browser could not be downloaded, trying again: {error}");
                 *install = Install::Fetching;
@@ -1180,9 +1245,8 @@ impl Browser {
         }
     }
 
-    async fn close_left_over(&self) {
-        let Ok(port) = std::fs::read_to_string(self.config.profile.join("DevToolsActivePort"))
-        else {
+    async fn close_left_over(&self, profile: &Path) {
+        let Ok(port) = std::fs::read_to_string(profile.join("DevToolsActivePort")) else {
             return;
         };
         let mut lines = port.lines();
@@ -1204,18 +1268,20 @@ impl Browser {
     }
 
     async fn launch(&self) -> Result<Running, String> {
-        let executable = self.executable()?;
-        std::fs::create_dir_all(&self.config.profile).map_err(|error| error.to_string())?;
-        self.close_left_over().await;
-        forget_passwords(&self.config.profile)?;
+        let chosen = self.executable()?;
+        let executable = chosen.executable;
+        let profile = profile_for(&self.config.profile, chosen.kind);
+        std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
+        self.close_left_over(&profile).await;
+        forget_passwords(&profile)?;
         let trying = time::Instant::now();
         let (child, cdp, version) = loop {
             let mut command = devtools_command(&executable);
             command
-                .arg(format!("--user-data-dir={}", self.config.profile.display()))
+                .arg(format!("--user-data-dir={}", profile.display()))
                 .arg(format!(
                     "--disk-cache-dir={}",
-                    self.config.profile.join("Cache").display()
+                    profile.join("Cache").display()
                 ))
                 .arg("--no-first-run")
                 .arg("--no-default-browser-check")
@@ -1463,7 +1529,10 @@ fn fetch(install: Arc<std::sync::Mutex<Install>>, downloads: PathBuf) {
     }
     tokio::spawn(async move {
         let done = match chrome::ensure(&downloads).await {
-            Ok(executable) => Install::Ready(executable),
+            Ok(executable) => Install::Ready(Chosen {
+                executable,
+                kind: Kind::Testing,
+            }),
             Err(error) => {
                 eprintln!("dotori: the browser could not be downloaded: {error}");
                 Install::Failed(error)

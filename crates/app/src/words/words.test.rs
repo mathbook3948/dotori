@@ -74,10 +74,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (onboarding.join_here_failed)("locked"),
         ),
         ("pcs.about", (pcs.about)()),
-        ("pcs.this_pc", (pcs.this_pc)("laptop")),
-        ("pcs.reachable_at", (pcs.reachable_at)("10.0.0.2")),
-        ("pcs.invite_hint", (pcs.invite_hint)(10)),
-        ("pcs.joined", (pcs.joined)("laptop")),
+        ("pcs.invite_left", (pcs.invite_left)(10)),
         ("pcs.dropped", (pcs.dropped)(2)),
         ("routines.caption", (routines.caption)()),
         (
@@ -121,6 +118,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "settings.account_signed_in_with",
             (settings.account_signed_in_with)("ChatGPT"),
         ),
+        ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),
@@ -130,6 +128,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.not_a_key_name)("xoxb-1"),
         ),
         ("settings.notes_about", (settings.notes_about)(3, 20)),
+        ("settings.search_about", (settings.search_about)()),
+        (
+            "settings.capacity_range",
+            (settings.capacity_range)(1_000_000),
+        ),
         (
             "settings.channel_missing",
             (settings.channel_missing)("Slack", &[settings.missing_bot_token]),
@@ -139,8 +142,16 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.name_is_an_account)("ACCOUNT_1"),
         ),
         (
-            "settings.read_from_environment",
-            (settings.read_from_environment)("Slack"),
+            "settings.connector_add_named",
+            (settings.connector_add_named)("GitHub"),
+        ),
+        (
+            "settings.connector_name_taken",
+            (settings.connector_name_taken)("mail"),
+        ),
+        (
+            "settings.connector_token_taken",
+            (settings.connector_token_taken)("MAIL_TOKEN"),
         ),
     ];
     said.push(("every string", format!("{words:?}")));

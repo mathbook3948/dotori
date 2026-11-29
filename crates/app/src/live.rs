@@ -7,6 +7,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::RwLock;
 use std::time::Duration;
@@ -26,9 +27,11 @@ use dotori_core::sub_session::SubSessionRunner;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
+use crate::confirm;
 use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
+use crate::settings::Asked;
 use crate::settings::DISCORD_KEY;
 use crate::settings::SLACK_APP_KEY;
 use crate::settings::SLACK_BOT_KEY;
@@ -36,6 +39,7 @@ use crate::settings::Settings;
 use crate::settings::TELEGRAM_KEY;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::Stamp;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::stamp;
@@ -102,6 +106,16 @@ impl Model for Unbuilt {
 pub(crate) type BuildSubSessions =
     Box<dyn Fn(&Settings) -> Arc<dyn SubSessionRunner> + Send + Sync>;
 
+/// What a look at the settings file and the vault found: the file's stamp and the vault's count
+/// of changes.
+pub(crate) type Looked = (Stamp, Option<i64>);
+
+/// Looks at the settings file and the vault. Take it before reading either, so a change made
+/// after it shows as different.
+pub(crate) fn looked(path: &Path, vault: &Vault) -> Looked {
+    (stamp(path), vault.changes().ok())
+}
+
 /// What the daemon follows.
 pub(crate) struct Followed {
     pub(crate) home: Home,
@@ -111,11 +125,14 @@ pub(crate) struct Followed {
     pub(crate) sub_sessions: Arc<HandedOff>,
     pub(crate) build_sub_sessions: BuildSubSessions,
     pub(crate) slots: Arc<ChannelSlots>,
+    pub(crate) relayed_at: Option<Looked>,
+    pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
 }
 
 /// Applies `settings.toml` and the vault at once, then looks at them every second and applies
 /// what changed, until the daemon stops. A key or token the vault received counts, such as one
-/// another PC sent.
+/// another PC sent. The MCP servers are relayed again for every look that differs from
+/// `relayed_at`, the look taken before the servers were first relayed.
 pub(crate) async fn follow(followed: Followed) {
     let path = followed.home.settings();
     let mut seen = None;
@@ -124,16 +141,17 @@ pub(crate) async fn follow(followed: Followed) {
         let now = {
             let path = path.clone();
             let vault = Arc::clone(&followed.vault);
-            tokio::task::spawn_blocking(move || (stamp(&path), vault.changes().ok()))
+            tokio::task::spawn_blocking(move || looked(&path, &vault))
                 .await
                 .ok()
         };
         if now.is_some() && now != seen {
+            let reload = now != followed.relayed_at;
             seen = now;
             take_settings(&followed.home);
             match Settings::load(&path) {
                 Ok(settings) => {
-                    apply(&followed, &settings);
+                    apply(&followed, &settings, reload);
                     prints = fill(&followed, &settings, &prints);
                 }
                 Err(error) => eprintln!(
@@ -152,7 +170,7 @@ pub(crate) fn take_settings(home: &Home) {
     identity::choose(Identity::read(&home.settings(), &home.icons()));
 }
 
-fn apply(followed: &Followed, settings: &Settings) {
+fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     let built = |made: Result<Arc<dyn Model>, crate::settings::ModelError>| {
         made.unwrap_or_else(|error| {
             eprintln!("dotori: the settings do not make a model: {error}");
@@ -168,6 +186,30 @@ fn apply(followed: &Followed, settings: &Settings) {
     followed
         .sub_sessions
         .swap((followed.build_sub_sessions)(settings));
+    if let Some(reload_servers) = &followed.reload
+        && reload
+    {
+        reload_servers(settings.clone());
+    }
+}
+
+/// The calls the settings make wait for the owner. A server whose tool a `confirm` entry names
+/// but `offered` lacks is told of once and kept whole behind the owner.
+pub(crate) fn asked_among<'a>(
+    settings: &Settings,
+    offered: impl Iterator<Item = &'a str>,
+) -> Asked {
+    let mut asked = settings.asked();
+    for name in asked.unmatched(offered) {
+        eprintln!(
+            "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
+        );
+        asked.close_server_of(&name);
+    }
+    for tool in confirm::ALWAYS {
+        asked.always(tool);
+    }
+    asked
 }
 
 fn fill<'a>(

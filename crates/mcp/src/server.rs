@@ -21,6 +21,7 @@ use hyper_util::rt::TokioTimer;
 use serde_json::Value;
 use serde_json::json;
 use tokio::net::TcpListener;
+use tokio::sync::RwLock;
 use tokio::sync::Semaphore;
 use tokio::time;
 
@@ -44,7 +45,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The tools and the token a client must send as a bearer token.
 pub struct Server {
     token: String,
-    tools: Vec<Box<dyn Tool>>,
+    tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
 }
 
 impl std::fmt::Debug for Server {
@@ -54,11 +55,16 @@ impl std::fmt::Debug for Server {
 }
 
 impl Server {
-    pub fn new(token: impl Into<String>, tools: Vec<Box<dyn Tool>>) -> Self {
+    pub fn new(token: impl Into<String>, tools: Vec<Arc<dyn Tool>>) -> Self {
         Self {
             token: token.into(),
-            tools,
+            tools: Arc::new(RwLock::new(tools)),
         }
+    }
+
+    /// The tools this server offers, which a reload replaces while it serves.
+    pub fn tools(&self) -> Arc<RwLock<Vec<Arc<dyn Tool>>>> {
+        Arc::clone(&self.tools)
     }
 
     /// Serves every connection on `listener` until the future is dropped.
@@ -155,7 +161,7 @@ impl Server {
         let result = match method {
             "initialize" => Ok(initialize(&params)),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": self.list() })),
+            "tools/list" => Ok(json!({ "tools": self.list().await })),
             "tools/call" => self.call(&params).await,
             _ => Err((NO_METHOD, format!("no method `{method}`"))),
         };
@@ -165,8 +171,10 @@ impl Server {
         })
     }
 
-    fn list(&self) -> Vec<Value> {
+    async fn list(&self) -> Vec<Value> {
         self.tools
+            .read()
+            .await
             .iter()
             .map(|tool| {
                 json!({
@@ -185,9 +193,12 @@ impl Server {
             .ok_or((INVALID_PARAMS, String::from("a tool call needs a name")))?;
         let tool = self
             .tools
+            .read()
+            .await
             .iter()
             .find(|tool| tool.name() == name)
-            .ok_or_else(|| (INVALID_PARAMS, format!("no tool named `{name}`")))?;
+            .cloned();
+        let tool = tool.ok_or_else(|| (INVALID_PARAMS, format!("no tool named `{name}`")))?;
         let arguments = params
             .get("arguments")
             .cloned()

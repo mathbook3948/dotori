@@ -4,6 +4,7 @@
 
 mod chat;
 mod common;
+mod connectors;
 mod onboarding;
 mod pcs;
 mod routines;
@@ -23,6 +24,7 @@ pub(crate) struct Words {
     pub(crate) pcs: pcs::Pcs,
     pub(crate) screen: screen::Screen,
     pub(crate) routines: routines::Routines,
+    pub(crate) connectors: [connectors::Preset; 3],
 }
 
 static KOREAN: Words = Words {
@@ -33,6 +35,7 @@ static KOREAN: Words = Words {
     pcs: pcs::KOREAN,
     screen: screen::KOREAN,
     routines: routines::KOREAN,
+    connectors: connectors::KOREAN,
 };
 
 static ENGLISH: Words = Words {
@@ -43,6 +46,7 @@ static ENGLISH: Words = Words {
     pcs: pcs::ENGLISH,
     screen: screen::ENGLISH,
     routines: routines::ENGLISH,
+    connectors: connectors::ENGLISH,
 };
 
 /// The strings in `language`.

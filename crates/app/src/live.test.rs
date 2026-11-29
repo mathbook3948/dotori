@@ -1,6 +1,12 @@
 use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use dotori_core::llm::ModelReply;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
+
+use crate::handoff::Handoff;
 
 use super::*;
 
@@ -138,4 +144,116 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
         .collect();
     assert_eq!(differ, [TELEGRAM]);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+struct Idle;
+
+impl SubSessionRunner for Idle {
+    fn run(&self, _: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+        Box::pin(async { SubSessionOutcome::Finished(String::new()) })
+    }
+}
+
+const SETTINGS: &str = "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n";
+
+fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) -> Followed {
+    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    std::fs::write(root.join("settings.toml"), SETTINGS).expect("settings");
+    let home = Home { root };
+    let reloads = Arc::clone(reloads);
+    Followed {
+        vault: Arc::new(Vault::new(&home.root)),
+        home,
+        main: LiveModel::new(Arc::new(Unbuilt(String::new()))),
+        sub: LiveModel::new(Arc::new(Unbuilt(String::new()))),
+        sub_sessions: Arc::new(HandedOff::new(Arc::new(Handoff::default()), Arc::new(Idle))),
+        build_sub_sessions: Box::new(|_| Arc::new(Idle)),
+        slots: Arc::new(ChannelSlots::new().expect("slots")),
+        relayed_at,
+        reload: Some(Arc::new(move |_| {
+            reloads.fetch_add(1, Ordering::SeqCst);
+        })),
+    }
+}
+
+async fn waited_for(reloads: &AtomicUsize, count: usize) -> bool {
+    for _ in 0..40 {
+        if reloads.load(Ordering::SeqCst) >= count {
+            return true;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_made_is_not() {
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let unchanged = followed("live-same", None, &reloads);
+    let before = looked(&unchanged.home.settings(), &unchanged.vault);
+    let home = unchanged.home.clone();
+    let following = tokio::spawn(follow(Followed {
+        relayed_at: Some(before),
+        ..unchanged
+    }));
+
+    time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        reloads.load(Ordering::SeqCst),
+        0,
+        "nothing changed since the servers were relayed"
+    );
+
+    std::fs::write(
+        home.settings(),
+        format!("{SETTINGS}\n[pc]\nname = \"desk\"\n"),
+    )
+    .expect("edited");
+    assert!(waited_for(&reloads, 1).await, "a later change is relayed");
+    following.abort();
+
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let stale = followed("live-late", None, &reloads);
+    let before = looked(&stale.home.settings(), &stale.vault);
+    std::fs::write(
+        stale.home.settings(),
+        format!("{SETTINGS}\n[pc]\nname = \"desk\"\n"),
+    )
+    .expect("edited while connecting");
+    let following = tokio::spawn(follow(Followed {
+        relayed_at: Some(before),
+        ..stale
+    }));
+    assert!(
+        waited_for(&reloads, 1).await,
+        "a change made after the stamps were taken is relayed"
+    );
+    following.abort();
+}
+
+#[test]
+fn a_confirm_entry_no_server_offers_closes_its_server_while_a_matched_one_asks_for_that_tool_alone()
+{
+    let settings: Settings = toml::from_str(&format!(
+        "{SETTINGS}\n[[mcp]]\nname = \"mail\"\nurl = \"http://x\"\nconfirm = [\"send\"]\n\n[[mcp]]\nname = \"cal\"\nurl = \"http://y\"\nconfirm = [\"drop\"]\n"
+    ))
+    .expect("settings");
+
+    let asked = asked_among(
+        &settings,
+        ["mail__send", "mail__read", "cal__list"].into_iter(),
+    );
+
+    assert!(asked.needs("mail__send"));
+    assert!(!asked.needs("mail__read"), "only the named tool asks");
+    assert!(
+        asked.needs("cal__list"),
+        "a typo leaves the whole server asking"
+    );
+    assert!(
+        asked.needs(crate::forget::FORGET),
+        "the tools that always ask still do"
+    );
 }

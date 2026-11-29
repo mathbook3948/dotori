@@ -62,47 +62,169 @@ pub struct RelayConfig {
     pub tools: Option<Vec<String>>,
 }
 
-/// Connects to every server in `configs` at once and returns their tools. A server that cannot
-/// be reached in time is left out and named in the second list.
-pub async fn relay(configs: Vec<RelayConfig>) -> (Vec<Box<dyn Tool>>, Vec<String>) {
-    let tried = futures_util::future::join_all(configs.into_iter().map(|config| async move {
-        let name = config.name.clone();
-        if relayed_name(&name, "x").is_none() {
-            return Err(format!(
-                "{name}: a server's name uses only letters, digits, _ and -"
-            ));
-        }
-        match time::timeout(CONNECT_WAIT, Remote::connect(config)).await {
-            Ok(Ok(remote)) => Ok(remote),
-            Ok(Err(error)) => Err(format!("{name}: {error}")),
-            Err(_) => Err(format!("{name}: did not answer in time")),
-        }
-    }))
-    .await;
-    let mut tools: Vec<Box<dyn Tool>> = Vec::new();
-    let mut failed = Vec::new();
-    for remote in tried {
-        match remote {
-            Ok(remote) => {
-                let remote = Arc::new(remote);
-                for spec in &remote.specs {
-                    if tools.iter().any(|tool| tool.name() == spec.0) {
-                        failed.push(format!("{}: another server already has it", spec.0));
-                        continue;
-                    }
-                    tools.push(Box::new(Relayed {
-                        remote: Arc::clone(&remote),
-                        name: spec.0.clone(),
-                        remote_name: spec.1.clone(),
-                        description: spec.2.clone(),
-                        schema: spec.3.clone(),
-                    }));
-                }
-            }
-            Err(error) => failed.push(error),
+impl Reach {
+    fn same_server(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Http { .. }, Self::Http { .. }) => self == other,
+            (
+                Self::Command {
+                    program,
+                    args,
+                    token,
+                    ..
+                },
+                Self::Command {
+                    program: other_program,
+                    args: other_args,
+                    token: other_token,
+                    ..
+                },
+            ) => program == other_program && args == other_args && token == other_token,
+            _ => false,
         }
     }
-    (tools, failed)
+}
+
+impl RelayConfig {
+    fn same_server(&self, other: &Self) -> bool {
+        self.name == other.name && self.tools == other.tools && self.reach.same_server(&other.reach)
+    }
+}
+
+/// The servers relayed now. Each update connects only the servers whose setup changed, and a
+/// server that stays the same keeps its connection and its tools.
+#[derive(Default)]
+pub struct RelaySet {
+    servers: Vec<Connected>,
+}
+
+struct Connected {
+    config: RelayConfig,
+    tools: Vec<Arc<dyn Tool>>,
+}
+
+impl std::fmt::Debug for RelaySet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelaySet").finish_non_exhaustive()
+    }
+}
+
+impl RelaySet {
+    /// Lets go of the servers that must stop before a replacement starts: those no longer in
+    /// `configs`, and a command server whose setup changed, which would clash with its own
+    /// replacement. A changed HTTP server stays until its replacement answers. Returns whether
+    /// any server went.
+    pub fn retire(&mut self, configs: &[RelayConfig]) -> bool {
+        let before = self.servers.len();
+        self.servers.retain(|server| {
+            configs.iter().any(|config| {
+                config.name == server.config.name
+                    && (config.same_server(&server.config)
+                        || matches!(
+                            (&config.reach, &server.config.reach),
+                            (Reach::Http { .. }, Reach::Http { .. })
+                        ))
+            })
+        });
+        self.servers.len() != before
+    }
+
+    /// Connects the servers in `configs` that are not connected as they are. A server that
+    /// cannot be reached in time is named in the returned list; one that was connected before
+    /// keeps its old tools.
+    pub async fn connect(&mut self, configs: Vec<RelayConfig>) -> Vec<String> {
+        self.retire(&configs);
+        let order: Vec<String> = configs.iter().map(|config| config.name.clone()).collect();
+        let (mut kept, mut old): (Vec<Connected>, Vec<Connected>) =
+            std::mem::take(&mut self.servers)
+                .into_iter()
+                .partition(|server| {
+                    configs
+                        .iter()
+                        .any(|config| config.same_server(&server.config))
+                });
+        let wanted: Vec<RelayConfig> = configs
+            .into_iter()
+            .filter(|config| !kept.iter().any(|server| server.config.same_server(config)))
+            .collect();
+        let tried = futures_util::future::join_all(wanted.into_iter().map(|config| async move {
+            let result = connect_one(&config).await;
+            (config, result)
+        }))
+        .await;
+        let mut failed = Vec::new();
+        for (config, result) in tried {
+            match result {
+                Ok(tools) => {
+                    old.retain(|server| server.config.name != config.name);
+                    kept.push(Connected { config, tools });
+                }
+                Err(error) => {
+                    if let Some(at) = old
+                        .iter()
+                        .position(|server| server.config.name == config.name)
+                    {
+                        kept.push(old.remove(at));
+                    }
+                    failed.push(error);
+                }
+            }
+        }
+        kept.sort_by_key(|server| {
+            order
+                .iter()
+                .position(|name| *name == server.config.name)
+                .unwrap_or(usize::MAX)
+        });
+        self.servers = kept;
+        failed.extend(self.flat().1);
+        failed
+    }
+
+    /// The tools of every connected server.
+    pub fn tools(&self) -> Vec<Arc<dyn Tool>> {
+        self.flat().0
+    }
+
+    fn flat(&self) -> (Vec<Arc<dyn Tool>>, Vec<String>) {
+        let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
+        let mut failed = Vec::new();
+        for tool in self.servers.iter().flat_map(|server| &server.tools) {
+            if tools.iter().any(|taken| taken.name() == tool.name()) {
+                failed.push(format!("{}: another server already has it", tool.name()));
+            } else {
+                tools.push(Arc::clone(tool));
+            }
+        }
+        (tools, failed)
+    }
+}
+
+async fn connect_one(config: &RelayConfig) -> Result<Vec<Arc<dyn Tool>>, String> {
+    let name = &config.name;
+    if relayed_name(name, "x").is_none() {
+        return Err(format!(
+            "{name}: a server's name uses only letters, digits, _ and -"
+        ));
+    }
+    let remote = match time::timeout(CONNECT_WAIT, Remote::connect(config.clone())).await {
+        Ok(Ok(remote)) => Arc::new(remote),
+        Ok(Err(error)) => return Err(format!("{name}: {error}")),
+        Err(_) => return Err(format!("{name}: did not answer in time")),
+    };
+    Ok(remote
+        .specs
+        .iter()
+        .map(|spec| {
+            Arc::new(Relayed {
+                remote: Arc::clone(&remote),
+                name: spec.0.clone(),
+                remote_name: spec.1.clone(),
+                description: spec.2.clone(),
+                schema: spec.3.clone(),
+            }) as Arc<dyn Tool>
+        })
+        .collect())
 }
 
 /// The name a relayed tool gets: the server's name and the tool's, joined, in the characters

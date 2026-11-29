@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::AnimationExt;
 use gpui::AssetSource;
@@ -74,6 +75,19 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .bg(theme.tile())
         .lifted(theme)
         .child(shown)
+}
+
+/// How long a copy button shows its check after copying.
+pub(crate) const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+/// The mark on every copy button: the copy icon in `muted`, or a check in `text` for
+/// `COPIED_FOR` after copying.
+pub(crate) fn copy_mark(theme: &Theme, copied: bool, size: f32) -> Svg {
+    svg()
+        .path(if copied { CHECK_ICON } else { COPY_ICON })
+        .flex_none()
+        .size(px(size))
+        .text_color(if copied { theme.text } else { theme.muted })
 }
 
 /// The bolt that marks an account dotori logs in with without asking, in `primary`.
@@ -153,11 +167,12 @@ impl AssetSource for Assets {
             SharedString::new_static(CHIP_ICON),
             SharedString::new_static(BUBBLE_ICON),
             SharedString::new_static(RUNNER_ICON),
-            SharedString::new_static(PLUS_ICON),
             SharedString::new_static(CLAUDE_ICON),
             SharedString::new_static(CODEX_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
             SharedString::new_static(SCREEN_ICON),
+            SharedString::new_static(PLUG_ICON),
+            SharedString::new_static(PLUS_ICON),
             SharedString::new_static(CHEVRON_ICON),
             SharedString::new_static(CHEVRON_UP_ICON),
             SharedString::new_static(REFRESH_ICON),
@@ -166,6 +181,7 @@ impl AssetSource for Assets {
             SharedString::new_static(MAXIMIZE_ICON),
             SharedString::new_static(RESTORE_ICON),
             SharedString::new_static(THINKING_ICON),
+            SharedString::new_static(PLUS_ICON),
         ])
     }
 }
@@ -232,8 +248,6 @@ pub(crate) const CHIP_ICON: &str = "icons/chip.svg";
 pub(crate) const BUBBLE_ICON: &str = "icons/bubble.svg";
 /// A branch, for the runner that takes sub-sessions.
 pub(crate) const RUNNER_ICON: &str = "icons/runner.svg";
-/// A plus, for a card that adds something.
-pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
 /// The Claude mark, from Lobe Icons (MIT).
 pub(crate) const CLAUDE_ICON: &str = "icons/claude.svg";
 /// The Codex mark, from Lobe Icons (MIT).
@@ -242,6 +256,16 @@ pub(crate) const CODEX_ICON: &str = "icons/codex.svg";
 pub(crate) const NOTEBOOK_ICON: &str = "icons/notebook.svg";
 /// A screen, for the owner's PCs.
 pub(crate) const SCREEN_ICON: &str = "icons/screen.svg";
+/// A plug, for what brings another app's tools in.
+pub(crate) const PLUG_ICON: &str = "icons/plug.svg";
+/// The plus that adds a row to a list.
+pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
+/// The mark of GitHub, for the connector of the same name.
+pub(crate) const GITHUB_ICON: &str = "icons/github.svg";
+/// The mark of Firecrawl, for the connector of the same name.
+pub(crate) const FIRECRAWL_ICON: &str = "icons/firecrawl.svg";
+/// The mark of Context7, for the connector of the same name.
+pub(crate) const CONTEXT7_ICON: &str = "icons/context7.svg";
 /// A chevron pointing down, on a field that opens a list of choices.
 pub(crate) const CHEVRON_ICON: &str = "icons/chevron.svg";
 /// A chevron pointing up, on a row that folds away.
@@ -266,7 +290,7 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 33] = [
+const ICONS: [(&str, &str); 37] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
@@ -332,10 +356,6 @@ const ICONS: [(&str, &str); 33] = [
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M9 6.5h6M8 9l2.5 6M16 9l-2.5 6"/></svg>"#,
     ),
     (
-        PLUS_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>"#,
-    ),
-    (
         CLAUDE_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>"#,
     ),
@@ -398,6 +418,26 @@ const ICONS: [(&str, &str); 33] = [
     (
         FOLDER_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>"#,
+    ),
+    (
+        PLUG_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5V8M15 3.5V8"/><path d="M6.5 8h11v2.5a5.5 5.5 0 0 1-11 0V8z"/><path d="M12 16v4.5"/></svg>"#,
+    ),
+    (
+        PLUS_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>"#,
+    ),
+    (
+        GITHUB_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>"#,
+    ),
+    (
+        FIRECRAWL_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black"><path d="M18.183 7.67c-.939.278-1.647.905-2.166 1.586-.11.146-.343.036-.299-.143.993-4.058-.318-7.432-4.407-9.092a.272.272 0 00-.368.317C12.803 7.76 4.98 7.135 5.969 15.55a.17.17 0 01-.266.159c-.37-.265-.784-.817-1.068-1.205a.17.17 0 00-.302.054A8.631 8.631 0 004 16.9a8.43 8.43 0 003.843 7.07c.133.086.303-.038.258-.189a4.533 4.533 0 01-.133-2.041c.097-.637.32-1.244.694-1.797 1.283-1.914 3.854-3.763 3.443-6.273-.026-.16.162-.264.281-.155 1.812 1.645 2.17 3.858 1.873 5.844-.026.172.192.264.302.129.277-.345.615-.647.983-.875a.17.17 0 01.25.088c.204.592.508 1.148.796 1.704a4.528 4.528 0 01.307 3.375.17.17 0 00.257.192A8.43 8.43 0 0021 16.9a8.746 8.746 0 00-.524-2.98c-.718-1.982-2.54-3.47-2.08-6.053a.17.17 0 00-.213-.195z"/></svg>"#,
+    ),
+    (
+        CONTEXT7_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="black"><path d="M10.5724 15.2565C10.5724 17.5025 9.6613 19.3778 8.17805 21.1047H11.6319L11.6319 22.7786H6.33459V21.1895C7.95557 19.3566 8.58065 17.8628 8.58065 15.2565L10.5724 15.2565Z"/><path d="M17.4276 15.2565C17.4276 17.5025 18.3387 19.3778 19.822 21.1047H16.3681V22.7786H21.6654V21.1895C20.0444 19.3566 19.4194 17.8628 19.4194 15.2565H17.4276Z"/><path d="M10.5724 12.7435C10.5724 10.4975 9.66131 8.62224 8.17807 6.89532L11.6319 6.89532V5.22137L6.33461 5.22137V6.81056C7.95558 8.64343 8.58066 10.1373 8.58066 12.7435L10.5724 12.7435Z"/><path d="M17.4276 12.7435C17.4276 10.4975 18.3387 8.62224 19.822 6.89532L16.3681 6.89532L16.3681 5.22138L21.6654 5.22138V6.81056C20.0444 8.64343 19.4194 10.1373 19.4194 12.7435H17.4276Z"/></svg>"#,
     ),
 ];
 const GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>"#;

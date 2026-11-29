@@ -7,6 +7,7 @@
 use std::mem;
 use std::time::Duration;
 
+use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::peer::hub::JoinError;
 use gpui::AnimationElement;
 use gpui::AnimationExt;
@@ -54,6 +55,7 @@ use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
 use crate::window::pcs::Unjoinable;
+use crate::window::pcs::copied_code;
 use crate::window::pcs::join_target;
 use crate::window::pcs::shown_name;
 use crate::window::surface::SurfaceExt;
@@ -77,6 +79,9 @@ const LOOK_FOR_MODEL: Duration = Duration::from_secs(2);
 pub(super) struct JoinScreen {
     pub(super) code: Entity<TextInput>,
     pub(super) address: Entity<TextInput>,
+    /// Whether the address field shows, once the code names no address or none of its addresses
+    /// answered.
+    pub(super) typing_address: bool,
     pub(super) state: Joining,
     _work: Option<Task<()>>,
 }
@@ -289,6 +294,7 @@ impl SettingsView {
         };
         for (input, placeholder) in [
             (&self.api_key, key),
+            (&self.embedding.key, words.key_optional),
             (&self.base_url, address),
             (
                 &self.slack_app_token,
@@ -311,6 +317,17 @@ impl SettingsView {
                 input.set_placeholder(SharedString::new_static(placeholder), cx)
             });
         }
+        let said = &crate::words::words().settings;
+        let reply = if self.openai_compatible {
+            SharedString::new_static(said.server_chooses)
+        } else {
+            SharedString::from(DEFAULT_MAX_TOKENS.to_string())
+        };
+        self.max_tokens
+            .update(cx, |input, cx| input.set_placeholder(reply, cx));
+        self.context_window.update(cx, |input, cx| {
+            input.set_placeholder(SharedString::new_static(said.default_size), cx)
+        });
     }
 
     fn greeting(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
@@ -515,12 +532,21 @@ impl SettingsView {
 
     pub(super) fn open_join(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let words = &words().onboarding;
-        let code = cx.new(|cx| TextInput::new("", cx));
-        let address = cx.new(|cx| TextInput::new(words.address_optional, cx));
+        let copied = copied_code(cx);
+        let code = cx.new(|cx| {
+            let mut input = TextInput::new("", cx);
+            if let Some(copied) = &copied {
+                input.set_text(copied, cx);
+            }
+            input
+        });
+        let address = cx.new(|cx| TextInput::new(words.address_placeholder, cx));
+        cx.observe(&code, |_, _, cx| cx.notify()).detach();
         window.focus(&code.focus_handle(cx));
         self.join = Some(JoinScreen {
             code,
             address,
+            typing_address: false,
             state: Joining::Typing(None),
             _work: None,
         });
@@ -563,19 +589,34 @@ impl SettingsView {
             }
             Joining::Waiting | Joining::Joined { .. } => return,
         }
+        if join.code.read(cx).text().trim().is_empty() {
+            match copied_code(cx) {
+                Some(copied) => join
+                    .code
+                    .update(cx, |input, cx| input.set_text(&copied, cx)),
+                None => {
+                    join.state = Joining::Typing(Some(Failure::Joining(SharedString::new_static(
+                        words().onboarding.nothing_to_paste,
+                    ))));
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         let typed = (
             join.code.read(cx).text().to_owned(),
             join.address.read(cx).text().to_owned(),
         );
-        let (code, address) = match join_target(&typed.0, &typed.1) {
+        let (code, addresses) = match join_target(&typed.0, &typed.1) {
             Ok(target) => target,
             Err(error) => {
+                join.typing_address |= error == Unjoinable::NoAddress;
                 join.state = Joining::Typing(Some(Failure::Typed(error)));
                 cx.notify();
                 return;
             }
         };
-        let joined = (self.joiner)(&self.home, &self.earlier, code, address);
+        let joined = (self.joiner)(&self.home, &self.earlier, code, addresses);
         for input in [&join.code, &join.address] {
             input.update(cx, |input, cx| input.set_locked(true, cx));
         }
@@ -583,13 +624,16 @@ impl SettingsView {
         self.note = None;
         let home = self.home.clone();
         join._work = Some(cx.spawn(async move |view, cx| {
-            let joined = joined
-                .await
-                .unwrap_or_else(|_| Err(JoinError::Here(String::from(words().pcs.join_stopped))));
+            let joined = joined.await.unwrap_or_else(|_| {
+                Err(JoinError::Here(String::from(
+                    words().onboarding.join_stopped,
+                )))
+            });
             let name = match joined {
                 Ok(peer) => shown_name(&peer.name, &peer.device),
                 Err(error) => {
                     eprintln!("dotori: joining another PC failed: {error}");
+                    let there = matches!(error, JoinError::There(_));
                     let failure = match error {
                         JoinError::There(_) => {
                             SharedString::from((words().onboarding.join_failed)())
@@ -600,6 +644,7 @@ impl SettingsView {
                     };
                     let _ = view.update(cx, |view, cx| {
                         if let Some(join) = view.join.as_mut() {
+                            join.typing_address |= there;
                             join.state = Joining::Typing(Some(Failure::Joining(failure)));
                             for input in [&join.code, &join.address] {
                                 input.update(cx, |input, cx| input.set_locked(false, cx));
@@ -703,19 +748,22 @@ impl SettingsView {
                 code_wrong,
                 Ground::Canvas,
             ))
-            .children(under(code_wrong))
-            .child(div().h_3p5())
-            .child(label(theme, words.address_label))
-            .child(field(
-                theme,
-                window,
-                cx,
-                "join-address",
-                &join.address,
-                address_wrong,
-                Ground::Canvas,
-            ))
-            .children(under(!code_wrong))
+            .children(under(code_wrong || !join.typing_address))
+            .when(join.typing_address, |screen| {
+                screen
+                    .child(div().h_3p5())
+                    .child(label(theme, words.pc_address_label))
+                    .child(field(
+                        theme,
+                        window,
+                        cx,
+                        "join-address",
+                        &join.address,
+                        address_wrong,
+                        Ground::Canvas,
+                    ))
+                    .children(under(!code_wrong))
+            })
             .children(joined.map(|(name, ready)| {
                 arriving(
                     ("joined", usize::from(ready)),
@@ -1163,7 +1211,18 @@ impl SettingsView {
         let (action, moves_on) = match joining {
             None if self.checking() => (None, false),
             None => (Some(step.action()), true),
-            Some(Joining::Typing(_)) => (Some(words.join), true),
+            Some(Joining::Typing(_)) => {
+                let empty = self
+                    .join
+                    .as_ref()
+                    .is_some_and(|join| join.code.read(cx).text().trim().is_empty());
+                let label = if empty {
+                    words.paste_and_join
+                } else {
+                    words.join
+                };
+                (Some(label), true)
+            }
             Some(Joining::Waiting) => (Some(words.joining), false),
             Some(Joining::Joined { ready: false, .. }) => (Some(words.receiving), false),
             Some(Joining::Joined { ready: true, .. }) => (Some(words.begin_chat), true),

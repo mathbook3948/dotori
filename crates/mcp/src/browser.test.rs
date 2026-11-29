@@ -20,6 +20,48 @@ fn browser() -> Arc<Browser> {
     })
 }
 
+fn used_profile(browser: &Browser) -> PathBuf {
+    let kind = match &*browser.install.lock().expect("unpoisoned") {
+        Install::Ready(chosen) => chosen.kind,
+        _ => Kind::Testing,
+    };
+    profile_for(&browser.config.profile, kind)
+}
+
+fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
+    BrowserConfig {
+        logins: None,
+        accounts: None,
+        executable,
+        downloads: base.join("chrome"),
+        profile: base.join("browser"),
+        hidden_env: Vec::new(),
+    }
+}
+
+fn program(base: &Path, name: &str) -> PathBuf {
+    std::fs::create_dir_all(base).expect("folder");
+    let path = base.join(name);
+    std::fs::write(&path, "").expect("written");
+    path
+}
+
+fn keep_download(base: &Path) {
+    let platform = chrome::platform().expect("a platform with a build");
+    let folder = base.join("chrome");
+    let executable = folder.join("1").join(chrome::program(platform));
+    std::fs::create_dir_all(executable.parent().expect("parent")).expect("folder");
+    std::fs::write(&executable, "").expect("written");
+    std::fs::write(folder.join("current"), "1").expect("written");
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("dotori-{name}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    base
+}
+
 async fn in_page(running: &Running, expression: &str) -> Value {
     running
         .cdp
@@ -172,7 +214,7 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
         failed.contains("not a public address") && failed.contains("The page now:"),
         "{failed}"
     );
-    let _ = std::fs::remove_dir_all(&browser.config.profile);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[tokio::test]
@@ -181,7 +223,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     let browser = browser();
     let running = browser.page().await.expect("started");
     assert_eq!(
-        browser.config.profile.join("DevToolsActivePort").exists(),
+        used_profile(&browser).join("DevToolsActivePort").exists(),
         cfg!(windows),
         "only Windows opens a DevTools port another program could find"
     );
@@ -215,7 +257,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     page.guard().await.expect("a data page is fine");
     let file = format!(
         "file://{}",
-        browser.config.profile.join("Local State").display()
+        used_profile(&browser).join("Local State").display()
     );
     page.send("Page.navigate", json!({ "url": file }))
         .await
@@ -251,7 +293,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
             .expect("the browser of an owner that is gone made way"),
     );
     assert!(!cdp.open(), "the first browser is gone");
-    let _ = std::fs::remove_dir_all(&config.profile);
+    let _ = std::fs::remove_dir_all(profile_for(&config.profile, Kind::Custom));
 }
 
 #[tokio::test]
@@ -301,7 +343,7 @@ async fn a_page_sees_no_automation_and_no_trace_of_dotori() {
         json!("went on")
     );
     drop(running);
-    let _ = std::fs::remove_dir_all(&browser.config.profile);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[test]
@@ -460,7 +502,7 @@ async fn a_select_or_date_under_the_owners_click_becomes_a_picker() {
         .await
         .expect("read");
     assert_eq!(fruit, "Banana");
-    let _ = std::fs::remove_dir_all(&browser.config.profile);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[tokio::test]
@@ -520,7 +562,7 @@ async fn a_window_the_page_opens_is_followed_until_it_closes() {
         browser.screen.state.lock().expect("unpoisoned")["popup"],
         false
     );
-    let _ = std::fs::remove_dir_all(&browser.config.profile);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[tokio::test]
@@ -575,7 +617,7 @@ async fn a_popup_to_a_refused_address_never_loads_it() {
         "{text}"
     );
     assert_ne!(at, "http://127.0.0.1:9/secret", "{at}");
-    let _ = std::fs::remove_dir_all(&browser.config.profile);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[tokio::test]
@@ -2002,4 +2044,84 @@ async fn a_trusted_account_asks_on_another_page_and_when_two_are_trusted() {
         json!(["me", "family"]),
         "two trusted accounts ask"
     );
+}
+
+#[test]
+fn every_kind_of_browser_keeps_its_logins_in_a_folder_of_its_own() {
+    let base = Path::new("/home/dotori/browser");
+    let kinds = [Kind::Testing, Kind::Chrome, Kind::Edge, Kind::Custom];
+    let folders: Vec<PathBuf> = kinds.iter().map(|kind| profile_for(base, *kind)).collect();
+
+    assert_eq!(folders[0], base, "dotori's own browser keeps its folder");
+    for (at, folder) in folders.iter().enumerate() {
+        assert!(!folders[..at].contains(folder), "{folder:?}");
+        assert_eq!(folder.parent(), base.parent());
+    }
+}
+
+#[test]
+fn a_browser_on_this_computer_is_taken_before_one_already_downloaded() {
+    let installed = Chosen {
+        executable: PathBuf::from("/usr/bin/google-chrome"),
+        kind: Kind::Chrome,
+    };
+    let downloaded = PathBuf::from("/home/dotori/chrome/1/chrome");
+
+    assert_eq!(
+        prefer(Some(installed.clone()), Some(downloaded.clone())),
+        Some(installed)
+    );
+    assert_eq!(
+        prefer(None, Some(downloaded.clone())),
+        Some(Chosen {
+            executable: downloaded,
+            kind: Kind::Testing
+        })
+    );
+    assert_eq!(prefer(None, None), None);
+}
+
+#[tokio::test]
+async fn a_path_that_is_not_a_file_falls_back_to_finding_a_browser() {
+    let base = scratch("browser-missing");
+    keep_download(&base);
+    let missing = base.join("no-such-browser");
+    let browser = Browser::new(config_in(&base, Some(missing.clone())));
+
+    let chosen = browser.executable().expect("found another");
+
+    assert_ne!(chosen.executable, missing);
+    assert!(chosen.executable.is_file());
+    assert_ne!(chosen.kind, Kind::Custom);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn a_chosen_path_is_used_with_a_profile_of_its_own() {
+    let base = scratch("browser-chosen");
+    let path = program(&base.join("bin"), "my-browser");
+    let browser = Browser::new(config_in(&base, Some(path.clone())));
+
+    let chosen = browser.executable().expect("chosen");
+
+    assert_eq!(chosen.executable, path);
+    assert_eq!(chosen.kind, Kind::Custom);
+    assert_ne!(used_profile(&browser), base.join("browser"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn a_browser_removed_later_is_replaced_by_the_one_found_next() {
+    let base = scratch("browser-removed");
+    keep_download(&base);
+    let gone = program(&base.join("bin"), "my-browser");
+    let browser = Browser::new(config_in(&base, Some(gone.clone())));
+    assert_eq!(browser.executable().expect("chosen").executable, gone);
+
+    std::fs::remove_file(&gone).expect("removed");
+    let next = browser.executable().expect("found another");
+
+    assert_ne!(next.executable, gone);
+    assert!(next.executable.is_file());
+    let _ = std::fs::remove_dir_all(&base);
 }
