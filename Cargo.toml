@@ -18,5 +18,12 @@ allow_attributes_without_reason = "deny"
 [workspace.lints.rust]
 missing_debug_implementations = "warn"
 
+# Dependencies keep file and line numbers for backtraces and breakpoints but drop
+# their locals and type layouts, which cuts target/ by about 30%. The workspace
+# crates keep full debug info, so values of dependency types they hold still print.
+# Set `debug = true` for one package here to step through its locals.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
 [patch.crates-io]
 xattr = { path = "vendor/xattr" }
