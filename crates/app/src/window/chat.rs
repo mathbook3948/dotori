@@ -823,8 +823,6 @@ impl ChatView {
         })
     }
 
-    /// Lets the copy and time row under message `n` fade out once the pointer has left it, unless
-    /// it still shows that the message was copied.
     fn let_go(&mut self, n: usize, cx: &mut Context<Self>) {
         if self.copied == Some(n) || self.hovered == Some(n) {
             return;
@@ -2438,8 +2436,6 @@ fn object(word: &str) -> &'static str {
     if ends_closed(word) { "을" } else { "를" }
 }
 
-/// How large the copy icon or its check is `progress` of the way through turning into the other:
-/// three fifths of its size while it is not there and its whole size once it is.
 fn turning(progress: f32) -> Transformation {
     let scale = TURN_FROM + (1. - TURN_FROM) * progress;
     Transformation::scale(size(scale, scale))

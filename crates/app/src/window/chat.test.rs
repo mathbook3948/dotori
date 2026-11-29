@@ -620,7 +620,6 @@ fn a_message_shows_its_copy_action_while_the_pointer_rests_on_it(cx: &mut TestAp
     view.read_with(cx, |view, _| assert_eq!(view.copied, Some(0)));
 }
 
-/// Lets what already moves settle, runs `act` and returns the motion tokens that moved meanwhile.
 fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),
