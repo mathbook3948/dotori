@@ -117,6 +117,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
         ("settings.model_about", (settings.model_about)()),
+        ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),

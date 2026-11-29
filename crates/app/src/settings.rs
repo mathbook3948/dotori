@@ -312,8 +312,8 @@ pub(crate) enum RunnerChoice {
     Codex,
 }
 
-/// Which browser the browser tools drive. Without a path dotori downloads and uses its own
-/// Chrome for Testing, never the browser the owner uses.
+/// Which browser the browser tools drive. Without a path a Chrome or Edge already on this computer
+/// is used, and dotori downloads its own Chrome for Testing when neither is there.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserSettings {

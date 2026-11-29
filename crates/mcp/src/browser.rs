@@ -40,6 +40,7 @@ use crate::card::Role;
 use crate::cdp::Cdp;
 use crate::chrome;
 use crate::fetch;
+use crate::installed;
 use crate::playwright::Driver;
 use crate::playwright::key_events;
 use crate::screen::Ask;
@@ -100,9 +101,16 @@ const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the 
                          you again; while it is closed no card shows on Telegram, Slack or Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
 
+/// The browser dotori drives when no path is set: a Chrome or Edge on this computer, and then the
+/// Chrome for Testing already in `downloads`.
+pub fn automatic(downloads: &Path) -> Option<PathBuf> {
+    installed::found().or_else(|| chrome::installed(downloads))
+}
+
 /// How the browser runs. The profile folder keeps logins between runs. Without an executable,
-/// dotori's own Chrome for Testing in `downloads` is used, fetched there on first use. The
-/// browser has no window of its own: the owner sees it on the chat window's screen.
+/// a Chrome or Edge already on this computer is used, and then dotori's own Chrome for Testing in
+/// `downloads`, fetched there on first use. The browser has no window of its own: the owner sees
+/// it on the chat window's screen.
 #[derive(Clone, Debug)]
 pub struct BrowserConfig {
     pub executable: Option<PathBuf>,
@@ -292,7 +300,7 @@ impl Browser {
         let install = match config
             .executable
             .clone()
-            .or_else(|| chrome::installed(&config.downloads))
+            .or_else(|| automatic(&config.downloads))
         {
             Some(executable) => Install::Ready(executable),
             None => Install::Fetching,
@@ -1152,6 +1160,10 @@ impl Browser {
                 "dotori is downloading its own browser for the first time; try again in a few minutes",
             )),
             Install::Failed(error) => {
+                if let Some(found) = automatic(&self.config.downloads) {
+                    *install = Install::Ready(found.clone());
+                    return Ok(found);
+                }
                 let error =
                     format!("dotori's browser could not be downloaded, trying again: {error}");
                 *install = Install::Fetching;

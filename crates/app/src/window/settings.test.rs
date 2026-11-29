@@ -1021,6 +1021,35 @@ fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("browser-path", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.browser_path.clone(),
+        "/opt/chrome",
+    );
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert_eq!(
+        saved.browser.and_then(|browser| browser.path),
+        Some(std::path::PathBuf::from("/opt/chrome"))
+    );
+
+    type_and_leave(&view, cx, |view, _| view.browser_path.clone(), "");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.browser.is_none(), "an empty path finds one instead");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("switch", "");
     let settings = Settings::load(&home.settings()).expect("loaded");

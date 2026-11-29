@@ -60,6 +60,11 @@ pub(crate) struct Settings {
     pub(crate) name_control: &'static str,
     pub(crate) theme: &'static str,
     pub(crate) theme_overridden: &'static str,
+    /// The section of the browser the agent drives.
+    pub(crate) browser_title: &'static str,
+    pub(crate) browser_about: fn() -> String,
+    pub(crate) browser_path: &'static str,
+    pub(crate) browser_choose: &'static str,
     /// The caption of the Slack card, which calls the assistant by its name.
     pub(crate) slack_about: fn() -> String,
     pub(crate) slack_steps: [&'static str; 3],
@@ -164,6 +169,10 @@ pub(crate) const KOREAN: Settings = Settings {
     name_control: "이름에는 글자만 써 주세요",
     theme: "테마",
     theme_overridden: "DOTORI_THEME이 정해져 있어서 창은 그 테마로 그려요. 고른 것은 저장돼요.",
+    browser_title: "브라우저",
+    browser_about: || format!("{} 쓰는 브라우저예요.", identity::called(Particle::Subject)),
+    browser_path: "실행 파일",
+    browser_choose: "찾아보기",
     slack_about: || channel_about_ko("Slack", "채널"),
     slack_steps: [
         "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
@@ -288,6 +297,10 @@ pub(crate) const ENGLISH: Settings = Settings {
     name_control: "Remove line breaks and tabs from the name.",
     theme: "Theme",
     theme_overridden: "DOTORI_THEME is set, so windows use that theme. I still save what you pick.",
+    browser_title: "Browser",
+    browser_about: || format!("The browser {} uses.", identity::name()),
+    browser_path: "Executable",
+    browser_choose: "Choose",
     slack_about: || channel_about_en("Slack", "channel"),
     slack_steps: [
         "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
