@@ -262,3 +262,94 @@ fn a_pc_joining_in_first_run_with_no_language_takes_the_other_pcs() {
         Some(Language::Korean)
     );
 }
+
+#[test]
+fn a_language_saved_where_none_was_kept_does_not_beat_another_pcs_choice() {
+    let here = pc("language-settled");
+    let there = pc("language-chosen");
+    save(&here, &Settings::default());
+    here.current().expect("read");
+    save(
+        &here,
+        &Settings {
+            language: Some(Language::Korean),
+            ..Settings::default()
+        },
+    );
+    let settled = here.current().expect("read");
+    assert_eq!(settled.times.language, 1);
+
+    save(
+        &there,
+        &Settings {
+            language: Some(Language::Korean),
+            ..Settings::default()
+        },
+    );
+    there.current().expect("read");
+    save(
+        &there,
+        &Settings {
+            language: Some(Language::English),
+            ..Settings::default()
+        },
+    );
+    let chosen = there.current().expect("read");
+
+    assert!(
+        here.take(chosen.times, chosen.shared, false)
+            .expect("taken")
+    );
+    assert_eq!(
+        Settings::load(&here.settings).expect("loaded").language,
+        Some(Language::English)
+    );
+}
+
+#[test]
+fn a_language_that_goes_missing_is_not_sent_as_a_change() {
+    let here = pc("language-missing");
+    save(
+        &here,
+        &Settings {
+            language: Some(Language::Korean),
+            ..Settings::default()
+        },
+    );
+    let before = here.current().expect("read");
+    save(&here, &Settings::default());
+    let after = here.current().expect("read");
+    assert_eq!(after.times.language, before.times.language);
+    assert_eq!(after.shared.language, Some(Language::Korean));
+}
+
+#[test]
+fn taking_one_part_leaves_the_language_in_the_file_alone() {
+    let here = pc("language-kept");
+    save(
+        &here,
+        &Settings {
+            language: Some(Language::English),
+            ..Settings::default()
+        },
+    );
+    let mine = here.current().expect("read");
+    let mut shared = mine.shared.clone();
+    shared.language = None;
+    shared.slack = Some(slack("U1"));
+    let mut times = mine.times;
+    times.slack = 100;
+    times.language = 100;
+
+    assert!(here.take(times, shared, false).expect("taken"));
+
+    let kept = Settings::load(&here.settings).expect("loaded");
+    assert_eq!(kept.slack, Some(slack("U1")));
+    assert_eq!(kept.language, Some(Language::English));
+}
+
+#[test]
+fn a_language_this_dotori_does_not_know_reads_as_none() {
+    let shared: Shared = serde_json::from_value(json!({ "language": "xx" })).expect("read");
+    assert_eq!(shared.language, None);
+}

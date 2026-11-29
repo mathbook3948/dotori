@@ -1,8 +1,9 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model, Slack,
 //! Telegram, Discord, memory search, the assistant's name and icon, and the language. What
 //! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
-//! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last wins. The daemon
-//! follows the settings file, so a part taken from another PC applies as a change made here does.
+//! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
+//! wins. The daemon follows the settings file, so a part taken from another PC applies as a
+//! change made here does.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -47,7 +48,11 @@ pub(crate) struct Shared {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "crate::language::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(crate) language: Option<Language>,
 }
 
@@ -103,19 +108,6 @@ impl Shared {
             language: settings.language,
         }
     }
-
-    pub(crate) fn into(self, settings: Settings) -> Settings {
-        Settings {
-            model: self.model,
-            slack: self.slack,
-            memory: self.memory,
-            telegram: self.telegram,
-            discord: self.discord,
-            assistant: self.assistant,
-            language: self.language,
-            ..settings
-        }
-    }
 }
 
 /// Shares this PC's settings and takes in newer ones from the others.
@@ -141,8 +133,11 @@ impl SettingsCopies {
     }
 
     fn current_held(&self, known: &mut Option<Stamped>) -> Option<Stamped> {
-        let shared = Shared::of(&Settings::load(&self.settings).ok()?);
+        let mut shared = Shared::of(&Settings::load(&self.settings).ok()?);
         let before = known.clone().or_else(|| read_stamp(&self.stamp));
+        if let Some(before) = &before {
+            shared.language = shared.language.or(before.shared.language);
+        }
         let now = now_ms();
         let stamped = match before {
             Some(before) => Stamped {
@@ -169,11 +164,18 @@ impl SettingsCopies {
                         before.shared.assistant != shared.assistant,
                         now,
                     ),
-                    language: next(
-                        before.times.language,
-                        before.shared.language != shared.language,
-                        now,
-                    ),
+                    language: if before.shared.language.is_none() {
+                        before
+                            .times
+                            .language
+                            .max(i64::from(shared.language.is_some()))
+                    } else {
+                        next(
+                            before.times.language,
+                            before.shared.language != shared.language,
+                            now,
+                        )
+                    },
                 },
                 shared,
             },
@@ -240,26 +242,47 @@ impl SettingsCopies {
             taken.times.assistant = times.assistant;
             taken.shared.assistant = shared.assistant;
         }
-        if times.language > mine.language && shared.language != here.shared.language {
+        if times.language > mine.language
+            && shared.language.is_some()
+            && shared.language != here.shared.language
+        {
             taken.times.language = times.language;
             taken.shared.language = shared.language;
         }
         if taken == here {
             return Ok(false);
         }
-        let settings = taken.shared.clone().into(Settings::load(&self.settings)?);
-        settings.save_parts(
-            &self.settings,
-            &[
-                "model",
-                "slack",
-                "memory",
-                "telegram",
-                "discord",
-                "assistant",
-                "language",
-            ],
-        )?;
+        let mut settings = Settings::load(&self.settings)?;
+        let mut parts = Vec::new();
+        if taken.shared.model != here.shared.model {
+            settings.model = taken.shared.model.clone();
+            parts.push("model");
+        }
+        if taken.shared.slack != here.shared.slack {
+            settings.slack = taken.shared.slack.clone();
+            parts.push("slack");
+        }
+        if taken.shared.memory != here.shared.memory {
+            settings.memory = taken.shared.memory.clone();
+            parts.push("memory");
+        }
+        if taken.shared.telegram != here.shared.telegram {
+            settings.telegram = taken.shared.telegram.clone();
+            parts.push("telegram");
+        }
+        if taken.shared.discord != here.shared.discord {
+            settings.discord = taken.shared.discord.clone();
+            parts.push("discord");
+        }
+        if taken.shared.assistant != here.shared.assistant {
+            settings.assistant = taken.shared.assistant.clone();
+            parts.push("assistant");
+        }
+        if taken.shared.language != here.shared.language {
+            settings.language = taken.shared.language;
+            parts.push("language");
+        }
+        settings.save_parts(&self.settings, &parts)?;
         write_stamp(&self.stamp, &taken);
         *known = Some(taken);
         Ok(true)

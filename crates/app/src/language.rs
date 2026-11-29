@@ -41,7 +41,16 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Language>, D::Error> {
     let value = Option::<String>::deserialize(deserializer)?;
-    Ok(value.and_then(|value| Language::of_tag(value.trim())))
+    let language = value
+        .as_deref()
+        .and_then(|value| Language::of_tag(value.trim()));
+    if let Some(value) = &value
+        && language.is_none()
+        && !value.trim().eq_ignore_ascii_case("system")
+    {
+        eprintln!("dotori: no language `{value}` in the settings, so the system's is used");
+    }
+    Ok(language)
 }
 
 const VARIABLE: &str = "DOTORI_LANGUAGE";
