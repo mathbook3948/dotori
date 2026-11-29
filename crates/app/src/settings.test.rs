@@ -645,6 +645,71 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
 }
 
 #[test]
+fn the_names_in_use_are_the_ones_the_settings_read_keys_under() {
+    let everything = parse(
+        "[model]
+provider = \"anthropic\"
+
+         [slack]
+owner = \"U1\"
+bot_token_env = \"MY_BOT\"
+
+         [telegram]
+owner = 42
+
+         [discord]
+owner = \"123456789012345678\"
+token_env = \"MY_DISCORD\"
+
+         [memory.embeddings]
+base_url = \"http://e\"
+model = \"e\"
+api_key_env = \"MY_EMBED\"
+
+         [[mcp]]
+name = \"notes\"
+command = \"notes-mcp\"
+token_env = \"NOTES_TOKEN\"
+
+         [[mcp]]
+name = \"plain\"
+command = \"plain-mcp\"",
+    )
+    .expect("parsed");
+    assert_eq!(
+        everything.used_secrets(),
+        [
+            "ANTHROPIC_API_KEY",
+            "MY_BOT",
+            "MY_DISCORD",
+            "MY_EMBED",
+            "NOTES_TOKEN",
+            "SLACK_APP_TOKEN",
+            "TELEGRAM_BOT_TOKEN",
+        ]
+    );
+
+    let keyless = parse(
+        "[model]
+provider = \"openai-compatible\"
+base_url = \"http://a\"
+model = \"m\"",
+    )
+    .expect("parsed");
+    assert!(keyless.used_secrets().is_empty());
+
+    let named = parse(
+        "[model]
+provider = \"openai-compatible\"
+base_url = \"http://a\"
+model = \"m\"
+api_key_env = \"MY_OPENAI\"",
+    )
+    .expect("parsed");
+    assert_eq!(named.used_secrets(), ["MY_OPENAI"]);
+}
+
+#[test]
 fn a_command_server_gets_its_token_by_name_and_the_hidden_names() {
     let settings =
         parse("[[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"\ntoken_env = \"NOTES\"")

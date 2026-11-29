@@ -9,6 +9,8 @@ pub(crate) struct Settings {
     pub(crate) general: &'static str,
     /// The section of the sandbox and the vault.
     pub(crate) safety: &'static str,
+    /// The section of the chat model and the embedding model.
+    pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
     /// The caption under the model card's title, which calls the assistant by its name.
     pub(crate) model_about: fn() -> String,
@@ -81,6 +83,17 @@ pub(crate) struct Settings {
     /// The refusal of a token pasted where the name of its environment variable goes.
     pub(crate) not_a_key_name: fn(&str) -> String,
     pub(crate) openai_needs_address: &'static str,
+    /// The section of the notes.
+    pub(crate) memory: &'static str,
+    pub(crate) search_title: &'static str,
+    /// The caption under the search card's title, which calls the assistant by its name.
+    pub(crate) search_about: fn() -> String,
+    pub(crate) search_local: &'static str,
+    /// Under the name of the model on this PC, for each language.
+    pub(crate) search_for_korean: &'static str,
+    pub(crate) search_for_english: &'static str,
+    /// What sending the recorded conversations to an API costs the owner.
+    pub(crate) search_api_about: &'static str,
     pub(crate) notes_title: &'static str,
     /// The caption of the notes card, given how many notes there are and how many fit.
     pub(crate) notes_about: fn(usize, i64) -> String,
@@ -96,18 +109,8 @@ pub(crate) struct Settings {
     pub(crate) name_is_an_account: fn(&str) -> String,
     pub(crate) vault_title: &'static str,
     pub(crate) vault_about: &'static str,
-    pub(crate) keys_group: &'static str,
-    pub(crate) sites_group: &'static str,
-    pub(crate) no_keys: &'static str,
     pub(crate) no_sites: &'static str,
-    pub(crate) anthropic_key: &'static str,
-    pub(crate) slack_app_key: &'static str,
-    pub(crate) slack_bot_key: &'static str,
-    pub(crate) telegram_key: &'static str,
-    pub(crate) discord_key: &'static str,
-    pub(crate) other_use: &'static str,
     /// The line under a key read from an environment variable, given where the key is used.
-    pub(crate) read_from_environment: fn(&str) -> String,
     pub(crate) no_id: &'static str,
     pub(crate) trusted: &'static str,
 }
@@ -116,6 +119,7 @@ pub(crate) const KOREAN: Settings = Settings {
     key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요.",
     general: "일반",
     safety: "안전",
+    models: "모델",
     model_title: "대화 모델",
     model_about: || {
         format!(
@@ -197,6 +201,18 @@ pub(crate) const KOREAN: Settings = Settings {
         format!("`{name}`은 키 이름이 아니에요. 토큰은 설정창의 칸에 붙여 넣어 주세요")
     },
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
+    memory: "기억",
+    search_title: "임베딩 모델",
+    search_about: || {
+        format!(
+            "{} 지난 대화를 뜻으로 찾을 때 쓰는 모델이에요.",
+            identity::called(Particle::Subject)
+        )
+    },
+    search_local: "이 PC에서",
+    search_for_korean: "한국어에 맞춘 모델이에요",
+    search_for_english: "영어에 맞춘 모델이에요",
+    search_api_about: "기록한 대화의 글이 이 서버로 나가요.",
     notes_title: "메모",
     notes_about: |count, most| {
         format!(
@@ -225,18 +241,8 @@ pub(crate) const KOREAN: Settings = Settings {
         )
     },
     vault_title: "금고",
-    vault_about: "API 키, 토큰, 연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
-    keys_group: "API 키와 토큰",
-    sites_group: "연동된 사이트",
-    no_keys: "아직 보관한 키가 없어요",
+    vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
-    anthropic_key: "Anthropic API 키",
-    slack_app_key: "Slack 앱 토큰",
-    slack_bot_key: "Slack 봇 토큰",
-    telegram_key: "Telegram 봇 토큰",
-    discord_key: "Discord 봇 토큰",
-    other_use: "다른 연동",
-    read_from_environment: |what| format!("{what}, 환경 변수에서 읽어요"),
     no_id: "아이디 없음",
     trusted: "묻지 않고 로그인",
 };
@@ -245,6 +251,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     key_needed: "Paste a key to continue.",
     general: "General",
     safety: "Safety",
+    models: "Models",
     model_title: "Chat model",
     model_about: || format!("The model {} thinks and replies with.", identity::name()),
     openai_compatible: "OpenAI compatible",
@@ -321,6 +328,18 @@ pub(crate) const ENGLISH: Settings = Settings {
         format!("`{name}` isn't a key name. Paste the token into its field in the settings.")
     },
     openai_needs_address: "Enter the address and choose a model.",
+    memory: "Memory",
+    search_title: "Embedding model",
+    search_about: || {
+        format!(
+            "The model {} uses to find past conversations by meaning.",
+            identity::name()
+        )
+    },
+    search_local: "On this PC",
+    search_for_korean: "Made for Korean",
+    search_for_english: "Made for English",
+    search_api_about: "Your recorded conversations are sent to this server.",
     notes_title: "Notes",
     notes_about: |count, most| {
         format!(
@@ -348,18 +367,8 @@ pub(crate) const ENGLISH: Settings = Settings {
         )
     },
     vault_title: "Vault",
-    vault_about: "API keys, tokens and linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
-    keys_group: "API keys and tokens",
-    sites_group: "Linked sites",
-    no_keys: "No keys kept yet.",
+    vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
-    anthropic_key: "Anthropic API key",
-    slack_app_key: "Slack app token",
-    slack_bot_key: "Slack bot token",
-    telegram_key: "Telegram bot token",
-    discord_key: "Discord bot token",
-    other_use: "Other connection",
-    read_from_environment: |what| format!("{what}, from the environment"),
     no_id: "No username",
     trusted: "Logs in without asking",
 };

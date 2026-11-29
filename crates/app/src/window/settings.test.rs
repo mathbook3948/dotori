@@ -1,4 +1,8 @@
+use crate::settings::EMBEDDING_KEY;
+use crate::settings::MemorySettings;
+use crate::settings::local_model;
 use dotori_connectors::peer::hub::JoinError;
+use dotori_mcp::memory::LocalModel;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -61,7 +65,7 @@ fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn a_pasted_key_goes_into_the_vault_and_can_be_forgotten(cx: &mut TestAppContext) {
+fn a_pasted_key_goes_into_the_vault_and_not_the_settings_file(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-keys-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
@@ -85,10 +89,6 @@ fn a_pasted_key_goes_into_the_vault_and_can_be_forgotten(cx: &mut TestAppContext
         !file.contains("sk-ant-pasted"),
         "the key never reaches the settings file"
     );
-
-    view.update(cx, |view, cx| view.forget(ANTHROPIC_KEY, cx));
-
-    assert_eq!(vault.get(ANTHROPIC_KEY).expect("read"), None);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -110,39 +110,6 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn forgetting_the_key_dotori_named_lets_the_model_go_without_one(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-keyless-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    std::fs::write(
-        root.join("settings.toml"),
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n",
-    )
-    .expect("settings");
-    let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-model");
-    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-local");
-    let named = Settings::load(&root.join("settings.toml")).expect("loaded");
-    assert!(
-        named
-            .model(|name| (name == MODEL_KEY).then(|| String::from("v")))
-            .is_ok()
-    );
-
-    view.update(cx, |view, cx| view.forget(MODEL_KEY, cx));
-
-    let keyless = Settings::load(&root.join("settings.toml")).expect("loaded");
-    assert!(
-        keyless.model(|_| None).is_ok(),
-        "no key name is left behind"
-    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -241,10 +208,6 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     assert_eq!(
         ids,
         [Some("family@mail.com"), Some("minji.example@mail.com")]
-    );
-    assert!(
-        view.read_with(cx, |view, _| view.kept_keys().is_empty()),
-        "an account is not listed with the keys"
     );
     click(cx, "section-safety");
     let name = shown[1].name.clone();
@@ -1592,4 +1555,289 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         "it passed between the top and the part: {halfway:?} then {there:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
+    Settings::load(&root.join("settings.toml"))
+        .expect("loaded")
+        .memory
+}
+
+#[gpui::test]
+fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-local", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-model");
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.embedding.by),
+        search::SearchBy::Local
+    );
+    let title = local_model(language::current()).title();
+    let selector: &'static str = format!("search-model-{title}").leak();
+    assert!(cx.debug_bounds(selector).is_some(), "{title} is drawn");
+    assert_eq!(memory_of(&root), None, "looking saves nothing");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-api", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-api");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    assert_eq!(memory_of(&root), None, "an API with no model saves nothing");
+    assert!(
+        view.read_with(cx, |view, _| view.note.is_none()),
+        "and says nothing"
+    );
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.model.clone(),
+        "text-embedding-3-small",
+    );
+    let saved = memory_of(&root)
+        .and_then(|memory| memory.embeddings)
+        .expect("embeddings");
+    assert_eq!(saved.base_url, "http://127.0.0.1:1/v1");
+    assert_eq!(saved.model, "text-embedding-3-small");
+    assert_eq!(saved.api_key_env, None);
+
+    click(cx, "search-local");
+    assert_eq!(
+        memory_of(&root),
+        None,
+        "the model on this PC leaves no table"
+    );
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(!file.contains("memory"), "{file}");
+
+    click(cx, "search-api");
+    assert_eq!(
+        memory_of(&root)
+            .and_then(|memory| memory.embeddings)
+            .map(|api| api.model),
+        Some("text-embedding-3-small".to_owned()),
+        "what was typed is kept"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "search-key",
+        "[memory.embeddings]\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\ndimensions = 256\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.embedding.by),
+        search::SearchBy::Api,
+        "a table in the settings opens as the API"
+    );
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.key.clone(),
+        "sk-embedding",
+    );
+
+    assert_eq!(
+        Vault::new(&root)
+            .get(EMBEDDING_KEY)
+            .expect("read")
+            .as_deref(),
+        Some("sk-embedding")
+    );
+    assert!(view.read_with(cx, |view, cx| view.embedding.key.read(cx).text().is_empty()));
+    let saved = memory_of(&root)
+        .and_then(|memory| memory.embeddings)
+        .expect("embeddings");
+    assert_eq!(saved.api_key_env.as_deref(), Some(EMBEDDING_KEY));
+    assert_eq!(saved.dimensions, Some(256), "dimensions are kept");
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(!file.contains("sk-embedding"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const EMBEDDING_API: &str = "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"DOTORI_EMBEDDING_API_KEY\"
+";
+
+fn keep(root: &std::path::Path, names: &[&str]) {
+    let vault = Vault::new(root);
+    for name in names {
+        vault.set(name, "sk-ant-listed", now_ms()).expect("kept");
+    }
+}
+
+fn kept_in(root: &std::path::Path) -> Vec<String> {
+    Vault::new(root).names().expect("names")
+}
+
+#[gpui::test]
+fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_picks_this_pc(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("prune-embedding", EMBEDDING_API);
+    keep(&root, &[EMBEDDING_KEY, "NOT_NAMED_BY_ANY_SETTING"]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    assert_eq!(
+        kept_in(&root).len(),
+        2,
+        "opening the window removes nothing"
+    );
+
+    click(cx, "search-local");
+
+    assert_eq!(memory_of(&root), None);
+    assert_eq!(
+        kept_in(&root),
+        ["NOT_NAMED_BY_ANY_SETTING"],
+        "only the key the old settings named is gone"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_model_key_leaves_the_vault_when_the_model_changes_to_one_that_names_no_key(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("prune-model", "");
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    assert_eq!(kept_in(&root), [ANTHROPIC_KEY], "nothing is saved yet");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    click(cx, "model-picker");
+    click(cx, "model-picker-qwen3");
+
+    let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
+    assert!(matches!(
+        saved.model,
+        ModelSettings::OpenaiCompatible { .. }
+    ));
+    assert!(kept_in(&root).is_empty(), "{:?}", kept_in(&root));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_key_another_part_still_reads_stays_in_the_vault(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "prune-shared",
+        "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"ANTHROPIC_API_KEY\"
+",
+    );
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+    click(cx, "model-picker");
+    click(cx, "model-picker-qwen3");
+
+    let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
+    assert!(matches!(
+        saved.model,
+        ModelSettings::OpenaiCompatible { .. }
+    ));
+    assert_eq!(kept_in(&root), [ANTHROPIC_KEY]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_account_is_never_removed_as_a_key(cx: &mut TestAppContext) {
+    let account = "site:https://mail.example#tail1";
+    let (home, root) = onboarding_home(
+        "prune-account",
+        &format!(
+            "[memory.embeddings]
+base_url = \"http://127.0.0.1:1/v1\"
+model = \"m\"
+api_key_env = \"{account}\"
+"
+        ),
+    );
+    keep(&root, &[account]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-local");
+
+    assert_eq!(memory_of(&root), None);
+    assert_eq!(kept_in(&root), [account]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("search-motion", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "section-model")),
+        Vec::<&str>::new(),
+        "opening the section moves nothing"
+    );
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "search-api")),
+        ["switch"],
+        "the tab the owner picks slides"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_local_model_is_the_one_for_the_language() {
+    assert_eq!(local_model(Language::Korean), LocalModel::Korean);
+    assert_eq!(local_model(Language::English), LocalModel::English);
 }
