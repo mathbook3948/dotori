@@ -95,7 +95,6 @@ fn names(shared: &SharedTools) -> Vec<String> {
     shared.specs().into_iter().map(|spec| spec.name).collect()
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn the_poll_reads_the_tools_the_server_lists_now() {
     let (shared, offered) = shared(true, &["one"]).await;
@@ -106,7 +105,6 @@ async fn the_poll_reads_the_tools_the_server_lists_now() {
     assert_eq!(names(&shared), ["one", "two"]);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn the_poll_does_not_start_a_stopped_server_but_a_real_call_does() {
     let (shared, _) = shared(false, &["one"]).await;
@@ -126,7 +124,6 @@ async fn the_poll_does_not_start_a_stopped_server_but_a_real_call_does() {
     assert_eq!(names(&shared), ["one"], "the poll left the tools alone");
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn the_poll_does_not_wait_behind_a_call_that_is_starting_the_server() {
     let (shared, _) = shared(false, &["one"]).await;

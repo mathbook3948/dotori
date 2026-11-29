@@ -477,6 +477,6 @@ async fn launch() -> Result<Running, String> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "tools.test.rs"]
 mod tests;
