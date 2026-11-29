@@ -3005,9 +3005,6 @@ impl SettingsView {
                 )]
             };
             div()
-                .card(theme)
-                .rounded_xl()
-                .p_3()
                 .flex()
                 .flex_col()
                 .gap_3()
