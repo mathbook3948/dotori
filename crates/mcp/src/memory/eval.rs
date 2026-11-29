@@ -61,14 +61,15 @@ impl Memory {
     /// scores each way against the records that hold the expected words. Questions go to the
     /// embedding only while search by meaning can still be scored.
     pub async fn evaluate(self: &Arc<Self>, cases: Vec<Case>) -> Result<Report, String> {
-        let mut no_meaning = match &self.embedder {
+        let embedder = self.embedder();
+        let mut no_meaning = match &embedder {
             None => Some(String::from("no embedding is set up")),
             Some(embedder) => {
                 let (vectored, _) = coverage(self, embedder.name()).await?;
                 (vectored == 0).then(|| String::from("no record has a vector yet"))
             }
         };
-        if let (Some(embedder), None) = (&self.embedder, &no_meaning)
+        if let (Some(embedder), None) = (&embedder, &no_meaning)
             && let Err(error) = embedder.prepare().await
         {
             no_meaning = Some(format!("search by meaning failed: {error}"));
@@ -76,7 +77,7 @@ impl Memory {
         let mut found = Vec::new();
         let mut left_out = Vec::new();
         for case in cases {
-            let meaning = match &self.embedder {
+            let meaning = match &embedder {
                 Some(embedder) if no_meaning.is_none() => {
                     let wanted = case.question.chars().take(vectors::LONGEST).collect();
                     Some(
@@ -114,7 +115,7 @@ impl Memory {
                 Outcome::LeftOut(why) => left_out.push((case.question, why)),
             }
         }
-        let vectored = match (&self.embedder, &no_meaning) {
+        let vectored = match (&embedder, &no_meaning) {
             (Some(embedder), None) => Some(coverage(self, embedder.name()).await?),
             _ => None,
         };

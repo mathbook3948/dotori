@@ -51,12 +51,7 @@ pub(super) fn record(config: &MemoryConfig, rows: &[(&str, Option<&str>, Option<
 }
 
 pub(super) fn memory(config: MemoryConfig) -> Arc<Memory> {
-    Arc::new(Memory {
-        config,
-        embedder: None,
-        meaning_ready: AtomicBool::new(false),
-        state: Mutex::new(State::default()),
-    })
+    Memory::make(config, None)
 }
 
 #[test]
@@ -243,14 +238,7 @@ pub(super) fn embedded(config: MemoryConfig, base_url: String) -> Arc<Memory> {
         api_key: Some(String::from("key")),
         dimensions: None,
     };
-    Arc::new(Memory {
-        config,
-        embedder: Some(Arc::new(
-            Embedder::new(Embedding::Api(embedding)).expect("made"),
-        )),
-        meaning_ready: AtomicBool::new(false),
-        state: Mutex::new(State::default()),
-    })
+    Memory::make(config, Some(Embedding::Api(embedding)))
 }
 
 #[tokio::test]
@@ -334,26 +322,117 @@ async fn another_model_makes_every_vector_again() {
     assert!(!first.fill_once().await.expect("nothing left"));
     drop(first);
 
-    let second = Arc::new(Memory {
+    let second = Memory::make(
         config,
-        embedder: Some(Arc::new(
-            Embedder::new(Embedding::Api(EmbeddingConfig {
-                base_url,
-                model: String::from("other"),
-                api_key: None,
-                dimensions: None,
-            }))
-            .expect("made"),
-        )),
-        meaning_ready: AtomicBool::new(false),
-        state: Mutex::new(State::default()),
-    });
+        Some(Embedding::Api(EmbeddingConfig {
+            base_url,
+            model: String::from("other"),
+            api_key: None,
+            dimensions: None,
+        })),
+    );
     assert!(second.fill_once().await.expect("starts over"));
     let found = second.tools()[0]
         .call(json!({ "query": "meeting" }))
         .await
         .expect("searched");
     assert!(found.starts_with("[record r0001]"), "{found}");
+}
+
+fn api_embedding(base_url: &str, model: &str) -> Embedding {
+    Embedding::Api(EmbeddingConfig {
+        base_url: base_url.to_owned(),
+        model: model.to_owned(),
+        api_key: None,
+        dimensions: None,
+    })
+}
+
+fn kept_models(config: &MemoryConfig) -> Vec<String> {
+    let index = Connection::open(&config.index).expect("opened");
+    index
+        .prepare("SELECT DISTINCT model FROM vectors")
+        .expect("prepared")
+        .query_map([], |row| row.get(0))
+        .expect("read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("read")
+}
+
+#[tokio::test]
+async fn using_the_same_embedding_again_changes_nothing() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let base_url = embedding_api(false).await;
+    let memory = Memory::make(config, Some(api_embedding(&base_url, "first")));
+    memory.filling.store(true, Ordering::SeqCst);
+    while memory.fill_once().await.expect("filled") {}
+    assert!(memory.meaning_ready.load(Ordering::SeqCst));
+
+    memory.use_embedding(Some(api_embedding(&base_url, "first")));
+
+    assert!(memory.meaning_ready.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn another_embedding_waits_for_its_vectors_and_then_searches_with_them() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let base_url = embedding_api(false).await;
+    let memory = Memory::make(config.clone(), Some(api_embedding(&base_url, "first")));
+    memory.filling.store(true, Ordering::SeqCst);
+    while memory.fill_once().await.expect("filled") {}
+    assert_eq!(kept_models(&config), [format!("{base_url} first")]);
+
+    memory.use_embedding(Some(api_embedding(&base_url, "second")));
+
+    assert!(!memory.meaning_ready.load(Ordering::SeqCst));
+    while memory.fill_once().await.expect("filled again") {}
+    assert!(memory.meaning_ready.load(Ordering::SeqCst));
+    assert_eq!(kept_models(&config), [format!("{base_url} second")]);
+    let found = memory.tools()[0]
+        .call(json!({ "query": "meeting" }))
+        .await
+        .expect("searched");
+    assert!(found.starts_with("[record r0001]"), "{found}");
+}
+
+#[tokio::test]
+async fn no_embedding_leaves_words_only() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let base_url = embedding_api(false).await;
+    let memory = Memory::make(config, Some(api_embedding(&base_url, "first")));
+    memory.filling.store(true, Ordering::SeqCst);
+    while memory.fill_once().await.expect("filled") {}
+
+    memory.use_embedding(None);
+
+    assert!(!memory.meaning_ready.load(Ordering::SeqCst));
+    assert!(!memory.fill_once().await.expect("nothing to make"));
+    let words = memory.tools()[0]
+        .call(json!({ "query": "미팅" }))
+        .await
+        .expect("searched");
+    assert!(words.starts_with("[record r0001]"), "{words}");
+    assert!(!words.contains("Only words"), "{words}");
+    let meaning_only = memory.tools()[0]
+        .call(json!({ "query": "meeting" }))
+        .await
+        .expect("searched");
+    assert!(
+        meaning_only.starts_with("Nothing in memory matches"),
+        "{meaning_only}"
+    );
 }
 
 #[tokio::test]

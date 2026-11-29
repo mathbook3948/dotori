@@ -12,6 +12,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::RwLock;
 use std::sync::Weak;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -106,9 +107,34 @@ pub struct MemoryConfig {
 /// Memory shared by its tools. The index catches up with the raw record before every search.
 pub struct Memory {
     config: MemoryConfig,
-    embedder: Option<Arc<Embedder>>,
+    embedder: RwLock<Current>,
     meaning_ready: AtomicBool,
+    filling: AtomicBool,
+    wake_fill: Arc<tokio::sync::Notify>,
     state: Mutex<State>,
+}
+
+struct Current {
+    embedding: Option<Embedding>,
+    embedder: Option<Arc<Embedder>>,
+}
+
+impl Current {
+    fn of(embedding: Option<Embedding>) -> Self {
+        let embedder = embedding
+            .clone()
+            .and_then(|embedding| match Embedder::new(embedding) {
+                Ok(embedder) => Some(Arc::new(embedder)),
+                Err(error) => {
+                    eprintln!("dotori: memory search matches words only: {error}");
+                    None
+                }
+            });
+        Self {
+            embedding,
+            embedder,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -132,23 +158,8 @@ impl Memory {
     /// split by a simpler rule. With an embedding, records get vectors in the background too, and
     /// a model on this PC is downloaded first.
     pub fn new(config: MemoryConfig) -> Arc<Self> {
-        let embedder =
-            config
-                .embedding
-                .clone()
-                .and_then(|embedding| match Embedder::new(embedding) {
-                    Ok(embedder) => Some(Arc::new(embedder)),
-                    Err(error) => {
-                        eprintln!("dotori: memory search matches words only: {error}");
-                        None
-                    }
-                });
-        let memory = Arc::new(Self {
-            config,
-            embedder,
-            meaning_ready: AtomicBool::new(false),
-            state: Mutex::new(State::default()),
-        });
+        let embedding = config.embedding.clone();
+        let memory = Self::make(config, embedding);
         let folder = memory.config.dictionaries.clone();
         if tokio::runtime::Handle::try_current().is_ok() {
             tokio::spawn(async move {
@@ -156,16 +167,76 @@ impl Memory {
                     eprintln!("dotori: memory search uses a simpler word split: {error}");
                 }
             });
-            if let Some(embedder) = memory.embedder.clone() {
-                tokio::spawn(async move {
-                    if let Err(error) = embedder.prepare().await {
-                        eprintln!("dotori: memory search waits for its embedding model: {error}");
-                    }
-                });
-                tokio::spawn(fill(Arc::downgrade(&memory)));
+            if let Some(embedder) = memory.embedder() {
+                prepare_later(embedder);
+                memory.fill_later();
             }
         }
         memory
+    }
+
+    fn make(config: MemoryConfig, embedding: Option<Embedding>) -> Arc<Self> {
+        Arc::new(Self {
+            config,
+            embedder: RwLock::new(Current::of(embedding)),
+            meaning_ready: AtomicBool::new(false),
+            filling: AtomicBool::new(false),
+            wake_fill: Arc::new(tokio::sync::Notify::new()),
+            state: Mutex::new(State::default()),
+        })
+    }
+
+    /// Uses `embedding` from now on, while running. The same one changes nothing. A new one waits
+    /// for its vectors before search by meaning uses it, and the other model's vectors are dropped
+    /// when the first vector of the new one is made.
+    pub fn use_embedding(self: &Arc<Self>, embedding: Option<Embedding>) {
+        let embedder = {
+            let mut current = self
+                .embedder
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if current.embedding == embedding {
+                return;
+            }
+            *current = Current::of(embedding);
+            self.meaning_ready.store(false, Ordering::SeqCst);
+            current.embedder.clone()
+        };
+        if tokio::runtime::Handle::try_current().is_ok()
+            && let Some(embedder) = embedder
+        {
+            prepare_later(embedder);
+            self.fill_later();
+            self.wake_fill.notify_one();
+        }
+    }
+
+    fn embedder(&self) -> Option<Arc<Embedder>> {
+        self.embedder
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .embedder
+            .clone()
+    }
+
+    fn ready_for(&self, model: &str) {
+        let current = self
+            .embedder
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if current
+            .embedder
+            .as_ref()
+            .is_some_and(|embedder| embedder.name() == model)
+        {
+            self.meaning_ready.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn fill_later(self: &Arc<Self>) {
+        if !self.filling.swap(true, Ordering::SeqCst) {
+            tokio::spawn(fill(Arc::downgrade(self)));
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -182,7 +253,7 @@ impl Memory {
     }
 
     async fn fill_once(self: &Arc<Self>) -> Result<bool, String> {
-        let Some(embedder) = self.embedder.clone() else {
+        let Some(embedder) = self.embedder() else {
             return Ok(false);
         };
         let model = embedder.name();
@@ -193,12 +264,12 @@ impl Memory {
             memory.opened(&mut state)?;
             let index = state.index.as_mut().ok_or("no index")?;
             if vectors::any(index, &wanted).map_err(|error| error.to_string())? {
-                memory.meaning_ready.store(true, Ordering::SeqCst);
+                memory.ready_for(&wanted);
             }
             drop_forgotten(index, &memory.config.record).map_err(|error| error.to_string())?;
             copy_records(index, &memory.config.record).map_err(|error| error.to_string())?;
             if vectors::merge_copied(index).map_err(|error| error.to_string())? {
-                memory.meaning_ready.store(true, Ordering::SeqCst);
+                memory.ready_for(&wanted);
             }
             if !makes_vectors(memory.config.jobs.as_deref()) {
                 return Ok((Vec::new(), None));
@@ -219,7 +290,7 @@ impl Memory {
             let index = state.index.as_mut().ok_or("no index")?;
             vectors::store(index, &model, &made, last)?;
             if !made.is_empty() {
-                memory.meaning_ready.store(true, Ordering::SeqCst);
+                memory.ready_for(&model);
             }
             Ok::<(), String>(())
         })
@@ -279,7 +350,7 @@ impl Memory {
         }
         let terms = analyzer.terms(query);
         let mut note = None;
-        let by_meaning = match (meaning, &self.embedder) {
+        let by_meaning = match (meaning, self.embedder()) {
             (Some(Ok(wanted)), Some(embedder)) => {
                 match vectors
                     .load(index, &embedder.name())
@@ -426,6 +497,14 @@ async fn made(
     }
 }
 
+fn prepare_later(embedder: Arc<Embedder>) {
+    tokio::spawn(async move {
+        if let Err(error) = embedder.prepare().await {
+            eprintln!("dotori: memory search waits for its embedding model: {error}");
+        }
+    });
+}
+
 async fn fill(memory: Weak<Memory>) {
     let mut reported = None;
     loop {
@@ -443,8 +522,12 @@ async fn fill(memory: Weak<Memory>) {
                 FAILED_PAUSE
             }
         };
+        let wake_fill = Arc::clone(&strong.wake_fill);
         drop(strong);
-        tokio::time::sleep(pause).await;
+        tokio::select! {
+            () = tokio::time::sleep(pause) => {}
+            () = wake_fill.notified() => {}
+        }
     }
 }
 
@@ -890,7 +973,7 @@ impl Tool for MemorySearch {
                     .filter(|limit| (1..=MAX_LIMIT).contains(limit))
                     .ok_or_else(|| format!("`limit` must be from 1 to {MAX_LIMIT}"))?,
             };
-            let meaning = match &memory.embedder {
+            let meaning = match memory.embedder() {
                 Some(embedder) if memory.meaning_ready.load(Ordering::SeqCst) => Some(
                     match tokio::time::timeout(
                         QUERY_WAIT,
