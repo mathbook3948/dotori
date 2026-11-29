@@ -128,6 +128,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("settings.notes_about", (settings.notes_about)(3, 20)),
         ("settings.search_about", (settings.search_about)()),
         (
+            "settings.capacity_range",
+            (settings.capacity_range)(1_000_000),
+        ),
+        (
             "settings.channel_missing",
             (settings.channel_missing)("Slack", &[settings.missing_bot_token]),
         ),

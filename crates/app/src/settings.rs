@@ -18,6 +18,7 @@ use dotori_connectors::llm::DEFAULT_SYSTEM;
 use dotori_connectors::llm::FALLBACK_LANGUAGE;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
+use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_connectors::sub_session::SUB_SESSION_SYSTEM;
@@ -53,6 +54,10 @@ pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// when the settings named none. It is dotori's own, so no key set for another tool is sent in
 /// its place.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
+/// The largest context window the settings window takes, in tokens.
+pub(crate) const LARGEST_CONTEXT_WINDOW: u32 = 10_000_000;
+/// The largest reply limit the settings window takes, in tokens.
+pub(crate) const LARGEST_MAX_TOKENS: u32 = 1_000_000;
 
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
@@ -553,6 +558,8 @@ pub(crate) struct Form {
     pub(crate) model: Option<String>,
     pub(crate) base_url: Option<String>,
     pub(crate) api_key_env: Option<String>,
+    pub(crate) max_tokens: Option<u32>,
+    pub(crate) context_window: Option<u32>,
     pub(crate) effort: Option<String>,
 }
 
@@ -563,51 +570,57 @@ impl Form {
                 api_key_env,
                 model,
                 base_url,
+                max_tokens,
+                context_window,
                 effort,
-                ..
             } => Self {
                 openai_compatible: false,
                 model,
                 base_url,
                 api_key_env,
+                max_tokens,
+                context_window,
                 effort,
             },
             ModelSettings::OpenaiCompatible {
                 base_url,
                 model,
                 api_key_env,
-                ..
+                max_tokens,
+                context_window,
             } => Self {
                 openai_compatible: true,
                 model: Some(model),
                 base_url: Some(base_url),
                 api_key_env,
+                max_tokens,
+                context_window,
                 effort: None,
             },
         }
     }
 
-    /// The settings this form describes. `earlier` keeps what the form does not show.
-    pub(crate) fn settings(self, earlier: &ModelSettings) -> Result<ModelSettings, String> {
-        let (kept_max_tokens, kept_context_window) = match earlier {
-            ModelSettings::Anthropic {
-                max_tokens,
-                context_window,
-                ..
-            }
-            | ModelSettings::OpenaiCompatible {
-                max_tokens,
-                context_window,
-                ..
-            } => (*max_tokens, *context_window),
-        };
+    /// Whether the reply limit, or the one Anthropic applies when none is named, is larger than
+    /// the context window.
+    pub(crate) fn reply_exceeds_window(&self) -> bool {
+        let reply = self
+            .max_tokens
+            .or((!self.openai_compatible).then_some(DEFAULT_MAX_TOKENS));
+        matches!((reply, self.context_window), (Some(reply), Some(window)) if reply > window)
+    }
+
+    /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
+    /// stays out of the file.
+    pub(crate) fn settings(self) -> Result<ModelSettings, String> {
         if !self.openai_compatible {
             return Ok(ModelSettings::Anthropic {
                 api_key_env: self.api_key_env,
                 model: self.model,
                 base_url: self.base_url,
-                max_tokens: kept_max_tokens,
-                context_window: kept_context_window,
+                max_tokens: self
+                    .max_tokens
+                    .filter(|tokens| *tokens != DEFAULT_MAX_TOKENS),
+                context_window: self.context_window,
                 effort: self.effort,
             });
         }
@@ -616,8 +629,8 @@ impl Form {
                 base_url,
                 model,
                 api_key_env: self.api_key_env,
-                max_tokens: kept_max_tokens,
-                context_window: kept_context_window,
+                max_tokens: self.max_tokens,
+                context_window: self.context_window,
             }),
             _ => Err(String::from(words().settings.openai_needs_address)),
         }

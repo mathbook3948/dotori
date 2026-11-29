@@ -49,6 +49,8 @@ use crate::settings::AssistantSettings;
 use crate::settings::DISCORD_KEY;
 use crate::settings::DiscordForm;
 use crate::settings::Form;
+use crate::settings::LARGEST_CONTEXT_WINDOW;
+use crate::settings::LARGEST_MAX_TOKENS;
 use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
@@ -108,6 +110,8 @@ pub(crate) struct SettingsView {
     base_url: Entity<TextInput>,
     api_key_env: Option<String>,
     api_key: Entity<TextInput>,
+    context_window: Entity<TextInput>,
+    max_tokens: Entity<TextInput>,
     effort: Entity<TextInput>,
     other: Form,
     slack_on: bool,
@@ -484,6 +488,8 @@ impl SettingsView {
             base_url: field("", form.base_url, cx),
             api_key_env: form.api_key_env,
             api_key,
+            context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
+            max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             other,
             slack_on: slack.on,
@@ -574,6 +580,16 @@ impl SettingsView {
         self.api_key_env = next.api_key_env;
         self.api_key.update(cx, |input, cx| input.set_text("", cx));
         fill(&self.effort, next.effort, cx);
+        fill(
+            &self.context_window,
+            next.context_window.map(|tokens| tokens.to_string()),
+            cx,
+        );
+        fill(
+            &self.max_tokens,
+            next.max_tokens.map(|tokens| tokens.to_string()),
+            cx,
+        );
         self.openai_compatible = openai_compatible;
         self.served = Served::Unasked;
         self.served_for = None;
@@ -595,6 +611,12 @@ impl SettingsView {
             model: read(&self.model),
             base_url: read(&self.base_url),
             api_key_env: self.api_key_env.clone(),
+            context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
+                .ok()
+                .flatten(),
+            max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
+                .ok()
+                .flatten(),
             effort: (!self.openai_compatible)
                 .then(|| read(&self.effort))
                 .flatten(),
@@ -658,12 +680,14 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{:?}",
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{:?}",
                 self.openai_compatible,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
                 text(&self.effort),
+                text(&self.context_window),
+                text(&self.max_tokens),
                 self.api_key_env,
             ),
             "slack" => format!(
@@ -751,6 +775,8 @@ impl SettingsView {
             (&self.model, "model"),
             (&self.base_url, "model"),
             (&self.api_key, "model"),
+            (&self.context_window, "model"),
+            (&self.max_tokens, "model"),
             (&self.effort, "model"),
             (&self.embedding.base_url, "memory"),
             (&self.embedding.model, "memory"),
@@ -829,11 +855,10 @@ impl SettingsView {
         let search_env = self.search_key_to_save(cx);
         let owns = |part: &str| parts.contains(&part);
         let owns_search = owns("memory") && !self.search_unfinished(cx);
-        let earlier_model = &self.earlier.model;
         let wanted = Settings::load(&self.home.settings()).and_then(|on_disk| {
             Ok(Settings {
                 model: if owns("model") {
-                    model.form.clone().settings(earlier_model)?
+                    model.form.clone().settings()?
                 } else {
                     on_disk.model.clone()
                 },
@@ -1023,7 +1048,7 @@ impl SettingsView {
         &self,
         model: &ModelForm,
     ) -> Result<(ModelSettings, Option<(String, String)>), String> {
-        let settings = model.form.clone().settings(&self.earlier.model)?;
+        let settings = model.form.clone().settings()?;
         if model.key.is_empty() && self.model_key_missing() {
             return Err(String::from(words().settings.key_needed));
         }
@@ -1404,9 +1429,39 @@ impl SettingsView {
             &self.api_key,
             self.api_key_name(),
         );
+        let capacity = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                words.context_window,
+                words.context_window_about,
+                &self.context_window,
+                self.alarmed(&self.context_window),
+            ))
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                words.max_tokens,
+                if self.openai_compatible {
+                    words.max_tokens_about_openai
+                } else {
+                    words.max_tokens_about
+                },
+                &self.max_tokens,
+                self.alarmed(&self.max_tokens),
+            ));
         let fields = div().flex().flex_col().gap_4();
         let fields = if self.openai_compatible {
-            fields.child(address).child(model).child(key)
+            fields
+                .child(address)
+                .child(model)
+                .child(key)
+                .child(capacity)
         } else {
             let effort = div()
                 .flex()
@@ -1420,7 +1475,12 @@ impl SettingsView {
                         .text_color(theme.muted)
                         .child(words.effort_hint),
                 );
-            fields.child(model).child(key).child(effort).child(address)
+            fields
+                .child(model)
+                .child(key)
+                .child(effort)
+                .child(address)
+                .child(capacity)
         };
         div()
             .flex()
@@ -1454,6 +1514,7 @@ impl SettingsView {
                 ],
             ))
             .child(fields)
+            .children(self.missing_line(theme, "model"))
     }
 }
 
@@ -1616,6 +1677,30 @@ impl SettingsView {
             ),
         ];
         let mut gaps = Vec::new();
+        if parts.contains(&"model") {
+            let counts = [
+                (&self.context_window, LARGEST_CONTEXT_WINDOW),
+                (&self.max_tokens, LARGEST_MAX_TOKENS),
+            ];
+            let mut unreadable = false;
+            for (input, largest) in counts {
+                if typed_count(input, largest, cx).is_err() {
+                    unreadable = true;
+                    gaps.push(Gap {
+                        part: "model",
+                        fields: vec![input.entity_id()],
+                        words: SharedString::from((said.capacity_range)(largest)),
+                    });
+                }
+            }
+            if !unreadable && self.form(cx).reply_exceeds_window() {
+                gaps.push(Gap {
+                    part: "model",
+                    fields: vec![self.max_tokens.entity_id(), self.context_window.entity_id()],
+                    words: SharedString::from(said.reply_exceeds_window),
+                });
+            }
+        }
         if parts.contains(&"memory")
             && self.embedding.by == search::SearchBy::Api
             && self.typed_dimensions(cx).is_err()
@@ -2591,6 +2676,19 @@ fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
                 )
                 .child(div().flex_1().min_w_0().child(prose(words)))
         }))
+}
+
+fn typed_count(input: &Entity<TextInput>, largest: u32, cx: &App) -> Result<Option<u32>, ()> {
+    let typed = input.read(cx).text().trim();
+    if typed.is_empty() {
+        return Ok(None);
+    }
+    typed
+        .parse::<u32>()
+        .ok()
+        .filter(|count| (1..=largest).contains(count))
+        .map(Some)
+        .ok_or(())
 }
 
 fn field(

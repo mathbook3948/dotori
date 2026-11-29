@@ -38,6 +38,22 @@ pub(crate) struct Settings {
     pub(crate) effort_hint: &'static str,
     /// The thinking efforts, from `low` to `max`.
     pub(crate) efforts: [&'static str; 5],
+    pub(crate) context_window: &'static str,
+    /// Under the context window: what an empty field means.
+    pub(crate) context_window_about: &'static str,
+    pub(crate) max_tokens: &'static str,
+    /// Under the reply limit for Anthropic: what an empty field means.
+    pub(crate) max_tokens_about: &'static str,
+    /// Under the reply limit for an OpenAI compatible server: what an empty field means.
+    pub(crate) max_tokens_about_openai: &'static str,
+    /// The placeholder of an empty context window.
+    pub(crate) default_size: &'static str,
+    /// The placeholder of an empty reply limit for an OpenAI compatible server.
+    pub(crate) server_chooses: &'static str,
+    /// The refusal of a capacity that is not a whole number from 1 to the given most.
+    pub(crate) capacity_range: fn(u32) -> String,
+    /// The refusal of a reply limit larger than the context window.
+    pub(crate) reply_exceeds_window: &'static str,
     pub(crate) key_on_save: &'static str,
     pub(crate) key_from_environment: &'static str,
     pub(crate) key_kept: &'static str,
@@ -149,6 +165,15 @@ pub(crate) const KOREAN: Settings = Settings {
     effort: "생각하는 정도",
     effort_hint: "높을수록 더 깊이 생각하지만 답이 느려지고 비용이 늘어요.",
     efforts: ["낮음", "보통", "높음", "아주 높음", "최대"],
+    context_window: "문맥 크기",
+    context_window_about: "비워 두면 기본 크기를 써요.",
+    max_tokens: "답 길이 한도",
+    max_tokens_about: "비워 두면 1만 6천 토큰이에요.",
+    max_tokens_about_openai: "비워 두면 서버가 정해요.",
+    default_size: "기본값",
+    server_chooses: "서버가 정해요",
+    capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요."),
+    reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요.",
     key_on_save: "붙여 넣으면 암호화되어 보관돼요",
     key_from_environment: "이 PC의 환경 변수에 있는 키를 써요",
     key_kept: "키가 암호화되어 보관돼 있어요",
@@ -279,6 +304,15 @@ pub(crate) const ENGLISH: Settings = Settings {
     effort: "Thinking effort",
     effort_hint: "Higher thinks deeper, but replies come slower and cost more.",
     efforts: ["Low", "Medium", "High", "Extra high", "Max"],
+    context_window: "Context window",
+    context_window_about: "Leave it empty to use the default size.",
+    max_tokens: "Reply limit",
+    max_tokens_about: "Leave it empty for 16000 tokens.",
+    max_tokens_about_openai: "Leave it empty to let the server decide.",
+    default_size: "Default",
+    server_chooses: "The server decides",
+    capacity_range: |most| format!("Enter a whole number from 1 to {most}."),
+    reply_exceeds_window: "The reply limit cannot be larger than the context window.",
     key_on_save: "I'll encrypt and keep it once you paste it.",
     key_from_environment: "I'm using the key from an environment variable on this PC.",
     key_kept: "The key is kept encrypted.",

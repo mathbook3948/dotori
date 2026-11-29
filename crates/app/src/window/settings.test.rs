@@ -1909,3 +1909,198 @@ fn the_local_model_is_the_one_for_the_language() {
     assert_eq!(local_model(Language::Korean), LocalModel::Korean);
     assert_eq!(local_model(Language::English), LocalModel::English);
 }
+
+#[gpui::test]
+fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "400000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
+
+    let ModelSettings::Anthropic {
+        context_window,
+        max_tokens,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, Some(400_000));
+    assert_eq!(max_tokens, Some(8_000));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-unpinned", MODEL_HERE);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:2/v1",
+    );
+
+    let ModelSettings::OpenaiCompatible {
+        base_url,
+        max_tokens,
+        context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(base_url, "http://127.0.0.1:2/v1");
+    assert_eq!((max_tokens, context_window), (None, None));
+    let text = std::fs::read_to_string(home.settings()).expect("settings");
+    assert!(!text.contains("max_tokens") && !text.contains("context_window"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_anthropic_reply_limit_typed_as_the_default_is_left_out_of_the_file(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-default", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "16000");
+
+    let ModelSettings::Anthropic { max_tokens, .. } = saved_model(&home) else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(max_tokens, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "capacity-providers",
+        "[model]\nprovider = \"anthropic\"\nmax_tokens = 8000\ncontext_window = 200000\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            (
+                view.context_window.read(cx).text().to_owned(),
+                view.max_tokens.read(cx).text().to_owned(),
+            )
+        })
+    };
+    assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
+
+    click(cx, "openai");
+    assert_eq!(shown(cx), (String::new(), String::new()));
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "32000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "4000");
+
+    click(cx, "anthropic");
+    assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
+    click(cx, "openai");
+    assert_eq!(shown(cx), (String::from("32000"), String::from("4000")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_capacity_that_is_not_a_sane_whole_number_is_refused(cx: &mut TestAppContext) {
+    for (name, typed) in [
+        ("words", "lots"),
+        ("zero", "0"),
+        ("negative", "-5"),
+        ("huge", "4000000000"),
+    ] {
+        let (home, root) = onboarding_home(&format!("capacity-bad-{name}"), "");
+        let settings = Settings::load(&home.settings()).expect("loaded");
+        let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+        cx.run_until_parked();
+        click(cx, "section-model");
+
+        type_and_leave(&view, cx, |view, _| view.context_window.clone(), typed);
+
+        let ModelSettings::Anthropic { context_window, .. } = saved_model(&home) else {
+            panic!("the provider is still Anthropic");
+        };
+        assert_eq!(context_window, None, "{typed} is not saved");
+        assert!(
+            view.read_with(cx, |view, _| view.alarmed(&view.context_window)),
+            "{typed} marks the field"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[gpui::test]
+fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-over", MODEL_HERE);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "8000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "9000");
+
+    let ModelSettings::OpenaiCompatible {
+        max_tokens,
+        context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(max_tokens, None, "the larger limit is not saved");
+    assert_eq!(context_window, Some(8000), "the window that fit was saved");
+    assert!(view.read_with(cx, |view, _| view.alarmed(&view.max_tokens)));
+
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "2000");
+
+    let ModelSettings::OpenaiCompatible { max_tokens, .. } = saved_model(&home) else {
+        panic!("the provider is still OpenAI compatible");
+    };
+    assert_eq!(max_tokens, Some(2000));
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.max_tokens)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-others", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "lots");
+
+    view.update(cx, |view, cx| {
+        view.name.update(cx, |input, cx| input.set_text("Mori", cx));
+        view.save_all(cx);
+    });
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert_eq!(
+        saved
+            .assistant
+            .and_then(|assistant| assistant.name)
+            .as_deref(),
+        Some("Mori")
+    );
+    let ModelSettings::Anthropic { context_window, .. } = saved.model else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
