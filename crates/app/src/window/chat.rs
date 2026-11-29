@@ -9,7 +9,6 @@ use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_mcp::browser::WAITS_FOR_OWNER;
 use dotori_mcp::card::Shown;
-use gpui::AnimationElement;
 use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -38,6 +37,7 @@ use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::StyleRefinement;
 use gpui::Task;
+use gpui::Transformation;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
@@ -49,6 +49,7 @@ use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
+use gpui::size;
 use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
@@ -78,6 +79,7 @@ use crate::window::identity::ends_closed;
 use crate::window::input::Copy;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::motion::CROSS_FADE;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
@@ -120,14 +122,15 @@ use crate::window::when::today;
 use crate::words::words;
 
 const COPIED_FOR: Duration = Duration::from_millis(1500);
+const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 18.;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
-const META_TOP: f32 = 4.;
-const META_BUTTON: f32 = 24.;
+const META_TOP: f32 = 2.;
+const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
-const META_GAP: f32 = 10.;
+const META_GAP: f32 = 6.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 const EDGE: f32 = 20.;
 const TOP_GAP: f32 = 4.;
@@ -151,6 +154,8 @@ pub(crate) struct ChatView {
     zone: TimeZone,
     copied: Option<usize>,
     hovered: Option<usize>,
+    leaving: HashMap<usize, Instant>,
+    turned: Option<usize>,
     decided: HashMap<u64, Option<bool>>,
     ran: HashMap<u64, String>,
     selection: Selection,
@@ -464,6 +469,8 @@ impl ChatView {
             zone: TimeZone::system(),
             copied: None,
             hovered: None,
+            leaving: HashMap::new(),
+            turned: None,
             decided: HashMap::new(),
             ran: HashMap::new(),
             selection: Selection::default(),
@@ -503,6 +510,8 @@ impl ChatView {
                 self.lines.clear();
                 self.copied = None;
                 self.hovered = None;
+                self.leaving.clear();
+                self.turned = None;
                 self.decided.clear();
                 self.clicked.clear();
                 self.whole.clear();
@@ -655,11 +664,14 @@ impl ChatView {
     fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied = Some(n);
+        self.turned = Some(n);
+        self.leaving.remove(&n);
         self._uncopy = Some(cx.spawn(async move |view, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             let _ = view.update(cx, |view, cx| {
                 if view.copied == Some(n) {
                     view.copied = None;
+                    view.let_go(n, cx);
                     cx.notify();
                 }
             });
@@ -730,15 +742,23 @@ impl ChatView {
         text: Option<&str>,
         mark: &Mark,
         cx: &mut Context<Self>,
-    ) -> Option<AnimationElement<Div>> {
+    ) -> Option<AnyElement> {
         let copied = self.copied == Some(n);
-        if !copied && self.hovered != Some(n) {
+        let shown = copied || self.hovered == Some(n);
+        if !shown && !self.leaving.contains_key(&n) {
             return None;
         }
+        let icon = |check: bool| {
+            svg()
+                .path(if check { CHECK_ICON } else { COPY_ICON })
+                .size(px(META_ICON))
+                .text_color(if check { theme.text } else { theme.muted })
+        };
         let copy = text.map(str::to_owned).map(|text| {
-            div()
+            let button = div()
                 .id(("copy", n))
                 .debug_selector(move || format!("copy-{n}"))
+                .relative()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -747,15 +767,33 @@ impl ChatView {
                 .rounded_md()
                 .cursor_pointer()
                 .hover(|copy| copy.bg(theme.bubble))
-                .child(
-                    svg()
-                        .path(if copied { CHECK_ICON } else { COPY_ICON })
-                        .size(px(META_ICON))
-                        .text_color(if copied { theme.text } else { theme.muted }),
-                )
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     view.copy(n, text.clone(), cx);
-                }))
+                }));
+            if self.turned != Some(n) {
+                return button.child(icon(copied));
+            }
+            let (going, coming) = if copied {
+                ("copy-going", "check-coming")
+            } else {
+                ("check-going", "copy-coming")
+            };
+            let inset = px((META_BUTTON - META_ICON) / 2.);
+            button
+                .child(
+                    icon(!copied)
+                        .absolute()
+                        .top(inset)
+                        .left(inset)
+                        .with_animation((going, n), CROSS_FADE.animation(), |icon, t| {
+                            icon.opacity(1. - t).with_transformation(turning(1. - t))
+                        }),
+                )
+                .child(icon(copied).with_animation(
+                    (coming, n),
+                    CROSS_FADE.animation(),
+                    |icon, t| icon.opacity(t).with_transformation(turning(t)),
+                ))
         });
         let time = mark.time.clone().map(|time| {
             div()
@@ -764,18 +802,46 @@ impl ChatView {
                 .text_color(theme.muted)
                 .child(time)
         });
-        Some(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1()
-                .children(copy)
-                .children(time)
-                .with_animation(("meta", n), HOVER.animation(), |meta, shown| {
-                    meta.opacity(shown)
-                }),
-        )
+        let row = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .children(copy)
+            .children(time);
+        Some(if shown {
+            row.with_animation(("meta", n), HOVER.animation(), |meta, t| {
+                meta.opacity(t).top(px(RISE * (1. - t)))
+            })
+            .into_any_element()
+        } else {
+            row.with_animation(("meta-leaving", n), HOVER.animation(), |meta, t| {
+                meta.opacity(1. - t)
+            })
+            .into_any_element()
+        })
+    }
+
+    fn let_go(&mut self, n: usize, cx: &mut Context<Self>) {
+        if self.copied == Some(n) || self.hovered == Some(n) {
+            return;
+        }
+        if self.turned == Some(n) {
+            self.turned = None;
+        }
+        let left = Instant::now();
+        self.leaving.insert(n, left);
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(HOVER.duration).await;
+            let _ = view.update(cx, |view, cx| {
+                if view.leaving.get(&n) == Some(&left) {
+                    view.leaving.remove(&n);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn under(
@@ -881,8 +947,10 @@ impl ChatView {
                 .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                     if *hovered {
                         view.hovered = Some(n);
+                        view.leaving.remove(&n);
                     } else if view.hovered == Some(n) {
                         view.hovered = None;
+                        view.let_go(n, cx);
                     }
                     cx.notify();
                 }))
@@ -2366,6 +2434,11 @@ fn radio(theme: &Theme, on: bool) -> Div {
 
 fn object(word: &str) -> &'static str {
     if ends_closed(word) { "을" } else { "를" }
+}
+
+fn turning(progress: f32) -> Transformation {
+    let scale = TURN_FROM + (1. - TURN_FROM) * progress;
+    Transformation::scale(size(scale, scale))
 }
 
 fn entering(row: Div, progress: f32) -> Div {
