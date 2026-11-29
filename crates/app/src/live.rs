@@ -22,9 +22,11 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::sub_session::SubSessionRunner;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
+use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
 use crate::settings::DISCORD_KEY;
@@ -97,12 +99,17 @@ impl Model for Unbuilt {
     }
 }
 
+pub(crate) type BuildSubSessions =
+    Box<dyn Fn(&Settings) -> Arc<dyn SubSessionRunner> + Send + Sync>;
+
 /// What the daemon follows.
 pub(crate) struct Followed {
     pub(crate) home: Home,
     pub(crate) vault: Arc<Vault>,
     pub(crate) main: Arc<LiveModel>,
-    pub(crate) sub: Option<Arc<LiveModel>>,
+    pub(crate) sub: Arc<LiveModel>,
+    pub(crate) sub_sessions: Arc<HandedOff>,
+    pub(crate) build_sub_sessions: BuildSubSessions,
     pub(crate) slots: Arc<ChannelSlots>,
 }
 
@@ -155,11 +162,12 @@ fn apply(followed: &Followed, settings: &Settings) {
     followed
         .main
         .swap(built(settings.model(vault::lookup(&followed.vault))));
-    if let Some(sub) = &followed.sub {
-        sub.swap(built(
-            settings.sub_session_model(vault::lookup(&followed.vault)),
-        ));
-    }
+    followed.sub.swap(built(
+        settings.sub_session_model(vault::lookup(&followed.vault)),
+    ));
+    followed
+        .sub_sessions
+        .swap((followed.build_sub_sessions)(settings));
 }
 
 fn fill<'a>(

@@ -60,6 +60,33 @@ fn delegate_and_other_tools_keep_their_order_and_ids() {
 }
 
 #[test]
+fn a_delegation_may_name_a_provider() {
+    let decided = decide(vec![
+        call(
+            "a",
+            DELEGATE,
+            r#"{"title":"Fix","brief":"Fix the build.","provider":" Codex "}"#,
+        ),
+        call(
+            "b",
+            DELEGATE,
+            r#"{"title":"Read","brief":"Read up.","provider":"  "}"#,
+        ),
+        call("c", DELEGATE, r#"{"title":"Plan","brief":"Plan it."}"#),
+    ]);
+
+    let providers: Vec<Option<String>> = decided
+        .actions
+        .iter()
+        .map(|action| match action {
+            Action::Delegate(spec) => spec.provider.clone(),
+            other => panic!("unexpected action {other:?}"),
+        })
+        .collect();
+    assert_eq!(providers, [Some(String::from("Codex")), None, None]);
+}
+
+#[test]
 fn built_in_tools_come_first_and_win_a_name_clash() {
     let toolbox = vec![
         ToolSpec {

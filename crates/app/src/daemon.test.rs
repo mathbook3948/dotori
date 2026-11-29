@@ -23,6 +23,51 @@ fn home_needing_a_key(name: &str) -> Home {
     Home { root }
 }
 
+#[test]
+fn a_provider_is_chosen_by_label_or_the_default() {
+    let entries = vec![
+        Provider {
+            label: String::from("Built-in loop"),
+            kind: RunnerKind::Llm,
+            command: None,
+            model: None,
+            account: None,
+        },
+        Provider {
+            label: String::from("Codex"),
+            kind: RunnerKind::Codex,
+            command: None,
+            model: None,
+            account: None,
+        },
+    ];
+
+    assert_eq!(
+        Providers::entry_for(&entries, "Built-in loop", None)
+            .expect("the default")
+            .label,
+        "Built-in loop"
+    );
+    assert_eq!(
+        Providers::entry_for(&entries, "Built-in loop", Some("Codex"))
+            .expect("the named one")
+            .label,
+        "Codex"
+    );
+    assert_eq!(
+        Providers::entry_for(&entries, "Built-in loop", Some("codex"))
+            .expect("a name in another case")
+            .label,
+        "Codex"
+    );
+    let unknown =
+        Providers::entry_for(&entries, "Built-in loop", Some("Cursor")).expect_err("unknown");
+    assert!(
+        unknown.contains("Cursor") && unknown.contains("Codex"),
+        "{unknown}"
+    );
+}
+
 #[tokio::test]
 async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_saved_meanwhile() {
     let home = home_needing_a_key("waits");

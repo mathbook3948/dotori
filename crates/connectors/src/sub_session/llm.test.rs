@@ -161,6 +161,7 @@ fn spec() -> SubSessionSpec {
         title: String::from("Look up"),
         brief: String::from("Find the answer."),
         folder: None,
+        provider: None,
     }
 }
 

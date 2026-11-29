@@ -76,6 +76,7 @@ const WINDOW_EDGE: f32 = 8.;
 
 pub(super) const MODEL_PICKER: &str = "model-picker";
 pub(super) const EFFORT_PICKER: &str = "effort-picker";
+pub(super) const PROVIDER_PICKER: &str = "provider-picker";
 
 /// What the provider answered when asked for its models, as ids and the names to show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -162,10 +163,11 @@ impl Drawn {
     }
 }
 
-/// One thing to do in a menu of actions: its id, its words and what it does.
+/// One thing to do in a menu of actions: its id, its words, the mark it shows and what it does.
 pub(super) type Action = (
     &'static str,
     &'static str,
+    Option<&'static str>,
     fn(&mut SettingsView, &mut Context<SettingsView>),
 );
 
@@ -192,6 +194,7 @@ struct Picker {
     chosen: String,
     picks: Vec<Pick>,
     searchable: bool,
+    prefix: Option<&'static str>,
 }
 
 pub(super) const LANGUAGE_PICKER: &str = "language-picker";
@@ -312,6 +315,7 @@ impl SettingsView {
             chosen,
             picks,
             searchable: false,
+            prefix: None,
         }
     }
 
@@ -360,6 +364,34 @@ impl SettingsView {
             chosen,
             picks,
             searchable: false,
+            prefix: None,
+        }
+    }
+
+    fn provider_picks(&self) -> Picker {
+        let picks: Vec<Pick> = self
+            .providers
+            .iter()
+            .enumerate()
+            .map(|(at, provider)| Pick {
+                value: at.to_string(),
+                label: SharedString::from(provider.label.clone()),
+                default: false,
+            })
+            .collect();
+        let chosen = self.default_at.to_string();
+        let shown = picks
+            .get(self.default_at)
+            .map(|pick| pick.label.clone())
+            .unwrap_or_default();
+        Picker {
+            id: PROVIDER_PICKER,
+            sits: Sits::Settings,
+            shown,
+            chosen,
+            picks,
+            searchable: false,
+            prefix: Some(words().settings.default_prefix),
         }
     }
 
@@ -384,6 +416,7 @@ impl SettingsView {
             chosen,
             picks,
             searchable: false,
+            prefix: None,
         }
     }
 
@@ -415,6 +448,7 @@ impl SettingsView {
             chosen,
             picks,
             searchable: true,
+            prefix: None,
         }
     }
 
@@ -458,6 +492,16 @@ impl SettingsView {
     ) -> Div {
         let picker = self.effort_picks(cx);
         self.picker(theme, window, cx, picker, sits)
+    }
+
+    pub(super) fn provider_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let picker = self.provider_picks();
+        self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
     /// The line under the model picker of an OpenAI compatible server, while its models are not
@@ -517,6 +561,15 @@ impl SettingsView {
                 trigger.h(px(42. - 2. * width)).px_3p5()
             })
             .when(!empty, |trigger| trigger.cursor_pointer())
+            .when_some(picker.prefix, |trigger, prefix| {
+                trigger.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(prefix),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -794,7 +847,7 @@ impl SettingsView {
             super::FIELD_RADIUS
         };
         let drawn = self.drawn.clone();
-        let rows = actions.into_iter().map(|(name, label, act)| {
+        let rows = actions.into_iter().map(|(name, label, icon, act)| {
             div()
                 .id(name)
                 .debug_selector(move || name.to_owned())
@@ -803,10 +856,24 @@ impl SettingsView {
                 .px_3()
                 .flex()
                 .items_center()
+                .gap_2p5()
                 .rounded_md()
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(|row| row.bg(theme.bubble))
+                .when_some(icon, |row, icon| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.))
+                            .rounded_md()
+                            .bg(theme.bubble)
+                            .child(svg().path(icon).size(px(14.)).text_color(theme.text)),
+                    )
+                })
                 .child(label)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.open_picker = None;
@@ -852,6 +919,7 @@ impl SettingsView {
         match id {
             MODEL_PICKER => Some(self.model_picks(cx)),
             EFFORT_PICKER => Some(self.effort_picks(cx)),
+            PROVIDER_PICKER => Some(self.provider_picks()),
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
             _ => None,
@@ -916,6 +984,11 @@ impl SettingsView {
                 }
             }
             ZONE_PICKER => self.set_zone((!value.is_empty()).then_some(value), cx),
+            PROVIDER_PICKER => {
+                if let Ok(at) = value.parse::<usize>() {
+                    self.set_default_provider(at, cx);
+                }
+            }
             _ => {
                 let input: &Entity<TextInput> = if id == MODEL_PICKER {
                     &self.model

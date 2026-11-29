@@ -89,6 +89,10 @@ impl Drop for Removed {
 pub struct CliRunner {
     pub agent: CodingAgent,
     pub program: PathBuf,
+    /// The model the agent is asked for. Without one the agent uses its own default.
+    pub model: Option<String>,
+    /// The folder of the account the agent signs in with, if it has one of its own.
+    pub account: Option<PathBuf>,
     pub folder: PathBuf,
     pub mcp: Option<Arc<dyn McpServer>>,
     pub limit: Duration,
@@ -102,6 +106,8 @@ impl std::fmt::Debug for CliRunner {
         f.debug_struct("CliRunner")
             .field("agent", &self.agent)
             .field("program", &self.program)
+            .field("model", &self.model)
+            .field("account", &self.account)
             .field("folder", &self.folder)
             .finish_non_exhaustive()
     }
@@ -141,7 +147,12 @@ impl CliRunner {
         let last = Removed(last);
         let mut command = Command::new(&self.program);
         command
-            .args(arguments(self.agent, address.as_ref(), &last.0))
+            .args(arguments(
+                self.agent,
+                address.as_ref(),
+                &last.0,
+                self.model.as_deref(),
+            ))
             .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -152,6 +163,7 @@ impl CliRunner {
         for hidden in &self.hidden_env {
             command.env_remove(hidden);
         }
+        set_account(&mut command, self.agent, self.account.as_deref());
         if let Some(address) = &address {
             command.env(TOKEN_VARIABLE, &address.token);
         }
@@ -213,7 +225,25 @@ impl SubSessionRunner for CliRunner {
     }
 }
 
-fn arguments(agent: CodingAgent, address: Option<&McpAddress>, last: &Path) -> Vec<String> {
+fn account_variable(agent: CodingAgent) -> &'static str {
+    match agent {
+        CodingAgent::ClaudeCode => "CLAUDE_CONFIG_DIR",
+        CodingAgent::Codex => "CODEX_HOME",
+    }
+}
+
+fn set_account(command: &mut Command, agent: CodingAgent, account: Option<&Path>) {
+    if let Some(account) = account {
+        command.env(account_variable(agent), account);
+    }
+}
+
+fn arguments(
+    agent: CodingAgent,
+    address: Option<&McpAddress>,
+    last: &Path,
+    model: Option<&str>,
+) -> Vec<String> {
     let mut arguments: Vec<String> = Vec::new();
     match agent {
         CodingAgent::ClaudeCode => {
@@ -231,6 +261,10 @@ fn arguments(agent: CodingAgent, address: Option<&McpAddress>, last: &Path) -> V
                 ]
                 .map(String::from),
             );
+            if let Some(model) = model {
+                arguments.push(String::from("--model"));
+                arguments.push(model.to_owned());
+            }
             if let Some(address) = address {
                 let config = json!({
                     "mcpServers": {
@@ -246,15 +280,13 @@ fn arguments(agent: CodingAgent, address: Option<&McpAddress>, last: &Path) -> V
             }
         }
         CodingAgent::Codex => {
-            arguments.extend(
-                [
-                    "exec",
-                    "--approve-for-me",
-                    "--skip-git-repo-check",
-                    "--output-last-message",
-                ]
-                .map(String::from),
-            );
+            arguments
+                .extend(["exec", "--approve-for-me", "--skip-git-repo-check"].map(String::from));
+            if let Some(model) = model {
+                arguments.push(String::from("--model"));
+                arguments.push(model.to_owned());
+            }
+            arguments.push(String::from("--output-last-message"));
             arguments.push(last.display().to_string());
             if let Some(address) = address {
                 arguments.push(String::from("-c"));

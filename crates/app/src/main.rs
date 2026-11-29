@@ -24,6 +24,7 @@ mod logins;
 mod main_session;
 mod notes;
 mod peers;
+mod provider_status;
 mod replace;
 mod room_cards;
 mod routines;

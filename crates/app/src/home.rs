@@ -141,6 +141,11 @@ impl Home {
         self.root.join("work")
     }
 
+    /// The folder a coding agent signs in with, so several accounts can live side by side.
+    pub(crate) fn account(&self, name: &str) -> PathBuf {
+        self.root.join("accounts").join(name)
+    }
+
     /// How a chat window reaches the browser's screen. The MCP server writes it when it starts.
     pub(crate) fn screen(&self) -> PathBuf {
         self.root.join("screen.json")

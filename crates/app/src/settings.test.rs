@@ -230,25 +230,69 @@ fn a_browser_section_from_before_still_loads_and_forgets_headless() {
 }
 
 #[test]
-fn the_sub_session_section_names_a_runner() {
-    let settings = parse("[sub_sessions]\nrunner = \"claude-code\"").expect("parsed");
+fn the_sub_session_section_registers_providers_and_a_default() {
+    let settings = parse(
+        "[sub_sessions]\ndefault = \"Claude\"\n\n\
+         [[sub_sessions.providers]]\nlabel = \"내장 루프\"\nkind = \"llm\"\n\n\
+         [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"\ncommand = \"/opt/claude\"\nmodel = \"claude-opus-5-5\"\naccount = \"claude-1\"\n",
+    )
+    .expect("parsed");
+    let chosen = settings.sub_sessions.expect("a section");
+    assert_eq!(chosen.default_label(), "Claude");
+    let providers = chosen.effective();
+    assert_eq!(providers.len(), 2);
+    assert_eq!(providers[1].label, "Claude");
+    assert_eq!(providers[1].kind, RunnerKind::ClaudeCode);
     assert_eq!(
-        settings.sub_sessions,
-        Some(SubSessionSettings {
-            runner: Some(RunnerChoice::ClaudeCode),
-            path: None,
-        })
+        providers[1].command,
+        Some(std::path::PathBuf::from("/opt/claude"))
     );
-    assert!(parse("[sub_sessions]\nrunner = \"cursor\"").is_err());
+    assert_eq!(providers[1].model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(providers[1].account.as_deref(), Some("claude-1"));
+    assert!(parse("[sub_sessions.providers]\nkind = \"llm\"").is_err());
+    assert!(
+        parse(
+            "[sub_sessions]\ndefault = \"x\"\n\n\
+             [[sub_sessions.providers]]\nlabel = \"x\"\nkind = \"cursor\""
+        )
+        .is_err()
+    );
 }
 
 #[test]
-fn a_file_written_before_the_rename_still_names_the_runner() {
-    let settings = parse("[sub_tasks]\nrunner = \"codex\"").expect("parsed");
+fn a_file_written_before_providers_still_names_the_runner() {
+    let settings = parse("[sub_tasks]\nrunner = \"codex\"\npath = \"/opt/codex\"").expect("parsed");
+    let chosen = settings.sub_sessions.expect("a section");
+    let providers = chosen.effective();
+    assert_eq!(providers.len(), 2);
+    assert_eq!(providers[0].kind, RunnerKind::Llm);
+    assert_eq!(providers[1].kind, RunnerKind::Codex);
     assert_eq!(
-        settings.sub_sessions.and_then(|chosen| chosen.runner),
-        Some(RunnerChoice::Codex)
+        providers[1].command,
+        Some(std::path::PathBuf::from("/opt/codex"))
     );
+    assert_eq!(chosen.default_label(), providers[1].label);
+}
+
+#[test]
+fn the_main_prompt_names_the_registered_providers() {
+    let quiet = parse("").expect("parsed");
+    assert!(
+        !quiet
+            .main_system()
+            .contains("name one of the owner's providers")
+    );
+
+    let named = parse(
+        "[sub_sessions]\ndefault = \"Claude\"\n\n\
+         [[sub_sessions.providers]]\nlabel = \"내장 루프\"\nkind = \"llm\"\n\n\
+         [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"",
+    )
+    .expect("parsed");
+    let prompt = named.main_system();
+    assert!(prompt.contains("`내장 루프`"));
+    assert!(prompt.contains("`Claude`"));
+    assert!(prompt.contains("`Claude` runs it"));
 }
 
 #[test]

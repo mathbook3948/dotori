@@ -259,6 +259,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_the_notes() {
             title: String::from("t"),
             brief: String::from("b"),
             folder: None,
+            provider: None,
         },
         outcome: SubSessionOutcome::Finished(String::from("remember this")),
     };
