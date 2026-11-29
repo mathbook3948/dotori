@@ -17,6 +17,15 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.update(|window, _| window.refresh());
+        cx.executor()
+            .advance_clock(MESSAGE_ENTER.duration / 2 + std::time::Duration::from_millis(16));
+        cx.run_until_parked();
+    }
+}
+
 fn type_and_leave(
     view: &Entity<SettingsView>,
     cx: &mut VisualTestContext,
@@ -110,6 +119,178 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn fill_provider(
+    view: &Entity<SettingsView>,
+    cx: &mut VisualTestContext,
+    label: &str,
+    command: &str,
+    model: &str,
+) {
+    cx.update(|window, cx| {
+        window.activate_window();
+        let (label_input, command_input, model_input) = view.read_with(cx, |view, _| {
+            let form = view.provider_form.as_ref().expect("a provider form");
+            (form.label.clone(), form.command.clone(), form.model.clone())
+        });
+        label_input.update(cx, |input, cx| input.set_text(label, cx));
+        command_input.update(cx, |input, cx| input.set_text(command, cx));
+        model_input.update(cx, |input, cx| input.set_text(model, cx));
+        window.refresh();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn sub_session_providers_are_registered_labeled_and_chosen_as_the_default(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    let loop_label = view.read_with(cx, |view, _| view.providers[0].label.clone());
+
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+    fill_provider(&view, cx, "Reviewer", "/opt/codex", "gpt-5.1-codex");
+    click(cx, "provider-save");
+    settle(cx);
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers.len(), 2);
+    assert_eq!(section.providers[1].label, "Reviewer");
+    assert_eq!(section.providers[1].kind, RunnerKind::Codex);
+    assert_eq!(
+        section.providers[1].command,
+        Some(std::path::PathBuf::from("/opt/codex"))
+    );
+    assert_eq!(section.providers[1].model.as_deref(), Some("gpt-5.1-codex"));
+    assert_eq!(section.default.as_deref(), Some(loop_label.as_str()));
+
+    click(cx, "provider-1");
+    settle(cx);
+    fill_provider(&view, cx, "Reviewer 2", "/opt/codex", "gpt-5.1-codex");
+    view.update(cx, |view, _| {
+        if let Some(form) = view.provider_form.as_mut() {
+            form.account = Some(String::from("codex-1"));
+        }
+    });
+    click(cx, "provider-save");
+    settle(cx);
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers[1].label, "Reviewer 2");
+    assert_eq!(section.providers[1].account.as_deref(), Some("codex-1"));
+
+    click(cx, "provider-picker");
+    click(cx, "provider-picker-1");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert_eq!(
+        saved.sub_sessions.expect("a section").default.as_deref(),
+        Some("Reviewer 2")
+    );
+
+    click(cx, "remove-provider-1");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers.len(), 1);
+    assert_eq!(section.providers[0].kind, RunnerKind::Llm);
+    assert_eq!(section.default.as_deref(), Some(loop_label.as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-account", "");
+    let account = home.account("claude-1");
+    std::fs::create_dir_all(&account).expect("an account folder");
+    std::fs::write(
+        account.join("dotori-account.json"),
+        r#"{"id":"claude-1","kind":"claude-code","email":"owner@example.com"}"#,
+    )
+    .expect("a card");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    let names = view.read_with(cx, |view, _| {
+        view.provider_form.as_ref().map(|form| {
+            form.accounts
+                .iter()
+                .map(|account| account.named())
+                .collect::<Vec<_>>()
+        })
+    });
+    assert_eq!(names, Some(vec![Some(String::from("owner@example.com"))]));
+
+    click(cx, "provider-account-claude-1");
+    fill_provider(&view, cx, "Work", "claude", "sonnet");
+    click(cx, "provider-save");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers[1].account.as_deref(), Some("claude-1"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-cancel", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+    click(cx, "provider-close");
+    assert!(
+        view.read_with(cx, |view, _| view.provider_form.is_none()),
+        "the new runner is gone without waiting for a fold"
+    );
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.unwrap_or_default();
+    assert!(section.providers.is_empty(), "nothing was registered");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-dup", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+    fill_provider(&view, cx, "Same", "/opt/codex", "gpt-5.1-codex");
+    click(cx, "provider-save");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+    fill_provider(&view, cx, "same", "/opt/codex", "gpt-5.1-codex");
+    click(cx, "provider-save");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers.len(), 2);
+    assert_eq!(section.providers[1].label, "Same");
+    assert!(view.read_with(cx, |view, _| {
+        view.provider_form
+            .as_ref()
+            .is_some_and(|form| form.bad_label && form.note.is_some())
+    }));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -942,6 +1123,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
         let selector = match section {
             Section::General => "section-general",
             Section::Model => "section-model",
+            Section::SubSessions => "section-sub-sessions",
             Section::Elsewhere => "section-elsewhere",
             Section::Connectors => "section-connectors",
             Section::Memory => "section-memory",
@@ -1430,6 +1612,18 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
             "coming back to {selector} replays nothing"
         );
     }
+    click(cx, "section-sub-sessions");
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "provider-0")),
+        ["message-enter"],
+        "a runner the owner opens rises into place"
+    );
+    assert_eq!(
+        moved_while(cx, |cx| click(cx, "provider-0")),
+        ["message-enter"],
+        "a runner the owner folds away fades out"
+    );
+    settle(cx);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1675,6 +1869,125 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         halfway > there && halfway < px(0.),
         "it passed between the top and the part: {halfway:?} then {there:?}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const CLAUDE_ACCOUNT_SETTINGS: &str = "[sub_sessions]\ndefault = \"Claude\"\n\n\
+     [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"\naccount = \"claude-1\"\n\n\
+     [[sub_sessions.providers]]\nlabel = \"Work\"\nkind = \"claude-code\"\naccount = \"claude-1\"\n";
+
+fn keep_account(home: &Home, id: &str) {
+    let folder = home.account(id);
+    std::fs::create_dir_all(&folder).expect("an account folder");
+    std::fs::write(
+        folder.join("dotori-account.json"),
+        format!(r#"{{"id":"{id}","kind":"claude-code","email":"owner@example.com"}}"#),
+    )
+    .expect("a card");
+}
+
+#[gpui::test]
+fn a_runner_cannot_be_removed_while_another_is_being_edited(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-edit-remove", CLAUDE_ACCOUNT_SETTINGS);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .as_ref()
+            .and_then(|form| form.at)),
+        Some(1)
+    );
+    view.update(cx, |view, cx| view.remove_provider(2, cx));
+    click(cx, "remove-provider-2");
+    fill_provider(&view, cx, "Claude 2", "", "");
+    click(cx, "provider-save");
+    settle(cx);
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let labels: Vec<String> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.label)
+        .collect();
+    assert_eq!(labels.len(), 3);
+    assert_eq!(labels[1..], ["Claude 2", "Work"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-account-remove", CLAUDE_ACCOUNT_SETTINGS);
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    click(cx, "provider-account-remove-claude-1");
+    click(cx, "provider-account-remove-yes");
+    settle(cx);
+
+    assert!(!home.account("claude-1").exists(), "the folder is gone");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let accounts: Vec<Option<String>> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.account)
+        .collect();
+    assert_eq!(accounts[1..], [None, None]);
+    assert!(view.read_with(cx, |view, _| {
+        view.providers
+            .iter()
+            .all(|provider| provider.account.is_none())
+    }));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-login-undone", CLAUDE_ACCOUNT_SETTINGS);
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    let fresh = home.account("claude-2");
+    std::fs::create_dir_all(&fresh).expect("a folder the sign-in made");
+    view.update(cx, |view, _| {
+        let form = view.provider_form.as_mut().expect("a form");
+        form.signing = Some(Signing {
+            previous: form.account.clone(),
+            id: String::from("claude-2"),
+        });
+        form.account = Some(String::from("claude-2"));
+    });
+    view.update(cx, |view, cx| {
+        view.set_account(Some(String::from("claude-1")), cx)
+    });
+
+    assert!(!fresh.exists(), "the empty folder is gone");
+    assert!(home.account("claude-1").exists(), "a real account stays");
+    let account = view.read_with(cx, |view, _| {
+        view.provider_form
+            .as_ref()
+            .and_then(|form| form.account.clone())
+    });
+    assert_eq!(account.as_deref(), Some("claude-1"));
     let _ = std::fs::remove_dir_all(&root);
 }
 

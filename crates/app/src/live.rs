@@ -23,10 +23,12 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::sub_session::SubSessionRunner;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
+use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
 use crate::settings::Asked;
@@ -101,6 +103,9 @@ impl Model for Unbuilt {
     }
 }
 
+pub(crate) type BuildSubSessions =
+    Box<dyn Fn(&Settings) -> Arc<dyn SubSessionRunner> + Send + Sync>;
+
 /// What a look at the settings file and the vault found: the file's stamp and the vault's count
 /// of changes.
 pub(crate) type Looked = (Stamp, Option<i64>);
@@ -116,7 +121,9 @@ pub(crate) struct Followed {
     pub(crate) home: Home,
     pub(crate) vault: Arc<Vault>,
     pub(crate) main: Arc<LiveModel>,
-    pub(crate) sub: Option<Arc<LiveModel>>,
+    pub(crate) sub: Arc<LiveModel>,
+    pub(crate) sub_sessions: Arc<HandedOff>,
+    pub(crate) build_sub_sessions: BuildSubSessions,
     pub(crate) slots: Arc<ChannelSlots>,
     pub(crate) relayed_at: Option<Looked>,
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
@@ -173,11 +180,12 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     followed
         .main
         .swap(built(settings.model(vault::lookup(&followed.vault))));
-    if let Some(sub) = &followed.sub {
-        sub.swap(built(
-            settings.sub_session_model(vault::lookup(&followed.vault)),
-        ));
-    }
+    followed.sub.swap(built(
+        settings.sub_session_model(vault::lookup(&followed.vault)),
+    ));
+    followed
+        .sub_sessions
+        .swap((followed.build_sub_sessions)(settings));
     if let Some(reload_servers) = &followed.reload
         && reload
     {

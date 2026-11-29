@@ -807,7 +807,7 @@ impl SettingsView {
                 super::segment(
                     theme,
                     id.to_owned(),
-                    label,
+                    SharedString::new_static(label),
                     self.openai_compatible == openai,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
@@ -978,10 +978,10 @@ impl SettingsView {
                 cx,
                 AVATAR_MENU,
                 vec![
-                    ("avatar-other", said.other_picture, |view, cx| {
+                    ("avatar-other", said.other_picture, None, |view, cx| {
                         view.pick_icon(cx);
                     }),
-                    ("avatar-default", said.default_picture, |view, cx| {
+                    ("avatar-default", said.default_picture, None, |view, cx| {
                         view.drop_icon(cx);
                     }),
                 ],

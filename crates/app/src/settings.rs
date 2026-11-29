@@ -103,7 +103,7 @@ pub(crate) struct Settings {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) browser: Option<BrowserSettings>,
-    #[serde(default, alias = "sub_tasks", skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sub_sessions: Option<SubSessionSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<MemorySettings>,
@@ -303,24 +303,84 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) dimensions: Option<u32>,
 }
 
-/// What runs sub-sessions. Without a runner the main session's model runs them in dotori's
-/// loop. Without a path a coding agent is found through `PATH`.
+/// One way to run a sub-session, under a label the main session names it by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProviderSettings {
+    pub(crate) label: String,
+    pub(crate) kind: RunnerKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) command: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+    /// The name of the account folder under the dotori home's `accounts` that this provider
+    /// signs in with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) account: Option<String>,
+}
+
+/// What runs sub-sessions. `providers` are the ones the owner registered; `default` is the label
+/// the main session gets when it names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubSessionSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) runner: Option<RunnerChoice>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) path: Option<PathBuf>,
+    pub(crate) default: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) providers: Vec<ProviderSettings>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum RunnerChoice {
+pub(crate) enum RunnerKind {
     #[default]
     Llm,
     ClaudeCode,
     Codex,
+}
+
+impl RunnerKind {
+    pub(crate) fn default_label(self) -> String {
+        let words = &words().settings;
+        match self {
+            Self::Llm => words.own_loop.to_owned(),
+            Self::ClaudeCode => words.claude_code.to_owned(),
+            Self::Codex => words.codex.to_owned(),
+        }
+    }
+}
+
+impl SubSessionSettings {
+    /// The providers in use, with dotori's loop always one of them so every sub-session has a
+    /// runner.
+    pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
+        let mut providers = self.providers.clone();
+        if !providers
+            .iter()
+            .any(|provider| provider.kind == RunnerKind::Llm)
+        {
+            providers.insert(
+                0,
+                ProviderSettings {
+                    label: RunnerKind::Llm.default_label(),
+                    kind: RunnerKind::Llm,
+                    command: None,
+                    model: None,
+                    account: None,
+                },
+            );
+        }
+        providers
+    }
+
+    /// The label the main session gets when it names no provider.
+    pub(crate) fn default_label(&self) -> String {
+        let providers = self.effective();
+        self.default
+            .clone()
+            .filter(|label| providers.iter().any(|provider| &provider.label == label))
+            .unwrap_or_else(|| providers[0].label.clone())
+    }
 }
 
 /// Which browser the browser tools drive. Without a path a Chrome or Edge already on this computer
@@ -706,7 +766,25 @@ impl Settings {
         &self,
         key: impl Fn(&str) -> Option<String>,
     ) -> Result<Arc<dyn Model>, ModelError> {
-        self.model_told(Some(self.named(DEFAULT_SYSTEM)), true, key)
+        self.model_told(Some(self.main_system()), true, key)
+    }
+
+    fn main_system(&self) -> String {
+        let mut system = self.named(DEFAULT_SYSTEM);
+        let sessions = self.sub_sessions.clone().unwrap_or_default();
+        let providers = sessions.effective();
+        if providers.len() > 1 {
+            let labels = providers
+                .iter()
+                .map(|provider| format!("`{}`", provider.label))
+                .collect::<Vec<_>>()
+                .join(", ");
+            system.push_str(&format!(
+                "\n\nWhen you hand a job to a sub-session, name one of the owner's providers with `provider`: {labels}. Without one, `{}` runs it.",
+                sessions.default_label()
+            ));
+        }
+        system
     }
 
     fn named(&self, system: &str) -> String {

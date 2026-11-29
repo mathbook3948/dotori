@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::RwLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -178,13 +179,28 @@ impl Handoff {
 /// The sub-session runner the agent sees. It starts the real one through `Handoff`, whose result
 /// reaches the agent through `Returns`, so the future the agent waits on never ends by itself.
 pub(crate) struct HandedOff {
-    pub(crate) handoff: Arc<Handoff>,
-    pub(crate) inner: Arc<dyn SubSessionRunner>,
+    handoff: Arc<Handoff>,
+    inner: RwLock<Arc<dyn SubSessionRunner>>,
+}
+
+impl HandedOff {
+    pub(crate) fn new(handoff: Arc<Handoff>, inner: Arc<dyn SubSessionRunner>) -> Self {
+        Self {
+            handoff,
+            inner: RwLock::new(inner),
+        }
+    }
+
+    /// Runs the next sub-session on `inner`. One already running finishes on its own runner.
+    pub(crate) fn swap(&self, inner: Arc<dyn SubSessionRunner>) {
+        *self.inner.write().expect("unpoisoned") = inner;
+    }
 }
 
 impl SubSessionRunner for HandedOff {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-        self.handoff.start(spec, Arc::clone(&self.inner));
+        let inner = Arc::clone(&self.inner.read().expect("unpoisoned"));
+        self.handoff.start(spec, inner);
         Box::pin(std::future::pending())
     }
 }
@@ -200,6 +216,7 @@ pub(crate) fn message(spec: &SubSessionSpec, outcome: &SubSessionOutcome) -> Val
         "title": spec.title,
         "brief": spec.brief,
         "folder": spec.folder,
+        "provider": spec.provider,
         "finished": finished,
         "text": text,
     })
@@ -215,6 +232,7 @@ pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionOutcom
         title: text("title")?,
         brief: text("brief")?,
         folder: text("folder"),
+        provider: text("provider"),
     };
     let said = text("text")?;
     let outcome = if message.get("finished").and_then(Value::as_bool)? {

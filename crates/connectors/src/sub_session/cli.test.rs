@@ -9,7 +9,12 @@ fn address() -> McpAddress {
 
 #[test]
 fn claude_runs_in_auto_mode_with_the_server_and_no_token_on_the_command_line() {
-    let arguments = arguments(CodingAgent::ClaudeCode, Some(&address()), Path::new("last"));
+    let arguments = arguments(
+        CodingAgent::ClaudeCode,
+        Some(&address()),
+        Path::new("last"),
+        None,
+    );
     let at = |flag: &str| arguments.iter().position(|argument| argument == flag);
     let mode = at("--permission-mode").expect("a mode");
     assert_eq!(arguments[mode + 1], "auto");
@@ -28,7 +33,12 @@ fn claude_runs_in_auto_mode_with_the_server_and_no_token_on_the_command_line() {
 
 #[test]
 fn codex_writes_its_last_message_and_reads_the_brief_from_input() {
-    let arguments = arguments(CodingAgent::Codex, Some(&address()), Path::new("last"));
+    let arguments = arguments(
+        CodingAgent::Codex,
+        Some(&address()),
+        Path::new("last"),
+        None,
+    );
     assert_eq!(arguments[..2], ["exec", "--approve-for-me"]);
     assert!(arguments.contains(&String::from(
         "mcp_servers.dotori.url=\"http://127.0.0.1:4000/mcp\""
@@ -42,10 +52,49 @@ fn codex_writes_its_last_message_and_reads_the_brief_from_input() {
 
 #[test]
 fn no_server_means_no_server_arguments() {
-    let claude = arguments(CodingAgent::ClaudeCode, None, Path::new("last"));
+    let claude = arguments(CodingAgent::ClaudeCode, None, Path::new("last"), None);
     assert!(!claude.contains(&String::from("--mcp-config")));
-    let codex = arguments(CodingAgent::Codex, None, Path::new("last"));
+    let codex = arguments(CodingAgent::Codex, None, Path::new("last"), None);
     assert!(!codex.contains(&String::from("-c")));
+}
+
+#[test]
+fn a_model_is_asked_for_when_the_provider_names_one() {
+    for agent in [CodingAgent::ClaudeCode, CodingAgent::Codex] {
+        let with = arguments(agent, None, Path::new("last"), Some("chosen-model"));
+        let at = with
+            .iter()
+            .position(|argument| argument == "--model")
+            .expect("a model");
+        assert_eq!(with[at + 1], "chosen-model");
+        let without = arguments(agent, None, Path::new("last"), None);
+        assert!(!without.contains(&String::from("--model")));
+    }
+}
+
+#[test]
+fn an_account_points_the_agent_at_its_own_folder() {
+    let folder = Path::new("accounts").join("claude-1");
+    for (agent, variable) in [
+        (CodingAgent::ClaudeCode, "CLAUDE_CONFIG_DIR"),
+        (CodingAgent::Codex, "CODEX_HOME"),
+    ] {
+        let mut command = Command::new("agent");
+        set_account(&mut command, agent, Some(&folder));
+        let set = command
+            .as_std()
+            .get_envs()
+            .find(|(name, _)| *name == variable)
+            .and_then(|(_, value)| value);
+        assert_eq!(set, Some(folder.as_os_str()));
+        let mut without = Command::new("agent");
+        set_account(&mut without, agent, None);
+        assert_eq!(
+            without.as_std().get_envs().count(),
+            0,
+            "the default account"
+        );
+    }
 }
 
 #[test]
@@ -90,6 +139,8 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
         program: script,
+        model: None,
+        account: None,
         folder: folder.join("work"),
         mcp: Some(Arc::new(Fixed)),
         limit: Duration::from_secs(10),
@@ -99,6 +150,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         title: String::from(title),
         brief: String::from("Do it."),
         folder: None,
+        provider: None,
     };
     let done = runner.run(spec("hi")).await;
     assert!(
@@ -131,6 +183,8 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
         program: script,
+        model: None,
+        account: None,
         folder: work.clone(),
         mcp: None,
         limit: Duration::from_secs(10),
@@ -140,6 +194,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         title: String::from("t"),
         brief: String::from("b"),
         folder: at.map(|at| at.display().to_string()),
+        provider: None,
     };
 
     let there = runner.run(spec(Some(&project))).await;
@@ -182,6 +237,8 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
         program: script,
+        model: None,
+        account: None,
         folder: folder.join("work"),
         mcp: None,
         limit: Duration::from_secs(1),
@@ -192,6 +249,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
             title: String::from("slow"),
             brief: String::from("Wait."),
             folder: None,
+            provider: None,
         })
         .await;
     assert!(
@@ -219,6 +277,8 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
     let runner = CliRunner {
         agent: CodingAgent::Codex,
         program: PathBuf::from("no-such-program"),
+        model: None,
+        account: None,
         folder: std::env::temp_dir().join("dotori-cli-down"),
         mcp: Some(Arc::new(Down)),
         limit: Duration::from_secs(1),
@@ -229,6 +289,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
             title: String::from("t"),
             brief: String::from("b"),
             folder: None,
+            provider: None,
         })
         .await;
     assert!(

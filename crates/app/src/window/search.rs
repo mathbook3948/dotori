@@ -203,7 +203,7 @@ impl SettingsView {
         let said = &words().settings;
         let option =
             |id: &'static str, label: &'static str, by: SearchBy, cx: &mut Context<Self>| {
-                segment(theme, id.to_owned(), label, self.embedding.by == by)
+                segment(theme, id.to_owned(), label.into(), self.embedding.by == by)
                     .on_click(cx.listener(move |view, _, _, cx| view.choose_search(by, cx)))
             };
         let fields = div().flex().flex_col().gap_4();

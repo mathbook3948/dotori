@@ -3,6 +3,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_core::llm::ModelReply;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
+
+use crate::handoff::Handoff;
 
 use super::*;
 
@@ -142,6 +146,14 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
     let _ = std::fs::remove_dir_all(&root);
 }
 
+struct Idle;
+
+impl SubSessionRunner for Idle {
+    fn run(&self, _: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+        Box::pin(async { SubSessionOutcome::Finished(String::new()) })
+    }
+}
+
 const SETTINGS: &str = "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n";
 
 fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) -> Followed {
@@ -155,7 +167,9 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         vault: Arc::new(Vault::new(&home.root)),
         home,
         main: LiveModel::new(Arc::new(Unbuilt(String::new()))),
-        sub: None,
+        sub: LiveModel::new(Arc::new(Unbuilt(String::new()))),
+        sub_sessions: Arc::new(HandedOff::new(Arc::new(Handoff::default()), Arc::new(Idle))),
+        build_sub_sessions: Box::new(|_| Arc::new(Idle)),
         slots: Arc::new(ChannelSlots::new().expect("slots")),
         relayed_at,
         reload: Some(Arc::new(move |_| {

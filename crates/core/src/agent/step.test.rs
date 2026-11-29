@@ -94,6 +94,7 @@ impl Harness {
             title: String::from("booking"),
             brief: String::from("book a table for two"),
             folder: None,
+            provider: None,
         })]);
         self.effects
             .iter()
@@ -779,6 +780,7 @@ fn sub_session_outcome_joins_the_next_call() {
         title: String::from("booking"),
         brief: String::from("book a table for two"),
         folder: None,
+        provider: None,
     })]);
     let sub_session = h
         .effects
@@ -934,6 +936,7 @@ fn a_tool_call_after_a_sub_session_returned_has_no_room() {
         title: String::from("booking"),
         brief: String::from("book a table for two"),
         folder: None,
+        provider: None,
     })]);
     let sub_session = h
         .effects

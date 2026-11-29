@@ -26,6 +26,7 @@ use dotori_connectors::sub_session::llm::LlmRunner;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
+use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::llm::Model;
@@ -35,7 +36,9 @@ use dotori_core::runtime::Agent;
 use dotori_core::runtime::AgentConfig;
 use dotori_core::runtime::Forgets;
 use dotori_core::runtime::Ports;
+use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::memory::Memory;
@@ -95,7 +98,7 @@ use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::settings::ModelError;
-use crate::settings::RunnerChoice;
+use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
 use crate::tools;
@@ -191,12 +194,32 @@ pub(crate) async fn serve(
         None => Arc::new(NoTools),
     };
     let handoff = Arc::new(Handoff::default());
-    let (sub_runner, sub_model) =
-        sub_session_runner(&home, &settings, &vault, &basic, &toolbox, shared.clone())?;
-    let sub_sessions: Arc<dyn SubSessionRunner> = Arc::new(HandedOff {
-        handoff: Arc::clone(&handoff),
-        inner: sub_runner,
-    });
+    let sub_model = LiveModel::new(
+        settings
+            .sub_session_model(vault::lookup(&vault))
+            .map_err(|error| error.to_string())?,
+    );
+    let build_sub_sessions = {
+        let home = home.clone();
+        let basic = basic.clone();
+        let toolbox = Arc::clone(&toolbox);
+        let shared = shared.clone();
+        let sub_model = Arc::clone(&sub_model);
+        move |settings: &Settings| -> Arc<dyn SubSessionRunner> {
+            chosen_sub_sessions(
+                &home,
+                settings,
+                &basic,
+                &toolbox,
+                shared.clone(),
+                Arc::clone(&sub_model),
+            )
+        }
+    };
+    let sub_sessions = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        build_sub_sessions(&settings),
+    ));
     let records = open_record(&home).await?;
     let notes = Notes::new(home.notes());
     let routines = Routines::new(home.routines());
@@ -324,6 +347,8 @@ pub(crate) async fn serve(
         vault: Arc::clone(&vault),
         main: live_model,
         sub: sub_model,
+        sub_sessions: Arc::clone(&sub_sessions),
+        build_sub_sessions: Box::new(build_sub_sessions),
         slots: Arc::clone(&slots),
         relayed_at,
         reload: Some(reload),
@@ -621,7 +646,7 @@ pub(crate) async fn serve(
                 tools: Arc::clone(&toolbox),
                 linked: linked.clone(),
             }),
-            sub_sessions: Arc::clone(&sub_sessions),
+            sub_sessions: Arc::clone(&sub_sessions) as Arc<dyn SubSessionRunner>,
             records: Arc::clone(&records),
         };
         asking.lapse_waiting();
@@ -740,8 +765,6 @@ impl Drop for Following {
         self.0.abort();
     }
 }
-
-type SubSessions = (Arc<dyn SubSessionRunner>, Option<Arc<LiveModel>>);
 
 enum Ended {
     Lost,
@@ -945,46 +968,139 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
     }
 }
 
-fn sub_session_runner(
+#[derive(Debug)]
+struct Provider {
+    label: String,
+    kind: RunnerKind,
+    command: Option<PathBuf>,
+    model: Option<String>,
+    account: Option<PathBuf>,
+}
+
+struct Providers {
+    home: Home,
+    model: Arc<LiveModel>,
+    basic: BasicTools,
+    toolbox: Arc<dyn Toolbox>,
+    shared: Option<Arc<tools::SharedTools>>,
+    default: String,
+    hidden_env: Vec<String>,
+    entries: Vec<Provider>,
+}
+
+impl Providers {
+    fn chosen(&self, asked: Option<&str>) -> Result<&Provider, String> {
+        Self::entry_for(&self.entries, &self.default, asked)
+    }
+
+    fn entry_for<'a>(
+        entries: &'a [Provider],
+        default: &str,
+        asked: Option<&str>,
+    ) -> Result<&'a Provider, String> {
+        if let Some(asked) = asked {
+            return entries
+                .iter()
+                .find(|provider| provider.label.eq_ignore_ascii_case(asked))
+                .ok_or_else(|| {
+                    let labels: Vec<&str> = entries
+                        .iter()
+                        .map(|provider| provider.label.as_str())
+                        .collect();
+                    format!(
+                        "there is no sub-session provider called `{asked}`; the providers are: {}",
+                        labels.join(", ")
+                    )
+                });
+        }
+        Ok(entries
+            .iter()
+            .find(|provider| provider.label == default)
+            .unwrap_or(&entries[0]))
+    }
+
+    async fn work(&self, spec: SubSessionSpec) -> SubSessionOutcome {
+        let provider = match self.chosen(spec.provider.as_deref()) {
+            Ok(provider) => provider,
+            Err(error) => return SubSessionOutcome::Failed(error),
+        };
+        match provider.kind {
+            RunnerKind::Llm => {
+                LlmRunner {
+                    model: Arc::clone(&self.model) as Arc<dyn Model>,
+                    basic: self.basic.clone(),
+                    rest: Arc::clone(&self.toolbox),
+                    max_turns: SUB_SESSION_TURNS,
+                    tool_timeout: TOOL_TIMEOUT,
+                }
+                .run(spec)
+                .await
+            }
+            RunnerKind::ClaudeCode | RunnerKind::Codex => {
+                let agent = match provider.kind {
+                    RunnerKind::ClaudeCode => CodingAgent::ClaudeCode,
+                    _ => CodingAgent::Codex,
+                };
+                CliRunner {
+                    agent,
+                    program: provider
+                        .command
+                        .clone()
+                        .or_else(|| agent.find())
+                        .unwrap_or_else(|| PathBuf::from(agent.program())),
+                    model: provider.model.clone(),
+                    account: provider.account.clone(),
+                    folder: self.home.work(),
+                    mcp: self
+                        .shared
+                        .clone()
+                        .map(|shared| shared as Arc<dyn McpServer>),
+                    limit: SUB_SESSION_LIMIT,
+                    hidden_env: self.hidden_env.clone(),
+                }
+                .run(spec)
+                .await
+            }
+        }
+    }
+}
+
+impl SubSessionRunner for Providers {
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+        Box::pin(self.work(spec))
+    }
+}
+
+fn chosen_sub_sessions(
     home: &Home,
     settings: &Settings,
-    vault: &Vault,
     basic: &BasicTools,
     toolbox: &Arc<dyn Toolbox>,
     shared: Option<Arc<tools::SharedTools>>,
-) -> Result<SubSessions, String> {
-    let chosen = settings.sub_sessions.clone().unwrap_or_default();
-    let agent = match chosen.runner.unwrap_or_default() {
-        RunnerChoice::Llm => {
-            let model = LiveModel::new(
-                settings
-                    .sub_session_model(vault::lookup(vault))
-                    .map_err(|error| error.to_string())?,
-            );
-            let runner = Arc::new(LlmRunner {
-                model: Arc::clone(&model) as Arc<dyn Model>,
-                basic: basic.clone(),
-                rest: Arc::clone(toolbox),
-                max_turns: SUB_SESSION_TURNS,
-                tool_timeout: TOOL_TIMEOUT,
-            });
-            return Ok((runner, Some(model)));
-        }
-        RunnerChoice::ClaudeCode => CodingAgent::ClaudeCode,
-        RunnerChoice::Codex => CodingAgent::Codex,
-    };
-    let runner = Arc::new(CliRunner {
-        agent,
-        program: chosen
-            .path
-            .or_else(|| agent.find())
-            .unwrap_or_else(|| PathBuf::from(agent.program())),
-        folder: home.work(),
-        mcp: shared.map(|shared| shared as Arc<dyn McpServer>),
-        limit: SUB_SESSION_LIMIT,
+    model: Arc<LiveModel>,
+) -> Arc<dyn SubSessionRunner> {
+    let sessions = settings.sub_sessions.clone().unwrap_or_default();
+    let entries = sessions
+        .effective()
+        .into_iter()
+        .map(|provider| Provider {
+            label: provider.label,
+            kind: provider.kind,
+            command: provider.command,
+            model: provider.model,
+            account: provider.account.map(|account| home.account(&account)),
+        })
+        .collect();
+    Arc::new(Providers {
+        home: home.clone(),
+        model,
+        basic: basic.clone(),
+        toolbox: Arc::clone(toolbox),
+        shared,
+        default: sessions.default_label(),
         hidden_env: settings.guarded_secrets(),
-    });
-    Ok((runner, None))
+        entries,
+    })
 }
 
 #[cfg(unix)]
