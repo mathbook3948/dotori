@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::AnimationExt;
 use gpui::AssetSource;
@@ -74,6 +75,19 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .bg(theme.tile())
         .lifted(theme)
         .child(shown)
+}
+
+/// How long a copy button shows its check after copying.
+pub(crate) const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+/// The mark on every copy button: the copy icon in `muted`, or a check in `text` for
+/// `COPIED_FOR` after copying.
+pub(crate) fn copy_mark(theme: &Theme, copied: bool, size: f32) -> Svg {
+    svg()
+        .path(if copied { CHECK_ICON } else { COPY_ICON })
+        .flex_none()
+        .size(px(size))
+        .text_color(if copied { theme.text } else { theme.muted })
 }
 
 /// The bolt that marks an account dotori logs in with without asking, in `primary`.
@@ -160,6 +174,7 @@ impl AssetSource for Assets {
             SharedString::new_static(MAXIMIZE_ICON),
             SharedString::new_static(RESTORE_ICON),
             SharedString::new_static(THINKING_ICON),
+            SharedString::new_static(PLUS_ICON),
         ])
     }
 }
@@ -248,7 +263,13 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 27] = [
+/// A plus, for a button that makes something new.
+pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
+const ICONS: [(&str, &str); 28] = [
+    (
+        PLUS_ICON,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>"##,
+    ),
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,

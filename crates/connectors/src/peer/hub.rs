@@ -131,7 +131,8 @@ pub struct Hub {
     seen: Mutex<Seen>,
     heard: mpsc::UnboundedSender<Heard>,
     next: AtomicU64,
-    listening: Option<SocketAddr>,
+    listening: Mutex<Option<(SocketAddr, tokio::task::AbortHandle)>>,
+    address: Mutex<Option<String>>,
     kept: Mutex<Book>,
     shared: Mutex<Option<Book>>,
     joining: AtomicBool,
@@ -142,18 +143,6 @@ impl Hub {
     pub async fn start(
         config: HubConfig,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
-        let listener = match config.listen {
-            Some(address) => Some(
-                TcpListener::bind(address)
-                    .await
-                    .map_err(|error| format!("cannot listen on {address}: {error}"))?,
-            ),
-            None => None,
-        };
-        let listening = match &listener {
-            Some(listener) => Some(listener.local_addr().map_err(|error| error.to_string())?),
-            None => None,
-        };
         let mut seen: Seen = std::fs::read_to_string(&config.seen)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -164,6 +153,7 @@ impl Hub {
         let (heard, hearing) = mpsc::unbounded_channel();
         let hub = Arc::new(Self {
             own: hex(&config.identity.public),
+            address: Mutex::new(config.address.clone()),
             config,
             lines: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashSet::new()),
@@ -171,14 +161,14 @@ impl Hub {
             seen: Mutex::new(seen),
             heard,
             next: AtomicU64::new(1),
-            listening,
+            listening: Mutex::new(None),
             kept: Mutex::new(Book::default()),
             shared: Mutex::new(None),
             joining: AtomicBool::new(false),
         });
         let _ = hub.write_seen();
-        if let Some(listener) = listener {
-            tokio::spawn(Arc::clone(&hub).listen(listener));
+        if let Some(address) = hub.config.listen {
+            hub.listen_at(address).await?;
         }
         tokio::spawn(Arc::clone(&hub).dial_all());
         Ok((hub, hearing))
@@ -248,6 +238,37 @@ impl Hub {
     /// Where this PC listens for the others, if it does.
     pub fn listening(&self) -> Option<SocketAddr> {
         self.listening
+            .lock()
+            .expect("unpoisoned")
+            .as_ref()
+            .map(|(address, _)| *address)
+    }
+
+    /// Starts listening at `address` unless this PC listens already, as when the owner lets the
+    /// others reach it while dotori runs, and says where it listens.
+    pub async fn listen_at(self: &Arc<Self>, address: SocketAddr) -> Result<SocketAddr, String> {
+        if let Some(listening) = self.listening() {
+            return Ok(listening);
+        }
+        let listener = TcpListener::bind(address)
+            .await
+            .map_err(|error| format!("cannot listen on {address}: {error}"))?;
+        let bound = listener.local_addr().map_err(|error| error.to_string())?;
+        let mut listening = self.listening.lock().expect("unpoisoned");
+        if let Some((address, _)) = listening.as_ref() {
+            return Ok(*address);
+        }
+        let accepting = tokio::spawn(Arc::clone(self).listen(listener));
+        *listening = Some((bound, accepting.abort_handle()));
+        Ok(bound)
+    }
+
+    /// Stops taking new PCs and joins, as when the owner no longer lets the others reach this
+    /// one. The PCs linked now stay linked.
+    pub fn stop_listening(&self) {
+        if let Some((_, accepting)) = self.listening.lock().expect("unpoisoned").take() {
+            accepting.abort();
+        }
     }
 
     /// The keys and names of the PCs linked now.
@@ -264,8 +285,14 @@ impl Hub {
         Hello {
             device: self.config.device.clone(),
             name: self.config.name.clone(),
-            address: self.config.address.clone(),
+            address: self.address.lock().expect("unpoisoned").clone(),
         }
+    }
+
+    /// Changes the address this PC gives the others to reach it at, from the next PC it links
+    /// with, as when the owner lets the others reach it or stops them.
+    pub fn set_address(&self, address: Option<String>) {
+        *self.address.lock().expect("unpoisoned") = address;
     }
 
     fn book(&self) -> Book {
@@ -619,19 +646,18 @@ impl std::fmt::Display for JoinError {
     }
 }
 
-/// Joins the PC that handed out `code`, reached at `address`, and approves it in `book`. The
-/// inviting PC approves this one in turn.
+/// Joins the PC that handed out `code`, reached at one of `addresses`, and approves it in `book`.
+/// The inviting PC approves this one in turn. Every address is dialed at once, and the first in
+/// the list that answers is kept, so a Tailscale address listed first wins over the local one
+/// when both work, without waiting out the one that does not.
 pub async fn join(
     identity: &Identity,
     hello: &Hello,
     code: &Code,
-    address: &str,
+    addresses: &[String],
     book: &std::path::Path,
 ) -> Result<Peer, JoinError> {
-    let stream = time::timeout(DIAL_WAIT, TcpStream::connect(address))
-        .await
-        .map_err(|_| JoinError::There(format!("{address} did not answer in time")))?
-        .map_err(|error| JoinError::There(format!("cannot reach {address}: {error}")))?;
+    let (stream, address) = first_answer(addresses).await?;
     let line = wire::dial(stream, identity, &code.key, Start::Join(code.secret), hello)
         .await
         .map_err(|error| {
@@ -645,13 +671,53 @@ pub async fn join(
         device: line.hello.device.clone(),
         name: line.hello.name.clone(),
         key: hex(&line.key),
-        address: Some(address.to_owned()),
+        address: Some(address),
         since: now(),
     };
     let mut kept = Book::load(book).map_err(JoinError::Here)?;
     kept.approve(peer.clone());
     kept.save(book).map_err(JoinError::Here)?;
     Ok(peer)
+}
+
+async fn first_answer(addresses: &[String]) -> Result<(TcpStream, String), JoinError> {
+    let mut dials = tokio::task::JoinSet::new();
+    for (at, address) in addresses.iter().enumerate() {
+        let address = address.clone();
+        dials.spawn(async move {
+            let dialed = match time::timeout(DIAL_WAIT, TcpStream::connect(&address)).await {
+                Err(_) => Err(format!("{address} did not answer in time")),
+                Ok(Err(error)) => Err(format!("cannot reach {address}: {error}")),
+                Ok(Ok(stream)) => Ok(stream),
+            };
+            (at, address, dialed)
+        });
+    }
+    let mut answers: Vec<Option<Result<(TcpStream, String), String>>> =
+        (0..addresses.len()).map(|_| None).collect();
+    while let Some(Ok((at, address, dialed))) = dials.join_next().await {
+        answers[at] = Some(dialed.map(|stream| (stream, address)));
+        let settled = answers.iter().take_while(|answer| answer.is_some()).count();
+        if let Some(index) = answers[..settled]
+            .iter()
+            .position(|answer| matches!(answer, Some(Ok(_))))
+            && let Some(Ok(found)) = answers[index].take()
+        {
+            return Ok(found);
+        }
+    }
+    let failures: Vec<String> = answers
+        .into_iter()
+        .filter_map(|answer| match answer {
+            Some(Err(error)) => Some(error),
+            _ => None,
+        })
+        .collect();
+    Err(JoinError::There(if failures.is_empty() {
+        String::from("the code names no address")
+    } else {
+        failures.join("; ")
+    }))
 }
 
 #[cfg(test)]

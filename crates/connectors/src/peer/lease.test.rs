@@ -155,7 +155,7 @@ mod linked {
         let code = Code {
             key: a.identity.public,
             secret,
-            address: None,
+            addresses: Vec::new(),
         };
         let hello = Hello {
             device: String::from("b"),
@@ -163,9 +163,15 @@ mod linked {
             address: None,
         };
         let address = a_hub.listening().expect("listening").to_string();
-        join(&b.identity, &hello, &code, &address, &b.book)
-            .await
-            .expect("joined");
+        join(
+            &b.identity,
+            &hello,
+            &code,
+            std::slice::from_ref(&address),
+            &b.book,
+        )
+        .await
+        .expect("joined");
         let (b_hub, b_heard) = Hub::start(b.clone()).await.expect("b started");
         let b_keeper = Keeper::start(Arc::clone(&b_hub), b_hub.own().to_owned(), &["main"]);
         hear_all(Arc::clone(&b_keeper), b_heard);

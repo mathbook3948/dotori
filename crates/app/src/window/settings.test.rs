@@ -708,7 +708,7 @@ fn a_code() -> String {
     dotori_connectors::peer::Code {
         key: [1; 32],
         secret: [2; 16],
-        address: Some(String::from("127.0.0.1:1")),
+        addresses: vec![String::from("127.0.0.1:1")],
     }
     .write()
 }
@@ -717,7 +717,7 @@ fn joined_laptop(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Ok(dotori_connectors::peer::Peer {
@@ -734,7 +734,7 @@ fn refused(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Err(JoinError::There(String::from(
@@ -747,7 +747,7 @@ fn kept_nowhere(
     _: &Home,
     _: &Settings,
     _: dotori_connectors::peer::Code,
-    _: String,
+    _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Err(JoinError::Here(String::from("the book is locked"))));
@@ -1591,5 +1591,116 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         halfway > there && halfway < px(0.),
         "it passed between the top and the part: {halfway:?} then {there:?}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("invite", "# mine\n[pc]\nname = \"서재\"\n");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.peers.is_some(), "the others can reach this PC now");
+    assert_eq!(
+        saved.pc.as_ref().and_then(|pc| pc.name.as_deref()),
+        Some("서재")
+    );
+    assert!(
+        std::fs::read_to_string(home.settings())
+            .expect("read")
+            .contains("# mine")
+    );
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .expect("copied");
+    let code = dotori_connectors::peer::Code::read(&copied).expect("a code");
+    let addresses: Vec<String> = crate::peers::offered(&saved)
+        .into_iter()
+        .map(|reach| reach.address)
+        .collect();
+    assert_eq!(code.addresses, addresses);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_join_screen_starts_with_the_copied_code(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("join-copied", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::onboarding(home, settings, cx));
+    cx.run_until_parked();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(" {}\n", a_code())));
+
+    click(cx, "join-pc");
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.join
+            .as_ref()
+            .map(|join| join.code.read(cx).text().to_owned())
+    });
+    assert_eq!(typed, Some(a_code()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_answer(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("join-paste", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::onboarding(home, settings, cx));
+    view.update(cx, |view, _| view.joiner = refused);
+    cx.run_until_parked();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::from("nothing")));
+    click(cx, "join-pc");
+    let asks_address = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.join.as_ref().is_some_and(|join| join.typing_address)
+        })
+    };
+    assert!(!asks_address(&view, cx));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(a_code()));
+
+    click(cx, "next");
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.join
+            .as_ref()
+            .map(|join| join.code.read(cx).text().to_owned())
+    });
+    assert_eq!(typed, Some(a_code()));
+    assert!(asks_address(&view, cx));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    let peers_on = || {
+        Settings::load(&home.settings())
+            .expect("saved")
+            .peers
+            .is_some()
+    };
+
+    click(cx, "reach-switch");
+    assert!(peers_on());
+    click(cx, "reach-switch");
+    assert!(!peers_on());
+
+    click(cx, "invite");
+    assert!(peers_on(), "a code opens this PC to the others");
+    assert!(home.invite().exists());
+    click(cx, "revoke");
+    assert!(!home.invite().exists(), "a revoked code cannot be used");
     let _ = std::fs::remove_dir_all(&root);
 }

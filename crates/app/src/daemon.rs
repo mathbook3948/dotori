@@ -147,7 +147,6 @@ pub(crate) async fn serve(
     let _lock = DaemonLock::take(&home.lock())?;
     let seen = stamp(&home.settings());
     live::take_settings(&home);
-    let _following = Following(tokio::spawn(follow_settings(home.clone(), seen)));
     let vault = Arc::new(Vault::new(&home.root));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp()));
     let peers = peers::start(&home, &Settings::load(&home.settings())?)
@@ -161,6 +160,11 @@ pub(crate) async fn serve(
             );
             (hub, rest)
         });
+    let _following = Following(tokio::spawn(follow_settings(
+        home.clone(),
+        seen,
+        peers.as_ref().map(|(hub, _)| Arc::clone(hub)),
+    )));
     let mut stop = std::pin::pin!(stop_signal());
     let mut quit = std::pin::pin!(quit);
     let (settings, model) =
@@ -618,7 +622,7 @@ pub(crate) async fn serve(
     stopped
 }
 
-async fn follow_settings(home: Home, mut seen: Stamp) {
+async fn follow_settings(home: Home, mut seen: Stamp, hub: Option<Arc<Hub>>) {
     let mut ticks = 0_u32;
     loop {
         time::sleep(FOLLOW_EVERY).await;
@@ -627,9 +631,32 @@ async fn follow_settings(home: Home, mut seen: Stamp) {
         if now != seen {
             seen = now;
             live::take_settings(&home);
+            if let Some(hub) = &hub {
+                listen_when_asked(hub, &home).await;
+            }
         } else if ticks.is_multiple_of(PICTURE_EVERY) {
             identity::choose(Identity::read(&home.settings(), &home.icons()));
         }
+    }
+}
+
+async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
+    let settings = Settings::load(&home.settings());
+    if let Ok(settings) = &settings {
+        hub.set_address(peers::advertised(settings));
+    }
+    let listen = settings.and_then(|settings| peers::listen(&settings));
+    let listened = match listen {
+        Ok(Some(_)) if hub.listening().is_some() => Ok(()),
+        Ok(Some(address)) => hub.listen_at(address).await.map(|_| ()),
+        Ok(None) => {
+            hub.stop_listening();
+            Ok(())
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = listened {
+        eprintln!("dotori: the other PCs cannot reach this one: {error}");
     }
 }
 
