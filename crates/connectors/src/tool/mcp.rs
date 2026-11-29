@@ -77,6 +77,12 @@ impl McpTools {
         Ok(tools)
     }
 
+    /// The tools the server lists now, which can change while this session stays open.
+    pub async fn listed(&self) -> Result<Vec<ToolSpec>, String> {
+        let (listed, _) = self.request("tools/list", json!({})).await?;
+        specs(&listed)
+    }
+
     async fn request(
         &self,
         method: &str,

@@ -77,6 +77,7 @@ use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLOCK_ICON;
+use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::PLUG_ICON;
 use crate::window::parts::PLUS_ICON;
@@ -177,6 +178,8 @@ struct Glide {
 }
 
 struct ConnectorForm {
+    icon: &'static str,
+    title: String,
     name: Entity<TextInput>,
     address: Entity<TextInput>,
     program: Entity<TextInput>,
@@ -2631,7 +2634,16 @@ impl SettingsView {
         };
         let token = cx.new(|cx| TextInput::masked("", cx));
         cx.observe(&token, |_, _, cx| cx.notify()).detach();
+        let (icon, title) = match preset {
+            Some(preset) => (
+                preset.icon,
+                (words().settings.connector_add_named)(preset.title),
+            ),
+            None => (PLUG_ICON, words().settings.add_connector.to_owned()),
+        };
         self.connector_form = Some(ConnectorForm {
+            icon,
+            title,
             name: field(cx, "", preset.map(|preset| preset.name)),
             address: field(cx, "https://example.com", preset.map(|preset| preset.url)),
             program: field(cx, "", None),
@@ -3009,10 +3021,41 @@ impl SettingsView {
             div()
                 .card(theme)
                 .rounded_xl()
-                .p_4()
+                .p_3()
                 .flex()
                 .flex_col()
-                .gap_4()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(tile(form.icon, 30.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(form.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("connector-close")
+                                .debug_selector(|| String::from("connector-close"))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(30.))
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(|close| close.bg(theme.bubble))
+                                .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
+                                .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
+                        ),
+                )
                 .child(field_ringed(
                     theme,
                     window,
@@ -3090,37 +3133,20 @@ impl SettingsView {
                         ),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("connector-cancel")
-                                .debug_selector(|| String::from("connector-cancel"))
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .text_color(theme.muted)
-                                .hover(|cancel| cancel.bg(theme.bubble))
-                                .child(said.connector_cancel)
-                                .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
-                        )
-                        .child(
-                            div()
-                                .id("connector-add")
-                                .debug_selector(|| String::from("connector-add"))
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .main_button(theme)
-                                .cursor_pointer()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .hover(|add| add.opacity(0.9))
-                                .child(said.connector_add)
-                                .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
-                        ),
+                    div().flex().justify_end().child(
+                        div()
+                            .id("connector-add")
+                            .debug_selector(|| String::from("connector-add"))
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .main_button(theme)
+                            .cursor_pointer()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .hover(|add| add.opacity(0.9))
+                            .child(said.connector_add)
+                            .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
+                    ),
                 )
         });
         let heading = || {
@@ -3130,9 +3156,42 @@ impl SettingsView {
                 .gap_1()
                 .child(
                     div()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(said.connectors_title),
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(said.connectors_title),
+                        )
+                        .child(
+                            div()
+                                .id("connector-new")
+                                .debug_selector(|| String::from("connector-new"))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .text_size(px(13.))
+                                .text_color(theme.muted)
+                                .hover(|add| add.bg(theme.bubble))
+                                .child(
+                                    svg()
+                                        .path(PLUS_ICON)
+                                        .flex_none()
+                                        .size(px(13.))
+                                        .text_color(theme.muted),
+                                )
+                                .child(said.add_connector)
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| view.begin_connector(None, cx)),
+                                ),
+                        ),
                 )
                 .child(
                     div()
@@ -3167,38 +3226,6 @@ impl SettingsView {
                         .gap_2()
                         .child(group(said.connectors_mine))
                         .children(mine),
-                )
-            })
-            .child(
-                div()
-                    .id("connector-new")
-                    .debug_selector(|| String::from("connector-new"))
-                    .card(theme)
-                    .rounded_xl()
-                    .h(px(46.))
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .text_color(theme.text)
-                    .hover(|add| add.bg(theme.canvas))
-                    .child(
-                        svg()
-                            .path(PLUS_ICON)
-                            .flex_none()
-                            .size(px(14.))
-                            .text_color(theme.muted),
-                    )
-                    .child(said.add_connector)
-                    .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
-            )
-            .when(!self.connectors.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.connector_restart),
                 )
             })
     }

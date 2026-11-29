@@ -22,9 +22,12 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::tool::Toolbox;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
+use crate::confirm;
+use crate::confirm::Asking;
 use crate::home::Home;
 use crate::language;
 use crate::settings::DISCORD_KEY;
@@ -104,6 +107,9 @@ pub(crate) struct Followed {
     pub(crate) main: Arc<LiveModel>,
     pub(crate) sub: Option<Arc<LiveModel>>,
     pub(crate) slots: Arc<ChannelSlots>,
+    pub(crate) asking: Option<Arc<Asking>>,
+    pub(crate) guarded: Option<Arc<dyn Toolbox>>,
+    pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
 }
 
 /// Applies `settings.toml` and the vault at once, then looks at them every second and applies
@@ -122,11 +128,12 @@ pub(crate) async fn follow(followed: Followed) {
                 .ok()
         };
         if now.is_some() && now != seen {
+            let first = seen.is_none();
             seen = now;
             take_settings(&followed.home);
             match Settings::load(&path) {
                 Ok(settings) => {
-                    apply(&followed, &settings);
+                    apply(&followed, &settings, first);
                     prints = fill(&followed, &settings, &prints);
                 }
                 Err(error) => eprintln!(
@@ -145,7 +152,7 @@ pub(crate) fn take_settings(home: &Home) {
     identity::choose(Identity::read(&home.settings(), &home.icons()));
 }
 
-fn apply(followed: &Followed, settings: &Settings) {
+fn apply(followed: &Followed, settings: &Settings, first: bool) {
     let built = |made: Result<Arc<dyn Model>, crate::settings::ModelError>| {
         made.unwrap_or_else(|error| {
             eprintln!("dotori: the settings do not make a model: {error}");
@@ -160,6 +167,33 @@ fn apply(followed: &Followed, settings: &Settings) {
             settings.sub_session_model(vault::lookup(&followed.vault)),
         ));
     }
+    if let Some(asking) = &followed.asking
+        && let Some(guarded) = &followed.guarded
+    {
+        refresh_asked(settings, guarded.as_ref(), asking);
+    }
+    if let Some(reload) = &followed.reload
+        && !first
+    {
+        reload(settings.clone());
+    }
+}
+
+/// Makes the calls the settings name wait for the owner, and closes a server whose tool a
+/// `confirm` entry names but no server offers.
+pub(crate) fn refresh_asked(settings: &Settings, guarded: &dyn Toolbox, asking: &Asking) {
+    let offered = guarded.specs();
+    let mut asked = settings.asked();
+    for name in asked.unmatched(offered.iter().map(|spec| spec.name.as_str())) {
+        eprintln!(
+            "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
+        );
+        asked.close_server_of(&name);
+    }
+    for tool in confirm::ALWAYS {
+        asked.always(tool);
+    }
+    asking.set_asked(asked);
 }
 
 fn fill<'a>(

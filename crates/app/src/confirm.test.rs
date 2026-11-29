@@ -174,10 +174,10 @@ impl Tool for Mail {
 #[tokio::test]
 async fn guarded_tools_join_the_others_and_run_where_they_are() {
     let counting = Arc::new(Counting(AtomicUsize::new(0)));
-    let guarded = Guarded {
-        tools: vec![Box::new(Mail)],
-        rest: Arc::clone(&counting) as Arc<dyn Toolbox>,
-    };
+    let guarded = Guarded::new(
+        vec![Arc::new(Mail) as Arc<dyn Tool>],
+        Arc::clone(&counting) as Arc<dyn Toolbox>,
+    );
 
     let names: Vec<String> = guarded.specs().into_iter().map(|spec| spec.name).collect();
     assert_eq!(names, ["mail__send"]);
@@ -329,4 +329,18 @@ fn a_decision_names_the_card_and_the_call_it_tells_about() {
         Some((3, None))
     );
     assert_eq!(told_about(&ExternalMessageId::new("3")), None);
+}
+
+#[tokio::test]
+async fn a_tool_named_after_start_waits_without_starting_again() {
+    let (asking, counting, _) = asking();
+    assert!(!asking.waits_for_owner(&call("notes__read")));
+
+    let mut later = Asked::default();
+    later.always("notes__read");
+    asking.set_asked(later);
+
+    assert!(asking.waits_for_owner(&call("notes__read")));
+    asking.run(call("notes__read")).await.expect("asked");
+    assert_eq!(counting.0.load(Ordering::SeqCst), 0, "it did not run");
 }

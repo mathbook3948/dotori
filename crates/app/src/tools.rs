@@ -36,6 +36,7 @@ use tokio::net::TcpListener;
 use tokio::process::Child;
 use tokio::process::Command;
 use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 use tokio::time;
 
 use crate::accounts::VaultAccounts;
@@ -48,6 +49,7 @@ use crate::vault;
 use crate::vault::Vault;
 
 const START_WAIT: Duration = Duration::from_secs(30);
+const RELAY_LOOK: Duration = Duration::from_secs(1);
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
 /// agent shares, and on a port and token of their own, which only the daemon reads here, the
@@ -113,8 +115,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     };
     screen_door.write(&home.screen())?;
     tokio::spawn(screen.serve(shown, screen_door.token));
-    let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(WebFetch::new()?)];
-    tools.extend(browser.tools());
+    let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(WebFetch::new()?)];
+    base.extend(browser.tools().into_iter().map(Arc::from));
     language::choose(language::saved(&home.settings()));
     let embedding = settings
         .search_embedding(vault::lookup(&vault), language::current(), home.models())
@@ -130,17 +132,13 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         embedding,
         jobs: Some(home.jobs()),
     });
-    tools.extend(memory.tools());
-    let (relays, wrong) = settings.relays(
-        vault::lookup(&vault),
-        false,
-        &vault::secret_names(&settings, &vault),
-    );
-    let (relayed, failed) = relay(relays).await;
-    for problem in wrong.iter().chain(&failed) {
+    base.extend(memory.tools().into_iter().map(Arc::from));
+    let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
+    let hidden = vault::secret_names(&settings, &vault);
+    let (relayed, problems) = connect_relays(&settings, &vault, &hidden).await;
+    for problem in problems {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
-    tools.extend(relayed);
     let token = door::token()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -157,6 +155,9 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
+    let shared = Server::new(token.clone(), together(&base, relayed));
+    let shared_tools = shared.tools();
+    let owner = Server::new(owner_token.clone(), owner_base);
     let line = serde_json::to_string(&Listening {
         port,
         token: token.clone(),
@@ -169,21 +170,76 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .await
         .map_err(|error| error.to_string())?;
     out.flush().await.map_err(|error| error.to_string())?;
+    tokio::spawn(watch_relays(Relays {
+        home: home.clone(),
+        vault: Arc::clone(&vault),
+        base,
+        shared: shared_tools,
+        seen: Some((settings.clone(), vault.changes().unwrap_or_default())),
+    }));
     let mut input = tokio::io::stdin();
     let mut sink = Vec::new();
     tokio::select! {
-        () = Server::new(token, tools).serve(listener) => {}
-        () = Server::new(owner_token, browser.owner_tools()).serve(owner_listener) => {}
+        () = shared.serve(listener) => {}
+        () = owner.serve(owner_listener) => {}
         _ = input.read_to_end(&mut sink) => {}
     }
     Ok(())
 }
 
+async fn connect_relays(
+    settings: &Settings,
+    vault: &Vault,
+    hidden: &[String],
+) -> (Vec<Box<dyn Tool>>, Vec<String>) {
+    let key = vault::lookup(vault);
+    let (shared, wrong) = settings.relays(&key, false, hidden);
+    let (shared, failed) = relay(shared).await;
+    (shared, wrong.into_iter().chain(failed).collect())
+}
+
+fn together(base: &[Arc<dyn Tool>], relays: Vec<Box<dyn Tool>>) -> Vec<Arc<dyn Tool>> {
+    let mut tools = base.to_vec();
+    tools.extend(relays.into_iter().map(Arc::from));
+    tools
+}
+
+struct Relays {
+    home: Home,
+    vault: Arc<Vault>,
+    base: Vec<Arc<dyn Tool>>,
+    shared: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
+    seen: Option<(Settings, i64)>,
+}
+
+async fn watch_relays(mut relays: Relays) {
+    loop {
+        time::sleep(RELAY_LOOK).await;
+        let Ok(settings) = Settings::load(&relays.home.settings()) else {
+            continue;
+        };
+        let now = Some((settings, relays.vault.changes().unwrap_or_default()));
+        if now == relays.seen {
+            continue;
+        }
+        relays.seen = now.clone();
+        let Some((settings, _)) = now else {
+            continue;
+        };
+        let hidden = vault::secret_names(&settings, &relays.vault);
+        let (relayed, problems) = connect_relays(&settings, &relays.vault, &hidden).await;
+        for problem in problems {
+            eprintln!("dotori: an MCP server is left out: {problem}");
+        }
+        *relays.shared.write().await = together(&relays.base, relayed);
+    }
+}
+
 /// The shared tools of a `dotori mcp` child. A child that died is started again before the next
 /// call, so a crash costs one restart rather than every later call.
 pub(crate) struct SharedTools {
-    specs: Vec<ToolSpec>,
-    owner_specs: Vec<ToolSpec>,
+    specs: std::sync::Mutex<Vec<ToolSpec>>,
+    owner_specs: std::sync::Mutex<Vec<ToolSpec>>,
     running: Mutex<Running>,
 }
 
@@ -202,7 +258,11 @@ pub(crate) struct OwnerTools {
 
 impl Toolbox for OwnerTools {
     fn specs(&self) -> Vec<ToolSpec> {
-        self.shared.owner_specs.clone()
+        self.shared
+            .owner_specs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
@@ -228,10 +288,26 @@ impl SharedTools {
     pub(crate) async fn start() -> Result<Self, String> {
         let running = launch().await?;
         Ok(Self {
-            specs: running.tools.specs(),
-            owner_specs: running.owner.specs(),
+            specs: std::sync::Mutex::new(running.tools.specs()),
+            owner_specs: std::sync::Mutex::new(running.owner.specs()),
             running: Mutex::new(running),
         })
+    }
+
+    /// Reads the tools the server lists now, which change when a connector is added or removed.
+    pub(crate) async fn refresh(&self) -> Result<(), String> {
+        let (tools, _, owner) = self.current().await?;
+        let specs = tools.listed().await?;
+        let owner_specs = owner.listed().await?;
+        *self
+            .specs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = specs;
+        *self
+            .owner_specs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = owner_specs;
+        Ok(())
     }
 
     /// The tools only the main session gets.
@@ -272,7 +348,10 @@ impl McpServer for SharedTools {
 
 impl Toolbox for SharedTools {
     fn specs(&self) -> Vec<ToolSpec> {
-        self.specs.clone()
+        self.specs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
