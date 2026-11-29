@@ -1456,10 +1456,23 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
         0,
         "it stops at the top"
     );
+    let speaking = language::chosen();
+    let row = Language::ALL
+        .iter()
+        .position(|language| *language == speaking)
+        .expect("listed");
+    for _ in 0..row {
+        cx.simulate_keystrokes("down");
+    }
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
     assert_eq!(view.read_with(cx, |view, _| view.open_picker), None);
+    assert_eq!(
+        language::chosen(),
+        speaking,
+        "the other tests keep speaking what they spoke"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
