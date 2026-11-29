@@ -54,12 +54,11 @@ pub enum Reach {
     },
 }
 
-/// One server to relay. Without `tools`, every tool it lists is relayed.
+/// One server to relay. Every tool it lists is relayed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelayConfig {
     pub name: String,
     pub reach: Reach,
-    pub tools: Option<Vec<String>>,
 }
 
 impl Reach {
@@ -87,7 +86,7 @@ impl Reach {
 
 impl RelayConfig {
     fn same_server(&self, other: &Self) -> bool {
-        self.name == other.name && self.tools == other.tools && self.reach.same_server(&other.reach)
+        self.name == other.name && self.reach.same_server(&other.reach)
     }
 }
 
@@ -297,11 +296,6 @@ impl Remote {
             let Some(remote_name) = tool.get("name").and_then(Value::as_str) else {
                 continue;
             };
-            if let Some(chosen) = &remote.config.tools
-                && !chosen.iter().any(|name| name == remote_name)
-            {
-                continue;
-            }
             let Some(name) = relayed_name(&remote.config.name, remote_name) else {
                 continue;
             };

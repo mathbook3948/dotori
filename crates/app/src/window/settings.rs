@@ -1116,7 +1116,6 @@ impl SettingsView {
                     let typed = browser_file(self.browser_path.read(cx).text());
                     (!typed.is_empty()).then(|| BrowserSettings {
                         path: Some(PathBuf::from(typed)),
-                        old_headless: None,
                     })
                 } else {
                     on_disk.browser.clone()
@@ -4388,12 +4387,7 @@ impl SettingsView {
             } else {
                 Vec::new()
             },
-            tools: None,
-            confirm: if ask {
-                vec![String::from("*")]
-            } else {
-                Vec::new()
-            },
+            ask,
         };
         let variable = server.token_name();
         if token_page.is_some() && token.is_empty() {

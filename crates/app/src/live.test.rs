@@ -234,24 +234,17 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
 }
 
 #[test]
-fn a_confirm_entry_no_server_offers_closes_its_server_while_a_matched_one_asks_for_that_tool_alone()
-{
+fn every_tool_of_a_server_that_asks_waits_for_the_owner_as_do_the_tools_that_always_ask() {
     let settings: Settings = toml::from_str(&format!(
-        "{SETTINGS}\n[[mcp]]\nname = \"mail\"\nurl = \"http://x\"\nconfirm = [\"send\"]\n\n[[mcp]]\nname = \"cal\"\nurl = \"http://y\"\nconfirm = [\"drop\"]\n"
+        "{SETTINGS}\n[[mcp]]\nname = \"mail\"\nurl = \"http://x\"\nask = true\n\n[[mcp]]\nname = \"cal\"\nurl = \"http://y\"\n"
     ))
     .expect("settings");
 
-    let asked = asked_among(
-        &settings,
-        ["mail__send", "mail__read", "cal__list"].into_iter(),
-    );
+    let asked = asked(&settings);
 
     assert!(asked.needs("mail__send"));
-    assert!(!asked.needs("mail__read"), "only the named tool asks");
-    assert!(
-        asked.needs("cal__list"),
-        "a typo leaves the whole server asking"
-    );
+    assert!(asked.needs("mail__read"));
+    assert!(!asked.needs("cal__list"));
     assert!(
         asked.needs(crate::forget::FORGET),
         "the tools that always ask still do"

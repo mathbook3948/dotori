@@ -2,24 +2,20 @@ use super::*;
 use crate::settings::PcSettings;
 use crate::settings::PeerSettings;
 
-fn named(pc: Option<&str>, peers: Option<&str>) -> Settings {
+fn named(pc: Option<&str>) -> Settings {
     Settings {
         pc: pc.map(|name| PcSettings {
             name: Some(name.to_owned()),
-        }),
-        peers: peers.map(|name| PeerSettings {
-            name: Some(name.to_owned()),
-            ..PeerSettings::default()
         }),
         ..Settings::default()
     }
 }
 
 #[test]
-fn the_name_the_owner_gave_wins_over_the_one_kept_in_peers() {
-    assert_eq!(name(&named(Some("서재"), Some("desk"))), "서재");
-    assert_eq!(name(&named(None, Some("desk"))), "desk");
-    assert_eq!(name(&named(Some("  "), Some("desk"))), "desk");
+fn the_name_the_owner_gave_wins_over_the_computer_name() {
+    assert_eq!(name(&named(Some("서재"))), "서재");
+    assert_eq!(name(&named(Some("  "))), unnamed());
+    assert_eq!(name(&named(None)), unnamed());
 }
 
 #[test]
@@ -83,54 +79,21 @@ fn an_invite_leaves_out_addresses_no_other_pc_can_dial() {
 }
 
 #[test]
-fn an_address_written_in_peers_is_the_only_one_an_invite_offers() {
-    let settings = Settings {
-        peers: Some(PeerSettings {
-            address: Some(String::from("desk.tail.ts.net:47820")),
-            ..PeerSettings::default()
-        }),
+fn a_pc_listens_and_gives_the_others_an_address_only_while_they_may_reach_it() {
+    let reachable = Settings {
+        peers: Some(PeerSettings::default()),
         ..Settings::default()
     };
 
     assert_eq!(
-        reaches(&settings),
-        [Reach {
-            route: Route::Set,
-            address: String::from("desk.tail.ts.net:47820"),
-        }]
+        listen(&reachable),
+        Some(SocketAddr::from(([0, 0, 0, 0], PORT)))
     );
-}
-
-#[test]
-fn a_pc_that_listens_on_one_address_offers_only_that_one() {
-    let settings = Settings {
-        peers: Some(PeerSettings {
-            listen: Some(String::from("192.168.0.5:5000")),
-            ..PeerSettings::default()
-        }),
-        ..Settings::default()
-    };
-
     assert_eq!(
-        reaches(&settings),
-        [Reach {
-            route: Route::Local,
-            address: String::from("192.168.0.5:5000"),
-        }]
+        advertised(&reachable),
+        reaches().into_iter().next().map(|reach| reach.address)
     );
-}
-
-#[test]
-fn a_pc_gives_the_others_its_likeliest_address_only_while_they_may_reach_it() {
-    let listening = Settings {
-        peers: Some(PeerSettings {
-            listen: Some(String::from("192.168.0.5:5000")),
-            ..PeerSettings::default()
-        }),
-        ..Settings::default()
-    };
-
-    assert_eq!(advertised(&listening).as_deref(), Some("192.168.0.5:5000"));
+    assert_eq!(listen(&Settings::default()), None);
     assert_eq!(advertised(&Settings::default()), None);
 }
 
@@ -154,22 +117,12 @@ fn a_code_carries_one_way_the_chosen_one_while_it_has_an_address_else_the_first(
 }
 
 #[test]
-fn a_pc_turned_away_keeps_its_values_but_listens_and_advertises_nowhere() {
+fn a_pc_turned_away_listens_and_advertises_nowhere() {
     let away = Settings {
-        peers: Some(PeerSettings {
-            listen: Some(String::from("192.168.0.5:5000")),
-            address: Some(String::from("desk.tail.net:5000")),
-            off: true,
-            ..PeerSettings::default()
-        }),
+        peers: Some(PeerSettings { off: true }),
         ..Settings::default()
     };
 
-    assert_eq!(listen(&away), Ok(None));
+    assert_eq!(listen(&away), None);
     assert_eq!(advertised(&away), None);
-    assert_eq!(
-        offered(None, &reaches(&away)),
-        vec![String::from("desk.tail.net:5000")],
-        "a code made now still goes to the owner's address"
-    );
 }

@@ -19,47 +19,31 @@ use crate::device;
 use crate::home::Home;
 use crate::settings::Settings;
 
-/// Where this PC listens for the others: nowhere unless `[peers]` lets them, else its `listen`,
-/// or every address at the usual port.
-pub(crate) fn listen(settings: &Settings) -> Result<Option<SocketAddr>, String> {
-    if settings.reachable().is_none() {
-        return Ok(None);
-    }
-    wanted(settings).map(Some)
-}
-
-fn wanted(settings: &Settings) -> Result<SocketAddr, String> {
-    let text = settings
-        .peers
-        .as_ref()
-        .and_then(|peers| peers.listen.clone())
-        .unwrap_or_else(|| format!("0.0.0.0:{PORT}"));
-    text.parse::<SocketAddr>()
-        .map_err(|_| format!("[peers] listen is not an address and port: {text}"))
+/// Where this PC listens for the others: nowhere unless the settings let them, else every
+/// address at the usual port.
+pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
+    settings.reachable()?;
+    Some(SocketAddr::from(([0, 0, 0, 0], PORT)))
 }
 
 pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, String> {
-    let listen = listen(settings)?;
     Ok(HubConfig {
         identity: Identity::load_or_make(&home.peer_key())?,
         device: device::name(&home.device())?,
         name: name(settings),
         address: advertised(settings),
-        listen,
+        listen: listen(settings),
         book: home.peers(),
         invite: home.invite(),
         seen: home.peers_seen(),
     })
 }
 
-/// The address this PC gives the others to reach it at: none unless `[peers]` lets them, else
+/// The address this PC gives the others to reach it at: none unless the settings let them, else
 /// the first it has, Tailscale before the local network.
 pub(crate) fn advertised(settings: &Settings) -> Option<String> {
     settings.reachable()?;
-    reaches(settings)
-        .into_iter()
-        .next()
-        .map(|reach| reach.address)
+    reaches().into_iter().next().map(|reach| reach.address)
 }
 
 /// The way a code goes by: `chosen` while this PC has an address on it, else the first it has.
@@ -110,26 +94,17 @@ pub(crate) fn name(settings: &Settings) -> String {
         .as_ref()
         .and_then(|pc| pc.name.clone())
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| unnamed(settings))
+        .unwrap_or_else(unnamed)
 }
 
-/// What this PC is called when the owner gave it no name: the name `[peers]` kept before `[pc]`,
-/// or else the computer's own name.
-pub(crate) fn unnamed(settings: &Settings) -> String {
-    settings
-        .peers
-        .as_ref()
-        .and_then(|peers| peers.name.clone())
-        .filter(|name| !name.trim().is_empty())
-        .or_else(computer_name)
-        .unwrap_or_else(|| String::from("이 PC"))
+/// What this PC is called when the owner gave it no name: the computer's own name.
+pub(crate) fn unnamed() -> String {
+    computer_name().unwrap_or_else(|| String::from("이 PC"))
 }
 
 /// Which way another PC reaches this one at an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Route {
-    /// The owner wrote the address in `[peers]`.
-    Set,
     /// A Tailscale address, which works from wherever the other PC is.
     Tailscale,
     /// An address on the network this PC is on.
@@ -145,34 +120,15 @@ pub(crate) struct Reach {
 const TAILSCALE_ANSWERS_AT: &str = "100.100.100.100:53";
 const ANYWHERE_ONLINE: &str = "1.1.1.1:53";
 
-/// The addresses an invite code from this PC carries, the likeliest to work first. The address
-/// the owner wrote in `[peers]` is the only one; else the PC's Tailscale address and its address
-/// on the local network, at the port it listens on. Each is the address the system would send
-/// from toward Tailscale or the internet, which a UDP socket learns by connecting, without
-/// sending anything.
-pub(crate) fn reaches(settings: &Settings) -> Vec<Reach> {
-    if let Some(address) = settings
-        .peers
-        .as_ref()
-        .and_then(|peers| peers.address.clone())
-        .filter(|address| !address.trim().is_empty())
-    {
-        return vec![Reach {
-            route: Route::Set,
-            address,
-        }];
-    }
-    let Ok(listen) = wanted(settings) else {
-        return Vec::new();
-    };
-    if listen.ip().is_unspecified() {
-        chosen(
-            listen.port(),
-            [TAILSCALE_ANSWERS_AT, ANYWHERE_ONLINE].map(address_routed_toward),
-        )
-    } else {
-        chosen(listen.port(), [Some(listen.ip())])
-    }
+/// The addresses an invite code from this PC carries, the likeliest to work first: the PC's
+/// Tailscale address and its address on the local network, at the port it listens on. Each is
+/// the address the system would send from toward Tailscale or the internet, which a UDP socket
+/// learns by connecting, without sending anything.
+pub(crate) fn reaches() -> Vec<Reach> {
+    chosen(
+        PORT,
+        [TAILSCALE_ANSWERS_AT, ANYWHERE_ONLINE].map(address_routed_toward),
+    )
 }
 
 /// The reachable ones of `found` at `port`, Tailscale first and each once.

@@ -193,19 +193,10 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     }
 }
 
-/// The calls the settings make wait for the owner. A server whose tool a `confirm` entry names
-/// but `offered` lacks is told of once and kept whole behind the owner.
-pub(crate) fn asked_among<'a>(
-    settings: &Settings,
-    offered: impl Iterator<Item = &'a str>,
-) -> Asked {
+/// The calls that wait for the owner: those of the servers the settings make ask, and the ones
+/// that always do.
+pub(crate) fn asked(settings: &Settings) -> Asked {
     let mut asked = settings.asked();
-    for name in asked.unmatched(offered) {
-        eprintln!(
-            "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
-        );
-        asked.close_server_of(&name);
-    }
     for tool in confirm::ALWAYS {
         asked.always(tool);
     }

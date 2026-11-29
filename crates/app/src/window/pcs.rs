@@ -79,7 +79,7 @@ impl PcsView {
             }
         });
         let name = cx.new(|cx| {
-            let mut input = TextInput::new(peers::unnamed(&settings), cx);
+            let mut input = TextInput::new(peers::unnamed(), cx);
             if let Some(name) = settings.pc.as_ref().and_then(|pc| pc.name.clone()) {
                 input.set_text(&name, cx);
             }
@@ -87,7 +87,7 @@ impl PcsView {
         });
         cx.observe(&name, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
-            reaches: peers::reaches(&settings),
+            reaches: peers::reaches(),
             via: None,
             name,
             home,
@@ -144,7 +144,7 @@ impl PcsView {
 
     fn issue(&mut self) -> Result<(String, u64), String> {
         let identity = Identity::load_or_make(&self.home.peer_key())?;
-        self.reaches = peers::reaches(&self.settings);
+        self.reaches = peers::reaches();
         let until = now() + INVITE_OPEN;
         let (_, secret) = Invite::make(&self.home.invite(), until)?;
         let code = Code {
@@ -184,7 +184,7 @@ impl PcsView {
             on_disk.save_parts(&path, &["peers"])?;
         }
         self.settings.peers = on_disk.peers;
-        self.reaches = peers::reaches(&self.settings);
+        self.reaches = peers::reaches();
         Ok(())
     }
 
@@ -354,7 +354,6 @@ impl Render for PcsView {
         );
 
         let route = |route: Route| match route {
-            Route::Set => words.set_route,
             Route::Tailscale => words.tailscale_route,
             Route::Local => words.local_route,
         };
@@ -378,7 +377,6 @@ impl Render for PcsView {
                 let id = match reach.route {
                     Route::Tailscale => "via-tailscale",
                     Route::Local => "via-local",
-                    Route::Set => "via-set",
                 };
                 let pick = reach.route;
                 ways = ways.child(

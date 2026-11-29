@@ -90,7 +90,6 @@ fn who(name: &str, python: &str, args: &[&str]) -> RelayConfig {
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     }
 }
 
@@ -133,7 +132,6 @@ async fn a_command_server_gets_its_own_token_and_none_of_the_hidden_variables() 
             token: Some((String::from("DOTORI_GIVEN"), String::from("given"))),
             hidden_env: vec![String::from("CARGO_PKG_NAME")],
         },
-        tools: None,
     };
 
     let (tools, failed) = relay(vec![config]).await;
@@ -159,7 +157,6 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     };
 
     let (tools, failed) = relay(vec![config.clone()]).await;
@@ -175,13 +172,6 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
     assert_eq!(said, "echo {\"word\": \"\\ub3c4\\ud1a0\\ub9ac\"}");
     let refused = tools[1].call(json!({})).await.expect_err("an error result");
     assert_eq!(refused, "refused");
-
-    let (only, _) = relay(vec![RelayConfig {
-        tools: Some(vec![String::from("echo")]),
-        ..config
-    }])
-    .await;
-    assert_eq!(only.len(), 1);
 }
 
 #[tokio::test]
@@ -197,7 +187,6 @@ async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_i
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     };
     let remote = Remote::connect(config).await.expect("connected");
 
@@ -221,7 +210,6 @@ async fn two_servers_with_one_name_relay_the_first_ones_tools() {
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     };
 
     let (tools, failed) = relay(vec![config.clone(), config]).await;
@@ -240,7 +228,6 @@ async fn a_server_that_cannot_start_is_named_and_left_out() {
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     }])
     .await;
 
@@ -326,7 +313,6 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
             url: url.clone(),
             token: Some(String::from("sesame")),
         },
-        tools: None,
     }])
     .await;
 
@@ -351,7 +337,6 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
             url,
             token: Some(String::from("wrong")),
         },
-        tools: None,
     }])
     .await;
     assert!(none.is_empty());
@@ -379,7 +364,6 @@ async fn a_server_named_outside_what_tool_names_allow_is_refused_at_once() {
             token: None,
             hidden_env: Vec::new(),
         },
-        tools: None,
     }])
     .await;
 
@@ -463,7 +447,6 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
             url: url.clone(),
             token: Some(token.to_owned()),
         },
-        tools: None,
     };
     let mut set = RelaySet::default();
     set.connect(vec![config("sesame")]).await;

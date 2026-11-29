@@ -21,7 +21,7 @@ impl Toolbox for Counting {
 
 fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
     let settings: Settings =
-        toml::from_str("[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nconfirm = [\"send\"]")
+        toml::from_str("[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nask = true")
             .expect("settings");
     let counting = Arc::new(Counting(AtomicUsize::new(0)));
     let (app, _) = AppChannel::bind("token").expect("bound");
@@ -52,8 +52,8 @@ async fn a_call_the_owner_did_not_list_runs_at_once() {
     let (asking, counting, _) = asking();
 
     assert_eq!(
-        asking.run(call("mail__read")).await.expect("ran"),
-        "ran mail__read"
+        asking.run(call("notes__read")).await.expect("ran"),
+        "ran notes__read"
     );
     assert_eq!(counting.0.load(Ordering::SeqCst), 1);
 }
@@ -63,7 +63,7 @@ async fn only_a_listed_call_says_it_waits_for_the_owner_so_the_model_is_not_aske
     let (asking, _, _) = asking();
 
     assert!(asking.waits_for_owner(&call("mail__send")));
-    assert!(!asking.waits_for_owner(&call("mail__read")));
+    assert!(!asking.waits_for_owner(&call("notes__read")));
 }
 
 #[tokio::test]
@@ -223,13 +223,13 @@ async fn a_card_call_returns_at_once_and_what_came_of_it_arrives_on_the_decision
         .run(call(dotori_mcp::browser::FILL))
         .await
         .expect("shown");
-    let ran = waits.run(call("mail__read")).await.expect("ran");
+    let ran = waits.run(call("notes__read")).await.expect("ran");
 
     assert_eq!(shown, CARD_SHOWN);
-    assert_eq!(ran, "ran mail__read");
+    assert_eq!(ran, "ran notes__read");
     assert!(waits.waits_for_owner(&call(dotori_mcp::browser::FILL)));
     assert!(waits.waits_for_owner(&call("mail__send")));
-    assert!(!waits.waits_for_owner(&call("mail__read")));
+    assert!(!waits.waits_for_owner(&call("notes__read")));
     assert!(!waits.waits_for_owner(&call(dotori_mcp::browser::ASK)));
     let outcome = time::timeout(Duration::from_secs(5), heard.recv())
         .await

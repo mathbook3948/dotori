@@ -28,10 +28,7 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
         &Settings {
             slack: Some(slack("U1")),
             memory: Some(MemorySettings::default()),
-            peers: Some(PeerSettings {
-                name: Some(String::from("데스크톱")),
-                ..PeerSettings::default()
-            }),
+            peers: Some(PeerSettings { off: true }),
             ..Settings::default()
         },
     );
@@ -79,10 +76,7 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     assert_eq!(now.model, changed.model);
     assert_eq!(now.slack, Some(slack("U1")));
     assert!(now.memory.is_some());
-    assert_eq!(
-        now.peers.and_then(|peers| peers.name).as_deref(),
-        Some("데스크톱")
-    );
+    assert_eq!(now.peers, Some(PeerSettings { off: true }));
 }
 
 #[test]

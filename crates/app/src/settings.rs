@@ -179,25 +179,18 @@ pub(crate) struct WindowSettings {
     pub(crate) look: Option<String>,
 }
 
-/// How the owner's other PCs reach this one. With the section, this PC listens on `listen`, or
-/// on every address at the usual port. `address` is what the others should dial, such as its
-/// Tailscale name. `name` is where this PC's name was kept before `[pc]`, and is read only when
-/// `[pc]` names none. `off` keeps the section's values while the others may not reach this PC.
+/// Whether the owner's other PCs may reach this one. With the part, this PC listens on every
+/// address at the usual port, unless it is `off`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeerSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) listen: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) off: bool,
 }
 
 /// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
-/// Its token, when it has one, is kept in the vault under [`RelaySettings::token_name`].
+/// Its token, when it has one, is kept in the vault under [`RelaySettings::token_name`]. When it
+/// `ask`s, every call to its tools waits for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelaySettings {
@@ -208,10 +201,8 @@ pub(crate) struct RelaySettings {
     pub(crate) command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) args: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) tools: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) confirm: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) ask: bool,
 }
 
 impl RelaySettings {
@@ -246,31 +237,6 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// The listed names that none of `offered` matches, as a typo would leave them.
-    pub(crate) fn unmatched<'a>(&self, offered: impl Iterator<Item = &'a str>) -> Vec<String> {
-        let offered: Vec<&str> = offered.collect();
-        self.tools
-            .iter()
-            .filter(|tool| !offered.contains(&tool.as_str()))
-            .chain(
-                self.servers
-                    .iter()
-                    .filter(|server| !offered.iter().any(|tool| tool.starts_with(server.as_str()))),
-            )
-            .cloned()
-            .collect()
-    }
-
-    /// Makes every tool of the server `listed` names wait, for a name that matched no tool.
-    pub(crate) fn close_server_of(&mut self, listed: &str) {
-        if let Some((server, _)) = listed.split_once("__") {
-            let prefix = format!("{server}__");
-            if !self.servers.contains(&prefix) {
-                self.servers.push(prefix);
-            }
-        }
-    }
-
     /// Makes `tool` always wait for the owner, whatever the settings say.
     pub(crate) fn always(&mut self, tool: &str) {
         if !self.tools.iter().any(|asked| asked == tool) {
@@ -393,8 +359,6 @@ impl SubSessionSettings {
 pub(crate) struct BrowserSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) path: Option<PathBuf>,
-    #[serde(default, rename = "headless", skip_serializing)]
-    pub(crate) old_headless: Option<bool>,
 }
 
 /// Slack is on when this section is in the file and names the owner. The owner is a Slack user
@@ -863,7 +827,7 @@ impl Settings {
     pub(crate) fn guarded_secrets(&self) -> Vec<String> {
         self.mcp
             .iter()
-            .filter(|server| !server.confirm.is_empty())
+            .filter(|server| server.ask)
             .map(RelaySettings::token_name)
             .collect()
     }
@@ -917,20 +881,18 @@ impl Settings {
         names
     }
 
-    /// The relayed tools the owner must allow before each call, by the name the model sees.
-    /// `"*"` stands for every tool of its server.
+    /// The relayed tools the owner must allow before each call: every tool of a server that
+    /// asks.
     pub(crate) fn asked(&self) -> Asked {
-        let mut asked = Asked::default();
-        for server in &self.mcp {
-            for tool in &server.confirm {
-                if tool == "*" {
-                    asked.servers.push(format!("{}__", server.name));
-                } else {
-                    asked.tools.push(format!("{}__{tool}", server.name));
-                }
-            }
+        Asked {
+            tools: Vec::new(),
+            servers: self
+                .mcp
+                .iter()
+                .filter(|server| server.ask)
+                .map(|server| format!("{}__", server.name))
+                .collect(),
         }
-        asked
     }
 
     /// The external MCP servers to relay, reading tokens through `key`. `guarded` picks the
@@ -949,7 +911,7 @@ impl Settings {
         let mut named = Vec::new();
         for server in &self.mcp {
             if named.contains(&server.name.as_str()) {
-                if server.confirm.is_empty() != guarded {
+                if server.ask == guarded {
                     wrong.push(format!(
                         "{}: another MCP server already has this name",
                         server.name
@@ -958,7 +920,7 @@ impl Settings {
                 continue;
             }
             named.push(server.name.as_str());
-            if server.confirm.is_empty() == guarded {
+            if server.ask != guarded {
                 continue;
             }
             let name = server.token_name();
@@ -982,7 +944,6 @@ impl Settings {
             chosen.push(RelayConfig {
                 name: server.name.clone(),
                 reach,
-                tools: server.tools.clone(),
             });
         }
         (chosen, wrong)

@@ -1107,7 +1107,7 @@ fn an_empty_pc_name_goes_back_to_the_computer_name(cx: &mut TestAppContext) {
 
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.pc.is_none());
-    assert_eq!(crate::peers::name(&saved), crate::peers::unnamed(&saved));
+    assert_eq!(crate::peers::name(&saved), crate::peers::unnamed());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2027,7 +2027,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
             .as_deref(),
         Some("notes-secret")
     );
-    assert_eq!(notes.confirm, ["*"]);
+    assert!(notes.ask);
     assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
     assert_eq!(
         Vault::new(&root)
@@ -2128,7 +2128,7 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
     let code = dotori_connectors::peer::Code::read(&copied).expect("a code");
     assert_eq!(
         code.addresses,
-        crate::peers::offered(None, &crate::peers::reaches(&saved))
+        crate::peers::offered(None, &crate::peers::reaches())
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2290,9 +2290,7 @@ fn a_connector_added_or_removed_keeps_what_the_file_gained_since_the_window_open
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
     let mut edited = std::fs::read_to_string(home.settings()).expect("settings");
-    edited.push_str(
-        "\n[[mcp]]\nname = \"by-hand\"\nurl = \"https://h.example/mcp\"\ntools = [\"read\"]\nconfirm = [\"send\"]\n",
-    );
+    edited.push_str("\n[[mcp]]\nname = \"by-hand\"\nurl = \"https://h.example/mcp\"\nask = true\n");
     std::fs::write(home.settings(), edited).expect("edited");
 
     fill_connector(&view, cx, "notes", "secret");
@@ -2307,7 +2305,7 @@ fn a_connector_added_or_removed_keeps_what_the_file_gained_since_the_window_open
     assert_eq!(names(&home), ["by-hand", "notes"]);
 
     let mut edited = Settings::load(&home.settings()).expect("loaded");
-    edited.mcp[0].tools = Some(vec![String::from("write")]);
+    edited.mcp[0].url = Some(String::from("https://elsewhere.example/mcp"));
     edited
         .save_parts(&home.settings(), &["mcp"])
         .expect("saved");
@@ -2316,8 +2314,11 @@ fn a_connector_added_or_removed_keeps_what_the_file_gained_since_the_window_open
     let left = Settings::load(&home.settings()).expect("loaded").mcp;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].name, "by-hand");
-    assert_eq!(left[0].tools.as_deref(), Some(&[String::from("write")][..]));
-    assert_eq!(left[0].confirm, ["send"]);
+    assert_eq!(
+        left[0].url.as_deref(),
+        Some("https://elsewhere.example/mcp")
+    );
+    assert!(left[0].ask);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2654,40 +2655,7 @@ fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn turning_the_others_away_and_back_keeps_what_the_owner_wrote(cx: &mut TestAppContext) {
-    let written =
-        "[peers]\nlisten = \"0.0.0.0:5000\"\naddress = \"desk.tail.net:5000\"\nname = \"desk\"\n";
-    let (home, root) = onboarding_home("reach-keeps", written);
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-pcs");
-    let kept = || {
-        let saved = Settings::load(&home.settings()).expect("saved");
-        (
-            saved.reachable().is_some(),
-            saved
-                .peers
-                .map(|peers| (peers.listen, peers.address, peers.name)),
-        )
-    };
-    let values = Some((
-        Some(String::from("0.0.0.0:5000")),
-        Some(String::from("desk.tail.net:5000")),
-        Some(String::from("desk")),
-    ));
-
-    click(cx, "reach-switch");
-    assert_eq!(kept(), (false, values.clone()));
-    click(cx, "reach-switch");
-    assert_eq!(kept(), (true, values));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn the_model_key_leaves_the_vault_when_the_model_changes_to_one_that_names_no_key(
-    cx: &mut TestAppContext,
-) {
+fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("prune-model", "");
     keep(&root, &[ANTHROPIC_KEY]);
     let settings = Settings::load(&home.settings()).expect("loaded");

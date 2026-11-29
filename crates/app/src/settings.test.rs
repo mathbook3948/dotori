@@ -327,21 +327,15 @@ fn slack_settings_survive_a_save() {
 }
 
 #[test]
-fn a_browser_section_from_before_still_loads_and_forgets_headless() {
-    let settings = parse("[browser]\npath = \"/opt/chrome\"\nheadless = true").expect("parsed");
-    assert!(
-        !toml::to_string(&settings)
-            .expect("written")
-            .contains("headless")
-    );
+fn the_browser_part_names_only_its_path() {
+    let settings = parse("[browser]\npath = \"/opt/chrome\"").expect("parsed");
     assert_eq!(
         settings.browser,
         Some(BrowserSettings {
             path: Some(PathBuf::from("/opt/chrome")),
-            old_headless: Some(true),
         })
     );
-    assert!(parse("[browser]\nprofile = \"x\"").is_err());
+    assert!(parse("[browser]\nheadless = true").is_err());
 }
 
 #[test]
@@ -437,14 +431,13 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
 fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them() {
     let settings = parse(
         "[[mcp]]\nname = \"notes\"\nurl = \"https://notes.example/mcp\"\n\n\
-         [[mcp]]\nname = \"files\"\ncommand = \"files-mcp\"\nargs = [\"--root\", \"/x\"]\ntools = [\"read\"]\n\n\
+         [[mcp]]\nname = \"files\"\ncommand = \"files-mcp\"\nargs = [\"--root\", \"/x\"]\n\n\
          [[mcp]]\nname = \"both\"\nurl = \"https://a\"\ncommand = \"b\"",
     )
     .expect("parsed");
     let (chosen, wrong) = settings.relays(|_| None, false, &[]);
     assert_eq!(chosen.len(), 2);
     assert_eq!(chosen[1].name, "files");
-    assert_eq!(chosen[1].tools, Some(vec![String::from("read")]));
     assert_eq!(
         chosen[0].reach,
         Reach::Http {
@@ -475,17 +468,12 @@ fn a_relayed_token_written_into_the_file_is_refused() {
 }
 
 #[test]
-fn the_peers_section_says_how_other_pcs_reach_this_one_and_survives_a_save() {
-    let settings = parse(
-        "[peers]\nlisten = \"0.0.0.0:47820\"\naddress = \"desk.ts.net:47820\"\nname = \"데스크톱\"",
-    )
-    .expect("parsed");
-    let peers = settings.peers.clone().expect("peers");
-    assert_eq!(peers.address.as_deref(), Some("desk.ts.net:47820"));
-    assert_eq!(crate::peers::name(&settings), "데스크톱");
-    let text = toml::to_string(&settings).expect("written");
-    assert_eq!(parse(&text).expect("read back"), settings);
-    assert!(parse("[peers]\nsecret = \"x\"").is_err());
+fn the_peers_part_says_only_whether_other_pcs_may_reach_this_one() {
+    let settings = parse("[peers]\noff = true").expect("parsed");
+    assert!(settings.reachable().is_none());
+    assert!(parse("[peers]").expect("parsed").reachable().is_some());
+    assert!(parse("[peers]\nlisten = \"0.0.0.0:47820\"").is_err());
+    assert!(parse("[peers]\naddress = \"desk.ts.net:47820\"").is_err());
 }
 
 #[test]
@@ -495,7 +483,7 @@ fn saving_some_sections_keeps_the_owners_comments_and_the_rest_of_the_file() {
     let path = folder.join("settings.toml");
     std::fs::write(
         &path,
-        "# 내 설정\n[model]\nprovider = \"anthropic\"\n\n# 노트북만\n[peers]\nname = \"노트북\" # 이름\n\n[memory]\n",
+        "# 내 설정\n[model]\nprovider = \"anthropic\"\n\n# 노트북만\n[peers]\noff = true # 잠시\n\n[memory]\n",
     )
     .expect("written");
     let mut settings = Settings::load(&path).expect("loaded");
@@ -514,7 +502,7 @@ fn saving_some_sections_keeps_the_owners_comments_and_the_rest_of_the_file() {
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("# 내 설정"), "{text}");
     assert!(text.contains("# 노트북만"), "{text}");
-    assert!(text.contains("name = \"노트북\" # 이름"), "{text}");
+    assert!(text.contains("off = true # 잠시"), "{text}");
     assert!(!text.contains("[memory]"), "{text}");
     assert_eq!(Settings::load(&path).expect("read back"), settings);
 }
@@ -555,68 +543,35 @@ fn the_slack_form_refuses_a_missing_owner() {
 }
 
 #[test]
-fn relayed_tools_the_owner_listed_wait_for_their_ok() {
+fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_relays_it() {
     let settings = parse(
-        "[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nconfirm = [\"send\"]\n\n\
-         [[mcp]]\nname = \"chat\"\nurl = \"https://chat.example/mcp\"\nconfirm = [\"*\"]\n\n\
-         [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"",
+        "[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nask = true\n\n\
+         [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"\n\n\
+         [[mcp]]\nname = \"mail\"\ncommand = \"other-mail\"",
     )
     .expect("parsed");
 
     let asked = settings.asked();
 
-    let shared: Vec<String> = settings
-        .relays(|_| None, false, &[])
-        .0
-        .into_iter()
-        .map(|config| config.name)
-        .collect();
-    let guarded: Vec<String> = settings
-        .relays(|_| None, true, &[])
-        .0
-        .into_iter()
-        .map(|config| config.name)
-        .collect();
-    assert_eq!(shared, ["notes"]);
-    assert_eq!(guarded, ["mail", "chat"]);
+    let names = |guarded| -> Vec<String> {
+        settings
+            .relays(|_| None, guarded, &[])
+            .0
+            .into_iter()
+            .map(|config| config.name)
+            .collect()
+    };
+    assert_eq!(names(false), ["notes"]);
+    assert_eq!(names(true), ["mail"]);
     assert!(asked.needs("mail__send"));
-    assert!(!asked.needs("mail__read"));
-    assert!(asked.needs("chat__post"));
-    assert!(!asked.needs("notes__write"));
-    assert!(!asked.needs("send"));
-    assert_eq!(
-        asked.unmatched(["mail__send", "chat__post"].into_iter()),
-        Vec::<String>::new()
-    );
-    assert_eq!(
-        asked.unmatched(["mail__Send"].into_iter()),
-        ["mail__send", "chat__"]
-    );
-}
-
-#[test]
-fn a_mistyped_confirm_name_makes_its_whole_server_wait_and_its_token_stays_hidden() {
-    let settings = parse(
-        "[[mcp]]\nname = \"mail\"\nurl = \"https://mail.example/mcp\"\n\
-         confirm = [\"send_mesage\"]\n\n\
-         [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"\n\n\
-         [[mcp]]\nname = \"mail\"\ncommand = \"other-mail\"",
-    )
-    .expect("parsed");
-    let mut asked = settings.asked();
-
-    for name in asked.unmatched(["mail__send_message"].into_iter()) {
-        asked.close_server_of(&name);
-    }
-
-    assert!(asked.needs("mail__send_message"));
     assert!(asked.needs("mail__read"));
     assert!(!asked.needs("notes__write"));
+    assert!(!asked.needs("send"));
     assert_eq!(settings.guarded_secrets(), ["MAIL_TOKEN"]);
-    let (shared, wrong) = settings.relays(|_| Some(String::from("t")), false, &[]);
-    let names: Vec<&str> = shared.iter().map(|config| config.name.as_str()).collect();
-    assert_eq!(names, ["notes"]);
+    let (_, wrong) = settings.relays(|_| None, false, &[]);
     assert!(wrong[0].contains("already has this name"), "{wrong:?}");
+    assert!(parse("[[mcp]]\nname = \"m\"\nurl = \"https://a\"\nconfirm = [\"send\"]").is_err());
+    assert!(parse("[[mcp]]\nname = \"m\"\nurl = \"https://a\"\ntools = [\"read\"]").is_err());
 }
 
 #[test]
@@ -747,7 +702,7 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
              [telegram]\nowner = 42\n\n\
              [discord]\nowner = \"123456789012345678\"\n\n\
              [memory.embeddings]\nbase_url = \"http://e\"\nmodel = \"e\"\n\n\
-             [[mcp]]\nname = \"mail\"\nurl = \"https://mail.example/mcp\"\nconfirm = [\"*\"]\n\n\
+             [[mcp]]\nname = \"mail\"\nurl = \"https://mail.example/mcp\"\nask = true\n\n\
              [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\""
         ))
         .expect("parsed");

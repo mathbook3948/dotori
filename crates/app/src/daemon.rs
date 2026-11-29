@@ -1,4 +1,5 @@
 use std::fs;
+use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -258,7 +259,7 @@ pub(crate) async fn serve(
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     let relayed = connected.tools();
-    let asked = live::asked_among(&relay_settings, relayed.iter().map(|tool| tool.name()));
+    let asked = live::asked(&relay_settings);
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forgetting = MemoryConfig {
@@ -328,7 +329,7 @@ pub(crate) async fn serve(
                     eprintln!("dotori: an MCP server is left out: {problem}");
                 }
                 let relayed = connected.tools();
-                let asked = live::asked_among(&settings, relayed.iter().map(|tool| tool.name()));
+                let asked = live::asked(&settings);
                 guarding(relayed);
                 asking.set_asked(asked);
             });
@@ -725,7 +726,7 @@ async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
     let listened = match Settings::load(&home.settings()) {
         Ok(settings) => {
             hub.set_address(peers::advertised(&settings));
-            listen_as_set(hub, &settings).await
+            listen_at(hub, peers::listen(&settings)).await
         }
         Err(error) => Err(error),
     };
@@ -734,16 +735,13 @@ async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
     }
 }
 
-async fn listen_as_set(hub: &Arc<Hub>, settings: &Settings) -> Result<(), String> {
-    let Some(wanted) = peers::listen(settings)? else {
+async fn listen_at(hub: &Arc<Hub>, wanted: Option<SocketAddr>) -> Result<(), String> {
+    let Some(wanted) = wanted else {
         hub.stop_listening();
         return Ok(());
     };
-    if let Some(bound) = hub.listening() {
-        if bound == wanted || (wanted.port() == 0 && bound.ip() == wanted.ip()) {
-            return Ok(());
-        }
-        hub.stop_listening();
+    if hub.listening().is_some() {
+        return Ok(());
     }
     let mut tries = REBIND_TRIES;
     loop {
