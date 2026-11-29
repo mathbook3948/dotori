@@ -1721,3 +1721,20 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("form-scroll", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click(cx, "connector-new");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let max = view.read_with(cx, |view, _| view.scroll.max_offset());
+        assert_eq!(max.height, px(0.), "scroll at {width}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

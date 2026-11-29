@@ -3007,7 +3007,7 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_2p5()
                 .child(
                     div()
                         .flex()
