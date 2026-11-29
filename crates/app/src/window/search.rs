@@ -17,6 +17,7 @@ use super::FIELD_RADIUS;
 use super::Secret;
 use super::SettingsView;
 use super::field;
+use super::field_ringed;
 use super::segment;
 use crate::language;
 use crate::settings::EMBEDDING_KEY;
@@ -33,6 +34,7 @@ pub(super) const SEARCH: &str = "search";
 
 const ADDRESS_EXAMPLE: &str = "https://api.openai.com/v1";
 const MODEL_EXAMPLE: &str = "text-embedding-3-small";
+const DIMENSIONS_EXAMPLE: &str = "1536";
 
 /// Where memory search gets its meaning from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +51,7 @@ pub(super) struct Search {
     pub(super) model: Entity<TextInput>,
     pub(super) key: Entity<TextInput>,
     pub(super) key_env: Option<String>,
-    pub(super) dimensions: Option<u32>,
+    pub(super) dimensions: Entity<TextInput>,
 }
 
 impl Search {
@@ -79,7 +81,14 @@ impl Search {
             model: field(MODEL_EXAMPLE, chosen.map(|api| api.model.as_str()), cx),
             key,
             key_env: chosen.and_then(|api| api.api_key_env.clone()),
-            dimensions: chosen.and_then(|api| api.dimensions),
+            dimensions: field(
+                DIMENSIONS_EXAMPLE,
+                chosen
+                    .and_then(|api| api.dimensions)
+                    .map(|size| size.to_string())
+                    .as_deref(),
+                cx,
+            ),
         }
     }
 }
@@ -115,6 +124,21 @@ impl SettingsView {
         }
     }
 
+    /// The vector size typed for the API: `Ok(None)` when the field is empty, so the server
+    /// chooses, and `Err` when it is not a whole number of at least 1.
+    pub(super) fn typed_dimensions(&self, cx: &Context<Self>) -> Result<Option<u32>, ()> {
+        let typed = self.typed_search(&self.embedding.dimensions, cx);
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        typed
+            .parse::<u32>()
+            .ok()
+            .filter(|size| *size >= 1)
+            .map(Some)
+            .ok_or(())
+    }
+
     /// The `[memory]` table the card wants: none for the model on this PC.
     pub(super) fn memory_settings(&self, cx: &Context<Self>) -> Option<MemorySettings> {
         match self.embedding.by {
@@ -124,7 +148,7 @@ impl SettingsView {
                     base_url: self.typed_search(&self.embedding.base_url, cx),
                     model: self.typed_search(&self.embedding.model, cx),
                     api_key_env: self.search_key_to_save(cx),
-                    dimensions: self.embedding.dimensions,
+                    dimensions: self.typed_dimensions(cx).ok().flatten(),
                 }),
             }),
         }
@@ -149,12 +173,13 @@ impl SettingsView {
     pub(super) fn shown_search(&self, cx: &gpui::App) -> String {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         format!(
-            "{:?}\n{}\n{}\n{}\n{:?}",
+            "{:?}\n{}\n{}\n{}\n{:?}\n{}",
             self.embedding.by,
             text(&self.embedding.base_url),
             text(&self.embedding.model),
             text(&self.embedding.key),
             self.embedding.key_env,
+            text(&self.embedding.dimensions),
         )
     }
 
@@ -248,7 +273,17 @@ impl SettingsView {
                     said.api_key,
                     &self.embedding.key,
                     self.search_key_name(),
-                )),
+                ))
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.dimensions,
+                    said.dimensions_about,
+                    &self.embedding.dimensions,
+                    self.alarmed(&self.embedding.dimensions),
+                ))
+                .children(self.missing_line(theme, "memory")),
         };
         div()
             .flex()

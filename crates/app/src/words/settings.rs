@@ -94,6 +94,11 @@ pub(crate) struct Settings {
     pub(crate) search_for_english: &'static str,
     /// What sending the recorded conversations to an API costs the owner.
     pub(crate) search_api_about: &'static str,
+    pub(crate) dimensions: &'static str,
+    /// Under the vector size: what an empty field means.
+    pub(crate) dimensions_about: &'static str,
+    /// The refusal of a vector size that is not a whole number of at least 1.
+    pub(crate) whole_number: &'static str,
     pub(crate) notes_title: &'static str,
     /// The caption of the notes card, given how many notes there are and how many fit.
     pub(crate) notes_about: fn(usize, i64) -> String,
@@ -212,6 +217,9 @@ pub(crate) const KOREAN: Settings = Settings {
     search_for_korean: "한국어에 맞춘 모델이에요",
     search_for_english: "영어에 맞춘 모델이에요",
     search_api_about: "기록한 대화의 글이 이 서버로 나가요.",
+    dimensions: "벡터 길이",
+    dimensions_about: "비워 두면 서버가 정한 길이를 써요.",
+    whole_number: "1 이상의 정수를 적어 주세요.",
     notes_title: "메모",
     notes_about: |count, most| {
         format!(
@@ -339,6 +347,9 @@ pub(crate) const ENGLISH: Settings = Settings {
     search_for_korean: "Made for Korean",
     search_for_english: "Made for English",
     search_api_about: "Your recorded conversations are sent to this server.",
+    dimensions: "Vector size",
+    dimensions_about: "Leave it empty to use the server's size.",
+    whole_number: "Enter a whole number of at least 1.",
     notes_title: "Notes",
     notes_about: |count, most| {
         format!(

@@ -1678,6 +1678,40 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "search-size",
+        "[memory.embeddings]\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let size = |root: &std::path::Path| {
+        memory_of(root)
+            .and_then(|memory| memory.embeddings)
+            .and_then(|api| api.dimensions)
+    };
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding.dimensions.clone(),
+        "512",
+    );
+    assert_eq!(size(&root), Some(512));
+
+    type_and_leave(&view, cx, |view, _| view.embedding.dimensions.clone(), "0");
+    assert_eq!(size(&root), Some(512), "a wrong size saves nothing");
+    assert!(view.read_with(cx, |view, _| view.alarmed(&view.embedding.dimensions)));
+
+    type_and_leave(&view, cx, |view, _| view.embedding.dimensions.clone(), "");
+    assert_eq!(size(&root), None, "an empty field lets the server choose");
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.embedding.dimensions)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 const EMBEDDING_API: &str = "[memory.embeddings]
 base_url = \"http://127.0.0.1:1/v1\"
 model = \"m\"

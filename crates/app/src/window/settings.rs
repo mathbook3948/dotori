@@ -755,6 +755,7 @@ impl SettingsView {
             (&self.embedding.base_url, "memory"),
             (&self.embedding.model, "memory"),
             (&self.embedding.key, "memory"),
+            (&self.embedding.dimensions, "memory"),
             (&self.slack_owner, "slack"),
             (&self.slack_app_token, "slack"),
             (&self.slack_bot_token, "slack"),
@@ -1615,6 +1616,16 @@ impl SettingsView {
             ),
         ];
         let mut gaps = Vec::new();
+        if parts.contains(&"memory")
+            && self.embedding.by == search::SearchBy::Api
+            && self.typed_dimensions(cx).is_err()
+        {
+            gaps.push(Gap {
+                part: "memory",
+                fields: vec![self.embedding.dimensions.entity_id()],
+                words: SharedString::from(said.whole_number),
+            });
+        }
         for (part, name, on, fields, owner) in channels {
             if !on || !parts.contains(&part) {
                 continue;
