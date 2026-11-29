@@ -1443,10 +1443,12 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     click(cx, "language-picker");
-    let start = view.read_with(cx, |view, _| view.highlight);
+    cx.simulate_keystrokes("up up");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |view, _| view.highlight), 0);
     cx.simulate_keystrokes("down");
     cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |view, _| view.highlight), start + 1);
+    assert_eq!(view.read_with(cx, |view, _| view.highlight), 1);
     cx.simulate_keystrokes("up up up");
     cx.run_until_parked();
     assert_eq!(
@@ -1498,10 +1500,14 @@ fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
         view.read_with(cx, |view, _| view.open_picker),
         Some(picker::LANGUAGE_PICKER)
     );
-    for option in ["default", "ko", "en"] {
+    for option in ["ko", "en"] {
         let selector = format!("language-picker-{option}").leak();
         assert!(cx.debug_bounds(selector).is_some(), "{selector} is offered");
     }
+    assert!(
+        cx.debug_bounds("language-picker-default").is_none(),
+        "there is no choice to follow the system"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

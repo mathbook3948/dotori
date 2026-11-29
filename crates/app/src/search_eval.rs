@@ -29,7 +29,7 @@ pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> 
         return Err(format!("{file} holds no questions. {USAGE}"));
     }
     let settings = Settings::load(&home.settings())?;
-    language::choose(language::Choice::named(settings.language.as_deref()));
+    language::choose(language::saved(&home.settings()));
     let embedding = settings.search_embedding(
         vault::lookup(&Vault::new(&home.root)),
         language::current(),

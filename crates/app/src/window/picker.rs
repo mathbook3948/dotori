@@ -36,7 +36,7 @@ use gpui::svg;
 use tokio::sync::oneshot;
 
 use super::SettingsView;
-use crate::language::Choice;
+use crate::language::Language;
 use crate::window::input::Down;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
@@ -364,25 +364,15 @@ impl SettingsView {
     }
 
     fn language_picks(&self) -> Picker {
-        let chosen = crate::language::chosen();
-        let picks: Vec<Pick> = Choice::ALL
+        let picks: Vec<Pick> = Language::ALL
             .iter()
-            .map(|choice| Pick {
-                value: match choice {
-                    Choice::System => String::new(),
-                    Choice::Only(_) => choice.code().to_owned(),
-                },
-                label: SharedString::new_static(match choice {
-                    Choice::System => words().common.follow_system,
-                    Choice::Only(language) => language.name(),
-                }),
-                default: *choice == Choice::System,
+            .map(|language| Pick {
+                value: language.code().to_owned(),
+                label: SharedString::new_static(language.name()),
+                default: false,
             })
             .collect();
-        let chosen = match chosen {
-            Choice::System => String::new(),
-            Choice::Only(_) => chosen.code().to_owned(),
-        };
+        let chosen = crate::language::chosen().code().to_owned();
         let shown = picks
             .iter()
             .find(|pick| pick.value == chosen)
@@ -521,11 +511,10 @@ impl SettingsView {
             .items_center()
             .gap_2()
             .rounded(px(radius - width))
-            .when(sits == Sits::Settings, |trigger| {
-                trigger.px_3().py_2().bg(theme.canvas)
-            })
+            .bg(theme.canvas)
+            .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())
             .when(sits != Sits::Settings, |trigger| {
-                trigger.card(theme).h(px(42. - 2. * width)).px_3p5()
+                trigger.h(px(42. - 2. * width)).px_3p5()
             })
             .when(!empty, |trigger| trigger.cursor_pointer())
             .child(
@@ -685,10 +674,8 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .rounded(px(radius))
-                        .when(sits == Sits::Settings, |list| {
-                            list.bg(theme.canvas).lifted(theme)
-                        })
-                        .when(sits != Sits::Settings, |list| list.card(theme))
+                        .bg(theme.canvas)
+                        .lifted(theme)
                         .text_color(theme.text)
                         .when(!searchable, |list| list.track_focus(&self.picker_focus))
                         .capture_action(cx.listener(|view, _: &Up, _, cx| {
@@ -806,7 +793,6 @@ impl SettingsView {
         } else {
             super::FIELD_RADIUS
         };
-        let walk = self.walk.is_some();
         let drawn = self.drawn.clone();
         let rows = actions.into_iter().map(|(name, label, act)| {
             div()
@@ -841,8 +827,8 @@ impl SettingsView {
                             .flex_col()
                             .p(px(MENU_EDGE))
                             .rounded(px(radius))
-                            .when(!walk, |list| list.bg(theme.canvas).lifted(theme))
-                            .when(walk, |list| list.card(theme))
+                            .bg(theme.canvas)
+                            .lifted(theme)
                             .text_color(theme.text)
                             .children(rows)
                             .on_mouse_down_out(cx.listener(
@@ -922,14 +908,12 @@ impl SettingsView {
         self.open_picker = None;
         match id {
             LANGUAGE_PICKER => {
-                let choice = Choice::ALL
+                if let Some(language) = Language::ALL
                     .into_iter()
-                    .find(|choice| match choice {
-                        Choice::System => value.is_empty(),
-                        Choice::Only(_) => choice.code() == value,
-                    })
-                    .unwrap_or(Choice::System);
-                self.set_language(choice, cx);
+                    .find(|language| language.code() == value)
+                {
+                    self.set_language(language, cx);
+                }
             }
             ZONE_PICKER => self.set_zone((!value.is_empty()).then_some(value), cx),
             _ => {

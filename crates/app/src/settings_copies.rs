@@ -1,8 +1,9 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model, Slack,
-//! Telegram, Discord, memory search, and the assistant's name and icon. What belongs to one
-//! machine, such as how other PCs reach it, its browser, its coding agent and its MCP servers,
-//! stays with it. Each of the parts goes by its own time, and the one changed last wins. The daemon
-//! follows the settings file, so a part taken from another PC applies as a change made here does.
+//! Telegram, Discord, memory search, the assistant's name and icon, and the language. What
+//! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
+//! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
+//! wins. The daemon follows the settings file, so a part taken from another PC applies as a
+//! change made here does.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::language::Language;
 use crate::main_session::Linked;
 use crate::settings::AssistantSettings;
 use crate::settings::DiscordSettings;
@@ -46,6 +48,12 @@ pub(crate) struct Shared {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
+    #[serde(
+        default,
+        deserialize_with = "crate::language::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) language: Option<Language>,
 }
 
 /// When each shared part last changed, in milliseconds since the Unix epoch.
@@ -63,6 +71,8 @@ pub(crate) struct Times {
     pub(crate) discord: i64,
     #[serde(default)]
     pub(crate) assistant: i64,
+    #[serde(default)]
+    pub(crate) language: i64,
 }
 
 impl Times {
@@ -75,6 +85,7 @@ impl Times {
             telegram: changed(self.telegram),
             discord: changed(self.discord),
             assistant: changed(self.assistant),
+            language: changed(self.language),
         }
     }
 }
@@ -94,18 +105,7 @@ impl Shared {
             telegram: settings.telegram.clone(),
             discord: settings.discord.clone(),
             assistant: settings.assistant.clone(),
-        }
-    }
-
-    pub(crate) fn into(self, settings: Settings) -> Settings {
-        Settings {
-            model: self.model,
-            slack: self.slack,
-            memory: self.memory,
-            telegram: self.telegram,
-            discord: self.discord,
-            assistant: self.assistant,
-            ..settings
+            language: settings.language,
         }
     }
 }
@@ -133,8 +133,11 @@ impl SettingsCopies {
     }
 
     fn current_held(&self, known: &mut Option<Stamped>) -> Option<Stamped> {
-        let shared = Shared::of(&Settings::load(&self.settings).ok()?);
+        let mut shared = Shared::of(&Settings::load(&self.settings).ok()?);
         let before = known.clone().or_else(|| read_stamp(&self.stamp));
+        if let Some(before) = &before {
+            shared.language = shared.language.or(before.shared.language);
+        }
         let now = now_ms();
         let stamped = match before {
             Some(before) => Stamped {
@@ -161,6 +164,18 @@ impl SettingsCopies {
                         before.shared.assistant != shared.assistant,
                         now,
                     ),
+                    language: if before.shared.language.is_none() {
+                        before
+                            .times
+                            .language
+                            .max(i64::from(shared.language.is_some()))
+                    } else {
+                        next(
+                            before.times.language,
+                            before.shared.language != shared.language,
+                            now,
+                        )
+                    },
                 },
                 shared,
             },
@@ -172,6 +187,7 @@ impl SettingsCopies {
                     telegram: i64::from(shared.telegram.is_some()),
                     discord: i64::from(shared.discord.is_some()),
                     assistant: i64::from(shared.assistant.is_some()),
+                    language: i64::from(shared.language.is_some()),
                 },
                 shared,
             },
@@ -185,7 +201,9 @@ impl SettingsCopies {
 
     /// Takes the parts of another PC's settings that changed later than these. A PC `joining`
     /// the others before its first run is done also takes the parts it never changed here, whatever
-    /// their times, but keeps what its owner set since. Says whether any changed.
+    /// their times, but keeps what its owner set since. Two languages of the same time, such as
+    /// the system languages two PCs saved on their own, settle on the one whose code sorts first,
+    /// so every PC ends with one. Says whether any changed.
     ///
     /// The whole copy wins, not each change, on purpose. dotori serves one person, who changes
     /// these from one PC at a time, so two PCs changing them in the same moment does not happen
@@ -226,21 +244,48 @@ impl SettingsCopies {
             taken.times.assistant = times.assistant;
             taken.shared.assistant = shared.assistant;
         }
+        let first = |language: Option<Language>| language.map(Language::code);
+        let language_later = times.language > mine.language
+            || (times.language == mine.language
+                && first(shared.language) < first(here.shared.language));
+        if language_later && shared.language.is_some() && shared.language != here.shared.language {
+            taken.times.language = times.language;
+            taken.shared.language = shared.language;
+        }
         if taken == here {
             return Ok(false);
         }
-        let settings = taken.shared.clone().into(Settings::load(&self.settings)?);
-        settings.save_parts(
-            &self.settings,
-            &[
-                "model",
-                "slack",
-                "memory",
-                "telegram",
-                "discord",
-                "assistant",
-            ],
-        )?;
+        let mut settings = Settings::load(&self.settings)?;
+        let mut parts = Vec::new();
+        if taken.shared.model != here.shared.model {
+            settings.model = taken.shared.model.clone();
+            parts.push("model");
+        }
+        if taken.shared.slack != here.shared.slack {
+            settings.slack = taken.shared.slack.clone();
+            parts.push("slack");
+        }
+        if taken.shared.memory != here.shared.memory {
+            settings.memory = taken.shared.memory.clone();
+            parts.push("memory");
+        }
+        if taken.shared.telegram != here.shared.telegram {
+            settings.telegram = taken.shared.telegram.clone();
+            parts.push("telegram");
+        }
+        if taken.shared.discord != here.shared.discord {
+            settings.discord = taken.shared.discord.clone();
+            parts.push("discord");
+        }
+        if taken.shared.assistant != here.shared.assistant {
+            settings.assistant = taken.shared.assistant.clone();
+            parts.push("assistant");
+        }
+        if taken.shared.language != here.shared.language {
+            settings.language = taken.shared.language;
+            parts.push("language");
+        }
+        settings.save_parts(&self.settings, &parts)?;
         write_stamp(&self.stamp, &taken);
         *known = Some(taken);
         Ok(true)
@@ -293,6 +338,7 @@ impl SettingsCopies {
             times.telegram,
             times.discord,
             times.assistant,
+            times.language,
         ]
         .iter()
         .any(|time| *time > latest)

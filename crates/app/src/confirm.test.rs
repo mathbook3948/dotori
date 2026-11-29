@@ -28,7 +28,6 @@ fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
     let app = Arc::new(app);
     let asking = Asking::new(
         settings.asked(),
-        None,
         Arc::clone(&counting) as Arc<dyn Toolbox>,
         Arc::clone(&app),
         RoomCards::new(Arc::clone(&app)).0,
@@ -57,6 +56,14 @@ async fn a_call_the_owner_did_not_list_runs_at_once() {
         "ran mail__read"
     );
     assert_eq!(counting.0.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn only_a_listed_call_says_it_waits_for_the_owner_so_the_model_is_not_asked_to_explain_it() {
+    let (asking, _, _) = asking();
+
+    assert!(asking.waits_for_owner(&call("mail__send")));
+    assert!(!asking.waits_for_owner(&call("mail__read")));
 }
 
 #[tokio::test]
@@ -89,6 +96,14 @@ async fn a_listed_call_waits_and_runs_only_once_the_owner_allows_it() {
     assert_eq!(
         shown(&published.recv().await.expect("decided").line),
         ToWindow::Decided { id, ok: true }
+    );
+    assert_eq!(
+        shown(&published.recv().await.expect("ran").line),
+        ToWindow::Ran {
+            id,
+            text: outcome.text.clone()
+        },
+        "the card shows what came of it"
     );
 
     assert_eq!(
@@ -181,6 +196,7 @@ async fn guarded_tools_join_the_others_and_run_where_they_are() {
 fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
     let outcome = Outcome {
         id: 3,
+        call: None,
         tool: String::from("mail__send"),
         text: String::from("The owner declined this call, so it did not run."),
     };
@@ -190,42 +206,6 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
     assert_eq!(incoming.id.as_str(), "decision-3");
     assert_eq!(incoming.place.as_str(), "mail__send");
     assert_eq!(incoming.sender_id.as_str(), DECISION);
-}
-
-#[tokio::test]
-async fn a_shell_command_s_card_says_whether_it_runs_in_the_sandbox() {
-    let base = std::env::temp_dir().join(format!("dotori-confirm-sandbox-{}", std::process::id()));
-    let private = dotori_connectors::tool::basic::Private {
-        folder: base.clone(),
-        open: base.join("work"),
-    };
-    let sandbox = Arc::new(Sandbox::new(&private));
-    let works = matches!(sandbox.ready().await, Ok(Some(_)));
-    let mut asked = Asked::default();
-    asked.always(RUN_SHELL);
-    asked.always("write_file");
-    let (app, _) = AppChannel::bind("token").expect("bound");
-    let app = Arc::new(app);
-    let asking = Asking::new(
-        asked,
-        Some(sandbox),
-        Arc::new(Counting(AtomicUsize::new(0))),
-        Arc::clone(&app),
-        RoomCards::new(Arc::clone(&app)).0,
-    );
-    let mut published = app.published();
-
-    for (tool, sandboxed) in [(RUN_SHELL, works), ("write_file", false)] {
-        asking.run(call(tool)).await.expect("waits");
-        let ToWindow::Ask {
-            sandboxed: said, ..
-        } = shown(&published.recv().await.expect("asked").line)
-        else {
-            panic!("an ask");
-        };
-        assert_eq!(said, sandboxed, "{tool}");
-    }
-    let _ = std::fs::remove_dir_all(base);
 }
 
 #[tokio::test]
@@ -247,6 +227,10 @@ async fn a_card_call_returns_at_once_and_what_came_of_it_arrives_on_the_decision
 
     assert_eq!(shown, CARD_SHOWN);
     assert_eq!(ran, "ran mail__read");
+    assert!(waits.waits_for_owner(&call(dotori_mcp::browser::FILL)));
+    assert!(waits.waits_for_owner(&call("mail__send")));
+    assert!(!waits.waits_for_owner(&call("mail__read")));
+    assert!(!waits.waits_for_owner(&call(dotori_mcp::browser::ASK)));
     let outcome = time::timeout(Duration::from_secs(5), heard.recv())
         .await
         .expect("in time")
@@ -323,4 +307,26 @@ async fn a_calls_status_says_whether_it_waits_and_what_came_of_it() {
     asking.run(call("mail__send")).await.expect("waits");
     asking.lapse_waiting();
     assert_eq!(asking.status(id + 1), Status::Lapsed);
+}
+
+#[test]
+fn a_decision_names_the_card_and_the_call_it_tells_about() {
+    let outcome = Outcome {
+        id: 3,
+        call: Some(ToolCallId::new("toolu-9")),
+        tool: String::from("mail__send"),
+        text: String::from("The owner declined this call, so it did not run."),
+    };
+
+    let incoming = incoming(&outcome).expect("a message");
+
+    assert_eq!(
+        told_about(&incoming.id),
+        Some((3, Some(ToolCallId::new("toolu-9"))))
+    );
+    assert_eq!(
+        told_about(&ExternalMessageId::new("decision-3")),
+        Some((3, None))
+    );
+    assert_eq!(told_about(&ExternalMessageId::new("3")), None);
 }

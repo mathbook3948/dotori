@@ -356,7 +356,7 @@ impl SettingsView {
                 )
                 .into_any_element(),
             );
-            let dots = thinking(theme, ("greet-breath", n));
+            let dots = thinking(theme.muted, ("greet-breath", n));
             let mark = div()
                 .absolute()
                 .top_0()
@@ -701,6 +701,7 @@ impl SettingsView {
                 "join-code",
                 &join.code,
                 code_wrong,
+                Ground::Canvas,
             ))
             .children(under(code_wrong))
             .child(div().h_3p5())
@@ -712,6 +713,7 @@ impl SettingsView {
                 "join-address",
                 &join.address,
                 address_wrong,
+                Ground::Canvas,
             ))
             .children(under(!code_wrong))
             .children(joined.map(|(name, ready)| {
@@ -821,6 +823,7 @@ impl SettingsView {
                     "base-url",
                     &self.base_url,
                     no_address,
+                    Ground::Pane,
                 ))
                 .child(div().h_3p5())
                 .child(label(theme, words.model_label))
@@ -850,6 +853,7 @@ impl SettingsView {
             "api-key",
             &self.api_key,
             failed.is_some() && anthropic,
+            Ground::Pane,
         ));
         if let Some(error) = failed {
             return self.under_tabs(
@@ -1010,7 +1014,15 @@ impl SettingsView {
                             .flex_col()
                             .flex_1()
                             .child(label(theme, words.name_label))
-                            .child(field(theme, window, cx, "name", &self.name, false)),
+                            .child(field(
+                                theme,
+                                window,
+                                cx,
+                                "name",
+                                &self.name,
+                                false,
+                                Ground::Pane,
+                            )),
                     ),
             )
             .child(div().mt_4().child(label(theme, words.theme_label)))
@@ -1018,7 +1030,7 @@ impl SettingsView {
                 div()
                     .py_1()
                     .rounded(px(CARD))
-                    .card(theme)
+                    .bg(theme.canvas)
                     .child(self.theme_list(theme, cx)),
             )
             .child(div().mt_2p5().child(self.look_switch(theme, cx)))
@@ -1061,7 +1073,15 @@ impl SettingsView {
                         .flex_col()
                         .gap_2()
                         .children(inputs.into_iter().map(|(id, input)| {
-                            field(theme, window, cx, id, input, self.alarmed(input))
+                            field(
+                                theme,
+                                window,
+                                cx,
+                                id,
+                                input,
+                                self.alarmed(input),
+                                Ground::Pane,
+                            )
                         }))
                         .children(
                             self.missing_line(theme, part)
@@ -1076,7 +1096,7 @@ impl SettingsView {
         let channels = div()
             .py_1()
             .rounded(px(CARD))
-            .card(theme)
+            .bg(theme.canvas)
             .child(channel(
                 "slack-switch",
                 "slack",
@@ -1141,12 +1161,12 @@ impl SettingsView {
             None => step.previous().is_some(),
         };
         let (action, moves_on) = match joining {
-            None if self.checking() => (words.checking, false),
-            None => (step.action(), true),
-            Some(Joining::Typing(_)) => (words.join, true),
-            Some(Joining::Waiting) => (words.joining, false),
-            Some(Joining::Joined { ready: false, .. }) => (words.receiving, false),
-            Some(Joining::Joined { ready: true, .. }) => (words.begin_chat, true),
+            None if self.checking() => (None, false),
+            None => (Some(step.action()), true),
+            Some(Joining::Typing(_)) => (Some(words.join), true),
+            Some(Joining::Waiting) => (Some(words.joining), false),
+            Some(Joining::Joined { ready: false, .. }) => (Some(words.receiving), false),
+            Some(Joining::Joined { ready: true, .. }) => (Some(words.begin_chat), true),
         };
         let under: Option<(&'static str, &'static str, bool)> = match joining {
             None if step == Step::Welcome => Some(("join-pc", words.join_existing, true)),
@@ -1212,7 +1232,10 @@ impl SettingsView {
                             })
                             .text_size(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(action)
+                            .child(match action {
+                                Some(action) => action.into_any_element(),
+                                None => thinking(theme.canvas, "checking").into_any_element(),
+                            })
                             .on_click(cx.listener(Self::advance)),
                     ),
             )
@@ -1291,6 +1314,14 @@ fn ring(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Ground {
+    /// The window's canvas, as on the join step, where a field is a card.
+    Canvas,
+    /// A step's `surface` pane, where a field takes `canvas`.
+    Pane,
+}
+
 fn field(
     theme: &Theme,
     window: &Window,
@@ -1298,6 +1329,7 @@ fn field(
     id: &'static str,
     input: &Entity<TextInput>,
     alarm: bool,
+    ground: Ground,
 ) -> Div {
     let focus = input.focus_handle(cx);
     let width = hairline(window);
@@ -1306,7 +1338,10 @@ fn field(
         FIELD - width,
         width,
         div()
-            .card(theme)
+            .map(|fill| match ground {
+                Ground::Canvas => fill.card(theme),
+                Ground::Pane => fill.bg(theme.canvas),
+            })
             .id(id)
             .flex()
             .items_center()

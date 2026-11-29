@@ -115,7 +115,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     tokio::spawn(screen.serve(shown, screen_door.token));
     let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(WebFetch::new()?)];
     tools.extend(browser.tools());
-    language::choose(language::Choice::named(settings.language.as_deref()));
+    language::choose(language::saved(&home.settings()));
     let embedding = settings
         .search_embedding(vault::lookup(&vault), language::current(), home.models())
         .map(Some)
