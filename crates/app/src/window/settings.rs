@@ -2981,20 +2981,28 @@ impl SettingsView {
                 cx.notify();
             }));
             let where_ = if form.by_program {
-                vec![
-                    field_ringed(
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(field_ringed(
                         theme,
                         window,
                         cx,
                         said.connector_program,
-                        said.connector_program_hint,
+                        "",
                         &form.program,
                         self.connector_bad == Some(ConnectorBad::Where),
-                    ),
-                    field(theme, window, cx, said.connector_args, "", &form.args),
-                ]
+                    )))
+                    .child(div().flex_1().min_w_0().child(field(
+                        theme,
+                        window,
+                        cx,
+                        said.connector_args,
+                        "",
+                        &form.args,
+                    )))
             } else {
-                vec![field_ringed(
+                div().child(field_ringed(
                     theme,
                     window,
                     cx,
@@ -3002,7 +3010,7 @@ impl SettingsView {
                     said.connector_address_hint,
                     &form.address,
                     self.connector_bad == Some(ConnectorBad::Where),
-                )]
+                ))
             };
             div()
                 .flex()
@@ -3060,7 +3068,7 @@ impl SettingsView {
                         )
                         .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program])),
                 )
-                .children(where_)
+                .child(where_)
                 .child(field_ringed(
                     theme,
                     window,

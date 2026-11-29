@@ -1736,5 +1736,12 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
         assert_eq!(max.height, px(0.), "scroll at {width}");
     }
+    click(cx, "connector-kind-program");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let max = view.read_with(cx, |view, _| view.scroll.max_offset());
+        assert_eq!(max.height, px(0.), "program scroll at {width}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
