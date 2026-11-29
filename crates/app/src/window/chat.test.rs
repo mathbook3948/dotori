@@ -568,7 +568,8 @@ fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut
         Modifiers::none(),
     );
     let gear = cx.debug_bounds("settings").expect("the gear is drawn");
-    let strip = point(gear.right() + px(120.), gear.center().y);
+    let width = cx.update(|window, _| window.viewport_size().width);
+    let strip = point(width / 2., gear.center().y);
     let press = |cx: &mut VisualTestContext| {
         cx.simulate_mouse_down(strip, MouseButton::Left, Modifiers::none());
         let left_alone = cx.update(|window, _| !window.default_prevented());
