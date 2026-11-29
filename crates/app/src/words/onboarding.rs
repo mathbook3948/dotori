@@ -142,7 +142,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     join_stopped: "연결하다가 멈췄어요. 다시 연결해 주세요.",
     join: "연결하기",
     joining: "연결하고 있어요",
-    code_unreadable: "코드를 읽지 못했어요. 다시 붙여 넣어 주세요.",
+    code_unreadable: "코드를 읽지 못했어요. 코드 전체를 다시 붙여 넣거나, 기존 PC에서 새 코드를 만들어 주세요.",
     address_needed: "코드에 주소가 없어요. 기존 PC의 주소와 포트를 적어 주세요.",
     join_failed: || {
         format!(
@@ -212,7 +212,7 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     join_stopped: "Connecting stopped partway. Try again.",
     join: "Connect",
     joining: "Connecting",
-    code_unreadable: "I couldn't read that code. Paste it again.",
+    code_unreadable: "I couldn't read that code. Paste the whole code again, or make a new one on the other PC.",
     address_needed: "The code has no address. Enter that PC's address and port.",
     join_failed: || {
         format!(

@@ -1605,7 +1605,10 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
     click(cx, "invite");
 
     let saved = Settings::load(&home.settings()).expect("saved");
-    assert!(saved.peers.is_some(), "the others can reach this PC now");
+    assert!(
+        saved.reachable().is_some(),
+        "the others can reach this PC now"
+    );
     assert_eq!(
         saved.pc.as_ref().and_then(|pc| pc.name.as_deref()),
         Some("서재")
@@ -1687,7 +1690,7 @@ fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut Te
     let peers_on = || {
         Settings::load(&home.settings())
             .expect("saved")
-            .peers
+            .reachable()
             .is_some()
     };
 
@@ -1701,5 +1704,100 @@ fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut Te
     assert!(home.invite().exists());
     click(cx, "revoke");
     assert!(!home.invite().exists(), "a revoked code cannot be used");
+    assert!(!peers_on(), "this PC is closed again as before the code");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach-before", "[peers]\n");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+    click(cx, "revoke");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.reachable().is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn turning_the_others_away_and_back_keeps_what_the_owner_wrote(cx: &mut TestAppContext) {
+    let written =
+        "[peers]\nlisten = \"0.0.0.0:5000\"\naddress = \"desk.tail.net:5000\"\nname = \"desk\"\n";
+    let (home, root) = onboarding_home("reach-keeps", written);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    let kept = || {
+        let saved = Settings::load(&home.settings()).expect("saved");
+        (
+            saved.reachable().is_some(),
+            saved
+                .peers
+                .map(|peers| (peers.listen, peers.address, peers.name)),
+        )
+    };
+    let values = Some((
+        Some(String::from("0.0.0.0:5000")),
+        Some(String::from("desk.tail.net:5000")),
+        Some(String::from("desk")),
+    ));
+
+    click(cx, "reach-switch");
+    assert_eq!(kept(), (false, values.clone()));
+    click(cx, "reach-switch");
+    assert_eq!(kept(), (true, values));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("reach-failed", "");
+    std::fs::create_dir_all(home.invite()).expect("a folder where the invite goes");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+
+    click(cx, "invite");
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert!(saved.reachable().is_none(), "nothing listens for no code");
+    assert!(cx.read_from_clipboard().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
+    let code = a_code();
+    let target = |text: &str| {
+        crate::window::pcs::join_target(text, "")
+            .map(|(code, addresses)| (code.addresses, addresses))
+    };
+    let read = Ok((
+        vec![String::from("127.0.0.1:1")],
+        vec![String::from("127.0.0.1:1")],
+    ));
+
+    for text in [
+        format!("<{code}>"),
+        format!("({code})."),
+        format!("\"{code}\";"),
+        format!("`{code}`"),
+        format!(" {}\n{} ", &code[..20], &code[20..]),
+    ] {
+        assert_eq!(target(&text), read, "{text}");
+    }
+    assert_eq!(
+        target(
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ),
+        Err(crate::window::pcs::Unjoinable::UnreadableCode),
+        "a code from before the address was written in it is not read"
+    );
 }

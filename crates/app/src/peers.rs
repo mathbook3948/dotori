@@ -19,18 +19,22 @@ use crate::device;
 use crate::home::Home;
 use crate::settings::Settings;
 
-/// Where this PC listens for the others: nowhere without `[peers]`, else its `listen`, or every
-/// address at the usual port.
+/// Where this PC listens for the others: nowhere unless `[peers]` lets them, else its `listen`,
+/// or every address at the usual port.
 pub(crate) fn listen(settings: &Settings) -> Result<Option<SocketAddr>, String> {
-    let Some(peers) = &settings.peers else {
+    if settings.reachable().is_none() {
         return Ok(None);
-    };
-    let text = peers
-        .listen
-        .clone()
+    }
+    wanted(settings).map(Some)
+}
+
+fn wanted(settings: &Settings) -> Result<SocketAddr, String> {
+    let text = settings
+        .peers
+        .as_ref()
+        .and_then(|peers| peers.listen.clone())
         .unwrap_or_else(|| format!("0.0.0.0:{PORT}"));
     text.parse::<SocketAddr>()
-        .map(Some)
         .map_err(|_| format!("[peers] listen is not an address and port: {text}"))
 }
 
@@ -51,7 +55,7 @@ pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, Stri
 /// The address this PC gives the others to reach it at: none unless `[peers]` lets them, else
 /// the first it has, Tailscale before the local network.
 pub(crate) fn advertised(settings: &Settings) -> Option<String> {
-    settings.peers.as_ref()?;
+    settings.reachable()?;
     reaches(settings)
         .into_iter()
         .next()
@@ -158,10 +162,8 @@ pub(crate) fn reaches(settings: &Settings) -> Vec<Reach> {
             address,
         }];
     }
-    let listen = match listen(settings) {
-        Ok(Some(listen)) => listen,
-        Ok(None) => SocketAddr::from(([0, 0, 0, 0], PORT)),
-        Err(_) => return Vec::new(),
+    let Ok(listen) = wanted(settings) else {
+        return Vec::new();
     };
     if listen.ip().is_unspecified() {
         chosen(

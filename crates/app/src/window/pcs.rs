@@ -34,7 +34,6 @@ use crate::home::Home;
 use crate::peers;
 use crate::peers::Reach;
 use crate::peers::Route;
-use crate::settings::PeerSettings;
 use crate::settings::Settings;
 use crate::window::input::TextInput;
 use crate::window::parts::COPIED_FOR;
@@ -61,6 +60,7 @@ pub(crate) struct PcsView {
     reaches: Vec<Reach>,
     via: Option<Route>,
     invite: Option<(String, u64)>,
+    opened_by_code: bool,
     flips: Option<usize>,
     copied: bool,
     pub(super) note: Option<Result<SharedString, SharedString>>,
@@ -95,6 +95,7 @@ impl PcsView {
             book: Book::default(),
             seen: Seen::default(),
             invite: None,
+            opened_by_code: false,
             flips: None,
             copied: false,
             note: None,
@@ -119,7 +120,7 @@ impl PcsView {
         if let Some((_, until)) = &self.invite
             && (*until <= now() || !self.home.invite().exists())
         {
-            self.invite = None;
+            self.close_invite();
         }
         if book != self.book || seen != self.seen {
             self.book = book;
@@ -129,19 +130,7 @@ impl PcsView {
     }
 
     fn make_invite(&mut self, cx: &mut Context<Self>) {
-        let made = self.listen().and_then(|()| {
-            let identity = Identity::load_or_make(&self.home.peer_key())?;
-            self.reaches = peers::reaches(&self.settings);
-            let until = now() + INVITE_OPEN;
-            let (_, secret) = Invite::make(&self.home.invite(), until)?;
-            let code = Code {
-                key: identity.public,
-                secret,
-                addresses: peers::offered(self.via, &self.reaches),
-            };
-            Ok((code.write(), until))
-        });
-        match made {
+        match self.issue() {
             Ok(invite) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(invite.0.clone()));
                 self.invite = Some(invite);
@@ -153,18 +142,45 @@ impl PcsView {
         cx.notify();
     }
 
-    fn listen(&mut self) -> Result<(), String> {
-        if self.settings.peers.is_some() {
-            return Ok(());
+    fn issue(&mut self) -> Result<(String, u64), String> {
+        let identity = Identity::load_or_make(&self.home.peer_key())?;
+        self.reaches = peers::reaches(&self.settings);
+        let until = now() + INVITE_OPEN;
+        let (_, secret) = Invite::make(&self.home.invite(), until)?;
+        let code = Code {
+            key: identity.public,
+            secret,
+            addresses: peers::offered(self.via, &self.reaches),
+        };
+        let was_off = !self.reachable();
+        if let Err(error) = self.reach(true) {
+            let _ = std::fs::remove_file(self.home.invite());
+            return Err(error);
         }
-        self.reach(true)
+        self.opened_by_code |= was_off;
+        Ok((code.write(), until))
+    }
+
+    fn close_invite(&mut self) {
+        self.invite = None;
+        if std::mem::take(&mut self.opened_by_code)
+            && let Err(error) = self.reach(false)
+        {
+            self.note = Some(Err(SharedString::from(error)));
+        }
+    }
+
+    fn reachable(&self) -> bool {
+        self.settings.reachable().is_some()
     }
 
     fn reach(&mut self, on: bool) -> Result<(), String> {
         let path = self.home.settings();
         let mut on_disk = Settings::load(&path)?;
-        if on_disk.peers.is_some() != on {
-            on_disk.peers = on.then(PeerSettings::default);
+        if on_disk.reachable().is_some() != on {
+            let mut peers = on_disk.peers.take().unwrap_or_default();
+            peers.off = !on;
+            on_disk.peers = Some(peers);
             on_disk.save_parts(&path, &["peers"])?;
         }
         self.settings.peers = on_disk.peers;
@@ -183,6 +199,7 @@ impl PcsView {
 
     fn set_reachable(&mut self, on: bool, cx: &mut Context<Self>) {
         self.flips = Some(self.flips.map_or(1, |flips| flips + 1));
+        self.opened_by_code = false;
         match self.reach(on) {
             Ok(()) => self.note = None,
             Err(error) => self.note = Some(Err(SharedString::from(error))),
@@ -195,7 +212,7 @@ impl PcsView {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 self.note = Some(Err(SharedString::from(error.to_string())));
             }
-            _ => self.invite = None,
+            _ => self.close_invite(),
         }
         cx.notify();
     }
@@ -272,11 +289,16 @@ pub(crate) fn copied_code(cx: &App) -> Option<String> {
         .filter(|text| Code::read(text).is_some())
 }
 
-/// `text` without what a chat app or a copy adds around a code: spaces, line breaks and quotes.
+/// `text` without what a chat app or a copy adds around a code: spaces, line breaks, quotes,
+/// the angle brackets a link is wrapped in, and the brackets and marks a sentence ends it with.
 pub(crate) fn cleaned(text: &str) -> String {
-    text.chars()
-        .filter(|letter| !letter.is_whitespace() && !matches!(letter, '`' | '"' | '\''))
-        .collect()
+    let kept: String = text
+        .chars()
+        .filter(|letter| !letter.is_whitespace() && !matches!(letter, '`' | '"' | '\'' | '<' | '>'))
+        .collect();
+    kept.trim_start_matches('(')
+        .trim_end_matches(['.', ',', ';', ')'])
+        .to_owned()
 }
 
 /// Joins the PC that handed out `code` on a thread of its own, since a window runs no async
@@ -320,7 +342,7 @@ impl Render for PcsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let words = &words().pcs;
-        let reachable = self.settings.peers.is_some();
+        let reachable = self.reachable();
 
         let name_row = row(
             &theme,
@@ -340,11 +362,8 @@ impl Render for PcsView {
             &theme,
             words.reach_title,
             div().child(prose(words.reach_about)),
-            super::settings::switch(&theme, "reach-switch", reachable, self.flips).on_click(
-                cx.listener(|view, _, _, cx| {
-                    view.set_reachable(!view.settings.peers.is_some(), cx)
-                }),
-            ),
+            super::settings::switch(&theme, "reach-switch", reachable, self.flips)
+                .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
         );
 
         let choosing = self.reaches.len() > 1;

@@ -385,3 +385,72 @@ fn the_process_is_closed_to_other_programs_of_its_user() {
     let environment = std::fs::metadata("/proc/self/environ").expect("there");
     assert_eq!(environment.uid(), 0, "only root may read its environment");
 }
+
+fn home_with_settings(name: &str, settings: &str) -> Home {
+    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("a home");
+    fs::write(root.join("settings.toml"), settings).expect("settings");
+    Home { root }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a port")
+        .local_addr()
+        .expect("its address")
+        .port()
+}
+
+#[tokio::test]
+async fn a_pc_that_listens_follows_the_address_the_owner_moves_it_to_and_stops_when_turned_away() {
+    let (first, second) = (free_port(), free_port());
+    let at = |port: u16| format!("[peers]\nlisten = \"127.0.0.1:{port}\"\n");
+    let home = home_with_settings("rebind", &at(first));
+    let settings = Settings::load(&home.settings()).expect("settings");
+    let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
+    assert_eq!(hub.listening().map(|bound| bound.port()), Some(first));
+
+    fs::write(home.settings(), at(second)).expect("moved");
+    listen_when_asked(&hub, &home).await;
+    assert_eq!(hub.listening().map(|bound| bound.port()), Some(second));
+
+    listen_when_asked(&hub, &home).await;
+    assert_eq!(hub.listening().map(|bound| bound.port()), Some(second));
+
+    fs::write(home.settings(), format!("{}off = true\n", at(second))).expect("turned away");
+    listen_when_asked(&hub, &home).await;
+    assert_eq!(hub.listening(), None);
+
+    fs::write(home.settings(), at(first)).expect("turned back");
+    listen_when_asked(&hub, &home).await;
+    assert_eq!(hub.listening().map(|bound| bound.port()), Some(first));
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[tokio::test]
+async fn the_address_given_to_the_others_is_found_again_without_a_change_in_the_settings() {
+    let home = home_with_settings(
+        "address",
+        "[peers]\nlisten = \"127.0.0.1:0\"\naddress = \"desk.tail.net:5000\"\n",
+    );
+    let settings = Settings::load(&home.settings()).expect("settings");
+    let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
+    hub.set_address(Some(String::from("192.168.0.9:5000")));
+
+    let following = Following(tokio::spawn(follow_settings(
+        home.clone(),
+        stamp(&home.settings()),
+        Some(Arc::clone(&hub)),
+    )));
+    for _ in 0..200 {
+        if hub.address().as_deref() == Some("desk.tail.net:5000") {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+
+    assert_eq!(hub.address().as_deref(), Some("desk.tail.net:5000"));
+    drop(following);
+    let _ = fs::remove_dir_all(&home.root);
+}

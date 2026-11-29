@@ -289,6 +289,11 @@ impl Hub {
         }
     }
 
+    /// The address this PC gives the others to reach it at now.
+    pub fn address(&self) -> Option<String> {
+        self.address.lock().expect("unpoisoned").clone()
+    }
+
     /// Changes the address this PC gives the others to reach it at, from the next PC it links
     /// with, as when the owner lets the others reach it or stops them.
     pub fn set_address(&self, address: Option<String>) {
@@ -647,9 +652,9 @@ impl std::fmt::Display for JoinError {
 }
 
 /// Joins the PC that handed out `code`, reached at one of `addresses`, and approves it in `book`.
-/// The inviting PC approves this one in turn. Every address is dialed at once, and the first in
-/// the list that answers is kept, so a Tailscale address listed first wins over the local one
-/// when both work, without waiting out the one that does not.
+/// The inviting PC approves this one in turn. A code carries the addresses of one way only, and
+/// the owner may type another. Every address given is dialed at once, and the first in the list
+/// that answers is kept, without waiting out the ones that do not.
 pub async fn join(
     identity: &Identity,
     hello: &Hello,

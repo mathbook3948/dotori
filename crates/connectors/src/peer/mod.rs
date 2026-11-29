@@ -264,7 +264,7 @@ impl Invite {
 const CODE_START: &str = "dotori://";
 
 /// What the owner copies from one PC to another: the inviting PC's key, the invite's secret, and
-/// the addresses the inviting PC may be reached at, the likeliest first. It is written as
+/// the addresses of the one way the owner picked to reach the inviting PC. It is written as
 /// `dotori://<addresses joined by commas>#<key and secret>` so the owner sees where it leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {

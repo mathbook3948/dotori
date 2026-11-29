@@ -152,3 +152,24 @@ fn a_code_carries_one_way_the_chosen_one_while_it_has_an_address_else_the_first(
     assert_eq!(offered(Some(Route::Local), &[]), Vec::<String>::new());
     assert_eq!(picked(Some(Route::Local), &both), Some(Route::Local));
 }
+
+#[test]
+fn a_pc_turned_away_keeps_its_values_but_listens_and_advertises_nowhere() {
+    let away = Settings {
+        peers: Some(PeerSettings {
+            listen: Some(String::from("192.168.0.5:5000")),
+            address: Some(String::from("desk.tail.net:5000")),
+            off: true,
+            ..PeerSettings::default()
+        }),
+        ..Settings::default()
+    };
+
+    assert_eq!(listen(&away), Ok(None));
+    assert_eq!(advertised(&away), None);
+    assert_eq!(
+        offered(None, &reaches(&away)),
+        vec![String::from("desk.tail.net:5000")],
+        "a code made now still goes to the owner's address"
+    );
+}
