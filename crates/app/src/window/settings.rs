@@ -2848,6 +2848,7 @@ impl SettingsView {
                 .flex()
                 .flex_1()
                 .min_w_0()
+                .h(px(66.))
                 .items_center()
                 .gap_3()
                 .p_3()
@@ -2871,6 +2872,7 @@ impl SettingsView {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_xs()
                                 .line_height(px(18.))
                                 .text_color(theme.muted)

@@ -1691,3 +1691,24 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("card-size", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let github = cx.debug_bounds("preset-github").expect("github");
+        let firecrawl = cx.debug_bounds("preset-firecrawl").expect("firecrawl");
+        assert_eq!(github.size.width, firecrawl.size.width, "width at {width}");
+        assert_eq!(
+            github.size.height, firecrawl.size.height,
+            "height at {width}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
