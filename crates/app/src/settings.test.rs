@@ -91,7 +91,7 @@ fn a_language_written_back_reads_the_same() {
 }
 
 #[test]
-fn a_form_round_trips_and_keeps_what_it_does_not_show() {
+fn a_form_round_trips_through_the_settings_it_shows() {
     let earlier = ModelSettings::Anthropic {
         api_key_env: Some(String::from("KEY")),
         model: None,
@@ -103,7 +103,7 @@ fn a_form_round_trips_and_keeps_what_it_does_not_show() {
 
     let form = Form::of(&earlier);
 
-    assert_eq!(form.clone().settings(&earlier).expect("valid"), earlier);
+    assert_eq!(form.clone().settings().expect("valid"), earlier);
     let switched = Form {
         openai_compatible: true,
         model: Some(String::from("qwen3")),
@@ -111,7 +111,7 @@ fn a_form_round_trips_and_keeps_what_it_does_not_show() {
         ..form
     };
     assert_eq!(
-        switched.settings(&earlier).expect("valid"),
+        switched.settings().expect("valid"),
         ModelSettings::OpenaiCompatible {
             base_url: String::from("http://localhost:11434/v1"),
             model: String::from("qwen3"),
@@ -130,7 +130,7 @@ fn an_openai_compatible_form_without_an_address_is_refused() {
         ..Form::default()
     };
 
-    assert!(form.settings(&ModelSettings::default()).is_err());
+    assert!(form.settings().is_err());
 }
 
 #[test]
@@ -284,6 +284,26 @@ fn embeddings_are_off_unless_named_and_take_their_key_from_a_variable() {
     assert!(
         parse("[memory.embeddings]\nmodel = \"x\"\nbase_url = \"y\"\napi_key = \"sk\"").is_err()
     );
+}
+
+#[test]
+fn an_embedding_form_turns_the_api_on_and_off() {
+    let off = EmbeddingForm::of(None);
+    assert_eq!(off.settings(), Ok(None));
+
+    let earlier = parse(
+        "[memory.embeddings]\nbase_url = \"https://api.openai.com/v1\"\nmodel = \"text-embedding-3-small\"\napi_key_env = \"OPENAI_API_KEY\"\ndimensions = 512",
+    )
+    .expect("parsed");
+    let form = EmbeddingForm::of(earlier.memory.as_ref());
+    assert!(form.on);
+    assert_eq!(form.settings(), Ok(earlier.memory));
+
+    let blank = EmbeddingForm {
+        on: true,
+        ..EmbeddingForm::default()
+    };
+    assert!(blank.settings().is_err());
 }
 
 #[test]

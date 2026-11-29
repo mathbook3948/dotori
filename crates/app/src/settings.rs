@@ -49,6 +49,9 @@ pub(crate) const SLACK_BOT_KEY: &str = "SLACK_BOT_TOKEN";
 /// window, when the settings named none. It is dotori's own, so no key set for another tool is
 /// sent in its place.
 pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
+/// The name an embedding API key is kept under once the owner gives one in the settings window,
+/// when the settings named none.
+pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
 
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
@@ -290,6 +293,56 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) api_key_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dimensions: Option<u32>,
+}
+
+/// The embedding part of the settings window, each field already trimmed. Off means memory search
+/// uses the model for the product language on this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EmbeddingForm {
+    pub(crate) on: bool,
+    pub(crate) base_url: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) api_key_env: Option<String>,
+    pub(crate) dimensions: Option<u32>,
+}
+
+impl EmbeddingForm {
+    pub(crate) fn of(memory: Option<&MemorySettings>) -> Self {
+        match memory.and_then(|memory| memory.embeddings.as_ref()) {
+            Some(embeddings) => Self {
+                on: true,
+                base_url: Some(embeddings.base_url.clone()),
+                model: Some(embeddings.model.clone()),
+                api_key_env: embeddings.api_key_env.clone(),
+                dimensions: embeddings.dimensions,
+            },
+            None => Self::default(),
+        }
+    }
+
+    /// The settings this form describes, or `None` when memory search stays on this PC.
+    pub(crate) fn settings(&self) -> Result<Option<MemorySettings>, String> {
+        if !self.on {
+            return Ok(None);
+        }
+        let said = &words().settings;
+        let base_url = self
+            .base_url
+            .clone()
+            .ok_or_else(|| said.embedding_needs_address.to_owned())?;
+        let model = self
+            .model
+            .clone()
+            .ok_or_else(|| said.embedding_needs_address.to_owned())?;
+        Ok(Some(MemorySettings {
+            embeddings: Some(EmbeddingSettings {
+                base_url,
+                model,
+                api_key_env: self.api_key_env.clone(),
+                dimensions: self.dimensions,
+            }),
+        }))
+    }
 }
 
 /// What runs sub-sessions. Without a runner the main session's model runs them in dotori's
@@ -549,6 +602,8 @@ pub(crate) struct Form {
     pub(crate) model: Option<String>,
     pub(crate) base_url: Option<String>,
     pub(crate) api_key_env: Option<String>,
+    pub(crate) max_tokens: Option<u32>,
+    pub(crate) context_window: Option<u32>,
     pub(crate) effort: Option<String>,
 }
 
@@ -559,51 +614,45 @@ impl Form {
                 api_key_env,
                 model,
                 base_url,
+                max_tokens,
+                context_window,
                 effort,
-                ..
             } => Self {
                 openai_compatible: false,
                 model,
                 base_url,
                 api_key_env,
+                max_tokens,
+                context_window,
                 effort,
             },
             ModelSettings::OpenaiCompatible {
                 base_url,
                 model,
                 api_key_env,
-                ..
+                max_tokens,
+                context_window,
             } => Self {
                 openai_compatible: true,
                 model: Some(model),
                 base_url: Some(base_url),
                 api_key_env,
+                max_tokens,
+                context_window,
                 effort: None,
             },
         }
     }
 
-    /// The settings this form describes. `earlier` keeps what the form does not show.
-    pub(crate) fn settings(self, earlier: &ModelSettings) -> Result<ModelSettings, String> {
-        let (kept_max_tokens, kept_context_window) = match earlier {
-            ModelSettings::Anthropic {
-                max_tokens,
-                context_window,
-                ..
-            }
-            | ModelSettings::OpenaiCompatible {
-                max_tokens,
-                context_window,
-                ..
-            } => (*max_tokens, *context_window),
-        };
+    /// The settings this form describes.
+    pub(crate) fn settings(self) -> Result<ModelSettings, String> {
         if !self.openai_compatible {
             return Ok(ModelSettings::Anthropic {
                 api_key_env: self.api_key_env,
                 model: self.model,
                 base_url: self.base_url,
-                max_tokens: kept_max_tokens,
-                context_window: kept_context_window,
+                max_tokens: self.max_tokens,
+                context_window: self.context_window,
                 effort: self.effort,
             });
         }
@@ -612,8 +661,8 @@ impl Form {
                 base_url,
                 model,
                 api_key_env: self.api_key_env,
-                max_tokens: kept_max_tokens,
-                context_window: kept_context_window,
+                max_tokens: self.max_tokens,
+                context_window: self.context_window,
             }),
             _ => Err(String::from(words().settings.openai_needs_address)),
         }
@@ -846,6 +895,7 @@ impl Settings {
     pub(crate) fn secret_names(&self) -> Vec<String> {
         let mut names = [
             MODEL_KEY,
+            EMBEDDING_KEY,
             ANTHROPIC_KEY,
             SLACK_APP_KEY,
             SLACK_BOT_KEY,

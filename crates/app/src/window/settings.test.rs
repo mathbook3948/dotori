@@ -1593,3 +1593,89 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "400000");
+    type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
+
+    let saved = Settings::load(&home.settings()).expect("saved").model;
+    let ModelSettings::Anthropic {
+        context_window,
+        max_tokens,
+        ..
+    } = saved
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, Some(400_000));
+    assert_eq!(max_tokens, Some(8_000));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_capacity_that_is_not_a_whole_number_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("capacity-bad", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "lots");
+
+    let saved = Settings::load(&home.settings()).expect("saved").model;
+    let ModelSettings::Anthropic { context_window, .. } = saved else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(context_window, None, "nothing invalid is saved");
+    assert!(
+        view.read_with(cx, |view, _| !view.gaps.is_empty()),
+        "the field is marked"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_owner_turns_on_an_embedding_api_and_sets_its_size(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("embedding", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-memory");
+    click(cx, "embedding-switch");
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding_base_url.clone(),
+        "https://api.openai.com/v1",
+    );
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding_model.clone(),
+        "text-embedding-3-small",
+    );
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.embedding_dimensions.clone(),
+        "512",
+    );
+
+    let embeddings = Settings::load(&home.settings())
+        .expect("saved")
+        .memory
+        .and_then(|memory| memory.embeddings)
+        .expect("embeddings");
+    assert_eq!(embeddings.base_url, "https://api.openai.com/v1");
+    assert_eq!(embeddings.model, "text-embedding-3-small");
+    assert_eq!(embeddings.dimensions, Some(512));
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -48,6 +48,8 @@ use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
 use crate::settings::DISCORD_KEY;
 use crate::settings::DiscordForm;
+use crate::settings::EMBEDDING_KEY;
+use crate::settings::EmbeddingForm;
 use crate::settings::Form;
 use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
@@ -108,8 +110,16 @@ pub(crate) struct SettingsView {
     base_url: Entity<TextInput>,
     api_key_env: Option<String>,
     api_key: Entity<TextInput>,
+    max_tokens: Entity<TextInput>,
+    context_window: Entity<TextInput>,
     effort: Entity<TextInput>,
     other: Form,
+    embedding_on: bool,
+    embedding_base_url: Entity<TextInput>,
+    embedding_model: Entity<TextInput>,
+    embedding_key: Entity<TextInput>,
+    embedding_api_key_env: Option<String>,
+    embedding_dimensions: Entity<TextInput>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
     slack_app_token: Entity<TextInput>,
@@ -169,7 +179,15 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
-const ALL_PARTS: [&str; 6] = ["model", "slack", "telegram", "discord", "assistant", "pc"];
+const ALL_PARTS: [&str; 7] = [
+    "model",
+    "memory",
+    "slack",
+    "telegram",
+    "discord",
+    "assistant",
+    "pc",
+];
 
 impl Step {
     fn parts(self) -> &'static [&'static str] {
@@ -275,6 +293,7 @@ pub(crate) enum Part {
     Telegram,
     Discord,
     Notes,
+    Embedding,
     Routines,
     Pcs,
     Sandbox,
@@ -282,7 +301,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Identity,
         Self::Look,
         Self::Language,
@@ -292,6 +311,7 @@ impl Part {
         Self::Telegram,
         Self::Discord,
         Self::Notes,
+        Self::Embedding,
         Self::Routines,
         Self::Pcs,
         Self::Sandbox,
@@ -303,7 +323,7 @@ impl Part {
             Self::Identity | Self::Look | Self::Language | Self::Zone => Section::General,
             Self::Model => Section::Model,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
-            Self::Notes => Section::Memory,
+            Self::Notes | Self::Embedding => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Sandbox | Self::Vault => Section::Safety,
@@ -321,6 +341,7 @@ impl Part {
             Self::Telegram => "part-telegram",
             Self::Discord => "part-discord",
             Self::Notes => "part-notes",
+            Self::Embedding => "part-embedding",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
             Self::Sandbox => "part-sandbox",
@@ -366,6 +387,7 @@ impl SettingsView {
 
     fn opened(home: Home, settings: Settings, walk: Option<Step>, cx: &mut Context<Self>) -> Self {
         let form = Form::of(&settings.model);
+        let embedding = EmbeddingForm::of(settings.memory.as_ref());
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx);
@@ -381,6 +403,7 @@ impl SettingsView {
             input
         };
         let api_key = secret(cx);
+        let embedding_key = secret(cx);
         let other = Form {
             openai_compatible: !form.openai_compatible,
             ..Form::default()
@@ -470,8 +493,16 @@ impl SettingsView {
             base_url: field("", form.base_url, cx),
             api_key_env: form.api_key_env,
             api_key,
+            max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
+            context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             other,
+            embedding_on: embedding.on,
+            embedding_base_url: field("https://api.openai.com/v1", embedding.base_url, cx),
+            embedding_model: field("text-embedding-3-small", embedding.model, cx),
+            embedding_key,
+            embedding_api_key_env: embedding.api_key_env,
+            embedding_dimensions: field("", embedding.dimensions.map(|size| size.to_string()), cx),
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
             slack_app_token,
@@ -579,10 +610,33 @@ impl SettingsView {
             model: read(&self.model),
             base_url: read(&self.base_url),
             api_key_env: self.api_key_env.clone(),
+            max_tokens: whole_number(&self.max_tokens, cx),
+            context_window: whole_number(&self.context_window, cx),
             effort: (!self.openai_compatible)
                 .then(|| read(&self.effort))
                 .flatten(),
         }
+    }
+
+    fn embedding_form(&self, cx: &Context<Self>) -> EmbeddingForm {
+        let read = |field: &Entity<TextInput>| {
+            let text = field.read(cx).text().trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        };
+        let mut form = EmbeddingForm {
+            on: self.embedding_on,
+            base_url: read(&self.embedding_base_url),
+            model: read(&self.embedding_model),
+            api_key_env: self.embedding_api_key_env.clone(),
+            dimensions: whole_number(&self.embedding_dimensions, cx),
+        };
+        if form.on
+            && form.api_key_env.is_none()
+            && !self.embedding_key.read(cx).text().trim().is_empty()
+        {
+            form.api_key_env = Some(EMBEDDING_KEY.to_owned());
+        }
+        form
     }
 
     fn slack_form(&self, cx: &Context<Self>) -> SlackForm {
@@ -642,13 +696,24 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{:?}",
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{:?}",
                 self.openai_compatible,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
                 text(&self.effort),
+                text(&self.context_window),
+                text(&self.max_tokens),
                 self.api_key_env,
+            ),
+            "memory" => format!(
+                "{}\n{}\n{}\n{}\n{}\n{:?}",
+                self.embedding_on,
+                text(&self.embedding_base_url),
+                text(&self.embedding_model),
+                text(&self.embedding_key),
+                text(&self.embedding_dimensions),
+                self.embedding_api_key_env,
             ),
             "slack" => format!(
                 "{}\n{}\n{}\n{}",
@@ -728,7 +793,13 @@ impl SettingsView {
             (&self.model, "model"),
             (&self.base_url, "model"),
             (&self.api_key, "model"),
+            (&self.context_window, "model"),
+            (&self.max_tokens, "model"),
             (&self.effort, "model"),
+            (&self.embedding_base_url, "memory"),
+            (&self.embedding_model, "memory"),
+            (&self.embedding_key, "memory"),
+            (&self.embedding_dimensions, "memory"),
             (&self.slack_owner, "slack"),
             (&self.slack_app_token, "slack"),
             (&self.slack_bot_token, "slack"),
@@ -796,16 +867,21 @@ impl SettingsView {
         let slack = self.slack_form(cx);
         let telegram = self.telegram_form(cx);
         let discord = self.discord_form(cx);
+        let embedding = self.embedding_form(cx);
         let typed_name = self.name.read(cx).text().trim().to_owned();
         let typed_pc = self.pcs.read(cx).typed_name(cx);
         let owns = |part: &str| parts.contains(&part);
-        let earlier_model = &self.earlier.model;
         let wanted = Settings::load(&self.home.settings()).and_then(|on_disk| {
             Ok(Settings {
                 model: if owns("model") {
-                    model.form.clone().settings(earlier_model)?
+                    model.form.clone().settings()?
                 } else {
                     on_disk.model.clone()
+                },
+                memory: if owns("memory") {
+                    embedding.settings()?
+                } else {
+                    on_disk.memory.clone()
                 },
                 slack: if owns("slack") {
                     slack.settings()?
@@ -836,7 +912,7 @@ impl SettingsView {
             })
         });
         let saved = wanted.and_then(|settings| {
-            let typed = self.typed_secrets(model, parts, cx);
+            let typed = self.typed_secrets(model, &embedding, parts, cx);
             if let Some(gap) = self.gaps(parts, cx).first() {
                 return Err(gap.words.to_string());
             }
@@ -845,12 +921,26 @@ impl SettingsView {
             } else {
                 self.api_key_env.clone()
             };
+            let before_embedding = if owns("memory") {
+                mem::replace(
+                    &mut self.embedding_api_key_env,
+                    embedding.api_key_env.clone(),
+                )
+            } else {
+                self.embedding_api_key_env.clone()
+            };
             if let Err(error) = self.keep_secrets(&typed, cx) {
-                let kept_model_key = self
-                    .api_key_name()
-                    .is_some_and(|name| self.vault.names().unwrap_or_default().contains(&name));
+                let kept = self.vault.names().unwrap_or_default();
+                let kept_model_key = self.api_key_name().is_some_and(|name| kept.contains(&name));
                 if !kept_model_key {
                     self.api_key_env = before;
+                }
+                let kept_embedding_key = self
+                    .embedding_api_key_env
+                    .as_ref()
+                    .is_some_and(|name| kept.contains(name));
+                if !kept_embedding_key {
+                    self.embedding_api_key_env = before_embedding;
                 }
                 return Err(error);
             }
@@ -899,6 +989,13 @@ impl SettingsView {
             return;
         }
         if step == Step::Key {
+            let gaps = self.gaps(step.parts(), cx);
+            self.gaps.retain(|gap| !step.parts().contains(&gap.part));
+            if !gaps.is_empty() {
+                self.gaps.extend(gaps);
+                cx.notify();
+                return;
+            }
             let model = self.model_form(cx);
             let checked = self
                 .model_to_check(&model)
@@ -950,7 +1047,14 @@ impl SettingsView {
     }
 
     fn lock_model_fields(&self, locked: bool, cx: &mut Context<Self>) {
-        for input in [&self.api_key, &self.base_url, &self.model, &self.effort] {
+        for input in [
+            &self.api_key,
+            &self.base_url,
+            &self.model,
+            &self.context_window,
+            &self.max_tokens,
+            &self.effort,
+        ] {
             input.update(cx, |input, cx| input.set_locked(locked, cx));
         }
     }
@@ -959,7 +1063,7 @@ impl SettingsView {
         &self,
         model: &ModelForm,
     ) -> Result<(ModelSettings, Option<(String, String)>), String> {
-        let settings = model.form.clone().settings(&self.earlier.model)?;
+        let settings = model.form.clone().settings()?;
         if model.key.is_empty() && self.model_key_missing() {
             return Err(String::from(words().settings.key_needed));
         }
@@ -1169,6 +1273,7 @@ impl SettingsView {
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Notes => self.notes.clone().into_any_element(),
+                    Part::Embedding => self.embedding_card(theme, window, cx).into_any_element(),
                     Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Sandbox => self.sandbox.clone().into_any_element(),
@@ -1339,9 +1444,33 @@ impl SettingsView {
             &self.api_key,
             self.api_key_name(),
         );
+        let capacity = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(field(
+                theme,
+                window,
+                cx,
+                words.context_window,
+                words.context_window_hint,
+                &self.context_window,
+            ))
+            .child(field(
+                theme,
+                window,
+                cx,
+                words.max_tokens,
+                words.max_tokens_hint,
+                &self.max_tokens,
+            ));
         let fields = div().flex().flex_col().gap_4();
         let fields = if self.openai_compatible {
-            fields.child(address).child(model).child(key)
+            fields
+                .child(address)
+                .child(model)
+                .child(key)
+                .child(capacity)
         } else {
             let effort = div()
                 .flex()
@@ -1355,7 +1484,12 @@ impl SettingsView {
                         .text_color(theme.muted)
                         .child(words.effort_hint),
                 );
-            fields.child(model).child(key).child(effort).child(address)
+            fields
+                .child(model)
+                .child(key)
+                .child(effort)
+                .child(address)
+                .child(capacity)
         };
         div()
             .flex()
@@ -1389,6 +1523,71 @@ impl SettingsView {
                 ],
             ))
             .child(fields)
+            .children(self.missing_line(theme, "model"))
+    }
+
+    fn embedding_card(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let on = self.embedding_on;
+        let words = &words().settings;
+        let card = channel_card(
+            theme,
+            words.embedding_title,
+            words.embedding_about,
+            switch(
+                theme,
+                "embedding-switch",
+                on,
+                self.flipped("embedding-switch"),
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.slid("embedding-switch", 0);
+                view.embedding_on = !view.embedding_on;
+                view.note = None;
+                view.save_part("memory", true, cx);
+            })),
+        );
+        if !on {
+            return card;
+        }
+        let key = self.secret_field(
+            theme,
+            window,
+            cx,
+            words.embedding_api_key,
+            &self.embedding_key,
+            self.embedding_api_key_env.clone(),
+        );
+        card.child(field(
+            theme,
+            window,
+            cx,
+            words.embedding_url,
+            "",
+            &self.embedding_base_url,
+        ))
+        .child(field(
+            theme,
+            window,
+            cx,
+            words.embedding_model,
+            "",
+            &self.embedding_model,
+        ))
+        .child(key)
+        .child(field(
+            theme,
+            window,
+            cx,
+            words.dimensions,
+            words.dimensions_hint,
+            &self.embedding_dimensions,
+        ))
+        .children(self.missing_line(theme, "memory"))
     }
 }
 
@@ -1445,7 +1644,13 @@ impl SettingsView {
         }
     }
 
-    fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Secret> {
+    fn typed_secrets(
+        &self,
+        model: &ModelForm,
+        embedding: &EmbeddingForm,
+        parts: &[&str],
+        cx: &Context<Self>,
+    ) -> Vec<Secret> {
         let [(model_input, _), slack_app, slack_bot, telegram, discord] = self.secrets();
         let model_key = model
             .key_name()
@@ -1454,6 +1659,15 @@ impl SettingsView {
                 input: model_input.clone(),
                 name,
                 value: model.key.clone(),
+            });
+        let embedding_key = embedding
+            .api_key_env
+            .clone()
+            .filter(|_| parts.contains(&"memory"))
+            .map(|name| Secret {
+                input: self.embedding_key.clone(),
+                name,
+                value: self.embedding_key.read(cx).text().trim().to_owned(),
             });
         let channels = [
             ("slack", self.slack_on, slack_app),
@@ -1470,7 +1684,11 @@ impl SettingsView {
                 value: input.read(cx).text().trim().to_owned(),
             })
         });
-        model_key.into_iter().chain(channels).collect()
+        model_key
+            .into_iter()
+            .chain(embedding_key)
+            .chain(channels)
+            .collect()
     }
 
     fn gaps(&self, parts: &[&str], cx: &Context<Self>) -> Vec<Gap> {
@@ -1570,6 +1788,40 @@ impl SettingsView {
                 });
             }
         }
+        if parts.contains(&"model") {
+            let fields: Vec<EntityId> = [&self.context_window, &self.max_tokens]
+                .into_iter()
+                .filter(|input| !whole(input.read(cx).text()))
+                .map(|input| input.entity_id())
+                .collect();
+            if !fields.is_empty() {
+                gaps.push(Gap {
+                    part: "model",
+                    fields,
+                    words: SharedString::from(said.whole_number),
+                });
+            }
+        }
+        if parts.contains(&"memory") && self.embedding_on {
+            let blank: Vec<EntityId> = [&self.embedding_base_url, &self.embedding_model]
+                .into_iter()
+                .filter(|input| empty(input))
+                .map(|input| input.entity_id())
+                .collect();
+            if !blank.is_empty() {
+                gaps.push(Gap {
+                    part: "memory",
+                    fields: blank,
+                    words: SharedString::from(said.embedding_needs_address),
+                });
+            } else if !whole(self.embedding_dimensions.read(cx).text()) {
+                gaps.push(Gap {
+                    part: "memory",
+                    fields: vec![self.embedding_dimensions.entity_id()],
+                    words: SharedString::from(said.whole_number),
+                });
+            }
+        }
         gaps
     }
 
@@ -1629,12 +1881,38 @@ impl SettingsView {
         Ok(())
     }
 
+    fn forget_embedding_key_name(&mut self, name: &str) -> Result<(), String> {
+        if self.embedding_api_key_env.as_deref() != Some(name) {
+            return Ok(());
+        }
+        self.embedding_api_key_env = None;
+        let mut settings = Settings::load(&self.home.settings())?;
+        let cleared = settings
+            .memory
+            .as_mut()
+            .and_then(|memory| memory.embeddings.as_mut())
+            .is_some_and(|embeddings| {
+                if embeddings.api_key_env.as_deref() == Some(name) {
+                    embeddings.api_key_env = None;
+                    true
+                } else {
+                    false
+                }
+            });
+        if cleared {
+            settings.save_parts(&self.home.settings(), &["memory"])?;
+            self.earlier.memory = settings.memory;
+        }
+        Ok(())
+    }
+
     fn forget(&mut self, name: &str, cx: &mut Context<Self>) {
         let forgot = self
             .vault
             .remove(name, now_ms())
             .map_err(|error| vault_failed(false, &error))
-            .and_then(|()| self.forget_model_key_name(name));
+            .and_then(|()| self.forget_model_key_name(name))
+            .and_then(|()| self.forget_embedding_key_name(name));
         self.kept = self.vault.names().unwrap_or_default();
         self.note = forgot
             .err()
@@ -1656,6 +1934,18 @@ impl SettingsView {
                     words().settings.anthropic_key
                 },
                 words().settings.model_title,
+            ),
+            (
+                Some(named(
+                    self.earlier
+                        .memory
+                        .as_ref()
+                        .and_then(|memory| memory.embeddings.as_ref())
+                        .and_then(|embeddings| embeddings.api_key_env.as_ref()),
+                    EMBEDDING_KEY,
+                )),
+                words().settings.embedding_api_key,
+                words().settings.embedding_title,
             ),
             (
                 Some(named(
@@ -2824,6 +3114,16 @@ fn segment(theme: &Theme, id: String, label: &'static str, chosen: bool) -> gpui
 
 fn theme_label(name: &str) -> &'static str {
     (words().common.theme)(name)
+}
+
+fn whole_number(input: &Entity<TextInput>, cx: &App) -> Option<u32> {
+    let text = input.read(cx).text().trim();
+    text.parse::<u32>().ok().filter(|number| *number > 0)
+}
+
+fn whole(text: &str) -> bool {
+    let text = text.trim();
+    text.is_empty() || text.parse::<u32>().is_ok_and(|number| number > 0)
 }
 
 const FIELD_RADIUS: f32 = 14.;
