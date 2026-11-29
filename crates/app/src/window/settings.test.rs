@@ -1437,16 +1437,18 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
 
 #[gpui::test]
 fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("language-keys", "language = \"ko\"\n");
+    let (home, root) = onboarding_home("language-keys", "");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
     click(cx, "language-picker");
-    let start = view.read_with(cx, |view, _| view.highlight);
+    cx.simulate_keystrokes("up up");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |view, _| view.highlight), 0);
     cx.simulate_keystrokes("down");
     cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |view, _| view.highlight), start + 1);
+    assert_eq!(view.read_with(cx, |view, _| view.highlight), 1);
     cx.simulate_keystrokes("up up up");
     cx.run_until_parked();
     assert_eq!(
