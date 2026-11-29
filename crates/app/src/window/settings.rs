@@ -2643,7 +2643,7 @@ impl SettingsView {
         });
         self.connector_note = None;
         self.connector_bad = None;
-        self.scroll.scroll_to_bottom();
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         cx.notify();
     }
 
@@ -2804,95 +2804,134 @@ impl SettingsView {
         };
         let group = |label: &'static str| {
             div()
-                .pt_1()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.muted)
                 .child(label)
         };
-        let row = |title: AnyElement, under: AnyElement| {
+        let tile = |icon: &'static str, side: f32| {
             div()
                 .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(side))
+                .rounded_lg()
+                .bg(theme.bubble)
+                .child(svg().path(icon).size(px(side / 2.)).text_color(theme.text))
+        };
+        let mut pairs: Vec<Vec<AnyElement>> = Vec::new();
+        for (at, preset) in words().connectors.iter().enumerate() {
+            if self
+                .connectors
+                .iter()
+                .any(|server| server.name == preset.name)
+            {
+                continue;
+            }
+            let selector = format!("preset-{}", preset.name);
+            let card = div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector.clone())
+                .flex()
+                .flex_1()
+                .min_w_0()
                 .items_center()
                 .gap_3()
-                .px_2()
-                .py_1p5()
-                .child(plug(theme, 16.))
+                .p_3()
+                .rounded_xl()
+                .card(theme)
+                .cursor_pointer()
+                .hover(|card| card.bg(theme.canvas))
+                .child(tile(preset.icon, 36.))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(title)
-                        .child(under),
-                )
-        };
-        let known_rows: Vec<AnyElement> = words()
-            .connectors
-            .iter()
-            .enumerate()
-            .filter(|(_, preset)| {
-                !self
-                    .connectors
-                    .iter()
-                    .any(|server| server.name == preset.name)
-            })
-            .map(|(at, preset)| {
-                row(
-                    div().child(preset.title).into_any_element(),
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(preset.about)
-                        .into_any_element(),
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(preset.title),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .line_height(px(18.))
+                                .text_color(theme.muted)
+                                .child(preset.about),
+                        ),
                 )
                 .child(
-                    action(
-                        SharedString::from(format!("preset-{}", preset.name)),
-                        PLUS_ICON,
-                    )
-                    .on_click(
-                        cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)),
-                    ),
+                    svg()
+                        .path(PLUS_ICON)
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(theme.muted),
                 )
-                .into_any_element()
+                .on_click(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
+                .into_any_element();
+            if pairs.last().is_none_or(|pair| pair.len() == 2) {
+                pairs.push(Vec::new());
+            }
+            pairs.last_mut().expect("a row to fill").push(card);
+        }
+        let known_rows: Vec<AnyElement> = pairs
+            .into_iter()
+            .map(|pair| {
+                let lone = pair.len() == 1;
+                let row = div().flex().gap_3().children(pair);
+                if lone {
+                    row.child(div().flex_1()).into_any_element()
+                } else {
+                    row.into_any_element()
+                }
             })
             .collect();
-        let mine_rows: Vec<AnyElement> = if self.connectors.is_empty() {
-            vec![
+        let mine_rows: Vec<AnyElement> = self
+            .connectors
+            .iter()
+            .map(|server| {
+                let name = server.name.clone();
+                let under = match (&server.command, &server.url) {
+                    (Some(program), _) if !server.args.is_empty() => {
+                        format!("{program} {}", server.args.join(" "))
+                    }
+                    (Some(program), _) => program.clone(),
+                    (None, Some(url)) => url.clone(),
+                    (None, None) => String::new(),
+                };
+                let mark = words()
+                    .connectors
+                    .iter()
+                    .find(|preset| preset.name == server.name)
+                    .map_or(PLUG_ICON, |preset| preset.icon);
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
                     .px_2()
                     .py_1p5()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(said.connectors_empty)
-                    .into_any_element(),
-            ]
-        } else {
-            self.connectors
-                .iter()
-                .map(|server| {
-                    let name = server.name.clone();
-                    let under = match (&server.command, &server.url) {
-                        (Some(program), _) if !server.args.is_empty() => {
-                            format!("{program} {}", server.args.join(" "))
-                        }
-                        (Some(program), _) => program.clone(),
-                        (None, Some(url)) => url.clone(),
-                        (None, None) => String::new(),
-                    };
-                    row(
+                    .rounded_lg()
+                    .hover(|row| row.bg(theme.bubble))
+                    .child(tile(mark, 30.))
+                    .child(
                         div()
-                            .truncate()
-                            .child(server.name.clone())
-                            .into_any_element(),
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(under)
-                            .into_any_element(),
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(server.name.clone()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(under),
+                            ),
                     )
                     .child(
                         action(
@@ -2904,9 +2943,17 @@ impl SettingsView {
                         })),
                     )
                     .into_any_element()
-                })
-                .collect()
-        };
+            })
+            .collect();
+        let mine = (!self.connectors.is_empty()).then(|| {
+            div()
+                .card(theme)
+                .rounded_xl()
+                .p_1()
+                .flex()
+                .flex_col()
+                .children(mine_rows)
+        });
         let form = self.connector_form.as_ref().map(|form| {
             let kind = usize::from(form.by_program);
             let address = segment(
@@ -2960,10 +3007,12 @@ impl SettingsView {
                 )]
             };
             div()
+                .card(theme)
+                .rounded_xl()
+                .p_4()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .pt_1()
+                .gap_4()
                 .child(field_ringed(
                     theme,
                     window,
@@ -3074,34 +3123,38 @@ impl SettingsView {
                         ),
                 )
         });
+        let heading = || {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(said.connectors_title),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(said.connectors_about),
+                )
+        };
+        if let Some(form) = form {
+            return form;
+        }
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.connectors_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(said.connectors_about),
-                    ),
-            )
+            .gap_5()
+            .child(heading())
             .when(!known_rows.is_empty(), |card| {
                 card.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_0p5()
+                        .gap_2()
                         .child(group(said.connectors_known))
                         .children(known_rows),
                 )
@@ -3110,36 +3163,42 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_0p5()
+                    .gap_2()
                     .child(group(said.connectors_mine))
-                    .children(mine_rows),
-            )
-            .children(form)
-            .when(self.connector_form.is_none(), |card| {
-                card.child(
-                    div()
-                        .id("connector-new")
-                        .debug_selector(|| String::from("connector-new"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .h(px(38.))
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_color(theme.muted)
-                        .hover(|add| add.bg(theme.bubble))
-                        .child(
-                            svg()
-                                .path(PLUS_ICON)
-                                .flex_none()
-                                .size(px(16.))
-                                .text_color(theme.muted),
+                    .when(self.connectors.is_empty(), |group| {
+                        group.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .child(said.connectors_empty),
                         )
-                        .child(said.add_connector)
-                        .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
-                )
-            })
+                    })
+                    .children(mine),
+            )
+            .child(
+                div()
+                    .id("connector-new")
+                    .debug_selector(|| String::from("connector-new"))
+                    .card(theme)
+                    .rounded_xl()
+                    .h(px(46.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .text_color(theme.text)
+                    .hover(|add| add.bg(theme.canvas))
+                    .child(
+                        svg()
+                            .path(PLUS_ICON)
+                            .flex_none()
+                            .size(px(14.))
+                            .text_color(theme.muted),
+                    )
+                    .child(said.add_connector)
+                    .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
+            )
             .when(!self.connectors.is_empty(), |card| {
                 card.child(
                     div()
@@ -3167,14 +3226,6 @@ fn connector_address_fits(address: &str) -> bool {
 
 fn connector_token_name(name: &str) -> String {
     format!("{}_TOKEN", name.to_ascii_uppercase().replace('-', "_"))
-}
-
-fn plug(theme: &Theme, size: f32) -> gpui::Svg {
-    svg()
-        .path(PLUG_ICON)
-        .flex_none()
-        .size(px(size))
-        .text_color(theme.muted)
 }
 
 fn channel_card(
