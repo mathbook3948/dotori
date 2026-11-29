@@ -1,5 +1,6 @@
 use serde_json::Value;
 use serde_json::json;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 use super::*;
@@ -31,7 +32,7 @@ impl Tool for Echo {
 }
 
 fn server() -> Server {
-    Server::new("secret", vec![Box::new(Echo)])
+    Server::new("secret", vec![Arc::new(Echo)])
 }
 
 async fn answer(message: Value) -> Option<Value> {

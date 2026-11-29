@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::RwLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -53,6 +54,13 @@ pub(crate) const WAITING: &str = "This call waits for the owner, as the owner se
                                   arrive on the `decision` channel. Do not call it again.";
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);
+/// The tools that always wait for the owner, whatever the settings name.
+pub(crate) const ALWAYS: [&str; 4] = [
+    crate::forget::FORGET,
+    dotori_connectors::tool::basic::RUN_SHELL,
+    dotori_connectors::tool::basic::WRITE_FILE,
+    dotori_connectors::tool::basic::EDIT_FILE,
+];
 const CARD_SHOWN: &str = "dotori is showing the owner a card in the chat window for this call, and \
                           may show it in the Slack, Telegram or Discord room the owner asked in too. The \
                           card shows the owner all they need, so do not describe it. Do not call it again: \
@@ -78,8 +86,25 @@ pub(crate) struct Outcome {
 
 /// The tools of the servers only the daemon relays, ahead of the other tools.
 pub(crate) struct Guarded {
-    pub(crate) tools: Vec<Box<dyn Tool>>,
+    tools: RwLock<Vec<Arc<dyn Tool>>>,
     pub(crate) rest: Arc<dyn Toolbox>,
+}
+
+impl Guarded {
+    pub(crate) fn new(tools: Vec<Arc<dyn Tool>>, rest: Arc<dyn Toolbox>) -> Self {
+        Self {
+            tools: RwLock::new(tools),
+            rest,
+        }
+    }
+
+    /// Replaces the relayed tools, as when the settings name other servers.
+    pub(crate) fn swap(&self, tools: Vec<Arc<dyn Tool>>) {
+        *self
+            .tools
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
+    }
 }
 
 impl Toolbox for Guarded {
@@ -88,6 +113,8 @@ impl Toolbox for Guarded {
         let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
         specs.extend(
             self.tools
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .iter()
                 .filter(|tool| !taken.iter().any(|name| name == tool.name()))
                 .map(|tool| ToolSpec {
@@ -100,7 +127,14 @@ impl Toolbox for Guarded {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        let Some(tool) = self.tools.iter().find(|tool| tool.name() == call.name) else {
+        let tool = self
+            .tools
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .find(|tool| tool.name() == call.name)
+            .cloned();
+        let Some(tool) = tool else {
             return self.rest.run(call);
         };
         Box::pin(async move {
@@ -117,7 +151,7 @@ impl Toolbox for Guarded {
 
 /// The tools the main session uses, where the owner must allow each call the settings name.
 pub(crate) struct Asking {
-    asked: Asked,
+    asked: RwLock<Asked>,
     inner: Arc<dyn Toolbox>,
     app: Arc<AppChannel>,
     rooms: Arc<RoomCards>,
@@ -141,7 +175,7 @@ impl Asking {
             .unwrap_or(0)
             .saturating_mul(1000);
         Self {
-            asked,
+            asked: RwLock::new(asked),
             inner,
             app,
             rooms,
@@ -154,6 +188,14 @@ impl Asking {
     /// A number no other call this dotori asks about has.
     pub(crate) fn next_id(&self) -> u64 {
         self.next.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// Changes which calls wait for the owner, as when the settings name other tools.
+    pub(crate) fn set_asked(&self, asked: Asked) {
+        *self
+            .asked
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = asked;
     }
 
     /// Lets every call still waiting lapse, as when this PC takes up the main session again: a
@@ -258,11 +300,19 @@ impl Toolbox for Asking {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        self.asked.needs(&call.name)
+        self.asked
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .needs(&call.name)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if !self.asked.needs(&call.name) {
+        let waits = self
+            .asked
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .needs(&call.name);
+        if !waits {
             return self.inner.run(call);
         }
         let id = self.next_id();

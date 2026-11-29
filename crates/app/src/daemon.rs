@@ -24,10 +24,7 @@ use dotori_connectors::sub_session::cli::CodingAgent;
 use dotori_connectors::sub_session::cli::McpServer;
 use dotori_connectors::sub_session::llm::LlmRunner;
 use dotori_connectors::tool::basic::BasicTools;
-use dotori_connectors::tool::basic::EDIT_FILE;
 use dotori_connectors::tool::basic::Private;
-use dotori_connectors::tool::basic::RUN_SHELL;
-use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
@@ -40,9 +37,10 @@ use dotori_core::runtime::Forgets;
 use dotori_core::runtime::Ports;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::Tool;
 use dotori_mcp::memory::Memory;
 use dotori_mcp::memory::MemoryConfig;
-use dotori_mcp::relay::relay;
+use dotori_mcp::relay::RelaySet;
 
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
@@ -59,7 +57,6 @@ use crate::door::Door;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
-use crate::forget::FORGET;
 use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::greeting;
@@ -225,25 +222,20 @@ pub(crate) async fn serve(
     ));
     let slots = Arc::new(ChannelSlots::new()?);
     rooms.connect(&slots.all());
-    let _live = Following(tokio::spawn(live::follow(Followed {
-        home: home.clone(),
-        vault: Arc::clone(&vault),
-        main: live_model,
-        sub: sub_model,
-        slots: Arc::clone(&slots),
-    })));
-    let (guarded, wrong) = settings.relays(vault::lookup(&vault), true, &secrets);
-    let (mut guarded, failed) = relay(guarded).await;
+    let relayed_at = live::looked(&home.settings(), &vault);
+    let (relay_settings, relayed_at) = match Settings::load(&home.settings()) {
+        Ok(fresh) => (fresh, Some(relayed_at)),
+        Err(_) => (settings.clone(), None),
+    };
+    let hidden = vault::secret_names(&relay_settings, &vault);
+    let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden);
+    let mut connected = RelaySet::default();
+    let failed = connected.connect(wanted).await;
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
-    let mut asked = settings.asked();
-    for name in asked.unmatched(guarded.iter().map(|tool| tool.name())) {
-        eprintln!(
-            "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
-        );
-        asked.close_server_of(&name);
-    }
+    let relayed = connected.tools();
+    let asked = live::asked_among(&relay_settings, relayed.iter().map(|tool| tool.name()));
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forgetting = MemoryConfig {
@@ -253,28 +245,72 @@ pub(crate) async fn serve(
         embedding: None,
         jobs: None,
     };
-    guarded.push(Box::new(Forget {
+    let forget: Arc<dyn Tool> = Arc::new(Forget {
         store: records.clone(),
         memory: forgetting.clone(),
         copies: Arc::clone(&forget_copies),
         notes: Arc::clone(&notes),
         agent: Arc::clone(&forget_agent),
-    }));
-    for tool in [FORGET, RUN_SHELL, WRITE_FILE, EDIT_FILE] {
-        asked.always(tool);
-    }
+    });
+    let mut guarded_tools: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+    guarded_tools.extend(relayed);
+    let guarded = Arc::new(Guarded::new(
+        guarded_tools,
+        Arc::clone(&browser) as Arc<dyn Toolbox>,
+    ));
     let asking = Arc::new(Asking::new(
         asked,
         Arc::new(WithBasic {
             basic,
-            rest: Arc::new(Guarded {
-                tools: guarded,
-                rest: Arc::clone(&browser) as Arc<dyn Toolbox>,
-            }),
+            rest: Arc::clone(&guarded) as Arc<dyn Toolbox>,
         }),
         Arc::clone(&app),
         Arc::clone(&rooms),
     ));
+    if let Some(shared) = &shared {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            loop {
+                time::sleep(Duration::from_secs(1)).await;
+                let _ = shared.refresh().await;
+            }
+        });
+    }
+    let reload: Arc<dyn Fn(Settings) + Send + Sync> = {
+        let vault = Arc::clone(&vault);
+        let guarded = Arc::clone(&guarded);
+        let asking = Arc::clone(&asking);
+        let forget = Arc::clone(&forget);
+        let connected = Arc::new(tokio::sync::Mutex::new(connected));
+        Arc::new(move |settings: Settings| {
+            let vault = Arc::clone(&vault);
+            let guarded = Arc::clone(&guarded);
+            let asking = Arc::clone(&asking);
+            let forget = Arc::clone(&forget);
+            let connected = Arc::clone(&connected);
+            tokio::spawn(async move {
+                let mut connected = connected.lock().await;
+                let hidden = vault::secret_names(&settings, &vault);
+                let (wanted, wrong) = settings.relays(vault::lookup(&vault), true, &hidden);
+                let guarding = |tools: Vec<Arc<dyn Tool>>| {
+                    let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+                    all.extend(tools);
+                    guarded.swap(all);
+                };
+                if connected.retire(&wanted) {
+                    guarding(connected.tools());
+                }
+                let failed = connected.connect(wanted).await;
+                for problem in wrong.iter().chain(&failed) {
+                    eprintln!("dotori: an MCP server is left out: {problem}");
+                }
+                let relayed = connected.tools();
+                let asked = live::asked_among(&settings, relayed.iter().map(|tool| tool.name()));
+                guarding(relayed);
+                asking.set_asked(asked);
+            });
+        })
+    };
     {
         let asking = Arc::clone(&asking);
         tokio::spawn(room_cards::follow(
@@ -283,6 +319,15 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    let _live = Following(tokio::spawn(live::follow(Followed {
+        home: home.clone(),
+        vault: Arc::clone(&vault),
+        main: live_model,
+        sub: sub_model,
+        slots: Arc::clone(&slots),
+        relayed_at,
+        reload: Some(reload),
+    })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {

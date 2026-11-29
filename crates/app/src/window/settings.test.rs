@@ -943,6 +943,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::General => "section-general",
             Section::Model => "section-model",
             Section::Elsewhere => "section-elsewhere",
+            Section::Connectors => "section-connectors",
             Section::Memory => "section-memory",
             Section::Routines => "section-routines",
             Section::Pcs => "section-pcs",
@@ -1678,6 +1679,106 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connectors", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-new");
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
+
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the fields");
+        form.name
+            .update(cx, |input, cx| input.set_text("notes", cx));
+        form.address.update(cx, |input, cx| {
+            input.set_text("https://notes.example/mcp", cx);
+        });
+        form.token
+            .update(cx, |input, cx| input.set_text("notes-secret", cx));
+        form.ask = true;
+    });
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp.len(), 1);
+    let notes = &saved.mcp[0];
+    assert_eq!(notes.name, "notes");
+    assert_eq!(notes.url.as_deref(), Some("https://notes.example/mcp"));
+    assert_eq!(notes.token_env.as_deref(), Some("NOTES_TOKEN"));
+    assert_eq!(notes.confirm, ["*"]);
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    assert_eq!(
+        Vault::new(&root)
+            .get("NOTES_TOKEN")
+            .expect("read")
+            .as_deref(),
+        Some("notes-secret")
+    );
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(
+        !file.contains("notes-secret"),
+        "the token never reaches the settings file"
+    );
+
+    view.update(cx, |view, cx| view.remove_connector("notes", cx));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
+    assert_eq!(
+        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
+        None,
+        "the token leaves the vault with its connector"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn fill_connector(
+    view: &Entity<SettingsView>,
+    cx: &mut VisualTestContext,
+    name: &str,
+    token: &str,
+) {
+    view.update(cx, |view, cx| {
+        view.begin_connector(None, cx);
+        let form = view.connector_form.as_mut().expect("the fields");
+        form.name.update(cx, |input, cx| input.set_text(name, cx));
+        form.address.update(cx, |input, cx| {
+            input.set_text("https://notes.example/mcp", cx);
+        });
+        form.token.update(cx, |input, cx| input.set_text(token, cx));
+    });
+    view.update(cx, |view, cx| view.add_connector(cx));
+}
+
+#[gpui::test]
+fn two_names_that_share_a_token_name_do_not_share_a_token(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-twins", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    fill_connector(&view, cx, "a-b", "first");
+    fill_connector(&view, cx, "a_b", "second");
+
+    assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp.len(), 1);
+    assert_eq!(saved.mcp[0].name, "a-b");
+    assert_eq!(
+        Vault::new(&root).get("A_B_TOKEN").expect("read").as_deref(),
+        Some("first"),
+        "the second connector did not take the first one's token"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("invite", "# mine\n[pc]\nname = \"서재\"\n");
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1794,6 +1895,135 @@ fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn removing_a_connector_keeps_a_token_it_did_not_make_and_one_another_connector_uses(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-keeps",
+        "[[mcp]]\nname = \"mine\"\nurl = \"https://a.example/mcp\"\ntoken_env = \"MINE_TOKEN\"\n\n[[mcp]]\nname = \"twin\"\nurl = \"https://b.example/mcp\"\ntoken_env = \"MINE_TOKEN\"\n\n[[mcp]]\nname = \"hand\"\nurl = \"https://c.example/mcp\"\ntoken_env = \"SHARED_KEY\"\n",
+    );
+    let vault = Vault::new(&root);
+    vault.set("SHARED_KEY", "kept", 1).expect("kept");
+    vault.set("MINE_TOKEN", "used", 1).expect("kept");
+    vault
+        .set("site:https://x.example#1", "account", 1)
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.remove_connector("mine", cx));
+    view.update(cx, |view, cx| view.remove_connector("hand", cx));
+
+    assert_eq!(
+        vault.get("MINE_TOKEN").expect("read").as_deref(),
+        Some("used"),
+        "twin still reads it"
+    );
+    assert_eq!(
+        vault.get("SHARED_KEY").expect("read").as_deref(),
+        Some("kept"),
+        "a name the owner chose is not the connector's to delete"
+    );
+    assert!(
+        vault
+            .get("site:https://x.example#1")
+            .expect("read")
+            .is_some()
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_token_left_in_the_vault_is_not_given_to_a_connector_added_without_one(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-leftover", "");
+    Vault::new(&root)
+        .set("GITHUB_TOKEN", "someone else's", 1)
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty(),
+        "a connector that needs a token is not added with another's"
+    );
+
+    fill_connector(&view, cx, "notes", "");
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp[0].name, "notes");
+    assert_eq!(saved.mcp[0].token_env, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_added_or_removed_keeps_what_the_file_gained_since_the_window_opened(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-fresh", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    let mut edited = std::fs::read_to_string(home.settings()).expect("settings");
+    edited.push_str(
+        "\n[[mcp]]\nname = \"by-hand\"\nurl = \"https://h.example/mcp\"\ntools = [\"read\"]\nconfirm = [\"send\"]\n",
+    );
+    std::fs::write(home.settings(), edited).expect("edited");
+
+    fill_connector(&view, cx, "notes", "secret");
+    let names = |home: &Home| {
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .into_iter()
+            .map(|server| server.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&home), ["by-hand", "notes"]);
+
+    let mut edited = Settings::load(&home.settings()).expect("loaded");
+    edited.mcp[0].tools = Some(vec![String::from("write")]);
+    edited
+        .save_parts(&home.settings(), &["mcp"])
+        .expect("saved");
+    view.update(cx, |view, cx| view.remove_connector("notes", cx));
+
+    let left = Settings::load(&home.settings()).expect("loaded").mcp;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].name, "by-hand");
+    assert_eq!(left[0].tools.as_deref(), Some(&[String::from("write")][..]));
+    assert_eq!(left[0].confirm, ["send"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-asks", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    let asks = |view: &Entity<SettingsView>, cx: &mut VisualTestContext, preset: Option<usize>| {
+        view.update(cx, |view, cx| view.begin_connector(preset, cx));
+        view.read_with(cx, |view, _| {
+            view.connector_form.as_ref().expect("form").ask
+        })
+    };
+
+    assert!(asks(&view, cx, Some(0)), "GitHub asks first");
+    assert!(!asks(&view, cx, Some(1)), "Firecrawl reads only");
+    assert!(!asks(&view, cx, None), "a connector of the owner's own");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "search-key",
@@ -1885,6 +2115,48 @@ fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_ans
 }
 
 #[gpui::test]
+fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("presets", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "preset-github");
+
+    let (name, address) = view.read_with(cx, |view, cx| {
+        let form = view.connector_form.as_ref().expect("the fields");
+        (
+            form.name.read(cx).text().to_owned(),
+            form.address.read(cx).text().to_owned(),
+        )
+    });
+    assert_eq!(name, "github");
+    assert_eq!(address, "https://api.githubcopilot.com/mcp/");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-token", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "search-size",
@@ -1967,6 +2239,36 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
         ["NOT_NAMED_BY_ANY_SETTING"],
         "only the key the old settings named is gone"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("card-size", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let github = cx.debug_bounds("preset-github").expect("github");
+        let firecrawl = cx.debug_bounds("preset-firecrawl").expect("firecrawl");
+        let context7 = cx.debug_bounds("preset-context7").expect("context7");
+        assert_eq!(github.size.width, firecrawl.size.width, "width at {width}");
+        assert_eq!(
+            github.size.width, context7.size.width,
+            "context7 width at {width}"
+        );
+        assert_eq!(
+            github.size.height, firecrawl.size.height,
+            "height at {width}"
+        );
+        assert_eq!(
+            github.size.height, context7.size.height,
+            "context7 height at {width}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2259,6 +2561,30 @@ fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
     };
     assert_eq!(context_window, Some(400_000));
     assert_eq!(max_tokens, Some(8_000));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("form-scroll", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click(cx, "connector-new");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let max = view.read_with(cx, |view, _| view.scroll.max_offset());
+        assert_eq!(max.height, px(0.), "scroll at {width}");
+    }
+    click(cx, "connector-kind-program");
+    for width in [880., 720.] {
+        cx.simulate_resize(gpui::size(px(width), px(640.)));
+        cx.run_until_parked();
+        let max = view.read_with(cx, |view, _| view.scroll.max_offset());
+        assert_eq!(max.height, px(0.), "program scroll at {width}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

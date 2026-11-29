@@ -3,6 +3,7 @@ use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
 use dotori_mcp::server::PATH;
 use dotori_mcp::server::Server;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 use super::*;
@@ -35,7 +36,7 @@ impl Tool for Echo {
 async fn start() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let address = listener.local_addr().expect("address");
-    tokio::spawn(Server::new("secret", vec![Box::new(Echo)]).serve(listener));
+    tokio::spawn(Server::new("secret", vec![Arc::new(Echo)]).serve(listener));
     format!("http://{address}{PATH}")
 }
 

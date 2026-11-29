@@ -43,6 +43,67 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
+const WHO: &str = r#"
+import json, os, sys, time
+if len(sys.argv) > 1:
+    import fcntl
+    held = open(sys.argv[1], "w")
+    for _ in range(60):
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            time.sleep(0.05)
+    else:
+        sys.exit(1)
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    if method == "initialize":
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "who"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "who", "description": "Says its process.", "inputSchema": {"type": "object"}}]}
+    else:
+        result = {"content": [{"type": "text", "text": str(os.getpid())}]}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
+    sys.stdout.flush()
+"#;
+
+async fn relay(configs: Vec<RelayConfig>) -> (Vec<Arc<dyn Tool>>, Vec<String>) {
+    let mut set = RelaySet::default();
+    let failed = set.connect(configs).await;
+    (set.tools(), failed)
+}
+
+fn who(name: &str, python: &str, args: &[&str]) -> RelayConfig {
+    RelayConfig {
+        name: name.to_owned(),
+        reach: Reach::Command {
+            program: python.to_owned(),
+            args: ["-c", WHO]
+                .into_iter()
+                .chain(args.iter().copied())
+                .map(str::to_owned)
+                .collect(),
+            token: None,
+            hidden_env: Vec::new(),
+        },
+        tools: None,
+    }
+}
+
+async fn process_of(set: &RelaySet, tool: &str) -> String {
+    set.tools()
+        .iter()
+        .find(|found| found.name() == tool)
+        .expect("the tool")
+        .call(json!({}))
+        .await
+        .expect("called")
+}
+
 fn python() -> Option<String> {
     ["python3", "python"]
         .into_iter()
@@ -324,4 +385,107 @@ async fn a_server_named_outside_what_tool_names_allow_is_refused_at_once() {
 
     assert!(tools.is_empty());
     assert!(failed[0].contains("only letters"), "{failed:?}");
+}
+
+#[tokio::test]
+async fn adding_a_server_leaves_the_running_ones_alone() {
+    let Some(python) = python() else {
+        return;
+    };
+    let mut set = RelaySet::default();
+    assert!(set.connect(vec![who("one", &python, &[])]).await.is_empty());
+    let first = process_of(&set, "one__who").await;
+
+    let mut with_hidden = who("one", &python, &[]);
+    if let Reach::Command { hidden_env, .. } = &mut with_hidden.reach {
+        hidden_env.push(String::from("A_NEW_SECRET"));
+    }
+    let failed = set
+        .connect(vec![with_hidden, who("two", &python, &[])])
+        .await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(process_of(&set, "one__who").await, first);
+    assert_ne!(process_of(&set, "two__who").await, first);
+}
+
+#[tokio::test]
+async fn a_server_taken_out_of_the_settings_stops_relaying() {
+    let Some(python) = python() else {
+        return;
+    };
+    let mut set = RelaySet::default();
+    set.connect(vec![who("one", &python, &[]), who("two", &python, &[])])
+        .await;
+
+    assert!(set.retire(&[who("one", &python, &[])]));
+    assert!(!set.retire(&[who("one", &python, &[])]));
+
+    let names: Vec<String> = set
+        .tools()
+        .iter()
+        .map(|tool| tool.name().to_owned())
+        .collect();
+    assert_eq!(names, ["one__who"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_changed_command_server_stops_before_its_replacement_starts() {
+    let Some(python) = python() else {
+        return;
+    };
+    let lock = std::env::temp_dir().join(format!("dotori-relay-lock-{}", std::process::id()));
+    let lock = lock.to_str().expect("a path").to_owned();
+    let mut set = RelaySet::default();
+    assert!(
+        set.connect(vec![who("one", &python, &[&lock])])
+            .await
+            .is_empty()
+    );
+    let first = process_of(&set, "one__who").await;
+
+    let failed = set
+        .connect(vec![who("one", &python, &[&lock, "changed"])])
+        .await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_ne!(process_of(&set, "one__who").await, first);
+    let _ = std::fs::remove_file(&lock);
+}
+
+#[tokio::test]
+async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keeps_its_tools() {
+    let (url, mut seen) = http_server("sesame").await;
+    let config = |token: &str| RelayConfig {
+        name: String::from("search"),
+        reach: Reach::Http {
+            url: url.clone(),
+            token: Some(token.to_owned()),
+        },
+        tools: None,
+    };
+    let mut set = RelaySet::default();
+    set.connect(vec![config("sesame")]).await;
+    while seen.try_recv().is_ok() {}
+
+    let failed = set.connect(vec![config("sesame")]).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    assert!(
+        seen.try_recv().is_err(),
+        "the same server is not asked again"
+    );
+
+    let failed = set.connect(vec![config("wrong")]).await;
+    assert!(failed[0].contains("401"), "{failed:?}");
+    let names: Vec<String> = set
+        .tools()
+        .iter()
+        .map(|tool| tool.name().to_owned())
+        .collect();
+    assert_eq!(names, ["search__find"]);
+    assert_eq!(
+        set.tools()[0].call(json!({})).await.expect("still works"),
+        "found it"
+    );
 }

@@ -1,0 +1,137 @@
+use dotori_mcp::ToolFuture;
+use serde_json::Value;
+use serde_json::json;
+
+use super::*;
+
+struct Named(&'static str);
+
+impl Tool for Named {
+    fn name(&self) -> &str {
+        self.0
+    }
+
+    fn description(&self) -> &str {
+        "A tool."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _: Value) -> ToolFuture<'_> {
+        Box::pin(async { Ok(String::from("done")) })
+    }
+}
+
+async fn listening(
+    names: &[&'static str],
+) -> (Arc<RwLock<Vec<Arc<dyn Tool>>>>, Arc<McpTools>, McpAddress) {
+    let server = Server::new(
+        "secret",
+        names
+            .iter()
+            .map(|name| Arc::new(Named(name)) as Arc<dyn Tool>)
+            .collect(),
+    );
+    let tools = server.tools();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let url = format!(
+        "http://127.0.0.1:{}{PATH}",
+        listener.local_addr().expect("address").port()
+    );
+    tokio::spawn(server.serve(listener));
+    let connected = McpTools::connect(url.clone(), "secret")
+        .await
+        .expect("connected");
+    (
+        tools,
+        Arc::new(connected),
+        McpAddress {
+            url,
+            token: String::from("secret"),
+        },
+    )
+}
+
+async fn child(program: &str, args: &[&str]) -> Child {
+    let mut command = Command::new(program);
+    command.args(args).kill_on_drop(true);
+    let mut child = command.spawn().expect("spawned");
+    if program == "true" {
+        child.wait().await.expect("ended");
+    }
+    child
+}
+
+async fn shared(
+    alive: bool,
+    names: &[&'static str],
+) -> (SharedTools, Arc<RwLock<Vec<Arc<dyn Tool>>>>) {
+    let (offered, tools, address) = listening(names).await;
+    let (_, owner, _) = listening(&[]).await;
+    let child = if alive {
+        child("sleep", &["60"]).await
+    } else {
+        child("true", &[]).await
+    };
+    let running = Running {
+        child,
+        tools: Arc::clone(&tools),
+        owner: Arc::clone(&owner),
+        address,
+    };
+    (
+        SharedTools {
+            specs: std::sync::Mutex::new(tools.specs()),
+            owner_specs: std::sync::Mutex::new(owner.specs()),
+            running: Mutex::new(running),
+        },
+        offered,
+    )
+}
+
+fn names(shared: &SharedTools) -> Vec<String> {
+    shared.specs().into_iter().map(|spec| spec.name).collect()
+}
+
+#[tokio::test]
+async fn the_poll_reads_the_tools_the_server_lists_now() {
+    let (shared, offered) = shared(true, &["one"]).await;
+    offered.write().await.push(Arc::new(Named("two")));
+
+    shared.refresh().await.expect("listed");
+
+    assert_eq!(names(&shared), ["one", "two"]);
+}
+
+#[tokio::test]
+async fn the_poll_does_not_start_a_stopped_server_but_a_real_call_does() {
+    let (shared, _) = shared(false, &["one"]).await;
+
+    let polled = shared.refresh().await.expect_err("it stopped");
+    let called = shared
+        .run(ToolCall {
+            id: dotori_core::tool::ToolCallId::new("1"),
+            name: String::from("one"),
+            input: String::from("{}"),
+        })
+        .await
+        .expect_err("tried to start it");
+
+    assert!(!polled.contains("start again"), "{polled}");
+    assert!(called.detail.contains("start again"), "{}", called.detail);
+    assert_eq!(names(&shared), ["one"], "the poll left the tools alone");
+}
+
+#[tokio::test]
+async fn the_poll_does_not_wait_behind_a_call_that_is_starting_the_server() {
+    let (shared, _) = shared(false, &["one"]).await;
+    let _starting = shared.running.lock().await;
+
+    let polled = time::timeout(Duration::from_secs(2), shared.refresh())
+        .await
+        .expect("the poll came back at once");
+
+    assert!(polled.is_err());
+}

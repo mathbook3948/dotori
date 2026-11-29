@@ -137,6 +137,18 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "settings.name_is_an_account",
             (settings.name_is_an_account)("ACCOUNT_1"),
         ),
+        (
+            "settings.connector_add_named",
+            (settings.connector_add_named)("GitHub"),
+        ),
+        (
+            "settings.connector_name_taken",
+            (settings.connector_name_taken)("mail"),
+        ),
+        (
+            "settings.connector_token_taken",
+            (settings.connector_token_taken)("MAIL_TOKEN"),
+        ),
     ];
     said.push(("every string", format!("{words:?}")));
     said

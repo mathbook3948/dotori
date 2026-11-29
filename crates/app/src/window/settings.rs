@@ -58,6 +58,7 @@ use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
+use crate::settings::RelaySettings;
 use crate::settings::SLACK_APP_KEY;
 use crate::settings::SLACK_BOT_KEY;
 use crate::settings::Settings;
@@ -81,7 +82,10 @@ use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLOCK_ICON;
+use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
+use crate::window::parts::PLUG_ICON;
+use crate::window::parts::PLUS_ICON;
 use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::SHIELD_ICON;
 use crate::window::parts::SLIDERS_ICON;
@@ -127,6 +131,10 @@ pub(crate) struct SettingsView {
     discord_on: bool,
     discord_owner: Entity<TextInput>,
     discord_token: Entity<TextInput>,
+    connectors: Vec<RelaySettings>,
+    connector_form: Option<ConnectorForm>,
+    connector_note: Option<SharedString>,
+    connector_bad: Option<ConnectorBad>,
     vault: Vault,
     kept: Vec<String>,
     sites: Vec<Site>,
@@ -180,6 +188,26 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
+struct ConnectorForm {
+    icon: &'static str,
+    title: String,
+    name: Entity<TextInput>,
+    address: Entity<TextInput>,
+    program: Entity<TextInput>,
+    args: Entity<TextInput>,
+    token: Entity<TextInput>,
+    by_program: bool,
+    ask: bool,
+    token_page: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnectorBad {
+    Name,
+    Where,
+    Token,
+}
+
 const ALL_PARTS: [&str; 8] = [
     "model",
     "memory",
@@ -226,6 +254,7 @@ enum Section {
     General,
     Model,
     Elsewhere,
+    Connectors,
     Memory,
     Routines,
     Pcs,
@@ -233,10 +262,11 @@ enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::General,
         Self::Model,
         Self::Elsewhere,
+        Self::Connectors,
         Self::Memory,
         Self::Routines,
         Self::Pcs,
@@ -248,6 +278,7 @@ impl Section {
             Self::General => "general",
             Self::Model => "model",
             Self::Elsewhere => "elsewhere",
+            Self::Connectors => "connectors",
             Self::Memory => "memory",
             Self::Routines => "routines",
             Self::Pcs => "pcs",
@@ -261,6 +292,7 @@ impl Section {
             Self::General => all.settings.general,
             Self::Model => all.settings.models,
             Self::Elsewhere => all.onboarding.elsewhere_step,
+            Self::Connectors => all.settings.connectors_title,
             Self::Memory => all.settings.memory,
             Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
@@ -273,6 +305,7 @@ impl Section {
             Self::General => SLIDERS_ICON,
             Self::Model => CHIP_ICON,
             Self::Elsewhere => BUBBLE_ICON,
+            Self::Connectors => PLUG_ICON,
             Self::Memory => NOTEBOOK_ICON,
             Self::Routines => CLOCK_ICON,
             Self::Pcs => SCREEN_ICON,
@@ -296,6 +329,7 @@ pub(crate) enum Part {
     Slack,
     Telegram,
     Discord,
+    Connectors,
     Notes,
     Routines,
     Pcs,
@@ -304,7 +338,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Identity,
         Self::Look,
         Self::Language,
@@ -315,6 +349,7 @@ impl Part {
         Self::Slack,
         Self::Telegram,
         Self::Discord,
+        Self::Connectors,
         Self::Notes,
         Self::Routines,
         Self::Pcs,
@@ -329,6 +364,7 @@ impl Part {
             }
             Self::Model | Self::Search => Section::Model,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
+            Self::Connectors => Section::Connectors,
             Self::Notes => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
@@ -347,6 +383,7 @@ impl Part {
             Self::Slack => "part-slack",
             Self::Telegram => "part-telegram",
             Self::Discord => "part-discord",
+            Self::Connectors => "part-connectors",
             Self::Search => "part-search",
             Self::Notes => "part-notes",
             Self::Routines => "part-routines",
@@ -484,6 +521,7 @@ impl SettingsView {
                 .and_then(|assistant| assistant.name.clone()),
             cx,
         );
+        let connectors = settings.mcp.clone();
         let browser_path = cx.new(|cx| {
             let placeholder = dotori_mcp::browser::automatic(&home.chrome())
                 .map(|path| path.display().to_string())
@@ -527,6 +565,10 @@ impl SettingsView {
             discord_on: discord.on,
             discord_owner: field("123456789012345678", discord.owner, cx),
             discord_token,
+            connectors,
+            connector_form: None,
+            connector_note: None,
+            connector_bad: None,
             vault,
             kept,
             sites,
@@ -1301,6 +1343,7 @@ impl SettingsView {
                     Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
+                    Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
                     Part::Notes => self.notes.clone().into_any_element(),
                     Part::Routines => self.routines.clone().into_any_element(),
@@ -2706,6 +2749,696 @@ fn assistant_named(
     let mut assistant = assistant.unwrap_or_default();
     assistant.name = (!typed.is_empty() && typed != ASSISTANT_NAME).then(|| typed.to_owned());
     Ok((assistant != AssistantSettings::default()).then_some(assistant))
+}
+
+impl SettingsView {
+    fn begin_connector(&mut self, preset: Option<usize>, cx: &mut Context<Self>) {
+        let preset = preset.map(|at| &words().connectors[at]);
+        let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
+            cx.new(|cx| {
+                let mut input = TextInput::new(placeholder, cx);
+                if let Some(text) = text {
+                    input.set_text(text, cx);
+                }
+                input
+            })
+        };
+        let token = cx.new(|cx| TextInput::masked("", cx));
+        cx.observe(&token, |_, _, cx| cx.notify()).detach();
+        let (icon, title) = match preset {
+            Some(preset) => (
+                preset.icon,
+                (words().settings.connector_add_named)(preset.title),
+            ),
+            None => (PLUG_ICON, words().settings.add_connector.to_owned()),
+        };
+        self.connector_form = Some(ConnectorForm {
+            icon,
+            title,
+            name: field(cx, "", preset.map(|preset| preset.name)),
+            address: field(cx, "https://example.com", preset.map(|preset| preset.url)),
+            program: field(cx, "", None),
+            args: field(cx, "", None),
+            token,
+            by_program: false,
+            ask: preset.is_some_and(|preset| preset.asks),
+            token_page: preset.and_then(|preset| preset.token_page),
+        });
+        self.connector_note = None;
+        self.connector_bad = None;
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn cancel_connector(&mut self, cx: &mut Context<Self>) {
+        self.connector_form = None;
+        self.connector_note = None;
+        self.connector_bad = None;
+        self.slides.remove(CONNECTOR_KIND);
+        cx.notify();
+    }
+
+    fn refuse_connector(
+        &mut self,
+        bad: Option<ConnectorBad>,
+        said: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        self.connector_note = Some(said);
+        self.connector_bad = bad;
+        cx.notify();
+    }
+
+    fn add_connector(&mut self, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let Some(form) = &self.connector_form else {
+            return;
+        };
+        let read = |input: &Entity<TextInput>| input.read(cx).text().trim().to_owned();
+        let name = read(&form.name).to_lowercase();
+        let address = read(&form.address);
+        let program = read(&form.program);
+        let args = read(&form.args);
+        let token = read(&form.token);
+        let by_program = form.by_program;
+        let ask = form.ask;
+        let token_page = form.token_page;
+        if name.is_empty() {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from(said.connector_needs_name),
+                cx,
+            );
+        }
+        if !connector_name_fits(&name) {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from(said.connector_name_shape),
+                cx,
+            );
+        }
+        let mut fresh = match Settings::load(&self.home.settings()) {
+            Ok(fresh) => fresh,
+            Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
+        };
+        if fresh.mcp.iter().any(|server| server.name == name) {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from((said.connector_name_taken)(&name)),
+                cx,
+            );
+        }
+        if by_program && program.is_empty() {
+            return self.refuse_connector(
+                Some(ConnectorBad::Where),
+                SharedString::from(said.connector_needs_where),
+                cx,
+            );
+        }
+        if !by_program && !connector_address_fits(&address) {
+            return self.refuse_connector(
+                Some(ConnectorBad::Where),
+                SharedString::from(said.connector_bad_address),
+                cx,
+            );
+        }
+        let variable = connector_token_name(&name);
+        if token_page.is_some() && token.is_empty() {
+            return self.refuse_connector(
+                Some(ConnectorBad::Token),
+                SharedString::from(said.connector_needs_token),
+                cx,
+            );
+        }
+        if !token.is_empty()
+            && (environment(&variable).is_some() || fresh.secret_names().contains(&variable))
+        {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from((said.connector_token_taken)(&variable)),
+                cx,
+            );
+        }
+        let before = (!token.is_empty())
+            .then(|| self.vault.get(&variable).ok().flatten())
+            .flatten();
+        if !token.is_empty()
+            && let Err(error) = self.vault.set(&variable, &token, now_ms())
+        {
+            return self.refuse_connector(
+                Some(ConnectorBad::Token),
+                SharedString::from(vault_failed(true, &error)),
+                cx,
+            );
+        }
+        fresh.mcp.push(RelaySettings {
+            name: name.clone(),
+            url: (!by_program).then_some(address),
+            token_env: (!token.is_empty()).then_some(variable.clone()),
+            command: by_program.then_some(program),
+            args: if by_program {
+                args.split_whitespace().map(str::to_owned).collect()
+            } else {
+                Vec::new()
+            },
+            tools: None,
+            confirm: if ask {
+                vec![String::from("*")]
+            } else {
+                Vec::new()
+            },
+        });
+        if let Err(error) = self.save_connectors(&fresh.mcp) {
+            if !token.is_empty() {
+                let _ = match before {
+                    Some(before) => self.vault.set(&variable, &before, now_ms()),
+                    None => self.vault.remove(&variable, now_ms()),
+                };
+                self.kept = self.vault.names().unwrap_or_default();
+            }
+            return self.refuse_connector(None, SharedString::from(error), cx);
+        }
+        self.connectors = fresh.mcp;
+        self.connector_form = None;
+        self.connector_note = None;
+        self.connector_bad = None;
+        self.slides.remove(CONNECTOR_KIND);
+        self.kept = self.vault.names().unwrap_or_default();
+        cx.notify();
+    }
+
+    fn remove_connector(&mut self, name: &str, cx: &mut Context<Self>) {
+        let gone = Settings::load(&self.home.settings()).and_then(|mut fresh| {
+            let gone = fresh.mcp.iter().find(|server| server.name == name).cloned();
+            fresh.mcp.retain(|server| server.name != name);
+            self.save_connectors(&fresh.mcp)?;
+            Ok((fresh, gone))
+        });
+        self.connector_note = match gone {
+            Ok((fresh, gone)) => {
+                self.connectors = fresh.mcp.clone();
+                gone.and_then(|gone| self.forget_connector_token(&gone, &fresh))
+            }
+            Err(error) => Some(SharedString::from(error)),
+        };
+        self.kept = self.vault.names().unwrap_or_default();
+        cx.notify();
+    }
+
+    fn forget_connector_token(
+        &self,
+        gone: &RelaySettings,
+        remaining: &Settings,
+    ) -> Option<SharedString> {
+        let variable = gone.token_env.as_ref()?;
+        if *variable != connector_token_name(&gone.name)
+            || accounts::is_account(variable)
+            || remaining.secret_names().contains(variable)
+        {
+            return None;
+        }
+        self.vault
+            .remove(variable, now_ms())
+            .err()
+            .map(|error| SharedString::from(vault_failed(false, &error)))
+    }
+
+    fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {
+        Settings {
+            mcp: connectors.to_vec(),
+            ..Settings::default()
+        }
+        .save_parts(&self.home.settings(), &["mcp"])
+    }
+
+    fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let said = &words().settings;
+        let action = |id: SharedString, icon: &'static str| {
+            let selector = id.to_string();
+            div()
+                .id(id)
+                .debug_selector(move || selector.clone())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(30.))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|action| action.bg(theme.bubble))
+                .child(svg().path(icon).size(px(16.)).text_color(theme.muted))
+        };
+        let group = |label: &'static str| {
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted)
+                .child(label)
+        };
+        let tile = |icon: &'static str, side: f32| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(side))
+                .rounded_lg()
+                .bg(theme.bubble)
+                .child(svg().path(icon).size(px(side / 2.)).text_color(theme.text))
+        };
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for (at, preset) in words().connectors.iter().enumerate() {
+            if self
+                .connectors
+                .iter()
+                .any(|server| server.name == preset.name)
+            {
+                continue;
+            }
+            let selector = format!("preset-{}", preset.name);
+            let card = div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector.clone())
+                .flex()
+                .w_full()
+                .min_w_0()
+                .h(px(66.))
+                .items_center()
+                .gap_3()
+                .p_3()
+                .rounded_xl()
+                .card(theme)
+                .cursor_pointer()
+                .child(tile(preset.icon, 36.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(preset.title),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .line_height(px(18.))
+                                .text_color(theme.muted)
+                                .child(preset.about),
+                        ),
+                )
+                .child(
+                    svg()
+                        .path(PLUS_ICON)
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(theme.muted),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
+                .into_any_element();
+            cards.push(card);
+        }
+        let mine_rows: Vec<AnyElement> = self
+            .connectors
+            .iter()
+            .map(|server| {
+                let name = server.name.clone();
+                let under = match (&server.command, &server.url) {
+                    (Some(program), _) if !server.args.is_empty() => {
+                        format!("{program} {}", server.args.join(" "))
+                    }
+                    (Some(program), _) => program.clone(),
+                    (None, Some(url)) => url.clone(),
+                    (None, None) => String::new(),
+                };
+                let mark = words()
+                    .connectors
+                    .iter()
+                    .find(|preset| preset.name == server.name)
+                    .map_or(PLUG_ICON, |preset| preset.icon);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_2()
+                    .py_1p5()
+                    .rounded_lg()
+                    .hover(|row| row.bg(theme.bubble))
+                    .child(tile(mark, 30.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(server.name.clone()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(under),
+                            ),
+                    )
+                    .child(
+                        action(
+                            SharedString::from(format!("forget-connector-{name}")),
+                            TRASH_ICON,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.remove_connector(&name, cx);
+                        })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let mine = (!self.connectors.is_empty()).then(|| {
+            div()
+                .card(theme)
+                .rounded_xl()
+                .p_1()
+                .flex()
+                .flex_col()
+                .children(mine_rows)
+        });
+        let form = self.connector_form.as_ref().map(|form| {
+            let kind = usize::from(form.by_program);
+            let address = segment(
+                theme,
+                String::from("connector-kind-address"),
+                said.connector_address,
+                !form.by_program,
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                if let Some(form) = &mut view.connector_form {
+                    form.by_program = false;
+                }
+                view.slid(CONNECTOR_KIND, 1);
+                cx.notify();
+            }));
+            let program = segment(
+                theme,
+                String::from("connector-kind-program"),
+                said.connector_program,
+                form.by_program,
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                if let Some(form) = &mut view.connector_form {
+                    form.by_program = true;
+                }
+                view.slid(CONNECTOR_KIND, 0);
+                cx.notify();
+            }));
+            let where_ = if form.by_program {
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        said.connector_program,
+                        "",
+                        &form.program,
+                        self.connector_bad == Some(ConnectorBad::Where),
+                    )))
+                    .child(div().flex_1().min_w_0().child(field(
+                        theme,
+                        window,
+                        cx,
+                        said.connector_args,
+                        "",
+                        &form.args,
+                    )))
+            } else {
+                div().child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_address,
+                    said.connector_address_hint,
+                    &form.address,
+                    self.connector_bad == Some(ConnectorBad::Where),
+                ))
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap_2p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(tile(form.icon, 30.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(form.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("connector-close")
+                                .debug_selector(|| String::from("connector-close"))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(30.))
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(|close| close.bg(theme.bubble))
+                                .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
+                                .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
+                        ),
+                )
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.name,
+                    said.connector_name_hint,
+                    &form.name,
+                    self.connector_bad == Some(ConnectorBad::Name),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(said.connector_kind),
+                        )
+                        .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program])),
+                )
+                .child(where_)
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_token,
+                    if form.token_page.is_some() {
+                        ""
+                    } else {
+                        said.connector_token_hint
+                    },
+                    &form.token,
+                    self.connector_bad == Some(ConnectorBad::Token),
+                ))
+                .children(form.token_page.map(|page| {
+                    let shown = page
+                        .trim_start_matches("https://")
+                        .trim_start_matches("http://")
+                        .trim_end_matches('/');
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x_1()
+                        .text_xs()
+                        .line_height(px(18.))
+                        .text_color(theme.muted)
+                        .child(
+                            div()
+                                .id("connector-token-page")
+                                .debug_selector(|| String::from("connector-token-page"))
+                                .text_color(theme.text)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .child(format!("{shown} ↗"))
+                                .on_click(move |_, _, cx| cx.open_url(page)),
+                        )
+                }))
+                .children(
+                    self.connector_note
+                        .clone()
+                        .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(said.connector_ask),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted)
+                                        .child(said.connector_ask_hint),
+                                ),
+                        )
+                        .child(
+                            switch(
+                                theme,
+                                "connector-ask",
+                                form.ask,
+                                self.flipped("connector-ask"),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(form) = &mut view.connector_form {
+                                    form.ask = !form.ask;
+                                }
+                                view.slid("connector-ask", 0);
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div().flex().justify_end().child(
+                        div()
+                            .id("connector-add")
+                            .debug_selector(|| String::from("connector-add"))
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .main_button(theme)
+                            .cursor_pointer()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .hover(|add| add.opacity(0.9))
+                            .child(said.connector_add)
+                            .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
+                    ),
+                )
+        });
+        let heading = || {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(said.connectors_title),
+                        )
+                        .child(
+                            div()
+                                .id("connector-new")
+                                .debug_selector(|| String::from("connector-new"))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .text_size(px(13.))
+                                .text_color(theme.muted)
+                                .hover(|add| add.bg(theme.bubble))
+                                .child(
+                                    svg()
+                                        .path(PLUS_ICON)
+                                        .flex_none()
+                                        .size(px(13.))
+                                        .text_color(theme.muted),
+                                )
+                                .child(said.add_connector)
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| view.begin_connector(None, cx)),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(said.connectors_about),
+                )
+        };
+        if let Some(form) = form {
+            return form;
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .child(heading())
+            .when(!cards.is_empty(), |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(group(said.connectors_known))
+                        .child(div().grid().grid_cols(2).gap_3().children(cards)),
+                )
+            })
+            .when(!self.connectors.is_empty(), |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(group(said.connectors_mine))
+                        .children(mine),
+                )
+            })
+    }
+}
+
+const CONNECTOR_KIND: &str = "connector-kind";
+
+fn connector_name_fits(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn connector_address_fits(address: &str) -> bool {
+    address.starts_with("http://") || address.starts_with("https://")
+}
+
+fn connector_token_name(name: &str) -> String {
+    format!("{}_TOKEN", name.to_ascii_uppercase().replace('-', "_"))
 }
 
 fn channel_card(
