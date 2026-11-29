@@ -154,6 +154,8 @@ impl AssetSource for Assets {
             SharedString::new_static(BUBBLE_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
             SharedString::new_static(SCREEN_ICON),
+            SharedString::new_static(PLUG_ICON),
+            SharedString::new_static(PLUS_ICON),
             SharedString::new_static(CHEVRON_ICON),
             SharedString::new_static(SEARCH_ICON),
             SharedString::new_static(BACK_ICON),
@@ -228,6 +230,10 @@ pub(crate) const BUBBLE_ICON: &str = "icons/bubble.svg";
 pub(crate) const NOTEBOOK_ICON: &str = "icons/notebook.svg";
 /// A screen, for the owner's PCs.
 pub(crate) const SCREEN_ICON: &str = "icons/screen.svg";
+/// A plug, for what brings another app's tools in.
+pub(crate) const PLUG_ICON: &str = "icons/plug.svg";
+/// The plus that adds a row to a list.
+pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
 /// A chevron pointing down, on a field that opens a list of choices.
 pub(crate) const CHEVRON_ICON: &str = "icons/chevron.svg";
 /// A magnifying glass, before the search field of a long list.
@@ -248,7 +254,7 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 27] = [
+const ICONS: [(&str, &str); 29] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
@@ -356,6 +362,14 @@ const ICONS: [(&str, &str); 27] = [
     (
         FOLDER_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>"#,
+    ),
+    (
+        PLUG_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5V8M15 3.5V8"/><path d="M6.5 8h11v2.5a5.5 5.5 0 0 1-11 0V8z"/><path d="M12 16v4.5"/></svg>"#,
+    ),
+    (
+        PLUS_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>"#,
     ),
 ];
 const GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>"#;

@@ -135,6 +135,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.name_is_an_account)("ACCOUNT_1"),
         ),
         (
+            "settings.connector_name_taken",
+            (settings.connector_name_taken)("mail"),
+        ),
+        (
             "settings.read_from_environment",
             (settings.read_from_environment)("Slack"),
         ),

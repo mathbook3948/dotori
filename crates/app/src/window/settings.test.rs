@@ -980,6 +980,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::General => "section-general",
             Section::Model => "section-model",
             Section::Elsewhere => "section-elsewhere",
+            Section::Connectors => "section-connectors",
             Section::Memory => "section-memory",
             Section::Routines => "section-routines",
             Section::Pcs => "section-pcs",
@@ -1590,6 +1591,103 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
     assert!(
         halfway > there && halfway < px(0.),
         "it passed between the top and the part: {halfway:?} then {there:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connectors", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-new");
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
+
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the fields");
+        form.name
+            .update(cx, |input, cx| input.set_text("notes", cx));
+        form.address.update(cx, |input, cx| {
+            input.set_text("https://notes.example/mcp", cx);
+        });
+        form.token
+            .update(cx, |input, cx| input.set_text("notes-secret", cx));
+        form.ask = true;
+    });
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp.len(), 1);
+    let notes = &saved.mcp[0];
+    assert_eq!(notes.name, "notes");
+    assert_eq!(notes.url.as_deref(), Some("https://notes.example/mcp"));
+    assert_eq!(notes.token_env.as_deref(), Some("NOTES_TOKEN"));
+    assert_eq!(notes.confirm, ["*"]);
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    assert_eq!(
+        Vault::new(&root)
+            .get("NOTES_TOKEN")
+            .expect("read")
+            .as_deref(),
+        Some("notes-secret")
+    );
+    let file = std::fs::read_to_string(root.join("settings.toml")).expect("settings");
+    assert!(
+        !file.contains("notes-secret"),
+        "the token never reaches the settings file"
+    );
+
+    view.update(cx, |view, cx| view.remove_connector("notes", cx));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("presets", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "preset-github");
+
+    let (name, address) = view.read_with(cx, |view, cx| {
+        let form = view.connector_form.as_ref().expect("the fields");
+        (
+            form.name.read(cx).text().to_owned(),
+            form.address.read(cx).text().to_owned(),
+        )
+    });
+    assert_eq!(name, "github");
+    assert_eq!(address, "https://api.githubcopilot.com/mcp/");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-token", "");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
     );
     let _ = std::fs::remove_dir_all(&root);
 }
