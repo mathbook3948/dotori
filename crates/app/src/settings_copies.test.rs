@@ -353,3 +353,32 @@ fn a_language_this_dotori_does_not_know_reads_as_none() {
     let shared: Shared = serde_json::from_value(json!({ "language": "xx" })).expect("read");
     assert_eq!(shared.language, None);
 }
+
+#[test]
+fn two_pcs_that_each_saved_their_own_system_language_end_up_with_one() {
+    let korean = pc("language-tie-ko");
+    let english = pc("language-tie-en");
+    for (pc, language) in [(&korean, Language::Korean), (&english, Language::English)] {
+        save(
+            pc,
+            &Settings {
+                language: Some(language),
+                ..Settings::default()
+            },
+        );
+    }
+    let from_korean = korean.current().expect("read");
+    let from_english = english.current().expect("read");
+    assert_eq!(from_korean.times.language, from_english.times.language);
+
+    korean
+        .take(from_english.times, from_english.shared, false)
+        .expect("taken");
+    english
+        .take(from_korean.times, from_korean.shared, false)
+        .expect("taken");
+    assert_eq!(
+        Settings::load(&korean.settings).expect("loaded").language,
+        Settings::load(&english.settings).expect("loaded").language,
+    );
+}

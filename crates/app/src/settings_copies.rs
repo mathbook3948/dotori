@@ -201,7 +201,9 @@ impl SettingsCopies {
 
     /// Takes the parts of another PC's settings that changed later than these. A PC `joining`
     /// the others before its first run is done also takes the parts it never changed here, whatever
-    /// their times, but keeps what its owner set since. Says whether any changed.
+    /// their times, but keeps what its owner set since. Two languages of the same time, such as
+    /// the system languages two PCs saved on their own, settle on the one whose code sorts first,
+    /// so every PC ends with one. Says whether any changed.
     ///
     /// The whole copy wins, not each change, on purpose. dotori serves one person, who changes
     /// these from one PC at a time, so two PCs changing them in the same moment does not happen
@@ -242,10 +244,11 @@ impl SettingsCopies {
             taken.times.assistant = times.assistant;
             taken.shared.assistant = shared.assistant;
         }
-        if times.language > mine.language
-            && shared.language.is_some()
-            && shared.language != here.shared.language
-        {
+        let first = |language: Option<Language>| language.map(Language::code);
+        let language_later = times.language > mine.language
+            || (times.language == mine.language
+                && first(shared.language) < first(here.shared.language));
+        if language_later && shared.language.is_some() && shared.language != here.shared.language {
             taken.times.language = times.language;
             taken.shared.language = shared.language;
         }
