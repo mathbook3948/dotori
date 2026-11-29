@@ -2650,7 +2650,7 @@ impl SettingsView {
             args: field(cx, "", None),
             token,
             by_program: false,
-            ask: false,
+            ask: preset.is_some_and(|preset| preset.asks),
             token_page: preset.and_then(|preset| preset.token_page),
         });
         self.connector_note = None;
@@ -2706,7 +2706,11 @@ impl SettingsView {
                 cx,
             );
         }
-        if self.connectors.iter().any(|server| server.name == name) {
+        let mut fresh = match Settings::load(&self.home.settings()) {
+            Ok(fresh) => fresh,
+            Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
+        };
+        if fresh.mcp.iter().any(|server| server.name == name) {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
                 SharedString::from((said.connector_name_taken)(&name)),
@@ -2728,15 +2732,25 @@ impl SettingsView {
             );
         }
         let variable = connector_token_name(&name);
-        let given =
-            !token.is_empty() || self.kept.contains(&variable) || environment(&variable).is_some();
-        if token_page.is_some() && !given {
+        if token_page.is_some() && token.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Token),
                 SharedString::from(said.connector_needs_token),
                 cx,
             );
         }
+        if !token.is_empty()
+            && (environment(&variable).is_some() || fresh.secret_names().contains(&variable))
+        {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from((said.connector_token_taken)(&variable)),
+                cx,
+            );
+        }
+        let before = (!token.is_empty())
+            .then(|| self.vault.get(&variable).ok().flatten())
+            .flatten();
         if !token.is_empty()
             && let Err(error) = self.vault.set(&variable, &token, now_ms())
         {
@@ -2746,11 +2760,10 @@ impl SettingsView {
                 cx,
             );
         }
-        let mut next = self.connectors.clone();
-        next.push(RelaySettings {
+        fresh.mcp.push(RelaySettings {
             name: name.clone(),
             url: (!by_program).then_some(address),
-            token_env: given.then_some(variable),
+            token_env: (!token.is_empty()).then_some(variable.clone()),
             command: by_program.then_some(program),
             args: if by_program {
                 args.split_whitespace().map(str::to_owned).collect()
@@ -2764,10 +2777,17 @@ impl SettingsView {
                 Vec::new()
             },
         });
-        if let Err(error) = self.save_connectors(&next) {
+        if let Err(error) = self.save_connectors(&fresh.mcp) {
+            if !token.is_empty() {
+                let _ = match before {
+                    Some(before) => self.vault.set(&variable, &before, now_ms()),
+                    None => self.vault.remove(&variable, now_ms()),
+                };
+                self.kept = self.vault.names().unwrap_or_default();
+            }
             return self.refuse_connector(None, SharedString::from(error), cx);
         }
-        self.connectors = next;
+        self.connectors = fresh.mcp;
         self.connector_form = None;
         self.connector_note = None;
         self.connector_bad = None;
@@ -2777,16 +2797,39 @@ impl SettingsView {
     }
 
     fn remove_connector(&mut self, name: &str, cx: &mut Context<Self>) {
-        let mut next = self.connectors.clone();
-        next.retain(|server| server.name != name);
-        match self.save_connectors(&next) {
-            Ok(()) => {
-                self.connectors = next;
-                self.connector_note = None;
+        let gone = Settings::load(&self.home.settings()).and_then(|mut fresh| {
+            let gone = fresh.mcp.iter().find(|server| server.name == name).cloned();
+            fresh.mcp.retain(|server| server.name != name);
+            self.save_connectors(&fresh.mcp)?;
+            Ok((fresh, gone))
+        });
+        self.connector_note = match gone {
+            Ok((fresh, gone)) => {
+                self.connectors = fresh.mcp.clone();
+                gone.and_then(|gone| self.forget_connector_token(&gone, &fresh))
             }
-            Err(error) => self.connector_note = Some(SharedString::from(error)),
-        }
+            Err(error) => Some(SharedString::from(error)),
+        };
+        self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
+    }
+
+    fn forget_connector_token(
+        &self,
+        gone: &RelaySettings,
+        remaining: &Settings,
+    ) -> Option<SharedString> {
+        let variable = gone.token_env.as_ref()?;
+        if *variable != connector_token_name(&gone.name)
+            || accounts::is_account(variable)
+            || remaining.secret_names().contains(variable)
+        {
+            return None;
+        }
+        self.vault
+            .remove(variable, now_ms())
+            .err()
+            .map(|error| SharedString::from(vault_failed(false, &error)))
     }
 
     fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {

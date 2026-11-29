@@ -121,6 +121,9 @@ pub(crate) struct Settings {
     pub(crate) connector_add: &'static str,
     /// The refusal of a name another connector already has.
     pub(crate) connector_name_taken: fn(&str) -> String,
+    /// The refusal of a connector whose token would be kept under the key name `name`, which a
+    /// key, another connector or an environment variable already has.
+    pub(crate) connector_token_taken: fn(&str) -> String,
     pub(crate) vault_title: &'static str,
     pub(crate) vault_about: &'static str,
     pub(crate) keys_group: &'static str,
@@ -274,6 +277,9 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_bad_address: "주소는 http://나 https://로 시작해야 해요",
     connector_add: "추가",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
+    connector_token_taken: |name| {
+        format!("이 이름이면 토큰이 `{name}`로 저장돼요. 그 이름은 이미 써요")
+    },
     vault_title: "금고",
     vault_about: "API 키, 토큰, 연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     keys_group: "API 키와 토큰",
@@ -420,6 +426,9 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_bad_address: "The address starts with http:// or https://.",
     connector_add: "Add",
     connector_name_taken: |name| format!("`{name}` is already used."),
+    connector_token_taken: |name| {
+        format!("This name would keep its token as `{name}`, which is already used.")
+    },
     vault_title: "Vault",
     vault_about: "API keys, tokens and linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     keys_group: "API keys and tokens",

@@ -22,7 +22,7 @@ use dotori_mcp::browser::Logins;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::memory::Memory;
 use dotori_mcp::memory::MemoryConfig;
-use dotori_mcp::relay::relay;
+use dotori_mcp::relay::RelaySet;
 use dotori_mcp::screen::Screen;
 use dotori_mcp::server::PATH;
 use dotori_mcp::server::Server;
@@ -44,12 +44,15 @@ use crate::door;
 use crate::door::Door;
 use crate::home::Home;
 use crate::language;
+use crate::live;
+use crate::live::Looked;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
 
 const START_WAIT: Duration = Duration::from_secs(30);
 const RELAY_LOOK: Duration = Duration::from_secs(1);
+const LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
 /// agent shares, and on a port and token of their own, which only the daemon reads here, the
@@ -75,8 +78,9 @@ pub(crate) fn holds_job(jobs: &std::path::Path, job: &str) -> bool {
 
 pub(crate) async fn serve(home: Home) -> Result<(), String> {
     crate::daemon::keep_to_itself();
-    let settings = Settings::load(&home.settings())?;
     let vault = Arc::new(Vault::new(&home.root));
+    let relayed_at = live::looked(&home.settings(), &vault);
+    let settings = Settings::load(&home.settings())?;
     let chosen = settings.browser.clone().unwrap_or_default();
     let (screen, asks) = Screen::new();
     let browser = Browser::with_screen(
@@ -135,8 +139,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     base.extend(memory.tools().into_iter().map(Arc::from));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
-    let (relayed, problems) = connect_relays(&settings, &vault, &hidden).await;
-    for problem in problems {
+    let mut connected = RelaySet::default();
+    for problem in connect_relays(&mut connected, &settings, &vault, &hidden).await {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     let token = door::token()?;
@@ -155,7 +159,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
-    let shared = Server::new(token.clone(), together(&base, relayed));
+    let shared = Server::new(token.clone(), together(&base, &connected));
     let shared_tools = shared.tools();
     let owner = Server::new(owner_token.clone(), owner_base);
     let line = serde_json::to_string(&Listening {
@@ -175,7 +179,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         vault: Arc::clone(&vault),
         base,
         shared: shared_tools,
-        seen: Some((settings.clone(), vault.changes().unwrap_or_default())),
+        connected,
+        seen: Some(relayed_at),
     }));
     let mut input = tokio::io::stdin();
     let mut sink = Vec::new();
@@ -188,19 +193,20 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
 }
 
 async fn connect_relays(
+    connected: &mut RelaySet,
     settings: &Settings,
     vault: &Vault,
     hidden: &[String],
-) -> (Vec<Box<dyn Tool>>, Vec<String>) {
+) -> Vec<String> {
     let key = vault::lookup(vault);
     let (shared, wrong) = settings.relays(&key, false, hidden);
-    let (shared, failed) = relay(shared).await;
-    (shared, wrong.into_iter().chain(failed).collect())
+    let failed = connected.connect(shared).await;
+    wrong.into_iter().chain(failed).collect()
 }
 
-fn together(base: &[Arc<dyn Tool>], relays: Vec<Box<dyn Tool>>) -> Vec<Arc<dyn Tool>> {
+fn together(base: &[Arc<dyn Tool>], relays: &RelaySet) -> Vec<Arc<dyn Tool>> {
     let mut tools = base.to_vec();
-    tools.extend(relays.into_iter().map(Arc::from));
+    tools.extend(relays.tools());
     tools
 }
 
@@ -209,29 +215,32 @@ struct Relays {
     vault: Arc<Vault>,
     base: Vec<Arc<dyn Tool>>,
     shared: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
-    seen: Option<(Settings, i64)>,
+    connected: RelaySet,
+    seen: Option<Looked>,
 }
 
 async fn watch_relays(mut relays: Relays) {
     loop {
         time::sleep(RELAY_LOOK).await;
+        let now = live::looked(&relays.home.settings(), &relays.vault);
+        if relays.seen.as_ref() == Some(&now) {
+            continue;
+        }
         let Ok(settings) = Settings::load(&relays.home.settings()) else {
             continue;
         };
-        let now = Some((settings, relays.vault.changes().unwrap_or_default()));
-        if now == relays.seen {
-            continue;
-        }
-        relays.seen = now.clone();
-        let Some((settings, _)) = now else {
-            continue;
-        };
+        relays.seen = Some(now);
         let hidden = vault::secret_names(&settings, &relays.vault);
-        let (relayed, problems) = connect_relays(&settings, &relays.vault, &hidden).await;
-        for problem in problems {
+        let key = vault::lookup(&relays.vault);
+        let (wanted, wrong) = settings.relays(&key, false, &hidden);
+        if relays.connected.retire(&wanted) {
+            *relays.shared.write().await = together(&relays.base, &relays.connected);
+        }
+        let failed = relays.connected.connect(wanted).await;
+        for problem in wrong.into_iter().chain(failed) {
             eprintln!("dotori: an MCP server is left out: {problem}");
         }
-        *relays.shared.write().await = together(&relays.base, relayed);
+        *relays.shared.write().await = together(&relays.base, &relays.connected);
     }
 }
 
@@ -295,10 +304,23 @@ impl SharedTools {
     }
 
     /// Reads the tools the server lists now, which change when a connector is added or removed.
+    /// It never starts a stopped server again, and it never waits behind a call that is doing
+    /// so: the next real call starts it.
     pub(crate) async fn refresh(&self) -> Result<(), String> {
-        let (tools, _, owner) = self.current().await?;
-        let specs = tools.listed().await?;
-        let owner_specs = owner.listed().await?;
+        let (tools, owner) = {
+            let mut running = self
+                .running
+                .try_lock()
+                .map_err(|_| String::from("the tool server is busy"))?;
+            if !matches!(running.child.try_wait(), Ok(None)) {
+                return Err(String::from("the tool server stopped"));
+            }
+            (Arc::clone(&running.tools), Arc::clone(&running.owner))
+        };
+        let listed = async { Ok::<_, String>((tools.listed().await?, owner.listed().await?)) };
+        let (specs, owner_specs) = time::timeout(LIST_WAIT, listed)
+            .await
+            .map_err(|_| String::from("the tool server did not list its tools in time"))??;
         *self
             .specs
             .lock()
@@ -404,3 +426,7 @@ async fn launch() -> Result<Running, String> {
         address,
     })
 }
+
+#[cfg(test)]
+#[path = "tools.test.rs"]
+mod tests;

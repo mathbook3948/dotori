@@ -40,7 +40,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::memory::Memory;
 use dotori_mcp::memory::MemoryConfig;
-use dotori_mcp::relay::relay;
+use dotori_mcp::relay::RelaySet;
 
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
@@ -215,18 +215,20 @@ pub(crate) async fn serve(
     ));
     let slots = Arc::new(ChannelSlots::new()?);
     rooms.connect(&slots.all());
-    let (relays, wrong) = settings.relays(vault::lookup(&vault), true, &secrets);
-    let (relayed, failed) = relay(relays).await;
+    let relayed_at = live::looked(&home.settings(), &vault);
+    let (relay_settings, relayed_at) = match Settings::load(&home.settings()) {
+        Ok(fresh) => (fresh, Some(relayed_at)),
+        Err(_) => (settings.clone(), None),
+    };
+    let hidden = vault::secret_names(&relay_settings, &vault);
+    let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden);
+    let mut connected = RelaySet::default();
+    let failed = connected.connect(wanted).await;
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
-    let mut asked = settings.asked();
-    for name in asked.unmatched(relayed.iter().map(|tool| tool.name())) {
-        eprintln!(
-            "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
-        );
-        asked.close_server_of(&name);
-    }
+    let relayed = connected.tools();
+    let asked = live::asked_among(&relay_settings, relayed.iter().map(|tool| tool.name()));
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forgetting = MemoryConfig {
@@ -244,14 +246,11 @@ pub(crate) async fn serve(
         agent: Arc::clone(&forget_agent),
     });
     let mut guarded_tools: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
-    guarded_tools.extend(relayed.into_iter().map(Arc::from));
+    guarded_tools.extend(relayed);
     let guarded = Arc::new(Guarded::new(
         guarded_tools,
         Arc::clone(&browser) as Arc<dyn Toolbox>,
     ));
-    for tool in confirm::ALWAYS {
-        asked.always(tool);
-    }
     let asking = Arc::new(Asking::new(
         asked,
         Arc::new(WithBasic {
@@ -263,18 +262,10 @@ pub(crate) async fn serve(
     ));
     if let Some(shared) = &shared {
         let shared = Arc::clone(shared);
-        let asking = Arc::clone(&asking);
-        let guarded = Arc::clone(&guarded);
-        let settings_path = home.settings();
         tokio::spawn(async move {
             loop {
                 time::sleep(Duration::from_secs(1)).await;
-                if shared.refresh().await.is_err() {
-                    continue;
-                }
-                if let Ok(settings) = Settings::load(&settings_path) {
-                    live::refresh_asked(&settings, guarded.as_ref(), &asking);
-                }
+                let _ = shared.refresh().await;
             }
         });
     }
@@ -283,34 +274,32 @@ pub(crate) async fn serve(
         let guarded = Arc::clone(&guarded);
         let asking = Arc::clone(&asking);
         let forget = Arc::clone(&forget);
-        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        let connected = Arc::new(tokio::sync::Mutex::new(connected));
         Arc::new(move |settings: Settings| {
             let vault = Arc::clone(&vault);
             let guarded = Arc::clone(&guarded);
             let asking = Arc::clone(&asking);
             let forget = Arc::clone(&forget);
-            let turn = Arc::clone(&turn);
+            let connected = Arc::clone(&connected);
             tokio::spawn(async move {
-                let _turn = turn.lock().await;
+                let mut connected = connected.lock().await;
                 let hidden = vault::secret_names(&settings, &vault);
-                let (relays, wrong) = settings.relays(vault::lookup(&vault), true, &hidden);
-                let (relayed, failed) = relay(relays).await;
+                let (wanted, wrong) = settings.relays(vault::lookup(&vault), true, &hidden);
+                let guarding = |tools: Vec<Arc<dyn Tool>>| {
+                    let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+                    all.extend(tools);
+                    guarded.swap(all);
+                };
+                if connected.retire(&wanted) {
+                    guarding(connected.tools());
+                }
+                let failed = connected.connect(wanted).await;
                 for problem in wrong.iter().chain(&failed) {
                     eprintln!("dotori: an MCP server is left out: {problem}");
                 }
-                let mut asked = settings.asked();
-                for name in asked.unmatched(relayed.iter().map(|tool| tool.name())) {
-                    eprintln!(
-                        "dotori: `confirm` names {name}, which no MCP server offers, so every tool of its server waits for the owner"
-                    );
-                    asked.close_server_of(&name);
-                }
-                for tool in confirm::ALWAYS {
-                    asked.always(tool);
-                }
-                let mut tools: Vec<Arc<dyn Tool>> = vec![forget];
-                tools.extend(relayed.into_iter().map(Arc::from));
-                guarded.swap(tools);
+                let relayed = connected.tools();
+                let asked = live::asked_among(&settings, relayed.iter().map(|tool| tool.name()));
+                guarding(relayed);
                 asking.set_asked(asked);
             });
         })
@@ -329,8 +318,7 @@ pub(crate) async fn serve(
         main: live_model,
         sub: sub_model,
         slots: Arc::clone(&slots),
-        asking: Some(Arc::clone(&asking)),
-        guarded: Some(Arc::clone(&guarded) as Arc<dyn Toolbox>),
+        relayed_at,
         reload: Some(reload),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();

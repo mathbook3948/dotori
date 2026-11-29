@@ -143,6 +143,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.connector_name_taken)("mail"),
         ),
         (
+            "settings.connector_token_taken",
+            (settings.connector_token_taken)("MAIL_TOKEN"),
+        ),
+        (
             "settings.read_from_environment",
             (settings.read_from_environment)("Slack"),
         ),

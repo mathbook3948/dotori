@@ -19,6 +19,9 @@ pub(crate) struct Preset {
     pub(crate) icon: &'static str,
     /// The page where the owner makes the token, or `None` when the server needs none.
     pub(crate) token_page: Option<&'static str>,
+    /// Whether the form starts with every call waiting for the owner, for a server whose token
+    /// lets it act for the owner.
+    pub(crate) asks: bool,
 }
 
 pub(crate) const KOREAN: [Preset; 3] = [
@@ -29,6 +32,7 @@ pub(crate) const KOREAN: [Preset; 3] = [
         url: "https://api.githubcopilot.com/mcp/",
         icon: GITHUB_ICON,
         token_page: Some("https://github.com/settings/tokens"),
+        asks: true,
     },
     Preset {
         name: "firecrawl",
@@ -37,6 +41,7 @@ pub(crate) const KOREAN: [Preset; 3] = [
         url: "https://mcp.firecrawl.dev/v2/mcp",
         icon: FIRECRAWL_ICON,
         token_page: Some("https://www.firecrawl.dev/app/api-keys"),
+        asks: false,
     },
     Preset {
         name: "context7",
@@ -45,6 +50,7 @@ pub(crate) const KOREAN: [Preset; 3] = [
         url: "https://mcp.context7.com/mcp",
         icon: CONTEXT7_ICON,
         token_page: Some("https://context7.com/dashboard"),
+        asks: false,
     },
 ];
 
@@ -56,6 +62,7 @@ pub(crate) const ENGLISH: [Preset; 3] = [
         url: "https://api.githubcopilot.com/mcp/",
         icon: GITHUB_ICON,
         token_page: Some("https://github.com/settings/tokens"),
+        asks: true,
     },
     Preset {
         name: "firecrawl",
@@ -64,6 +71,7 @@ pub(crate) const ENGLISH: [Preset; 3] = [
         url: "https://mcp.firecrawl.dev/v2/mcp",
         icon: FIRECRAWL_ICON,
         token_page: Some("https://www.firecrawl.dev/app/api-keys"),
+        asks: false,
     },
     Preset {
         name: "context7",
@@ -72,5 +80,6 @@ pub(crate) const ENGLISH: [Preset; 3] = [
         url: "https://mcp.context7.com/mcp",
         icon: CONTEXT7_ICON,
         token_page: Some("https://context7.com/dashboard"),
+        asks: false,
     },
 ];
