@@ -1696,13 +1696,13 @@ fn kept_in(root: &std::path::Path) -> Vec<String> {
 }
 
 #[gpui::test]
-fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_picks_this_pc(
+fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settings(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("prune-embedding", EMBEDDING_API);
     keep(&root, &[EMBEDDING_KEY, "NOT_NAMED_BY_ANY_SETTING"]);
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
     click(cx, "section-model");
     assert_eq!(
@@ -1715,10 +1715,41 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_picks_this_pc(
 
     assert_eq!(memory_of(&root), None);
     assert_eq!(
+        kept_in(&root).len(),
+        2,
+        "the key stays while the settings are open"
+    );
+
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
         kept_in(&root),
         ["NOT_NAMED_BY_ANY_SETTING"],
         "only the key the old settings named is gone"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("prune-round-trip", EMBEDDING_API);
+    keep(&root, &[EMBEDDING_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "search-local");
+    click(cx, "search-api");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
+        memory_of(&root)
+            .and_then(|memory| memory.embeddings)
+            .and_then(|api| api.api_key_env),
+        Some(EMBEDDING_KEY.to_owned())
+    );
+    assert_eq!(kept_in(&root), [EMBEDDING_KEY]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1744,6 +1775,7 @@ fn the_model_key_leaves_the_vault_when_the_model_changes_to_one_that_names_no_ke
     );
     click(cx, "model-picker");
     click(cx, "model-picker-qwen3");
+    view.update(cx, |view, cx| view.save_all(cx));
 
     let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
     assert!(matches!(
@@ -1780,6 +1812,7 @@ api_key_env = \"ANTHROPIC_API_KEY\"
     );
     click(cx, "model-picker");
     click(cx, "model-picker-qwen3");
+    view.update(cx, |view, cx| view.save_all(cx));
 
     let saved = Settings::load(&root.join("settings.toml")).expect("loaded");
     assert!(matches!(
@@ -1805,11 +1838,12 @@ api_key_env = \"{account}\"
     );
     keep(&root, &[account]);
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
     click(cx, "section-model");
 
     click(cx, "search-local");
+    view.update(cx, |view, cx| view.save_all(cx));
 
     assert_eq!(memory_of(&root), None);
     assert_eq!(kept_in(&root), [account]);

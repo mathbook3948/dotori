@@ -161,6 +161,9 @@ pub(crate) struct SettingsView {
     zone: Option<String>,
     search: Entity<TextInput>,
     embedding: search::Search,
+    /// The key names a save in this window stopped reading. They leave the vault when the owner
+    /// leaves the settings, if nothing reads them by then.
+    unused: Vec<String>,
     glide: Option<Glide>,
 }
 
@@ -531,6 +534,7 @@ impl SettingsView {
             zone,
             search,
             embedding,
+            unused: Vec::new(),
             glide: None,
         };
         view.name_the_fields(cx);
@@ -717,6 +721,7 @@ impl SettingsView {
         match self.persist_with(&model, &[part], cx) {
             Ok(()) => {
                 self.saved.insert(part, self.shown_part(part, cx));
+                self.note = None;
             }
             Err(_) if quiet => {}
             Err(error) => self.note = Some(Note::Failed(SharedString::from(error))),
@@ -724,10 +729,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Saves every part as the owner leaves the settings, then drops the keys nothing reads any
+    /// more.
     pub(crate) fn save_all(&mut self, cx: &mut Context<Self>) {
         for part in ALL_PARTS {
             self.save_part(part, true, cx);
         }
+        self.drop_unused_keys();
     }
 
     fn watch_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -890,14 +898,11 @@ impl SettingsView {
             let used_after = settings.used_secrets();
             self.earlier = settings;
             identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
-            let stopped: Vec<String> = used_before
-                .into_iter()
-                .filter(|name| !used_after.contains(name))
-                .collect();
-            self.note = self
-                .drop_unused_keys(&stopped)
-                .err()
-                .map(|error| Note::Failed(SharedString::from(error)));
+            for name in used_before {
+                if !used_after.contains(&name) && !self.unused.contains(&name) {
+                    self.unused.push(name);
+                }
+            }
             Ok(())
         });
         self.kept = self.vault.names().unwrap_or_default();
@@ -905,16 +910,23 @@ impl SettingsView {
         saved
     }
 
-    fn drop_unused_keys(&mut self, stopped: &[String]) -> Result<(), String> {
+    fn drop_unused_keys(&mut self) {
+        let unused = mem::take(&mut self.unused);
+        let Ok(used) =
+            Settings::load(&self.home.settings()).map(|settings| settings.used_secrets())
+        else {
+            return;
+        };
         let kept = self.vault.names().unwrap_or_default();
-        for name in stopped {
-            if kept.contains(name) && !accounts::is_account(name) {
-                self.vault
-                    .remove(name, now_ms())
-                    .map_err(|error| vault_failed(false, &error))?;
+        for name in unused {
+            if !used.contains(&name) && kept.contains(&name) && !accounts::is_account(&name) {
+                let _ = self
+                    .vault
+                    .remove(&name, now_ms())
+                    .map_err(|error| vault_failed(false, &error));
             }
         }
-        Ok(())
+        self.kept = self.vault.names().unwrap_or_default();
     }
 
     fn model_key_missing(&self) -> bool {
