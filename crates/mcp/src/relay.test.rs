@@ -44,8 +44,9 @@ for line in sys.stdin:
 "#;
 
 const WHO: &str = r#"
-import fcntl, json, os, sys, time
+import json, os, sys, time
 if len(sys.argv) > 1:
+    import fcntl
     held = open(sys.argv[1], "w")
     for _ in range(60):
         try:
