@@ -78,11 +78,6 @@ impl Home {
         self.root.join("jobs.json")
     }
 
-    /// When the settings every PC shares last changed.
-    pub(crate) fn settings_stamp(&self) -> PathBuf {
-        self.root.join("settings.stamp")
-    }
-
     /// The browser's cookies, for the owner's other PCs, while this PC holds the browser.
     pub(crate) fn logins_out(&self) -> PathBuf {
         self.root.join("logins-out.json")

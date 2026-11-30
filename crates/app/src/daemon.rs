@@ -150,7 +150,7 @@ pub(crate) async fn serve(
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home.root));
-    let settings_copies = Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp()));
+    let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let peers = peers::start(&home, &Settings::load(&home.settings())?)
         .await
         .map(|(hub, heard)| {

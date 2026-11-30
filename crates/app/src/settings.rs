@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::discord::DiscordChannel;
@@ -26,6 +29,7 @@ use dotori_mcp::memory::LocalModel;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
 use rusqlite::Connection;
+use rusqlite::OptionalExtension;
 use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
@@ -38,15 +42,33 @@ use crate::versioned::bump;
 use crate::versioned::immediate;
 use crate::words::words;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
+);\
+CREATE TABLE IF NOT EXISTS part_times (\
+    name TEXT PRIMARY KEY, \
+    changed_ms INTEGER NOT NULL\
 );\
 CREATE TABLE IF NOT EXISTS meta (\
     key TEXT PRIMARY KEY, \
     value INTEGER NOT NULL\
 );";
+
+/// The time a part gets when it is given its first value without the owner choosing it against
+/// another PC's, such as the system's language. Any later change comes after it.
+pub(crate) const UNCHOSEN_MS: i64 = 1;
+const LANGUAGE: &str = "language";
+
+/// What time a saved part is kept with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Changed {
+    /// Changed on this PC just now.
+    Here,
+    /// Taken from another PC, which changed it at this time in milliseconds since the Unix epoch.
+    At(i64),
+}
 
 /// The name the Anthropic API key is kept under in the vault.
 pub(crate) const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
@@ -626,12 +648,30 @@ impl Settings {
 
     /// The settings kept at `path`. Without the file, every default.
     pub(crate) fn load(path: &Path) -> Result<Self, String> {
+        Ok(Self::load_timed(path)?.0)
+    }
+
+    /// The settings kept at `path` with the time each part last changed, in milliseconds since
+    /// the Unix epoch, both read as of one moment. A part never changed has no time.
+    pub(crate) fn load_timed(path: &Path) -> Result<(Self, BTreeMap<String, i64>), String> {
         if !path.exists() {
-            return Ok(Self::default());
+            return Ok((Self::default(), BTreeMap::new()));
         }
         let fail = |error: String| format!("{}: {error}", path.display());
-        let rows: Vec<(String, String)> = versioned::open(path, SCHEMA, VERSION)?
+        let connection = versioned::open(path, SCHEMA, VERSION)?;
+        let snapshot = connection
+            .unchecked_transaction()
+            .map_err(|error| fail(error.to_string()))?;
+        let rows: Vec<(String, String)> = snapshot
             .prepare("SELECT name, value FROM parts")
+            .and_then(|mut found| {
+                found
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .map_err(|error| fail(error.to_string()))?;
+        let times: BTreeMap<String, i64> = snapshot
+            .prepare("SELECT name, changed_ms FROM part_times")
             .and_then(|mut found| {
                 found
                     .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -644,7 +684,9 @@ impl Settings {
                 serde_json::from_str(&value).map_err(|error| fail(format!("{name}: {error}")))?;
             parts.insert(name, value);
         }
-        serde_json::from_value(Value::Object(parts)).map_err(|error| fail(error.to_string()))
+        let settings = serde_json::from_value(Value::Object(parts))
+            .map_err(|error| fail(error.to_string()))?;
+        Ok((settings, times))
     }
 
     /// Keeps every part of these settings at `path`, in place of what was there.
@@ -652,25 +694,43 @@ impl Settings {
     pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
         let fresh = self.parts()?;
         write(path, |connection| {
-            let mut changed = connection.execute(
-                "DELETE FROM parts WHERE name NOT IN (SELECT value FROM json_each(?1))",
-                [Value::from(fresh.keys().cloned().collect::<Vec<_>>()).to_string()],
-            )?;
-            for (name, value) in &fresh {
-                changed += put(connection, name, Some(value))?;
+            let mut names: Vec<String> = connection
+                .prepare("SELECT name FROM parts")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            names.extend(fresh.keys().cloned());
+            names.sort();
+            names.dedup();
+            let mut changed = 0;
+            for name in &names {
+                changed += put(connection, name, fresh.get(name), Changed::Here)?;
             }
             Ok(changed)
         })
     }
 
     /// Keeps only the parts named in `parts` from these settings at `path`, leaving the others
-    /// as they are. A part these settings leave out is taken away.
+    /// as they are. A part these settings leave out is taken away. Each part that changes is
+    /// kept with the time it changed, in the same write as its value.
     pub(crate) fn save_parts(&self, path: &Path, parts: &[&str]) -> Result<(), String> {
         let fresh = self.parts()?;
         write(path, |connection| {
             let mut changed = 0;
             for name in parts {
-                changed += put(connection, name, fresh.get(*name))?;
+                changed += put(connection, name, fresh.get(*name), Changed::Here)?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// Keeps only the parts named in `taken` from these settings at `path`, each with the time
+    /// the other PC it came from changed it, in the same write as its value.
+    pub(crate) fn save_taken(&self, path: &Path, taken: &[(&str, i64)]) -> Result<(), String> {
+        let fresh = self.parts()?;
+        write(path, |connection| {
+            let mut changed = 0;
+            for (name, time) in taken {
+                changed += put(connection, name, fresh.get(*name), Changed::At(*time))?;
             }
             Ok(changed)
         })
@@ -1084,16 +1144,59 @@ fn write(
     .map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn put(connection: &Connection, name: &str, value: Option<&Value>) -> rusqlite::Result<usize> {
-    match value {
+fn put(
+    connection: &Connection,
+    name: &str,
+    value: Option<&Value>,
+    changed: Changed,
+) -> rusqlite::Result<usize> {
+    let had: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM parts WHERE name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?;
+    let count = match value {
         Some(value) => connection.execute(
             "INSERT INTO parts (name, value) VALUES (?1, ?2) \
              ON CONFLICT (name) DO UPDATE SET value = excluded.value \
              WHERE parts.value != excluded.value",
             params![name, value.to_string()],
-        ),
-        None => connection.execute("DELETE FROM parts WHERE name = ?1", [name]),
+        )?,
+        None => connection.execute("DELETE FROM parts WHERE name = ?1", [name])?,
+    };
+    if count == 0 {
+        return Ok(0);
     }
+    let before: i64 = connection
+        .query_row(
+            "SELECT changed_ms FROM part_times WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let time = match changed {
+        Changed::At(time) => time,
+        Changed::Here if name == LANGUAGE && value.is_none() => before,
+        Changed::Here if name == LANGUAGE && !had => before.max(UNCHOSEN_MS),
+        Changed::Here => now_ms().max(before.saturating_add(1)),
+    };
+    if time != before {
+        connection.execute(
+            "INSERT INTO part_times (name, changed_ms) VALUES (?1, ?2) \
+             ON CONFLICT (name) DO UPDATE SET changed_ms = excluded.changed_ms",
+            params![name, time],
+        )?;
+    }
+    Ok(count)
+}
+
+/// The time now, in milliseconds since the Unix epoch.
+pub(crate) fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

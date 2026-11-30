@@ -315,7 +315,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let mut rest = take_shared(
         heard,
         home.first_run(),
-        Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp())),
+        Arc::new(SettingsCopies::new(home.settings())),
         Arc::clone(&vault),
     );
     let mut stop = future::pending::<Result<(), String>>();
@@ -340,7 +340,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let shared =
         crate::settings_copies::Shared::of(&Settings::load(&other.settings()).expect("there"));
     let times = crate::settings_copies::Times {
-        model: 1,
+        model: crate::settings::now_ms() + 1_000,
         ..Default::default()
     };
     send.send(from(serde_json::json!({ "kind": "linked" })))
@@ -389,7 +389,7 @@ async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_re
     let mut rest = take_shared(
         heard,
         home.first_run(),
-        Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp())),
+        Arc::new(SettingsCopies::new(home.settings())),
         Arc::new(Vault::without_keychain(&home.root)),
     );
     let from = |kind: &str| Heard {

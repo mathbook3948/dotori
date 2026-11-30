@@ -995,3 +995,117 @@ fn a_context_window_in_the_settings_reaches_the_model() {
         Room::DEFAULT
     );
 }
+
+#[test]
+fn a_saved_part_is_kept_with_the_time_it_changed_and_a_save_that_changes_nothing_keeps_it() {
+    let path = store("part-times");
+    let before = now_ms();
+    let mut settings = Settings {
+        pc: Some(PcSettings {
+            name: Some(String::from("서재")),
+        }),
+        ..Settings::default()
+    };
+
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    let first = times["pc"];
+    assert_eq!(loaded.pc, settings.pc);
+    assert!(first >= before);
+    assert_eq!(times.len(), 1, "only the part saved has a time");
+
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    assert_eq!(Settings::load_timed(&path).expect("loaded").1["pc"], first);
+
+    settings.pc = Some(PcSettings {
+        name: Some(String::from("거실")),
+    });
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    assert!(Settings::load_timed(&path).expect("loaded").1["pc"] > first);
+
+    settings.pc = None;
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    assert_eq!(loaded.pc, None);
+    assert!(times["pc"] > first, "taking a part away is a change too");
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn a_part_taken_is_kept_with_exactly_the_time_it_came_with_and_counts_as_one_change() {
+    let path = store("taken-times");
+    let settings = Settings {
+        memory: Some(MemorySettings::default()),
+        ..Settings::default()
+    };
+    settings.save_parts(&path, &["model"]).expect("saved");
+    let before = changes(&path);
+
+    settings
+        .save_taken(&path, &[("memory", 42)])
+        .expect("taken");
+
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    assert_eq!(loaded.memory, settings.memory);
+    assert_eq!(times["memory"], 42);
+    assert_eq!(changes(&path), before.map(|count| count + 1));
+    settings
+        .save_taken(&path, &[("memory", 50)])
+        .expect("taken");
+    assert_eq!(
+        Settings::load_timed(&path).expect("loaded").1["memory"],
+        42,
+        "a value that is already here is not a change"
+    );
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn a_write_that_fails_leaves_neither_the_value_nor_its_time() {
+    let path = store("part-times-undone");
+    Settings::default().save(&path).expect("saved");
+    let times_before = Settings::load_timed(&path).expect("loaded").1;
+
+    let failed = write(&path, |connection| {
+        put(
+            connection,
+            "pc",
+            Some(&json!({"name": "서재"})),
+            Changed::Here,
+        )?;
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    });
+
+    assert!(failed.is_err());
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    assert_eq!(loaded.pc, None);
+    assert_eq!(times, times_before);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn a_language_given_a_first_value_is_not_a_choice_and_taking_it_away_is_not_a_change() {
+    let path = store("language-times");
+    let mut settings = Settings {
+        language: Some(Language::Korean),
+        ..Settings::default()
+    };
+
+    settings.save_parts(&path, &["language"]).expect("saved");
+    assert_eq!(
+        Settings::load_timed(&path).expect("loaded").1["language"],
+        UNCHOSEN_MS
+    );
+
+    settings.language = Some(Language::English);
+    settings.save_parts(&path, &["language"]).expect("saved");
+    let chosen = Settings::load_timed(&path).expect("loaded").1["language"];
+    assert!(chosen > UNCHOSEN_MS);
+
+    settings.language = None;
+    settings.save_parts(&path, &["language"]).expect("saved");
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    assert_eq!(loaded.language, None);
+    assert_eq!(times["language"], chosen);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
