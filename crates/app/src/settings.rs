@@ -661,7 +661,7 @@ impl Settings {
         if !path.exists() {
             return Ok((Self::default(), BTreeMap::new()));
         }
-        let connection = versioned::open(path, SCHEMA, VERSION)?;
+        let connection = open(path)?;
         let snapshot = connection
             .unchecked_transaction()
             .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -677,7 +677,7 @@ impl Settings {
         choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
     ) -> Result<bool, String> {
         let fail = |error: String| format!("{}: {error}", path.display());
-        let mut connection = versioned::open(path, SCHEMA, VERSION)?;
+        let mut connection = open(path)?;
         let held = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| fail(error.to_string()))?;
@@ -1134,7 +1134,15 @@ pub(crate) fn changes(path: &Path) -> Option<i64> {
     if !path.exists() {
         return Some(0);
     }
-    versioned::changes(&versioned::open(path, SCHEMA, VERSION).ok()?).ok()
+    versioned::changes(&open(path).ok()?).ok()
+}
+
+fn open(path: &Path) -> Result<Connection, String> {
+    let connection = versioned::open(path, SCHEMA, VERSION)?;
+    connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(connection)
 }
 
 fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {
@@ -1168,7 +1176,7 @@ fn write(
     path: &Path,
     work: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
 ) -> Result<(), String> {
-    let connection = versioned::open(path, SCHEMA, VERSION)?;
+    let connection = open(path)?;
     immediate(&connection, |connection| {
         if work(connection)? > 0 {
             bump(connection)?;
