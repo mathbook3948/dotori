@@ -56,7 +56,7 @@ fn only_names_keep_makes_are_looked_up() {
     let name = keep(&folder, &picture(64, 64, ImageFormat::Png)).expect("kept");
 
     assert!(path(&folder, &name).is_some());
-    assert!(path(&folder, "../settings.toml").is_none());
+    assert!(path(&folder, "../settings.sqlite3").is_none());
     assert!(path(&folder, "0123456789abcdef.jpg").is_none());
     let _ = std::fs::remove_dir_all(&folder);
 }

@@ -104,3 +104,11 @@ fn sql_glued_to_code_is_read_and_a_name_built_at_run_time_is_reported() {
 
     assert_eq!(names, ["notes", "later", "{name}"]);
 }
+
+#[test]
+fn tests_may_make_tables_and_the_sources_they_test_may_not_twice() {
+    assert!(checked("crates/app/src/settings.rs"));
+    assert!(!checked("crates/app/src/settings.test.rs"));
+    assert!(!checked("crates/app/tests/e2e.rs"));
+    assert!(!checked("crates/app/src/settings.toml"));
+}

@@ -1,7 +1,4 @@
 use std::fmt;
-use std::fs;
-use std::fs::OpenOptions;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,12 +25,28 @@ use dotori_mcp::memory::EmbeddingConfig;
 use dotori_mcp::memory::LocalModel;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
+use rusqlite::Connection;
+use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Map;
+use serde_json::Value;
 
 use crate::language::Language;
-use crate::replace::replace;
+use crate::versioned;
+use crate::versioned::bump;
+use crate::versioned::immediate;
 use crate::words::words;
+
+const VERSION: i64 = 1;
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
+    name TEXT PRIMARY KEY, \
+    value TEXT NOT NULL\
+);\
+CREATE TABLE IF NOT EXISTS meta (\
+    key TEXT PRIMARY KEY, \
+    value INTEGER NOT NULL\
+);";
 
 /// The name the Anthropic API key is kept under in the vault.
 pub(crate) const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
@@ -85,17 +98,15 @@ impl fmt::Display for ModelError {
     }
 }
 
-/// What the user sets in `settings.toml`. A missing file means every default.
-/// Keys never live in the file; each is kept in the vault under a name dotori gives it.
+/// What the owner sets in the settings window. The settings live in a SQLite file of their own,
+/// one row per part, such as `model` or `slack`, which holds that part as JSON. A missing file
+/// means every default. Keys never live there; each is kept in the vault under a name dotori
+/// gives it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Settings {
     /// The language dotori speaks, shared by every PC: `ko` or `en`.
-    #[serde(
-        default,
-        deserialize_with = "crate::language::lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) language: Option<crate::language::Language>,
     #[serde(default)]
     pub(crate) model: ModelSettings,
@@ -361,7 +372,7 @@ pub(crate) struct BrowserSettings {
     pub(crate) path: Option<PathBuf>,
 }
 
-/// Slack is on when this section is in the file and names the owner. The owner is a Slack user
+/// Slack is on when this part is kept and names the owner. The owner is a Slack user
 /// id, such as `U012AB3CD`, and nobody else is heard.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -425,7 +436,7 @@ impl SlackForm {
         }
     }
 
-    /// The `[slack]` section this form asks for, or `None` when Slack is off.
+    /// The Slack part this form asks for, or `None` when Slack is off.
     pub(crate) fn settings(&self) -> Result<Option<SlackSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -468,7 +479,7 @@ impl TelegramForm {
         }
     }
 
-    /// The `[telegram]` section this form asks for, or `None` when Telegram is off.
+    /// The Telegram part this form asks for, or `None` when Telegram is off.
     pub(crate) fn settings(&self) -> Result<Option<TelegramSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -506,7 +517,7 @@ impl DiscordForm {
         }
     }
 
-    /// The `[discord]` section this form asks for, or `None` when Discord is off.
+    /// The Discord part this form asks for, or `None` when Discord is off.
     pub(crate) fn settings(&self) -> Result<Option<DiscordSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -582,7 +593,7 @@ impl Form {
     }
 
     /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
-    /// stays out of the file.
+    /// is not kept.
     pub(crate) fn settings(self) -> Result<ModelSettings, String> {
         if !self.openai_compatible {
             return Ok(ModelSettings::Anthropic {
@@ -608,65 +619,68 @@ impl Form {
 }
 
 impl Settings {
-    /// `[peers]` while it lets the others reach this PC.
+    /// The `peers` part while it lets the others reach this PC.
     pub(crate) fn reachable(&self) -> Option<&PeerSettings> {
         self.peers.as_ref().filter(|peers| !peers.off)
     }
 
+    /// The settings kept at `path`. Without the file, every default.
     pub(crate) fn load(path: &Path) -> Result<Self, String> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(format!("{}: {error}", path.display())),
+        if !path.exists() {
+            return Ok(Self::default());
         }
+        let fail = |error: String| format!("{}: {error}", path.display());
+        let rows: Vec<(String, String)> = versioned::open(path, SCHEMA, VERSION)?
+            .prepare("SELECT name, value FROM parts")
+            .and_then(|mut found| {
+                found
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .map_err(|error| fail(error.to_string()))?;
+        let mut parts = Map::new();
+        for (name, value) in rows {
+            let value =
+                serde_json::from_str(&value).map_err(|error| fail(format!("{name}: {error}")))?;
+            parts.insert(name, value);
+        }
+        serde_json::from_value(Value::Object(parts)).map_err(|error| fail(error.to_string()))
     }
 
-    /// Writes the whole file anew. A file left half written by a crash is never read.
+    /// Keeps every part of these settings at `path`, in place of what was there.
+    #[cfg(test)]
     pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
-        let text = toml::to_string(self).map_err(|error| error.to_string())?;
-        replace(path, text.as_bytes(), OpenOptions::new())
+        let fresh = self.parts()?;
+        write(path, |connection| {
+            let mut changed = connection.execute(
+                "DELETE FROM parts WHERE name NOT IN (SELECT value FROM json_each(?1))",
+                [Value::from(fresh.keys().cloned().collect::<Vec<_>>()).to_string()],
+            )?;
+            for (name, value) in &fresh {
+                changed += put(connection, name, Some(value))?;
+            }
+            Ok(changed)
+        })
     }
 
-    /// Writes only the sections named in `parts` from these settings, leaving the rest of the
-    /// file as the owner wrote it, comments included.
+    /// Keeps only the parts named in `parts` from these settings at `path`, leaving the others
+    /// as they are. A part these settings leave out is taken away.
     pub(crate) fn save_parts(&self, path: &Path, parts: &[&str]) -> Result<(), String> {
-        let written = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => return self.save(path),
-            Err(error) => return Err(format!("{}: {error}", path.display())),
-        };
-        let mut document = written
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        let fresh = toml::to_string(self)
-            .map_err(|error| error.to_string())?
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|error| error.to_string())?;
-        for part in parts {
-            match fresh.get(part) {
-                Some(item) => {
-                    let decor = document
-                        .get(part)
-                        .and_then(toml_edit::Item::as_table)
-                        .map(|table| table.decor().clone());
-                    document.insert(part, item.clone());
-                    if let (Some(decor), Some(table)) = (
-                        decor,
-                        document
-                            .get_mut(part)
-                            .and_then(toml_edit::Item::as_table_mut),
-                    ) {
-                        *table.decor_mut() = decor;
-                    }
-                }
-                None => {
-                    document.remove(part);
-                }
+        let fresh = self.parts()?;
+        write(path, |connection| {
+            let mut changed = 0;
+            for name in parts {
+                changed += put(connection, name, fresh.get(*name))?;
             }
+            Ok(changed)
+        })
+    }
+
+    fn parts(&self) -> Result<Map<String, Value>, String> {
+        match serde_json::to_value(self).map_err(|error| error.to_string())? {
+            Value::Object(parts) => Ok(parts),
+            _ => Err(String::from("the settings are not made of parts")),
         }
-        replace(path, document.to_string().as_bytes(), OpenOptions::new())
     }
 
     /// Builds the main session's model, reading keys through `key`.
@@ -978,7 +992,7 @@ impl Settings {
         };
         let owner = telegram
             .owner
-            .ok_or("set `owner` under [telegram] to your Telegram user id, such as 123456789")?;
+            .ok_or("give your Telegram user id in the settings window")?;
         let token =
             key(TELEGRAM_KEY).ok_or("give the Telegram bot token in the settings window")?;
         let channel = TelegramChannel::new(TelegramConfig::new(token, owner))
@@ -998,7 +1012,7 @@ impl Settings {
             .as_deref()
             .map(str::trim)
             .filter(|owner| discord_id(owner))
-            .ok_or("set `owner` under [discord] to your Discord user id, such as \"123456789012345678\"")?;
+            .ok_or("give your Discord user id in the settings window")?;
         let token = key(DISCORD_KEY).ok_or("give the Discord bot token in the settings window")?;
         let channel =
             DiscordChannel::new(DiscordConfig::new(token, owner)).map_err(|error| error.detail)?;
@@ -1016,7 +1030,7 @@ impl Settings {
             .owner
             .clone()
             .filter(|owner| !owner.trim().is_empty())
-            .ok_or("set `owner` under [slack] to your Slack user id, such as U012AB3CD")?;
+            .ok_or("give your Slack user id in the settings window")?;
         let token = |name: &str, what: &str| {
             key(name).ok_or_else(|| format!("give the Slack {what} in the settings window"))
         };
@@ -1035,6 +1049,50 @@ pub(crate) fn local_model(language: Language) -> LocalModel {
     match language {
         Language::Korean => LocalModel::Korean,
         Language::English => LocalModel::English,
+    }
+}
+
+/// Keeps at `path` the settings `parts` describes, each part as the JSON it is kept as.
+#[cfg(test)]
+pub(crate) fn kept_at(path: &Path, parts: Value) {
+    serde_json::from_value::<Settings>(parts)
+        .expect("settings")
+        .save(path)
+        .expect("saved");
+}
+
+/// A number that changes whenever the settings at `path` change, 0 before any were kept, or
+/// `None` while they cannot be read. It is cheap enough to look at every second.
+pub(crate) fn changes(path: &Path) -> Option<i64> {
+    if !path.exists() {
+        return Some(0);
+    }
+    versioned::changes(&versioned::open(path, SCHEMA, VERSION).ok()?).ok()
+}
+
+fn write(
+    path: &Path,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+) -> Result<(), String> {
+    let connection = versioned::open(path, SCHEMA, VERSION)?;
+    immediate(&connection, |connection| {
+        if work(connection)? > 0 {
+            bump(connection)?;
+        }
+        Ok(())
+    })
+    .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn put(connection: &Connection, name: &str, value: Option<&Value>) -> rusqlite::Result<usize> {
+    match value {
+        Some(value) => connection.execute(
+            "INSERT INTO parts (name, value) VALUES (?1, ?2) \
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value \
+             WHERE parts.value != excluded.value",
+            params![name, value.to_string()],
+        ),
+        None => connection.execute("DELETE FROM parts WHERE name = ?1", [name]),
     }
 }
 

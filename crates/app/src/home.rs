@@ -28,8 +28,9 @@ impl Home {
             .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))
     }
 
+    /// The owner's settings, which only the settings window changes.
     pub(crate) fn settings(&self) -> PathBuf {
-        self.root.join("settings.toml")
+        self.root.join("settings.sqlite3")
     }
 
     /// The raw record, one SQLite file per year.

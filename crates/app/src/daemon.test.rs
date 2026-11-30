@@ -2,22 +2,33 @@ use std::future;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use serde_json::Value;
+use serde_json::json;
 use tokio::sync::oneshot;
 
 use super::*;
+use crate::settings::kept_at;
 
-const NO_KEY_NEEDED: &str = "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n";
+fn no_key_needed() -> Value {
+    json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://127.0.0.1:1/v1",
+            "model": "m"
+        }
+    })
+}
 
 fn home_needing_a_key(name: &str) -> Home {
     let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("a home");
-    fs::write(
-        root.join("settings.toml"),
-        "[model]\nprovider = \"anthropic\"\n",
-    )
-    .expect("settings");
-    Home { root }
+    let home = Home { root };
+    kept_at(
+        &home.settings(),
+        json!({"model": {"provider": "anthropic"}}),
+    );
+    home
 }
 
 #[test]
@@ -85,7 +96,7 @@ async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_save
         () = time::sleep(Duration::from_millis(200)) => {}
     }
 
-    fs::write(home.settings(), NO_KEY_NEEDED).expect("settings");
+    kept_at(&home.settings(), no_key_needed());
     let started = time::timeout(Duration::from_secs(10), &mut waiting)
         .await
         .expect("started once the settings need no key")
@@ -95,19 +106,19 @@ async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_save
     let _ = fs::remove_dir_all(&home.root);
 }
 
-fn home_set_up_to(name: &str, settings: &str, first_run: FirstRun) -> Home {
+fn home_set_up_to(name: &str, settings: Value, first_run: FirstRun) -> Home {
     let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("a home");
-    fs::write(root.join("settings.toml"), settings).expect("settings");
     let home = Home { root };
+    kept_at(&home.settings(), settings);
     first_run::write(&home.first_run(), first_run).expect("first run");
     home
 }
 
 #[tokio::test]
 async fn the_daemon_does_not_start_after_the_key_step_alone() {
-    let home = home_set_up_to("key-alone", NO_KEY_NEEDED, FirstRun::At(Step::Look));
+    let home = home_set_up_to("key-alone", no_key_needed(), FirstRun::At(Step::Look));
     let vault = Vault::new(&home.root);
     let asked = AtomicBool::new(false);
     let mut stop = future::pending::<Result<(), String>>();
@@ -134,7 +145,7 @@ async fn the_daemon_does_not_start_after_the_key_step_alone() {
 
 #[tokio::test]
 async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_chosen() {
-    let home = home_set_up_to("walked", NO_KEY_NEEDED, FirstRun::At(Step::Look));
+    let home = home_set_up_to("walked", no_key_needed(), FirstRun::At(Step::Look));
     let vault = Vault::new(&home.root);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
@@ -150,11 +161,10 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
         () = time::sleep(Duration::from_millis(200)) => {}
     }
 
-    fs::write(
-        home.settings(),
-        format!("{NO_KEY_NEEDED}[telegram]\nowner = 12345\n\n[assistant]\nname = \"별\"\n"),
-    )
-    .expect("settings");
+    let mut parts = no_key_needed();
+    parts["telegram"] = json!({"owner": 12345});
+    parts["assistant"] = json!({"name": "별"});
+    kept_at(&home.settings(), parts);
     first_run::write(&home.first_run(), FirstRun::Done).expect("done");
     let started = time::timeout(Duration::from_secs(10), &mut waiting)
         .await
@@ -180,7 +190,7 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
 
 #[tokio::test]
 async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
-    let home = home_set_up_to("upgraded", NO_KEY_NEEDED, FirstRun::Unbegun);
+    let home = home_set_up_to("upgraded", no_key_needed(), FirstRun::Unbegun);
     let vault = Vault::new(&home.root);
     let asked = AtomicBool::new(false);
     let mut stop = future::pending::<Result<(), String>>();
@@ -291,7 +301,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let key = crate::settings::ANTHROPIC_KEY;
     let other = home_set_up_to(
         "joined-other",
-        "[model]\nprovider = \"anthropic\"\nmodel = \"claude-from-the-other-pc\"\n",
+        json!({"model": {"provider": "anthropic", "model": "claude-from-the-other-pc"}}),
         FirstRun::Done,
     );
     let other_vault = Vault::without_keychain(&other.root);
@@ -421,17 +431,18 @@ fn the_process_is_closed_to_other_programs_of_its_user() {
     assert_eq!(environment.uid(), 0, "only root may read its environment");
 }
 
-fn home_with_settings(name: &str, settings: &str) -> Home {
+fn home_with_settings(name: &str, settings: Value) -> Home {
     let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("a home");
-    fs::write(root.join("settings.toml"), settings).expect("settings");
-    Home { root }
+    let home = Home { root };
+    kept_at(&home.settings(), settings);
+    home
 }
 
 #[tokio::test]
 async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away() {
-    let home = home_with_settings("rebind", "[peers]\noff = true\n");
+    let home = home_with_settings("rebind", json!({"peers": {"off": true}}));
     let settings = Settings::load(&home.settings()).expect("settings");
     let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
     assert_eq!(hub.listening(), None);
@@ -458,14 +469,14 @@ async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away()
 
 #[tokio::test]
 async fn the_address_given_to_the_others_is_found_again_without_a_change_in_the_settings() {
-    let home = home_with_settings("address", "[peers]\noff = true\n");
+    let home = home_with_settings("address", json!({"peers": {"off": true}}));
     let settings = Settings::load(&home.settings()).expect("settings");
     let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
     hub.set_address(Some(String::from("192.168.0.9:5000")));
 
     let following = Following(tokio::spawn(follow_settings(
         home.clone(),
-        stamp(&home.settings()),
+        crate::settings::changes(&home.settings()),
         Some(Arc::clone(&hub)),
     )));
     for _ in 0..200 {

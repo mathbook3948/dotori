@@ -14,7 +14,6 @@ pub(crate) struct Pcs {
     pub(crate) reach_about: &'static str,
     /// Under the reach switch while it is on and no address was found.
     pub(crate) reach_unknown: &'static str,
-    /// What an address in `[peers]` is called beside it.
     /// What a Tailscale address is called beside it.
     pub(crate) tailscale_route: &'static str,
     /// What an address on the local network is called beside it.

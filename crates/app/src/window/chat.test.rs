@@ -1340,7 +1340,6 @@ fn open_at_home<'a>(
     let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
-    std::fs::write(root.join("settings.toml"), "").expect("settings");
     let home = Home { root: root.clone() };
     let (updates_tx, updates) = mpsc::unbounded_channel();
     let (say, _said) = mpsc::unbounded_channel();
@@ -1399,7 +1398,6 @@ fn wired_at_home<'a>(cx: &'a mut TestAppContext, name: &str) -> AtHome<'a> {
     let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
-    std::fs::write(root.join("settings.toml"), "").expect("settings");
     let home = Home { root: root.clone() };
     let (updates, updates_rx) = mpsc::unbounded_channel();
     let (say, said) = mpsc::unbounded_channel();

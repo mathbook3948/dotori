@@ -156,10 +156,48 @@ fn home(name: &str) -> PathBuf {
 }
 
 fn settings(home: &Path, model: std::net::SocketAddr) {
-    let text = format!(
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://{model}/v1\"\nmodel = \"fake\"\n\n[browser]\npath = \"no-browser-in-e2e\"\n"
-    );
-    std::fs::write(home.join("settings.toml"), text).expect("settings");
+    let parts = [
+        (
+            "model",
+            serde_json::json!({
+                "provider": "openai-compatible",
+                "base_url": format!("http://{model}/v1"),
+                "model": "fake",
+            }),
+        ),
+        (
+            "browser",
+            serde_json::json!({ "path": "no-browser-in-e2e" }),
+        ),
+    ];
+    let mut store = rusqlite::Connection::open(home.join("settings.sqlite3")).expect("settings");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, value TEXT NOT NULL); \
+             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL); \
+             PRAGMA user_version = 1;",
+        )
+        .expect("made");
+    let written = store
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .expect("writing");
+    for (name, value) in parts {
+        written
+            .execute(
+                "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+                [name, &value.to_string()],
+            )
+            .expect("kept");
+    }
+    written
+        .execute(
+            "INSERT INTO meta (key, value) VALUES ('changes', 1) \
+             ON CONFLICT (key) DO UPDATE SET value = meta.value + 1",
+            [],
+        )
+        .expect("counted");
+    written.commit().expect("written");
 }
 
 fn daemon(home: &Path) -> Child {
@@ -314,7 +352,6 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
     assert!(heard_second(&first_heard));
     assert!(!heard_second(&second_heard));
 
-    time::sleep(Duration::from_millis(1100)).await;
     settings(&home, second);
     time::sleep(Duration::from_secs(3)).await;
     window.say("다시 안녕").await;

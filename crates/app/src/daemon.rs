@@ -108,10 +108,8 @@ use crate::vault::Vault;
 use crate::vector_copies;
 use crate::vector_copies::VECTORS_JOB;
 use crate::vector_copies::VectorCopies;
-use crate::window::Stamp;
 use crate::window::identity;
 use crate::window::identity::Identity;
-use crate::window::stamp;
 
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
@@ -149,7 +147,7 @@ pub(crate) async fn serve(
 ) -> Result<(), String> {
     keep_to_itself();
     let _lock = DaemonLock::take(&home.lock())?;
-    let seen = stamp(&home.settings());
+    let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home.root));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp()));
@@ -696,12 +694,12 @@ pub(crate) async fn serve(
     stopped
 }
 
-async fn follow_settings(home: Home, mut seen: Stamp, hub: Option<Arc<Hub>>) {
+async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
     let mut ticks = 0_u32;
     loop {
         time::sleep(FOLLOW_EVERY).await;
         ticks = ticks.wrapping_add(1);
-        let now = stamp(&home.settings());
+        let now = crate::settings::changes(&home.settings());
         if now != seen {
             seen = now;
             live::take_settings(&home);

@@ -126,7 +126,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::SIDEBAR;
 use crate::words::words;
 
-/// The settings window. It writes `settings.toml`, which the daemon reads when it starts.
+/// The settings window. It changes the settings, which the daemon follows while it runs.
 pub(crate) struct SettingsView {
     home: Home,
     title: Option<Title>,

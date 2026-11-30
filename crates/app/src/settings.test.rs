@@ -1,33 +1,143 @@
 use dotori_core::carried::Room;
+use serde_json::json;
 
 use super::*;
 
-fn parse(text: &str) -> Result<Settings, toml::de::Error> {
-    toml::from_str(text)
+fn parse(parts: Value) -> Result<Settings, serde_json::Error> {
+    serde_json::from_value(parts)
+}
+
+fn store(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder.join("settings.sqlite3")
+}
+
+fn kept(name: &str, settings: &Settings) -> Settings {
+    let path = store(name);
+    settings.save(&path).expect("saved");
+    let loaded = Settings::load(&path).expect("loaded");
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+    loaded
 }
 
 #[test]
-fn an_empty_file_means_anthropic_with_every_default() {
-    assert_eq!(parse("").expect("parsed"), Settings::default());
+fn no_parts_mean_anthropic_with_every_default() {
+    assert_eq!(parse(json!({})).expect("parsed"), Settings::default());
 }
 
 #[test]
-fn a_missing_file_means_every_default() {
-    let path = std::env::temp_dir().join("dotori-settings-that-does-not-exist.toml");
+fn a_missing_file_means_every_default_and_no_changes_yet() {
+    let path = store("missing");
 
     assert_eq!(Settings::load(&path).expect("loaded"), Settings::default());
+    assert_eq!(changes(&path), Some(0));
+    assert!(!path.exists(), "looking does not make the file");
+}
+
+#[test]
+fn every_saved_change_is_counted_once_and_a_save_that_changes_nothing_is_not() {
+    let path = store("changes");
+    let mut settings = Settings::default();
+
+    settings.save(&path).expect("saved");
+    let first = changes(&path).expect("counted");
+    settings.save_parts(&path, &["model"]).expect("saved");
+    assert_eq!(changes(&path), Some(first), "nothing changed");
+
+    settings.pc = Some(PcSettings {
+        name: Some(String::from("서재")),
+    });
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    assert_eq!(changes(&path), Some(first + 1));
+    settings.pc = None;
+    settings.save_parts(&path, &["pc"]).expect("saved");
+    assert_eq!(changes(&path), Some(first + 2));
+    assert_eq!(Settings::load(&path).expect("loaded"), settings);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn saving_some_parts_leaves_the_others_as_they_are() {
+    let path = store("parts");
+    Settings {
+        peers: Some(PeerSettings { off: true }),
+        memory: Some(MemorySettings::default()),
+        ..Settings::default()
+    }
+    .save(&path)
+    .expect("saved");
+    let changed = Settings {
+        model: ModelSettings::OpenaiCompatible {
+            base_url: String::from("http://x"),
+            model: String::from("m"),
+            max_tokens: None,
+            context_window: None,
+        },
+        ..Settings::default()
+    };
+
+    changed
+        .save_parts(&path, &["model", "memory"])
+        .expect("saved");
+
+    let now = Settings::load(&path).expect("loaded");
+    assert_eq!(now.model, changed.model);
+    assert_eq!(now.memory, None);
+    assert_eq!(now.peers, Some(PeerSettings { off: true }));
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn processes_saving_different_parts_at_once_lose_neither() {
+    let path = store("together");
+    Settings::default().save(&path).expect("saved");
+    let writers: Vec<_> = (0..4)
+        .map(|writer| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for round in 0..20 {
+                    let settings = Settings {
+                        pc: Some(PcSettings {
+                            name: Some(format!("pc {round}")),
+                        }),
+                        assistant: Some(AssistantSettings {
+                            name: Some(format!("assistant {round}")),
+                            icon: None,
+                        }),
+                        ..Settings::default()
+                    };
+                    let part = if writer % 2 == 0 { "pc" } else { "assistant" };
+                    settings.save_parts(&path, &[part]).expect("saved");
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().expect("finished");
+    }
+
+    let now = Settings::load(&path).expect("loaded");
+    assert_eq!(now.pc.and_then(|pc| pc.name).as_deref(), Some("pc 19"));
+    assert_eq!(
+        now.assistant
+            .and_then(|assistant| assistant.name)
+            .as_deref(),
+        Some("assistant 19")
+    );
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
 fn an_openai_compatible_server_needs_an_address_and_a_model() {
-    let settings = parse(
-        r#"
-[model]
-provider = "openai-compatible"
-base_url = "http://localhost:11434/v1"
-model = "qwen3"
-"#,
-    )
+    let settings = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://localhost:11434/v1",
+            "model": "qwen3"
+        }
+    }))
     .expect("parsed");
 
     assert_eq!(
@@ -39,12 +149,12 @@ model = "qwen3"
             context_window: None,
         }
     );
-    assert!(parse("[model]\nprovider = \"openai-compatible\"\nmodel = \"x\"").is_err());
+    assert!(parse(json!({"model": {"provider": "openai-compatible", "model": "x"}})).is_err());
 }
 
 #[test]
-fn a_key_written_into_the_file_is_refused() {
-    assert!(parse("[model]\nprovider = \"anthropic\"\napi_key = \"sk-ant\"").is_err());
+fn a_key_in_the_settings_is_refused() {
+    assert!(parse(json!({"model": {"provider": "anthropic", "api_key": "sk-ant"}})).is_err());
 }
 
 #[test]
@@ -66,17 +176,22 @@ fn the_anthropic_key_is_the_one_kept_under_its_name() {
 
 #[test]
 fn the_settings_cannot_name_where_a_key_is_read_from() {
-    assert!(parse("[model]\nprovider = \"anthropic\"\napi_key_env = \"MY_KEY\"").is_err());
-    assert!(parse("[slack]\nowner = \"U1\"\nbot_token_env = \"MY_BOT\"").is_err());
-    assert!(parse("[telegram]\nowner = 42\ntoken_env = \"MY_TG\"").is_err());
-    assert!(parse("[[mcp]]\nname = \"n\"\nurl = \"https://a\"\ntoken_env = \"T\"").is_err());
+    assert!(parse(json!({"model": {"provider": "anthropic", "api_key_env": "MY_KEY"}})).is_err());
+    assert!(parse(json!({"slack": {"owner": "U1", "bot_token_env": "MY_BOT"}})).is_err());
+    assert!(parse(json!({"telegram": {"owner": 42, "token_env": "MY_TG"}})).is_err());
+    assert!(parse(json!({"mcp": [{"name": "n", "url": "https://a", "token_env": "T"}]})).is_err());
 }
 
 #[test]
 fn an_openai_compatible_server_is_sent_the_key_kept_under_dotoris_name_or_none() {
-    let settings =
-        parse("[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://a\"\nmodel = \"m\"")
-            .expect("parsed");
+    let settings = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://a",
+            "model": "m"
+        }
+    }))
+    .expect("parsed");
     let asked = std::cell::RefCell::new(Vec::new());
 
     settings
@@ -91,21 +206,18 @@ fn an_openai_compatible_server_is_sent_the_key_kept_under_dotoris_name_or_none()
 
 #[test]
 fn settings_written_back_read_the_same() {
-    let settings = parse("[model]\nprovider = \"anthropic\"\neffort = \"low\"").expect("parsed");
+    let settings =
+        parse(json!({"model": {"provider": "anthropic", "effort": "low"}})).expect("parsed");
 
-    let text = toml::to_string(&settings).expect("written");
-
-    assert_eq!(parse(&text).expect("parsed"), settings);
+    assert_eq!(kept("written-back", &settings), settings);
 }
 
 #[test]
 fn a_language_written_back_reads_the_same() {
-    let settings = parse("language = \"ko\"").expect("parsed");
+    let settings = parse(json!({"language": "ko"})).expect("parsed");
 
-    let text = toml::to_string(&settings).expect("written");
-
-    assert!(text.contains("language = \"ko\""), "{text}");
-    assert_eq!(parse(&text).expect("parsed"), settings);
+    assert_eq!(settings.language, Some(Language::Korean));
+    assert_eq!(kept("language", &settings), settings);
 }
 
 #[test]
@@ -215,14 +327,13 @@ fn a_reply_limit_larger_than_the_context_window_is_seen() {
 
 #[test]
 fn an_openai_compatible_model_without_capacity_sends_no_reply_limit() {
-    let settings = parse(
-        r#"
-[model]
-provider = "openai-compatible"
-base_url = "http://localhost:11434/v1"
-model = "qwen3"
-"#,
-    )
+    let settings = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://localhost:11434/v1",
+            "model": "qwen3"
+        }
+    }))
     .expect("parsed");
 
     let model = settings.model(|_: &str| None).expect("built");
@@ -248,18 +359,6 @@ fn an_openai_compatible_form_without_an_address_is_refused() {
     };
 
     assert!(form.settings().is_err());
-}
-
-#[test]
-fn saved_settings_load_back() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-settings-{}", std::process::id()))
-        .join("settings.toml");
-    let settings = parse("[model]\nprovider = \"anthropic\"\neffort = \"high\"").expect("parsed");
-
-    settings.save(&path).expect("saved");
-
-    assert_eq!(Settings::load(&path).expect("loaded"), settings);
 }
 
 fn channels(
@@ -288,7 +387,7 @@ fn without_a_slack_section_there_is_no_other_channel() {
 
 #[test]
 fn slack_takes_both_tokens_kept_under_their_names_and_names_the_owner() {
-    let settings = parse("[slack]\nowner = \"U012AB3CD\"").expect("parsed");
+    let settings = parse(json!({"slack": {"owner": "U012AB3CD"}})).expect("parsed");
     let missing = channels(&settings, |_| None).err().expect("needs tokens");
     assert!(missing.contains("app token"), "{missing}");
     let only_app = channels(&settings, |name| {
@@ -306,45 +405,57 @@ fn slack_takes_both_tokens_kept_under_their_names_and_names_the_owner() {
 #[test]
 fn slack_stays_off_until_it_knows_whose_messages_to_hear() {
     let key = |_: &str| Some(String::from("token"));
-    for text in ["[slack]", "[slack]\nowner = \"  \""] {
+    for text in [json!({"slack": {}}), json!({"slack": {"owner": "  "}})] {
         let settings = parse(text).expect("parsed");
         let error = channels(&settings, key).err().expect("needs the owner");
-        assert!(error.contains("owner"), "{error}");
+        assert!(error.contains("user id"), "{error}");
     }
 }
 
 #[test]
-fn a_slack_token_written_into_the_file_is_refused() {
-    assert!(parse("[slack]\nbot_token = \"xoxb-1\"").is_err());
+fn a_slack_token_in_the_settings_is_refused() {
+    assert!(parse(json!({"slack": {"bot_token": "xoxb-1"}})).is_err());
 }
 
 #[test]
 fn slack_settings_survive_a_save() {
-    let settings =
-        parse("[model]\nprovider = \"anthropic\"\n\n[slack]\nowner = \"U1\"").expect("parsed");
-    let text = toml::to_string(&settings).expect("written");
-    assert_eq!(parse(&text).expect("read back"), settings);
+    let settings = parse(json!({"model": {"provider": "anthropic"}, "slack": {"owner": "U1"}}))
+        .expect("parsed");
+    assert_eq!(kept("slack", &settings), settings);
 }
 
 #[test]
 fn the_browser_part_names_only_its_path() {
-    let settings = parse("[browser]\npath = \"/opt/chrome\"").expect("parsed");
+    let settings = parse(json!({"browser": {"path": "/opt/chrome"}})).expect("parsed");
     assert_eq!(
         settings.browser,
         Some(BrowserSettings {
             path: Some(PathBuf::from("/opt/chrome")),
         })
     );
-    assert!(parse("[browser]\nheadless = true").is_err());
+    assert!(parse(json!({"browser": {"headless": true}})).is_err());
 }
 
 #[test]
 fn the_sub_session_section_registers_providers_and_a_default() {
-    let settings = parse(
-        "[sub_sessions]\ndefault = \"Claude\"\n\n\
-         [[sub_sessions.providers]]\nlabel = \"내장 루프\"\nkind = \"llm\"\n\n\
-         [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"\ncommand = \"/opt/claude\"\nmodel = \"claude-opus-5-5\"\naccount = \"claude-1\"\n",
-    )
+    let settings = parse(json!({
+        "sub_sessions": {
+            "default": "Claude",
+            "providers": [
+                {
+                    "label": "내장 루프",
+                    "kind": "llm"
+                },
+                {
+                    "label": "Claude",
+                    "kind": "claude-code",
+                    "command": "/opt/claude",
+                    "model": "claude-opus-5-5",
+                    "account": "claude-1"
+                }
+            ]
+        }
+    }))
     .expect("parsed");
     let chosen = settings.sub_sessions.expect("a section");
     assert_eq!(chosen.default_label(), "Claude");
@@ -358,35 +469,52 @@ fn the_sub_session_section_registers_providers_and_a_default() {
     );
     assert_eq!(providers[1].model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(providers[1].account.as_deref(), Some("claude-1"));
-    assert!(parse("[sub_sessions.providers]\nkind = \"llm\"").is_err());
+    assert!(parse(json!({"sub_sessions": {"providers": {"kind": "llm"}}})).is_err());
     assert!(
-        parse(
-            "[sub_sessions]\ndefault = \"x\"\n\n\
-             [[sub_sessions.providers]]\nlabel = \"x\"\nkind = \"cursor\""
-        )
+        parse(json!({
+            "sub_sessions": {
+                "default": "x",
+                "providers": [
+                    {
+                        "label": "x",
+                        "kind": "cursor"
+                    }
+                ]
+            }
+        }))
         .is_err()
     );
 }
 
 #[test]
 fn the_old_table_name_is_not_read() {
-    assert!(parse("[sub_tasks]\ndefault = \"x\"").is_err());
+    assert!(parse(json!({"sub_tasks": {"default": "x"}})).is_err());
 }
 
 #[test]
 fn the_main_prompt_names_the_registered_providers() {
-    let quiet = parse("").expect("parsed");
+    let quiet = parse(json!({})).expect("parsed");
     assert!(
         !quiet
             .main_system()
             .contains("name one of the owner's providers")
     );
 
-    let named = parse(
-        "[sub_sessions]\ndefault = \"Claude\"\n\n\
-         [[sub_sessions.providers]]\nlabel = \"내장 루프\"\nkind = \"llm\"\n\n\
-         [[sub_sessions.providers]]\nlabel = \"Claude\"\nkind = \"claude-code\"",
-    )
+    let named = parse(json!({
+        "sub_sessions": {
+            "default": "Claude",
+            "providers": [
+                {
+                    "label": "내장 루프",
+                    "kind": "llm"
+                },
+                {
+                    "label": "Claude",
+                    "kind": "claude-code"
+                }
+            ]
+        }
+    }))
     .expect("parsed");
     let prompt = named.main_system();
     assert!(prompt.contains("`내장 루프`"));
@@ -399,9 +527,15 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
     let none = Settings::default();
     assert_eq!(none.embedding(|_| None), Ok(None));
 
-    let settings = parse(
-        "[memory.embeddings]\nbase_url = \"https://api.openai.com/v1\"\nmodel = \"text-embedding-3-small\"\ndimensions = 512",
-    )
+    let settings = parse(json!({
+        "memory": {
+            "embeddings": {
+                "base_url": "https://api.openai.com/v1",
+                "model": "text-embedding-3-small",
+                "dimensions": 512
+            }
+        }
+    }))
     .expect("parsed");
     let config = settings
         .embedding(|name| (name == EMBEDDING_KEY).then(|| String::from("sk-test")))
@@ -411,9 +545,15 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
     assert_eq!(config.api_key.as_deref(), Some("sk-test"));
     assert_eq!(config.dimensions, Some(512));
 
-    let local =
-        parse("[memory.embeddings]\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"bge-m3\"")
-            .expect("parsed");
+    let local = parse(json!({
+        "memory": {
+            "embeddings": {
+                "base_url": "http://localhost:11434/v1",
+                "model": "bge-m3"
+            }
+        }
+    }))
+    .expect("parsed");
     assert_eq!(
         local
             .embedding(|_| None)
@@ -423,17 +563,34 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
         None
     );
     assert!(
-        parse("[memory.embeddings]\nmodel = \"x\"\nbase_url = \"y\"\napi_key = \"sk\"").is_err()
+        parse(json!({"memory": {"embeddings": {"model": "x", "base_url": "y", "api_key": "sk"}}}))
+            .is_err()
     );
 }
 
 #[test]
 fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them() {
-    let settings = parse(
-        "[[mcp]]\nname = \"notes\"\nurl = \"https://notes.example/mcp\"\n\n\
-         [[mcp]]\nname = \"files\"\ncommand = \"files-mcp\"\nargs = [\"--root\", \"/x\"]\n\n\
-         [[mcp]]\nname = \"both\"\nurl = \"https://a\"\ncommand = \"b\"",
-    )
+    let settings = parse(json!({
+        "mcp": [
+            {
+                "name": "notes",
+                "url": "https://notes.example/mcp"
+            },
+            {
+                "name": "files",
+                "command": "files-mcp",
+                "args": [
+                    "--root",
+                    "/x"
+                ]
+            },
+            {
+                "name": "both",
+                "url": "https://a",
+                "command": "b"
+            }
+        ]
+    }))
     .expect("parsed");
     let (chosen, wrong) = settings.relays(|_| None, false, &[]);
     assert_eq!(chosen.len(), 2);
@@ -458,53 +615,26 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
             token: Some(String::from("t")),
         }
     );
-    let text = toml::to_string(&settings).expect("written");
-    assert_eq!(parse(&text).expect("read back"), settings);
+    assert_eq!(kept("relays", &settings), settings);
 }
 
 #[test]
-fn a_relayed_token_written_into_the_file_is_refused() {
-    assert!(parse("[[mcp]]\nname = \"n\"\nurl = \"https://a\"\ntoken = \"t\"").is_err());
+fn a_relayed_token_in_the_settings_is_refused() {
+    assert!(parse(json!({"mcp": [{"name": "n", "url": "https://a", "token": "t"}]})).is_err());
 }
 
 #[test]
 fn the_peers_part_says_only_whether_other_pcs_may_reach_this_one() {
-    let settings = parse("[peers]\noff = true").expect("parsed");
+    let settings = parse(json!({"peers": {"off": true}})).expect("parsed");
     assert!(settings.reachable().is_none());
-    assert!(parse("[peers]").expect("parsed").reachable().is_some());
-    assert!(parse("[peers]\nlisten = \"0.0.0.0:47820\"").is_err());
-    assert!(parse("[peers]\naddress = \"desk.ts.net:47820\"").is_err());
-}
-
-#[test]
-fn saving_some_sections_keeps_the_owners_comments_and_the_rest_of_the_file() {
-    let folder = std::env::temp_dir().join(format!("dotori-parts-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
-    let path = folder.join("settings.toml");
-    std::fs::write(
-        &path,
-        "# 내 설정\n[model]\nprovider = \"anthropic\"\n\n# 노트북만\n[peers]\noff = true # 잠시\n\n[memory]\n",
-    )
-    .expect("written");
-    let mut settings = Settings::load(&path).expect("loaded");
-    settings.model = ModelSettings::OpenaiCompatible {
-        base_url: String::from("http://x"),
-        model: String::from("m"),
-        max_tokens: None,
-        context_window: None,
-    };
-    settings.memory = None;
-
-    settings
-        .save_parts(&path, &["model", "memory"])
-        .expect("saved");
-
-    let text = std::fs::read_to_string(&path).expect("read");
-    assert!(text.contains("# 내 설정"), "{text}");
-    assert!(text.contains("# 노트북만"), "{text}");
-    assert!(text.contains("off = true # 잠시"), "{text}");
-    assert!(!text.contains("[memory]"), "{text}");
-    assert_eq!(Settings::load(&path).expect("read back"), settings);
+    assert!(
+        parse(json!({"peers": {}}))
+            .expect("parsed")
+            .reachable()
+            .is_some()
+    );
+    assert!(parse(json!({"peers": {"listen": "0.0.0.0:47820"}})).is_err());
+    assert!(parse(json!({"peers": {"address": "desk.ts.net:47820"}})).is_err());
 }
 
 #[test]
@@ -544,11 +674,23 @@ fn the_slack_form_refuses_a_missing_owner() {
 
 #[test]
 fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_relays_it() {
-    let settings = parse(
-        "[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nask = true\n\n\
-         [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\"\n\n\
-         [[mcp]]\nname = \"mail\"\ncommand = \"other-mail\"",
-    )
+    let settings = parse(json!({
+        "mcp": [
+            {
+                "name": "mail",
+                "command": "mail-mcp",
+                "ask": true
+            },
+            {
+                "name": "notes",
+                "command": "notes-mcp"
+            },
+            {
+                "name": "mail",
+                "command": "other-mail"
+            }
+        ]
+    }))
     .expect("parsed");
 
     let asked = settings.asked();
@@ -570,13 +712,16 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
     assert_eq!(settings.guarded_secrets(), ["MAIL_TOKEN"]);
     let (_, wrong) = settings.relays(|_| None, false, &[]);
     assert!(wrong[0].contains("already has this name"), "{wrong:?}");
-    assert!(parse("[[mcp]]\nname = \"m\"\nurl = \"https://a\"\nconfirm = [\"send\"]").is_err());
-    assert!(parse("[[mcp]]\nname = \"m\"\nurl = \"https://a\"\ntools = [\"read\"]").is_err());
+    assert!(
+        parse(json!({"mcp": [{"name": "m", "url": "https://a", "confirm": ["send"]}]})).is_err()
+    );
+    assert!(parse(json!({"mcp": [{"name": "m", "url": "https://a", "tools": ["read"]}]})).is_err());
 }
 
 #[test]
 fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
-    let settings = parse("[slack]\nowner = \"U1\"\n\n[telegram]\nowner = 42").expect("parsed");
+    let settings =
+        parse(json!({"slack": {"owner": "U1"}, "telegram": {"owner": 42}})).expect("parsed");
 
     let (built, off) = settings.channels(|name| (name != TELEGRAM_KEY).then(|| String::from("t")));
     assert_eq!(built.len(), 1);
@@ -591,11 +736,11 @@ fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["slack", "telegram"]);
 
-    let (_, off) = parse("[telegram]")
+    let (_, off) = parse(json!({"telegram": {}}))
         .expect("parsed")
         .channels(|_| Some(String::from("t")));
-    assert!(off[0].contains("owner"), "{off:?}");
-    assert!(parse("[telegram]\ntoken = \"123:t\"").is_err());
+    assert!(off[0].contains("user id"), "{off:?}");
+    assert!(parse(json!({"telegram": {"token": "123:t"}})).is_err());
 }
 
 #[test]
@@ -618,8 +763,9 @@ fn the_telegram_form_needs_a_numeric_owner() {
 
 #[test]
 fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
-    let settings = parse("[telegram]\nowner = 42\n\n[discord]\nowner = \"123456789012345678\"")
-        .expect("parsed");
+    let settings =
+        parse(json!({"telegram": {"owner": 42}, "discord": {"owner": "123456789012345678"}}))
+            .expect("parsed");
 
     let (built, off) = settings.channels(|name| (name != DISCORD_KEY).then(|| String::from("t")));
     assert_eq!(built.len(), 1);
@@ -634,11 +780,11 @@ fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["telegram", "discord"]);
 
-    let (_, off) = parse("[discord]\nowner = \"me\"")
+    let (_, off) = parse(json!({"discord": {"owner": "me"}}))
         .expect("parsed")
         .channels(|_| Some(String::from("t")));
-    assert!(off[0].contains("owner"), "{off:?}");
-    assert!(parse("[discord]\ntoken = \"t\"").is_err());
+    assert!(off[0].contains("user id"), "{off:?}");
+    assert!(parse(json!({"discord": {"token": "t"}})).is_err());
 }
 
 #[test]
@@ -694,18 +840,27 @@ fn the_assistant_is_told_the_name_the_owner_gave_it() {
 #[test]
 fn every_name_a_secret_is_read_under_is_a_secret_name() {
     for model in [
-        "[model]\nprovider = \"anthropic\"",
-        "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://a\"\nmodel = \"m\"",
+        json!({"model": {"provider": "anthropic"}}),
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://a",
+                "model": "m"
+            }
+        }),
     ] {
-        let settings = parse(&format!(
-            "{model}\n\n[slack]\nowner = \"U1\"\n\n\
-             [telegram]\nowner = 42\n\n\
-             [discord]\nowner = \"123456789012345678\"\n\n\
-             [memory.embeddings]\nbase_url = \"http://e\"\nmodel = \"e\"\n\n\
-             [[mcp]]\nname = \"mail\"\nurl = \"https://mail.example/mcp\"\nask = true\n\n\
-             [[mcp]]\nname = \"notes\"\ncommand = \"notes-mcp\""
-        ))
-        .expect("parsed");
+        let mut parts = json!({
+            "slack": {"owner": "U1"},
+            "telegram": {"owner": 42},
+            "discord": {"owner": "123456789012345678"},
+            "memory": {"embeddings": {"base_url": "http://e", "model": "e"}},
+            "mcp": [
+                {"name": "mail", "url": "https://mail.example/mcp", "ask": true},
+                {"name": "notes", "command": "notes-mcp"}
+            ]
+        });
+        parts["model"] = model["model"].clone();
+        let settings = parse(parts).expect("parsed");
         let asked = std::cell::RefCell::new(Vec::new());
         let key = |name: &str| {
             asked.borrow_mut().push(name.to_owned());
@@ -733,27 +888,32 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
 
 #[test]
 fn the_names_in_use_follow_what_is_set_up() {
-    let everything = parse(
-        "[model]
-provider = \"anthropic\"
-
-         [slack]
-owner = \"U1\"
-
-         [telegram]
-owner = 42
-
-         [discord]
-owner = \"123456789012345678\"
-
-         [memory.embeddings]
-base_url = \"http://e\"
-model = \"e\"
-
-         [[mcp]]
-name = \"notes\"
-command = \"notes-mcp\"",
-    )
+    let everything = parse(json!({
+        "model": {
+            "provider": "anthropic"
+        },
+        "slack": {
+            "owner": "U1"
+        },
+        "telegram": {
+            "owner": 42
+        },
+        "discord": {
+            "owner": "123456789012345678"
+        },
+        "memory": {
+            "embeddings": {
+                "base_url": "http://e",
+                "model": "e"
+            }
+        },
+        "mcp": [
+            {
+                "name": "notes",
+                "command": "notes-mcp"
+            }
+        ]
+    }))
     .expect("parsed");
     assert_eq!(
         everything.used_secrets(),
@@ -768,19 +928,21 @@ command = \"notes-mcp\"",
         ]
     );
 
-    let server = parse(
-        "[model]
-provider = \"openai-compatible\"
-base_url = \"http://a\"
-model = \"m\"",
-    )
+    let server = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://a",
+            "model": "m"
+        }
+    }))
     .expect("parsed");
     assert_eq!(server.used_secrets(), [MODEL_KEY]);
 }
 
 #[test]
 fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
-    let settings = parse("[[mcp]]\nname = \"my-notes\"\ncommand = \"notes-mcp\"").expect("parsed");
+    let settings =
+        parse(json!({"mcp": [{"name": "my-notes", "command": "notes-mcp"}]})).expect("parsed");
     let hidden = vec![
         String::from("MY_NOTES_TOKEN"),
         String::from("ANTHROPIC_API_KEY"),
@@ -805,23 +967,18 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
 }
 
 #[test]
-fn a_context_window_is_read_from_the_file_and_reaches_the_model() {
-    let anthropic = parse(
-        "[model]
-provider = \"anthropic\"
-context_window = 400000",
-    )
-    .expect("parsed");
-    let local = parse(
-        r#"
-[model]
-provider = "openai-compatible"
-base_url = "http://localhost:11434/v1"
-model = "qwen3"
-max_tokens = 8000
-context_window = 400000
-"#,
-    )
+fn a_context_window_in_the_settings_reaches_the_model() {
+    let anthropic = parse(json!({"model": {"provider": "anthropic", "context_window": 400000}}))
+        .expect("parsed");
+    let local = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://localhost:11434/v1",
+            "model": "qwen3",
+            "max_tokens": 8000,
+            "context_window": 400000
+        }
+    }))
     .expect("parsed");
 
     let key = |_: &str| Some(String::from("k"));

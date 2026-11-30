@@ -20,9 +20,10 @@ impl Toolbox for Counting {
 }
 
 fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
-    let settings: Settings =
-        toml::from_str("[[mcp]]\nname = \"mail\"\ncommand = \"mail-mcp\"\nask = true")
-            .expect("settings");
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
+    }))
+    .expect("settings");
     let counting = Arc::new(Counting(AtomicUsize::new(0)));
     let (app, _) = AppChannel::bind("token").expect("bound");
     let app = Arc::new(app);

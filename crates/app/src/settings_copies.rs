@@ -2,7 +2,7 @@
 //! Telegram, Discord, memory search, the assistant's name and icon, and the language. What
 //! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
 //! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
-//! wins. The daemon follows the settings file, so a part taken from another PC applies as a
+//! wins. The daemon follows the settings, so a part taken from another PC applies as a
 //! change made here does.
 
 use std::path::Path;

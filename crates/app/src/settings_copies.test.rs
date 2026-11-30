@@ -6,7 +6,10 @@ fn pc(name: &str) -> SettingsCopies {
         std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
-    SettingsCopies::new(folder.join("settings.toml"), folder.join("settings.stamp"))
+    SettingsCopies::new(
+        folder.join("settings.sqlite3"),
+        folder.join("settings.stamp"),
+    )
 }
 
 fn save(copies: &SettingsCopies, settings: &Settings) {

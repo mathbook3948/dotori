@@ -275,6 +275,12 @@ pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     Ok(violations(&files))
 }
 
+/// Whether the source at `relative` is held to the rules. Tests are not: a test may make the
+/// tables of the file it reads, as the end-to-end test does for the daemon's settings.
+pub fn checked(relative: &str) -> bool {
+    relative.ends_with(".rs") && !relative.ends_with(".test.rs") && !relative.contains("/tests/")
+}
+
 fn collect(
     folder: &Path,
     workspace_root: &Path,
@@ -294,7 +300,7 @@ fn collect(
             }
             continue;
         }
-        if relative.ends_with(".rs") && !relative.ends_with(".test.rs") {
+        if checked(&relative) {
             files.push((relative, std::fs::read_to_string(&path)?));
         }
     }
