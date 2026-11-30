@@ -6,7 +6,11 @@ use dotori_core::llm::ModelReply;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 
+use serde_json::Value;
+use serde_json::json;
+
 use crate::handoff::Handoff;
+use crate::settings::kept_at;
 
 use super::*;
 
@@ -126,14 +130,14 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let vault = Vault::new(&root);
-    let parse = |text: &str| toml::from_str::<Settings>(text).expect("settings");
+    let parse = |parts: Value| serde_json::from_value::<Settings>(parts).expect("settings");
 
-    let alone = channels_of(&parse(""), &vault);
+    let alone = channels_of(&parse(json!({})), &vault);
     let other_model = channels_of(
-        &parse("[model]\nprovider = \"anthropic\"\nmodel = \"claude-opus-5-5\"\n"),
+        &parse(json!({"model": {"provider": "anthropic", "model": "claude-opus-5-5"}})),
         &vault,
     );
-    let telegram = channels_of(&parse("[telegram]\nowner = 42\n"), &vault);
+    let telegram = channels_of(&parse(json!({"telegram": {"owner": 42}})), &vault);
 
     assert_eq!(alone, other_model);
     let differ: Vec<&str> = alone
@@ -154,14 +158,28 @@ impl SubSessionRunner for Idle {
     }
 }
 
-const SETTINGS: &str = "[model]\nprovider = \"openai-compatible\"\nbase_url = \"http://127.0.0.1:1/v1\"\nmodel = \"m\"\n";
+fn settings() -> Value {
+    json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://127.0.0.1:1/v1",
+            "model": "m"
+        }
+    })
+}
+
+fn named_desk() -> Value {
+    let mut parts = settings();
+    parts["pc"] = json!({"name": "desk"});
+    parts
+}
 
 fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) -> Followed {
     let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
-    std::fs::write(root.join("settings.toml"), SETTINGS).expect("settings");
     let home = Home { root };
+    kept_at(&home.settings(), settings());
     let reloads = Arc::clone(reloads);
     Followed {
         vault: Arc::new(Vault::new(&home.root)),
@@ -206,22 +224,14 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
         "nothing changed since the servers were relayed"
     );
 
-    std::fs::write(
-        home.settings(),
-        format!("{SETTINGS}\n[pc]\nname = \"desk\"\n"),
-    )
-    .expect("edited");
+    kept_at(&home.settings(), named_desk());
     assert!(waited_for(&reloads, 1).await, "a later change is relayed");
     following.abort();
 
     let reloads = Arc::new(AtomicUsize::new(0));
     let stale = followed("live-late", None, &reloads);
     let before = looked(&stale.home.settings(), &stale.vault);
-    std::fs::write(
-        stale.home.settings(),
-        format!("{SETTINGS}\n[pc]\nname = \"desk\"\n"),
-    )
-    .expect("edited while connecting");
+    kept_at(&stale.home.settings(), named_desk());
     let following = tokio::spawn(follow(Followed {
         relayed_at: Some(before),
         ..stale
@@ -234,24 +244,20 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
 }
 
 #[test]
-fn a_confirm_entry_no_server_offers_closes_its_server_while_a_matched_one_asks_for_that_tool_alone()
-{
-    let settings: Settings = toml::from_str(&format!(
-        "{SETTINGS}\n[[mcp]]\nname = \"mail\"\nurl = \"http://x\"\nconfirm = [\"send\"]\n\n[[mcp]]\nname = \"cal\"\nurl = \"http://y\"\nconfirm = [\"drop\"]\n"
-    ))
+fn every_tool_of_a_server_that_asks_waits_for_the_owner_as_do_the_tools_that_always_ask() {
+    let settings: Settings = serde_json::from_value(json!({
+        "mcp": [
+            {"name": "mail", "url": "http://x", "ask": true},
+            {"name": "cal", "url": "http://y"}
+        ]
+    }))
     .expect("settings");
 
-    let asked = asked_among(
-        &settings,
-        ["mail__send", "mail__read", "cal__list"].into_iter(),
-    );
+    let asked = asked(&settings);
 
     assert!(asked.needs("mail__send"));
-    assert!(!asked.needs("mail__read"), "only the named tool asks");
-    assert!(
-        asked.needs("cal__list"),
-        "a typo leaves the whole server asking"
-    );
+    assert!(asked.needs("mail__read"));
+    assert!(!asked.needs("cal__list"));
     assert!(
         asked.needs(crate::forget::FORGET),
         "the tools that always ask still do"

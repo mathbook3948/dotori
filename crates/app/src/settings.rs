@@ -1,11 +1,10 @@
-use std::env;
+use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::fs::OpenOptions;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::discord::DiscordChannel;
@@ -29,31 +28,72 @@ use dotori_mcp::memory::EmbeddingConfig;
 use dotori_mcp::memory::LocalModel;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use rusqlite::TransactionBehavior;
+use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Map;
+use serde_json::Value;
 
 use crate::language::Language;
-use crate::replace::replace;
+use crate::versioned;
+use crate::versioned::bump;
+use crate::versioned::immediate;
 use crate::words::words;
 
-/// Where the Anthropic API key is when the settings do not say.
+const VERSION: i64 = 2;
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
+    name TEXT PRIMARY KEY, \
+    value TEXT NOT NULL\
+);\
+CREATE TABLE IF NOT EXISTS part_times (\
+    name TEXT PRIMARY KEY, \
+    changed_ms INTEGER NOT NULL\
+);\
+CREATE TABLE IF NOT EXISTS meta (\
+    key TEXT PRIMARY KEY, \
+    value INTEGER NOT NULL\
+);";
+
+/// The time a part gets when it is given its first value without the owner choosing it against
+/// another PC's, such as the system's language or the value the part has by default. Any later
+/// change comes after it.
+pub(crate) const UNCHOSEN_MS: i64 = 1;
+const LANGUAGE: &str = "language";
+
+/// What time a saved part is kept with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Changed {
+    /// Changed on this PC just now.
+    Here,
+    /// Taken from another PC, which changed it at this time in milliseconds since the Unix epoch.
+    At(i64),
+}
+
+/// The name the Anthropic API key is kept under in the vault.
 pub(crate) const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
-/// Where the Slack app token is when the settings do not say.
+/// The name the Slack app token is kept under in the vault.
 pub(crate) const SLACK_APP_KEY: &str = "SLACK_APP_TOKEN";
-/// Where the Telegram bot token is when the settings do not say.
+/// The name the Telegram bot token is kept under in the vault.
 pub(crate) const TELEGRAM_KEY: &str = "TELEGRAM_BOT_TOKEN";
-/// Where the Discord bot token is when the settings do not say.
+/// The name the Discord bot token is kept under in the vault.
 pub(crate) const DISCORD_KEY: &str = "DISCORD_BOT_TOKEN";
-/// Where the Slack bot token is when the settings do not say.
+/// The name the Slack bot token is kept under in the vault.
 pub(crate) const SLACK_BOT_KEY: &str = "SLACK_BOT_TOKEN";
-/// The name an OpenAI-compatible API key is kept under once the owner gives one in the settings
-/// window, when the settings named none. It is dotori's own, so no key set for another tool is
-/// sent in its place.
+/// The name an OpenAI-compatible API key is kept under in the vault. The server is sent no key
+/// while none is kept.
 pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
-/// The name an embedding API key is kept under once the owner gives one in the settings window,
-/// when the settings named none. It is dotori's own, so no key set for another tool is sent in
-/// its place.
+/// The name an embedding API key is kept under in the vault. The API is sent no key while none
+/// is kept.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
+/// Whether the key kept under `name` may be missing, as the key of a server or an embedding API
+/// that may take none.
+pub(crate) fn optional_key(name: &str) -> bool {
+    [MODEL_KEY, EMBEDDING_KEY].contains(&name)
+}
+
 /// The largest context window the settings window takes, in tokens.
 pub(crate) const LARGEST_CONTEXT_WINDOW: u32 = 10_000_000;
 /// The largest reply limit the settings window takes, in tokens.
@@ -62,8 +102,8 @@ pub(crate) const LARGEST_MAX_TOKENS: u32 = 1_000_000;
 /// Why a model could not be built.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ModelError {
-    /// The key named `name` is neither in the environment nor in the vault. The owner can still
-    /// give it while dotori runs.
+    /// The key kept under `name` is not in the vault. The owner can still give it in the
+    /// settings window while dotori runs.
     MissingKey {
         name: String,
         what: &'static str,
@@ -74,24 +114,23 @@ pub(crate) enum ModelError {
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingKey { name, what } => write!(f, "set {name} to your {what}"),
+            Self::MissingKey { what, .. } => {
+                write!(f, "give your {what} in the settings window")
+            }
             Self::Other(message) => f.write_str(message),
         }
     }
 }
 
-/// What the user sets in `settings.toml`. A missing file means every default.
-/// Keys never live in the file. It names each key, which is read from the environment variable
-/// of that name or else from the vault.
+/// What the owner sets in the settings window. The settings live in a SQLite file of their own,
+/// one row per part, such as `model` or `slack`, which holds that part as JSON. A missing file
+/// means every default. Keys never live there; each is kept in the vault under a name dotori
+/// gives it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Settings {
     /// The language dotori speaks, shared by every PC: `ko` or `en`.
-    #[serde(
-        default,
-        deserialize_with = "crate::language::lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) language: Option<crate::language::Language>,
     #[serde(default)]
     pub(crate) model: ModelSettings,
@@ -175,26 +214,19 @@ pub(crate) struct WindowSettings {
     pub(crate) look: Option<String>,
 }
 
-/// How the owner's other PCs reach this one. With the section, this PC listens on `listen`, or
-/// on every address at the usual port. `address` is what the others should dial, such as its
-/// Tailscale name. `name` is where this PC's name was kept before `[pc]`, and is read only when
-/// `[pc]` names none. `off` keeps the section's values while the others may not reach this PC.
+/// Whether the owner's other PCs may reach this one. With the part, this PC listens on every
+/// address at the usual port, unless it is `off`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeerSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) listen: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) off: bool,
 }
 
 /// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
-/// Its token goes by the name `token_env` gives, read from the environment or the vault, never
-/// from the file.
+/// When the owner gave it a token, `token_name` is where the vault keeps it: a name made for this
+/// server on this PC alone, so a server of the same name on another PC never shares it. When it
+/// `ask`s, every call to its tools waits for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelaySettings {
@@ -202,33 +234,34 @@ pub(crate) struct RelaySettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) token_env: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) args: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) tools: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) confirm: Vec<String>,
+    pub(crate) token_name: Option<String>,
 }
 
-/// The Telegram channel: the bot token's variable and the owner's numeric user id.
+impl RelaySettings {
+    /// The environment variable a server started as a command gets its token in.
+    pub(crate) fn variable(&self) -> String {
+        format!("{}_TOKEN", self.name.to_ascii_uppercase().replace('-', "_"))
+    }
+}
+
+/// The Telegram channel: the owner's numeric user id.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TelegramSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) token_env: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) owner: Option<i64>,
 }
 
-/// The Discord channel: the bot token's variable and the owner's Discord user id.
+/// The Discord channel: the owner's Discord user id.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiscordSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) token_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) owner: Option<String>,
 }
@@ -241,31 +274,6 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// The listed names that none of `offered` matches, as a typo would leave them.
-    pub(crate) fn unmatched<'a>(&self, offered: impl Iterator<Item = &'a str>) -> Vec<String> {
-        let offered: Vec<&str> = offered.collect();
-        self.tools
-            .iter()
-            .filter(|tool| !offered.contains(&tool.as_str()))
-            .chain(
-                self.servers
-                    .iter()
-                    .filter(|server| !offered.iter().any(|tool| tool.starts_with(server.as_str()))),
-            )
-            .cloned()
-            .collect()
-    }
-
-    /// Makes every tool of the server `listed` names wait, for a name that matched no tool.
-    pub(crate) fn close_server_of(&mut self, listed: &str) {
-        if let Some((server, _)) = listed.split_once("__") {
-            let prefix = format!("{server}__");
-            if !self.servers.contains(&prefix) {
-                self.servers.push(prefix);
-            }
-        }
-    }
-
     /// Makes `tool` always wait for the owner, whatever the settings say.
     pub(crate) fn always(&mut self, tool: &str) {
         if !self.tools.iter().any(|asked| asked == tool) {
@@ -297,8 +305,6 @@ pub(crate) struct MemorySettings {
 pub(crate) struct EmbeddingSettings {
     pub(crate) base_url: String,
     pub(crate) model: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) api_key_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dimensions: Option<u32>,
 }
@@ -390,19 +396,13 @@ impl SubSessionSettings {
 pub(crate) struct BrowserSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) path: Option<PathBuf>,
-    #[serde(default, rename = "headless", skip_serializing)]
-    pub(crate) old_headless: Option<bool>,
 }
 
-/// Slack is on when this section is in the file and names the owner. The owner is a Slack user
+/// Slack is on when this part is kept and names the owner. The owner is a Slack user
 /// id, such as `U012AB3CD`, and nobody else is heard.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SlackSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) app_token_env: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) bot_token_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) owner: Option<String>,
 }
@@ -411,8 +411,6 @@ pub(crate) struct SlackSettings {
 #[serde(tag = "provider", rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) enum ModelSettings {
     Anthropic {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        api_key_env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -428,8 +426,6 @@ pub(crate) enum ModelSettings {
         base_url: String,
         model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        api_key_env: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         max_tokens: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
@@ -439,7 +435,6 @@ pub(crate) enum ModelSettings {
 impl Default for ModelSettings {
     fn default() -> Self {
         Self::Anthropic {
-            api_key_env: None,
             model: None,
             base_url: None,
             max_tokens: None,
@@ -449,14 +444,11 @@ impl Default for ModelSettings {
     }
 }
 
-/// The Slack part of the settings window, each field already trimmed. A blank variable name
-/// means the default one.
+/// The Slack part of the settings window, each field already trimmed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SlackForm {
     pub(crate) on: bool,
     pub(crate) owner: Option<String>,
-    pub(crate) app_token_env: Option<String>,
-    pub(crate) bot_token_env: Option<String>,
 }
 
 impl SlackForm {
@@ -465,14 +457,12 @@ impl SlackForm {
             Some(slack) => Self {
                 on: true,
                 owner: slack.owner.clone(),
-                app_token_env: slack.app_token_env.clone(),
-                bot_token_env: slack.bot_token_env.clone(),
             },
             None => Self::default(),
         }
     }
 
-    /// The `[slack]` section this form asks for, or `None` when Slack is off.
+    /// The Slack part this form asks for, or `None` when Slack is off.
     pub(crate) fn settings(&self) -> Result<Option<SlackSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -493,19 +483,7 @@ impl SlackForm {
         {
             return Err(String::from(words().settings.slack_owner_shape));
         }
-        for name in [&self.app_token_env, &self.bot_token_env]
-            .into_iter()
-            .flatten()
-        {
-            if !variable_name(name) {
-                return Err((words().settings.not_a_key_name)(name));
-            }
-        }
-        Ok(Some(SlackSettings {
-            app_token_env: self.app_token_env.clone(),
-            bot_token_env: self.bot_token_env.clone(),
-            owner: Some(owner),
-        }))
+        Ok(Some(SlackSettings { owner: Some(owner) }))
     }
 }
 
@@ -514,7 +492,6 @@ impl SlackForm {
 pub(crate) struct TelegramForm {
     pub(crate) on: bool,
     pub(crate) owner: Option<String>,
-    pub(crate) token_env: Option<String>,
 }
 
 impl TelegramForm {
@@ -523,13 +500,12 @@ impl TelegramForm {
             Some(telegram) => Self {
                 on: true,
                 owner: telegram.owner.map(|owner| owner.to_string()),
-                token_env: telegram.token_env.clone(),
             },
             None => Self::default(),
         }
     }
 
-    /// The `[telegram]` section this form asks for, or `None` when Telegram is off.
+    /// The Telegram part this form asks for, or `None` when Telegram is off.
     pub(crate) fn settings(&self) -> Result<Option<TelegramSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -545,15 +521,7 @@ impl TelegramForm {
             .ok()
             .filter(|owner| *owner > 0)
             .ok_or(words().settings.telegram_owner_shape)?;
-        if let Some(name) = &self.token_env
-            && !variable_name(name)
-        {
-            return Err((words().settings.not_a_key_name)(name));
-        }
-        Ok(Some(TelegramSettings {
-            token_env: self.token_env.clone(),
-            owner: Some(owner),
-        }))
+        Ok(Some(TelegramSettings { owner: Some(owner) }))
     }
 }
 
@@ -562,7 +530,6 @@ impl TelegramForm {
 pub(crate) struct DiscordForm {
     pub(crate) on: bool,
     pub(crate) owner: Option<String>,
-    pub(crate) token_env: Option<String>,
 }
 
 impl DiscordForm {
@@ -571,13 +538,12 @@ impl DiscordForm {
             Some(discord) => Self {
                 on: true,
                 owner: discord.owner.clone(),
-                token_env: discord.token_env.clone(),
             },
             None => Self::default(),
         }
     }
 
-    /// The `[discord]` section this form asks for, or `None` when Discord is off.
+    /// The Discord part this form asks for, or `None` when Discord is off.
     pub(crate) fn settings(&self) -> Result<Option<DiscordSettings>, String> {
         if !self.on {
             return Ok(None);
@@ -589,13 +555,7 @@ impl DiscordForm {
         if !discord_id(owner) {
             return Err(String::from(words().settings.discord_owner_shape));
         }
-        if let Some(name) = &self.token_env
-            && !variable_name(name)
-        {
-            return Err((words().settings.not_a_key_name)(name));
-        }
         Ok(Some(DiscordSettings {
-            token_env: self.token_env.clone(),
             owner: Some(owner.to_owned()),
         }))
     }
@@ -605,21 +565,12 @@ fn discord_id(id: &str) -> bool {
     (15..=21).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn variable_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
 /// What the settings window holds, each field already trimmed. A blank field means the default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Form {
     pub(crate) openai_compatible: bool,
     pub(crate) model: Option<String>,
     pub(crate) base_url: Option<String>,
-    pub(crate) api_key_env: Option<String>,
     pub(crate) max_tokens: Option<u32>,
     pub(crate) context_window: Option<u32>,
     pub(crate) effort: Option<String>,
@@ -629,7 +580,6 @@ impl Form {
     pub(crate) fn of(settings: &ModelSettings) -> Self {
         match settings.clone() {
             ModelSettings::Anthropic {
-                api_key_env,
                 model,
                 base_url,
                 max_tokens,
@@ -639,7 +589,6 @@ impl Form {
                 openai_compatible: false,
                 model,
                 base_url,
-                api_key_env,
                 max_tokens,
                 context_window,
                 effort,
@@ -647,14 +596,12 @@ impl Form {
             ModelSettings::OpenaiCompatible {
                 base_url,
                 model,
-                api_key_env,
                 max_tokens,
                 context_window,
             } => Self {
                 openai_compatible: true,
                 model: Some(model),
                 base_url: Some(base_url),
-                api_key_env,
                 max_tokens,
                 context_window,
                 effort: None,
@@ -672,11 +619,10 @@ impl Form {
     }
 
     /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
-    /// stays out of the file.
+    /// is not kept.
     pub(crate) fn settings(self) -> Result<ModelSettings, String> {
         if !self.openai_compatible {
             return Ok(ModelSettings::Anthropic {
-                api_key_env: self.api_key_env,
                 model: self.model,
                 base_url: self.base_url,
                 max_tokens: self
@@ -690,7 +636,6 @@ impl Form {
             (Some(base_url), Some(model)) => Ok(ModelSettings::OpenaiCompatible {
                 base_url,
                 model,
-                api_key_env: self.api_key_env,
                 max_tokens: self.max_tokens,
                 context_window: self.context_window,
             }),
@@ -700,65 +645,98 @@ impl Form {
 }
 
 impl Settings {
-    /// `[peers]` while it lets the others reach this PC.
+    /// The `peers` part while it lets the others reach this PC.
     pub(crate) fn reachable(&self) -> Option<&PeerSettings> {
         self.peers.as_ref().filter(|peers| !peers.off)
     }
 
+    /// The settings kept at `path`. Without the file, every default.
     pub(crate) fn load(path: &Path) -> Result<Self, String> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(format!("{}: {error}", path.display())),
+        Ok(Self::load_timed(path)?.0)
+    }
+
+    /// The settings kept at `path` with the time each part last changed, in milliseconds since
+    /// the Unix epoch, both read as of one moment. A part never changed has no time.
+    pub(crate) fn load_timed(path: &Path) -> Result<(Self, BTreeMap<String, i64>), String> {
+        if !path.exists() {
+            return Ok((Self::default(), BTreeMap::new()));
         }
-    }
-
-    /// Writes the whole file anew. A file left half written by a crash is never read.
-    pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
-        let text = toml::to_string(self).map_err(|error| error.to_string())?;
-        replace(path, text.as_bytes(), OpenOptions::new())
-    }
-
-    /// Writes only the sections named in `parts` from these settings, leaving the rest of the
-    /// file as the owner wrote it, comments included.
-    pub(crate) fn save_parts(&self, path: &Path, parts: &[&str]) -> Result<(), String> {
-        let written = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => return self.save(path),
-            Err(error) => return Err(format!("{}: {error}", path.display())),
-        };
-        let mut document = written
-            .parse::<toml_edit::DocumentMut>()
+        let connection = open(path)?;
+        let snapshot = connection
+            .unchecked_transaction()
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let fresh = toml::to_string(self)
-            .map_err(|error| error.to_string())?
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|error| error.to_string())?;
-        for part in parts {
-            match fresh.get(part) {
-                Some(item) => {
-                    let decor = document
-                        .get(part)
-                        .and_then(toml_edit::Item::as_table)
-                        .map(|table| table.decor().clone());
-                    document.insert(part, item.clone());
-                    if let (Some(decor), Some(table)) = (
-                        decor,
-                        document
-                            .get_mut(part)
-                            .and_then(toml_edit::Item::as_table_mut),
-                    ) {
-                        *table.decor_mut() = decor;
-                    }
-                }
-                None => {
-                    document.remove(part);
-                }
-            }
+        read_timed(&snapshot).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    /// Takes parts from another PC into the settings at `path`, deciding and keeping them in one
+    /// write that keeps every other writer out, so a change saved here meanwhile is never lost.
+    /// `choose` gets the settings with each part's time as they stand and changes the parts it
+    /// takes, naming each with the time the other PC changed it. Says whether any was taken.
+    pub(crate) fn take_parts(
+        path: &Path,
+        choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
+    ) -> Result<bool, String> {
+        let fail = |error: String| format!("{}: {error}", path.display());
+        let mut connection = open(path)?;
+        let held = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| fail(error.to_string()))?;
+        let (mut settings, times) = read_timed(&held).map_err(fail)?;
+        let taken = choose(&mut settings, &times);
+        let fresh = settings.parts().map_err(fail)?;
+        let mut changed = 0;
+        for (name, time) in &taken {
+            changed += put(&held, name, fresh.get(*name), Changed::At(*time))
+                .map_err(|error| fail(error.to_string()))?;
         }
-        replace(path, document.to_string().as_bytes(), OpenOptions::new())
+        if changed == 0 {
+            return Ok(false);
+        }
+        bump(&held)
+            .and_then(|()| held.commit())
+            .map_err(|error| fail(error.to_string()))?;
+        Ok(true)
+    }
+
+    /// Keeps every part of these settings at `path`, in place of what was there.
+    #[cfg(test)]
+    pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
+        let fresh = self.parts()?;
+        write(path, |connection| {
+            let mut names: Vec<String> = connection
+                .prepare("SELECT name FROM parts")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            names.extend(fresh.keys().cloned());
+            names.sort();
+            names.dedup();
+            let mut changed = 0;
+            for name in &names {
+                changed += put(connection, name, fresh.get(name), Changed::Here)?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// Keeps only the parts named in `parts` from these settings at `path`, leaving the others
+    /// as they are. A part these settings leave out is taken away. Each part that changes is
+    /// kept with the time it changed, in the same write as its value.
+    pub(crate) fn save_parts(&self, path: &Path, parts: &[&str]) -> Result<(), String> {
+        let fresh = self.parts()?;
+        write(path, |connection| {
+            let mut changed = 0;
+            for name in parts {
+                changed += put(connection, name, fresh.get(*name), Changed::Here)?;
+            }
+            Ok(changed)
+        })
+    }
+
+    fn parts(&self) -> Result<Map<String, Value>, String> {
+        match serde_json::to_value(self).map_err(|error| error.to_string())? {
+            Value::Object(parts) => Ok(parts),
+            _ => Err(String::from("the settings are not made of parts")),
+        }
     }
 
     /// Builds the main session's model, reading keys through `key`.
@@ -824,16 +802,14 @@ impl Settings {
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
             ModelSettings::Anthropic {
-                api_key_env,
                 model,
                 base_url,
                 max_tokens,
                 context_window,
                 effort,
             } => {
-                let variable = api_key_env.as_deref().unwrap_or(ANTHROPIC_KEY);
-                let api_key = key(variable).ok_or_else(|| ModelError::MissingKey {
-                    name: variable.to_owned(),
+                let api_key = key(ANTHROPIC_KEY).ok_or_else(|| ModelError::MissingKey {
+                    name: ANTHROPIC_KEY.to_owned(),
                     what: "Anthropic API key",
                 })?;
                 let mut config = AnthropicConfig::new(api_key);
@@ -859,17 +835,11 @@ impl Settings {
             ModelSettings::OpenaiCompatible {
                 base_url,
                 model,
-                api_key_env,
                 max_tokens,
                 context_window,
             } => {
                 let mut config = OpenAiConfig::new(base_url.clone(), model.clone());
-                if let Some(variable) = api_key_env {
-                    config.api_key = Some(key(variable).ok_or_else(|| ModelError::MissingKey {
-                        name: variable.clone(),
-                        what: "API key",
-                    })?);
-                }
+                config.api_key = key(MODEL_KEY);
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
                 config.delegates = delegates;
@@ -897,16 +867,10 @@ impl Settings {
         else {
             return Ok(None);
         };
-        let api_key = match &chosen.api_key_env {
-            Some(variable) => Some(
-                key(variable).ok_or_else(|| format!("set {variable} to your embedding API key"))?,
-            ),
-            None => None,
-        };
         Ok(Some(EmbeddingConfig {
             base_url: chosen.base_url.clone(),
             model: chosen.model.clone(),
-            api_key,
+            api_key: key(EMBEDDING_KEY),
             dimensions: chosen.dimensions,
         }))
     }
@@ -928,20 +892,13 @@ impl Settings {
         })
     }
 
-    /// The MCP servers to relay, reading tokens through `key`. A server set up wrong is named
-    /// in the second list and left out.
-    /// The variables that hold the tokens of the servers only the main session reaches, which
-    /// coding agents must not see.
+    /// The names the tokens of the servers only the main session reaches go by, in the vault
+    /// and as variables, which coding agents must not see.
     pub(crate) fn guarded_secrets(&self) -> Vec<String> {
-        self.mcp
-            .iter()
-            .filter(|server| !server.confirm.is_empty())
-            .filter_map(|server| server.token_env.clone())
-            .collect()
+        token_names(self.mcp.iter().filter(|server| server.ask))
     }
 
-    /// Every name the settings read a secret under, given or not, with dotori's own model key and
-    /// each default name.
+    /// Every name a secret is kept under for these settings, used now or not.
     pub(crate) fn secret_names(&self) -> Vec<String> {
         let mut names = [
             MODEL_KEY,
@@ -954,110 +911,58 @@ impl Settings {
         ]
         .map(str::to_owned)
         .to_vec();
-        let model = match &self.model {
-            ModelSettings::Anthropic { api_key_env, .. }
-            | ModelSettings::OpenaiCompatible { api_key_env, .. } => api_key_env,
-        };
-        let slack = self.slack.as_ref();
-        names.extend(
-            [
-                model.as_ref(),
-                self.memory
-                    .as_ref()
-                    .and_then(|memory| memory.embeddings.as_ref())
-                    .and_then(|embeddings| embeddings.api_key_env.as_ref()),
-                slack.and_then(|slack| slack.app_token_env.as_ref()),
-                slack.and_then(|slack| slack.bot_token_env.as_ref()),
-                self.telegram
-                    .as_ref()
-                    .and_then(|telegram| telegram.token_env.as_ref()),
-                self.discord
-                    .as_ref()
-                    .and_then(|discord| discord.token_env.as_ref()),
-            ]
-            .into_iter()
-            .flatten()
-            .chain(
-                self.mcp
-                    .iter()
-                    .filter_map(|server| server.token_env.as_ref()),
-            )
-            .cloned(),
-        );
-        names.retain(|name| !reserved(name));
+        names.extend(token_names(&self.mcp));
         names.sort();
         names.dedup();
         names
     }
 
-    /// The names the settings read a key under now, with the default name of each channel that is
-    /// set up. The sub-session model reads the main session's key, so it adds none.
+    /// The names the settings read a key under now. The sub-session model reads the main
+    /// session's key, so it adds none.
     pub(crate) fn used_secrets(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        match &self.model {
-            ModelSettings::Anthropic { api_key_env, .. } => {
-                names.push(api_key_env.as_deref().unwrap_or(ANTHROPIC_KEY).to_owned());
-            }
-            ModelSettings::OpenaiCompatible { api_key_env, .. } => {
-                names.extend(api_key_env.clone());
-            }
+        let mut names = vec![match &self.model {
+            ModelSettings::Anthropic { .. } => ANTHROPIC_KEY,
+            ModelSettings::OpenaiCompatible { .. } => MODEL_KEY,
+        }];
+        if self
+            .memory
+            .as_ref()
+            .is_some_and(|memory| memory.embeddings.is_some())
+        {
+            names.push(EMBEDDING_KEY);
         }
-        names.extend(
-            self.memory
-                .as_ref()
-                .and_then(|memory| memory.embeddings.as_ref())
-                .and_then(|embeddings| embeddings.api_key_env.clone()),
-        );
-        if let Some(slack) = &self.slack {
-            for (named, default) in [
-                (&slack.app_token_env, SLACK_APP_KEY),
-                (&slack.bot_token_env, SLACK_BOT_KEY),
-            ] {
-                names.push(named.as_deref().unwrap_or(default).to_owned());
-            }
+        if self.slack.is_some() {
+            names.extend([SLACK_APP_KEY, SLACK_BOT_KEY]);
         }
-        if let Some(telegram) = &self.telegram {
-            names.push(
-                telegram
-                    .token_env
-                    .as_deref()
-                    .unwrap_or(TELEGRAM_KEY)
-                    .to_owned(),
-            );
+        if self.telegram.is_some() {
+            names.push(TELEGRAM_KEY);
         }
-        if let Some(discord) = &self.discord {
-            names.push(
-                discord
-                    .token_env
-                    .as_deref()
-                    .unwrap_or(DISCORD_KEY)
-                    .to_owned(),
-            );
+        if self.discord.is_some() {
+            names.push(DISCORD_KEY);
         }
+        let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
         names.extend(
             self.mcp
                 .iter()
-                .filter_map(|server| server.token_env.clone()),
+                .filter_map(|server| server.token_name.clone()),
         );
         names.sort();
         names.dedup();
         names
     }
 
-    /// The relayed tools the owner must allow before each call, by the name the model sees.
-    /// `"*"` stands for every tool of its server.
+    /// The relayed tools the owner must allow before each call: every tool of a server that
+    /// asks.
     pub(crate) fn asked(&self) -> Asked {
-        let mut asked = Asked::default();
-        for server in &self.mcp {
-            for tool in &server.confirm {
-                if tool == "*" {
-                    asked.servers.push(format!("{}__", server.name));
-                } else {
-                    asked.tools.push(format!("{}__{tool}", server.name));
-                }
-            }
+        Asked {
+            tools: Vec::new(),
+            servers: self
+                .mcp
+                .iter()
+                .filter(|server| server.ask)
+                .map(|server| format!("{}__", server.name))
+                .collect(),
         }
-        asked
     }
 
     /// The external MCP servers to relay, reading tokens through `key`. `guarded` picks the
@@ -1076,7 +981,7 @@ impl Settings {
         let mut named = Vec::new();
         for server in &self.mcp {
             if named.contains(&server.name.as_str()) {
-                if server.confirm.is_empty() != guarded {
+                if server.ask == guarded {
                     wrong.push(format!(
                         "{}: another MCP server already has this name",
                         server.name
@@ -1085,26 +990,14 @@ impl Settings {
                 continue;
             }
             named.push(server.name.as_str());
-            if server.confirm.is_empty() == guarded {
+            if server.ask != guarded {
                 continue;
             }
-            let token = match &server.token_env {
-                Some(variable) if reserved(variable) => {
-                    wrong.push(format!(
-                        "{}: {variable} holds a setting of the system, not a token",
-                        server.name
-                    ));
-                    continue;
-                }
-                None => None,
-                Some(variable) => match key(variable) {
-                    Some(token) => Some((variable.clone(), token)),
-                    None => {
-                        wrong.push(format!("{}: set {variable} to its token", server.name));
-                        continue;
-                    }
-                },
-            };
+            let token = server
+                .token_name
+                .as_deref()
+                .and_then(&key)
+                .map(|token| (server.variable(), token));
             let reach = match (&server.url, &server.command) {
                 (Some(url), None) => Reach::Http {
                     url: url.clone(),
@@ -1124,7 +1017,6 @@ impl Settings {
             chosen.push(RelayConfig {
                 name: server.name.clone(),
                 reach,
-                tools: server.tools.clone(),
             });
         }
         (chosen, wrong)
@@ -1159,10 +1051,9 @@ impl Settings {
         };
         let owner = telegram
             .owner
-            .ok_or("set `owner` under [telegram] to your Telegram user id, such as 123456789")?;
-        let variable = telegram.token_env.as_deref().unwrap_or(TELEGRAM_KEY);
+            .ok_or("give your Telegram user id in the settings window")?;
         let token =
-            key(variable).ok_or_else(|| format!("set {variable} to your Telegram bot token"))?;
+            key(TELEGRAM_KEY).ok_or("give the Telegram bot token in the settings window")?;
         let channel = TelegramChannel::new(TelegramConfig::new(token, owner))
             .map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
@@ -1180,10 +1071,8 @@ impl Settings {
             .as_deref()
             .map(str::trim)
             .filter(|owner| discord_id(owner))
-            .ok_or("set `owner` under [discord] to your Discord user id, such as \"123456789012345678\"")?;
-        let variable = discord.token_env.as_deref().unwrap_or(DISCORD_KEY);
-        let token =
-            key(variable).ok_or_else(|| format!("set {variable} to your Discord bot token"))?;
+            .ok_or("give your Discord user id in the settings window")?;
+        let token = key(DISCORD_KEY).ok_or("give the Discord bot token in the settings window")?;
         let channel =
             DiscordChannel::new(DiscordConfig::new(token, owner)).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
@@ -1200,19 +1089,26 @@ impl Settings {
             .owner
             .clone()
             .filter(|owner| !owner.trim().is_empty())
-            .ok_or("set `owner` under [slack] to your Slack user id, such as U012AB3CD")?;
-        let token = |named: &Option<String>, default: &str, what: &str| {
-            let variable = named.as_deref().unwrap_or(default);
-            key(variable).ok_or_else(|| format!("set {variable} to your Slack {what}"))
+            .ok_or("give your Slack user id in the settings window")?;
+        let token = |name: &str, what: &str| {
+            key(name).ok_or_else(|| format!("give the Slack {what} in the settings window"))
         };
         let config = SlackConfig::new(
-            token(&slack.app_token_env, SLACK_APP_KEY, "app token")?,
-            token(&slack.bot_token_env, SLACK_BOT_KEY, "bot token")?,
+            token(SLACK_APP_KEY, "app token")?,
+            token(SLACK_BOT_KEY, "bot token")?,
             owner.trim(),
         );
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
+}
+
+fn token_names<'a>(servers: impl IntoIterator<Item = &'a RelaySettings>) -> Vec<String> {
+    servers
+        .into_iter()
+        .flat_map(|server| [Some(server.variable()), server.token_name.clone()])
+        .flatten()
+        .collect()
 }
 
 /// The model memory search runs on this PC for `language`.
@@ -1223,46 +1119,133 @@ pub(crate) fn local_model(language: Language) -> LocalModel {
     }
 }
 
-/// Whether `name` is a variable the system and programs set for themselves, such as `PATH`, which
-/// never holds a token and is never kept from a command.
-pub(crate) fn reserved(name: &str) -> bool {
-    const RESERVED: [&str; 24] = [
-        "PATH",
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "SHELL",
-        "TMPDIR",
-        "TMP",
-        "TEMP",
-        "LANG",
-        "LANGUAGE",
-        "TERM",
-        "PWD",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "SSH_AUTH_SOCK",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "SYSTEMROOT",
-        "WINDIR",
-        "COMSPEC",
-        "PATHEXT",
-        "DOTORI_HOME",
-    ];
-    let name = name.to_ascii_uppercase();
-    RESERVED.contains(&name.as_str()) || name.starts_with("LC_") || name.starts_with("XDG_")
+/// Keeps at `path` the settings `parts` describes, each part as the JSON it is kept as.
+#[cfg(test)]
+pub(crate) fn kept_at(path: &Path, parts: Value) {
+    serde_json::from_value::<Settings>(parts)
+        .expect("settings")
+        .save(path)
+        .expect("saved");
 }
 
-pub(crate) fn environment(variable: &str) -> Option<String> {
-    if crate::accounts::is_account(variable) {
-        return None;
+/// A number that changes whenever the settings at `path` change, 0 before any were kept, or
+/// `None` while they cannot be read. It is cheap enough to look at every second.
+pub(crate) fn changes(path: &Path) -> Option<i64> {
+    if !path.exists() {
+        return Some(0);
     }
-    env::var(variable)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
+    versioned::changes(&open(path).ok()?).ok()
+}
+
+fn open(path: &Path) -> Result<Connection, String> {
+    let connection = versioned::open(path, SCHEMA, VERSION)?;
+    connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(connection)
+}
+
+fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {
+    let rows: Vec<(String, String)> = connection
+        .prepare("SELECT name, value FROM parts")
+        .and_then(|mut found| {
+            found
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(|error| error.to_string())?;
+    let times: BTreeMap<String, i64> = connection
+        .prepare("SELECT name, changed_ms FROM part_times")
+        .and_then(|mut found| {
+            found
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(|error| error.to_string())?;
+    let mut parts = Map::new();
+    for (name, value) in rows {
+        let value = serde_json::from_str(&value).map_err(|error| format!("{name}: {error}"))?;
+        parts.insert(name, value);
+    }
+    let settings =
+        serde_json::from_value(Value::Object(parts)).map_err(|error| error.to_string())?;
+    Ok((settings, times))
+}
+
+fn write(
+    path: &Path,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+) -> Result<(), String> {
+    let connection = open(path)?;
+    immediate(&connection, |connection| {
+        if work(connection)? > 0 {
+            bump(connection)?;
+        }
+        Ok(())
+    })
+    .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn put(
+    connection: &Connection,
+    name: &str,
+    value: Option<&Value>,
+    changed: Changed,
+) -> rusqlite::Result<usize> {
+    let had: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM parts WHERE name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?;
+    let count = match value {
+        Some(value) => connection.execute(
+            "INSERT INTO parts (name, value) VALUES (?1, ?2) \
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value \
+             WHERE parts.value != excluded.value",
+            params![name, value.to_string()],
+        )?,
+        None => connection.execute("DELETE FROM parts WHERE name = ?1", [name])?,
+    };
+    if count == 0 {
+        return Ok(0);
+    }
+    let before: i64 = connection
+        .query_row(
+            "SELECT changed_ms FROM part_times WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let time = match changed {
+        Changed::At(time) => time,
+        Changed::Here if name == LANGUAGE && value.is_none() => before,
+        Changed::Here if !had && unchosen(name, value) => before.max(UNCHOSEN_MS),
+        Changed::Here => now_ms().max(before.saturating_add(1)),
+    };
+    if time != before {
+        connection.execute(
+            "INSERT INTO part_times (name, changed_ms) VALUES (?1, ?2) \
+             ON CONFLICT (name) DO UPDATE SET changed_ms = excluded.changed_ms",
+            params![name, time],
+        )?;
+    }
+    Ok(count)
+}
+
+fn unchosen(name: &str, value: Option<&Value>) -> bool {
+    name == LANGUAGE
+        || Settings::default()
+            .parts()
+            .is_ok_and(|defaults| defaults.get(name) == value)
+}
+
+/// The time now, in milliseconds since the Unix epoch.
+pub(crate) fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

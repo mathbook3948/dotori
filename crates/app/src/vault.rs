@@ -39,9 +39,9 @@ use tokio::time;
 
 use crate::main_session::Linked;
 use crate::settings::Settings;
-use crate::settings::environment;
-use crate::settings::reserved;
 use crate::versioned;
+use crate::versioned::bump;
+use crate::versioned::immediate;
 
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
@@ -75,7 +75,6 @@ const NONCE_BYTES: usize = 24;
 pub(crate) const MAX_NAME: usize = 128;
 const MAX_VALUE: usize = 16 * 1024;
 const MAX_SECRETS: i64 = 256;
-const BUSY: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
 
@@ -141,11 +140,7 @@ impl Vault {
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
-            let connection = versioned::open(&self.path, SCHEMA, VERSION)?;
-            connection
-                .busy_timeout(BUSY)
-                .map_err(|error| format!("{}: {error}", self.path.display()))?;
-            *held = Some(connection);
+            *held = Some(versioned::open(&self.path, SCHEMA, VERSION)?);
         }
         let connection = held.as_ref().expect("opened");
         work(connection).map_err(|error| format!("{}: {error}", self.path.display()))
@@ -249,14 +244,7 @@ impl Vault {
         if !self.path.exists() {
             return Ok(0);
         }
-        self.with(|connection| {
-            Ok(connection
-                .query_row("SELECT value FROM meta WHERE key = 'changes'", [], |row| {
-                    row.get(0)
-                })
-                .optional()?
-                .unwrap_or(0))
-        })
+        self.with(versioned::changes)
     }
 
     /// Every secret opened, and every removal, for the other PCs. Values this PC cannot open
@@ -518,34 +506,8 @@ impl Vault {
     }
 }
 
-fn immediate<T>(
-    connection: &Connection,
-    work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-) -> rusqlite::Result<T> {
-    connection.execute_batch("BEGIN IMMEDIATE")?;
-    match work(connection) {
-        Ok(done) => {
-            connection.execute_batch("COMMIT")?;
-            Ok(done)
-        }
-        Err(error) => {
-            let _ = connection.execute_batch("ROLLBACK");
-            Err(error)
-        }
-    }
-}
-
 fn account(id: i64) -> String {
     format!("vault {id}")
-}
-
-fn bump(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute(
-        "INSERT INTO meta (key, value) VALUES ('changes', 1) \
-         ON CONFLICT (key) DO UPDATE SET value = meta.value + 1",
-        [],
-    )?;
-    Ok(())
 }
 
 fn checked_name(name: &str) -> Result<&str, String> {
@@ -662,7 +624,7 @@ fn write_keychain(account: &str, key: &Key) -> bool {
 pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     let mut names = settings.secret_names();
     match vault.names() {
-        Ok(kept) => names.extend(kept.into_iter().filter(|name| !reserved(name))),
+        Ok(kept) => names.extend(kept),
         Err(error) => eprintln!("dotori: the vault's names cannot be read: {error}"),
     }
     names.sort();
@@ -670,21 +632,14 @@ pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     names
 }
 
-/// Reads a key or token by the name it goes by: from the environment variable of that name when
-/// one is set, which wins, or else from the vault.
+/// Reads a key or token from the vault by the name it is kept under.
 pub(crate) fn lookup(vault: &Vault) -> impl Fn(&str) -> Option<String> + '_ {
-    move |name| {
-        if crate::accounts::is_account(name) {
-            eprintln!("dotori: {name} is a linked account, which is never used as a key or token");
-            return None;
+    move |name| match vault.get(name) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("dotori: {name} could not be read from the vault: {error}");
+            None
         }
-        environment(name).or_else(|| match vault.get(name) {
-            Ok(value) => value,
-            Err(error) => {
-                eprintln!("dotori: {name} could not be read from the vault: {error}");
-                None
-            }
-        })
     }
 }
 

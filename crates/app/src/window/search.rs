@@ -50,7 +50,6 @@ pub(super) struct Search {
     pub(super) base_url: Entity<TextInput>,
     pub(super) model: Entity<TextInput>,
     pub(super) key: Entity<TextInput>,
-    pub(super) key_env: Option<String>,
     pub(super) dimensions: Entity<TextInput>,
 }
 
@@ -80,7 +79,6 @@ impl Search {
             base_url: field(ADDRESS_EXAMPLE, chosen.map(|api| api.base_url.as_str()), cx),
             model: field(MODEL_EXAMPLE, chosen.map(|api| api.model.as_str()), cx),
             key,
-            key_env: chosen.and_then(|api| api.api_key_env.clone()),
             dimensions: field(
                 DIMENSIONS_EXAMPLE,
                 chosen
@@ -94,10 +92,6 @@ impl Search {
 }
 
 impl SettingsView {
-    pub(super) fn search_key_name(&self) -> Option<String> {
-        self.embedding.key_env.clone()
-    }
-
     /// The model memory search runs on this PC, for the language dotori speaks.
     pub(super) fn local_search_model(&self) -> LocalModel {
         local_model(language::current())
@@ -112,16 +106,6 @@ impl SettingsView {
         self.embedding.by == SearchBy::Api
             && (self.typed_search(&self.embedding.base_url, cx).is_empty()
                 || self.typed_search(&self.embedding.model, cx).is_empty())
-    }
-
-    /// The name the embedding key is kept under: the one the settings name, or else dotori's own
-    /// once a key is typed.
-    pub(super) fn search_key_to_save(&self, cx: &Context<Self>) -> Option<String> {
-        match &self.embedding.key_env {
-            Some(name) => Some(name.clone()),
-            None => (!self.typed_search(&self.embedding.key, cx).is_empty())
-                .then(|| EMBEDDING_KEY.to_owned()),
-        }
     }
 
     /// The vector size typed for the API: `Ok(None)` when the field is empty, so the server
@@ -147,7 +131,6 @@ impl SettingsView {
                 embeddings: Some(EmbeddingSettings {
                     base_url: self.typed_search(&self.embedding.base_url, cx),
                     model: self.typed_search(&self.embedding.model, cx),
-                    api_key_env: self.search_key_to_save(cx),
                     dimensions: self.typed_dimensions(cx).ok().flatten(),
                 }),
             }),
@@ -163,9 +146,7 @@ impl SettingsView {
         }
         Some(Secret {
             input: self.embedding.key.clone(),
-            name: self
-                .search_key_to_save(cx)
-                .unwrap_or_else(|| EMBEDDING_KEY.to_owned()),
+            name: EMBEDDING_KEY.to_owned(),
             value: self.typed_search(&self.embedding.key, cx),
         })
     }
@@ -173,12 +154,11 @@ impl SettingsView {
     pub(super) fn shown_search(&self, cx: &gpui::App) -> String {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         format!(
-            "{:?}\n{}\n{}\n{}\n{:?}\n{}",
+            "{:?}\n{}\n{}\n{}\n{}",
             self.embedding.by,
             text(&self.embedding.base_url),
             text(&self.embedding.model),
             text(&self.embedding.key),
-            self.embedding.key_env,
             text(&self.embedding.dimensions),
         )
     }
@@ -272,7 +252,7 @@ impl SettingsView {
                     cx,
                     said.api_key,
                     &self.embedding.key,
-                    self.search_key_name(),
+                    EMBEDDING_KEY,
                 ))
                 .child(field_ringed(
                     theme,

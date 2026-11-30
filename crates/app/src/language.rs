@@ -35,22 +35,18 @@ impl<'de> Deserialize<'de> for Language {
     }
 }
 
-/// Reads the language a settings file keeps. A value an older dotori wrote, such as `system` or
-/// `ko-KR`, reads as the language its tag names, or as none, and the next start saves one.
+/// Reads a language another PC sent. One this dotori does not know, as a newer dotori may send,
+/// reads as none, so the rest of what it sent still applies.
 pub(crate) fn lenient<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Language>, D::Error> {
-    let value = Option::<String>::deserialize(deserializer)?;
-    let language = value
-        .as_deref()
-        .and_then(|value| Language::of_tag(value.trim()));
-    if let Some(value) = &value
-        && language.is_none()
-        && !value.trim().eq_ignore_ascii_case("system")
-    {
-        eprintln!("dotori: no language `{value}` in the settings, so the system's is used");
-    }
-    Ok(language)
+    Ok(
+        Option::<String>::deserialize(deserializer)?.and_then(|code| {
+            Language::ALL
+                .into_iter()
+                .find(|language| language.code() == code)
+        }),
+    )
 }
 
 const VARIABLE: &str = "DOTORI_LANGUAGE";
@@ -69,7 +65,7 @@ impl Language {
         }
     }
 
-    /// The value the settings file keeps for this language.
+    /// The value the settings keep for this language.
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Korean => "ko",

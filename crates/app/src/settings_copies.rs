@@ -2,15 +2,12 @@
 //! Telegram, Discord, memory search, the assistant's name and icon, and the language. What
 //! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
 //! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
-//! wins. The daemon follows the settings file, so a part taken from another PC applies as a
+//! wins. The daemon follows the settings, so a part taken from another PC applies as a
 //! change made here does.
 
-use std::path::Path;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use dotori_connectors::peer::hub::Heard;
 use serde::Deserialize;
@@ -28,10 +25,11 @@ use crate::settings::ModelSettings;
 use crate::settings::Settings;
 use crate::settings::SlackSettings;
 use crate::settings::TelegramSettings;
+use crate::settings::UNCHOSEN_MS;
+use crate::settings::now_ms;
 
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
-const NEVER_STAMPED: i64 = 1;
 
 /// The settings every PC shares.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,8 +74,21 @@ pub(crate) struct Times {
 }
 
 impl Times {
+    fn of(kept: &BTreeMap<String, i64>) -> Self {
+        let time = |part: &str| kept.get(part).copied().unwrap_or(0);
+        Self {
+            model: time("model"),
+            slack: time("slack"),
+            memory: time("memory"),
+            telegram: time("telegram"),
+            discord: time("discord"),
+            assistant: time("assistant"),
+            language: time("language"),
+        }
+    }
+
     fn changed_here(self) -> Self {
-        let changed = |time: i64| if time > NEVER_STAMPED { time } else { 0 };
+        let changed = |time: i64| if time > UNCHOSEN_MS { time } else { 0 };
         Self {
             model: changed(self.model),
             slack: changed(self.slack),
@@ -90,7 +101,7 @@ impl Times {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Stamped {
     times: Times,
     shared: Shared,
@@ -110,93 +121,29 @@ impl Shared {
     }
 }
 
-/// Shares this PC's settings and takes in newer ones from the others.
+/// Shares this PC's settings and takes in newer ones from the others. Each part's time is kept
+/// in the settings file with its value.
 #[derive(Debug)]
 pub(crate) struct SettingsCopies {
     settings: PathBuf,
-    stamp: PathBuf,
-    known: Mutex<Option<Stamped>>,
 }
 
 impl SettingsCopies {
-    pub(crate) fn new(settings: PathBuf, stamp: PathBuf) -> Self {
-        Self {
-            settings,
-            stamp,
-            known: Mutex::new(None),
-        }
+    pub(crate) fn new(settings: PathBuf) -> Self {
+        Self { settings }
+    }
+
+    fn read(&self) -> Result<(Settings, Stamped), String> {
+        let (settings, kept) = Settings::load_timed(&self.settings)?;
+        let stamped = Stamped {
+            times: Times::of(&kept),
+            shared: Shared::of(&settings),
+        };
+        Ok((settings, stamped))
     }
 
     fn current(&self) -> Option<Stamped> {
-        let mut known = self.known.lock().expect("unpoisoned");
-        self.current_held(&mut known)
-    }
-
-    fn current_held(&self, known: &mut Option<Stamped>) -> Option<Stamped> {
-        let mut shared = Shared::of(&Settings::load(&self.settings).ok()?);
-        let before = known.clone().or_else(|| read_stamp(&self.stamp));
-        if let Some(before) = &before {
-            shared.language = shared.language.or(before.shared.language);
-        }
-        let now = now_ms();
-        let stamped = match before {
-            Some(before) => Stamped {
-                times: Times {
-                    model: next(before.times.model, before.shared.model != shared.model, now),
-                    slack: next(before.times.slack, before.shared.slack != shared.slack, now),
-                    memory: next(
-                        before.times.memory,
-                        before.shared.memory != shared.memory,
-                        now,
-                    ),
-                    telegram: next(
-                        before.times.telegram,
-                        before.shared.telegram != shared.telegram,
-                        now,
-                    ),
-                    discord: next(
-                        before.times.discord,
-                        before.shared.discord != shared.discord,
-                        now,
-                    ),
-                    assistant: next(
-                        before.times.assistant,
-                        before.shared.assistant != shared.assistant,
-                        now,
-                    ),
-                    language: if before.shared.language.is_none() {
-                        before
-                            .times
-                            .language
-                            .max(i64::from(shared.language.is_some()))
-                    } else {
-                        next(
-                            before.times.language,
-                            before.shared.language != shared.language,
-                            now,
-                        )
-                    },
-                },
-                shared,
-            },
-            None => Stamped {
-                times: Times {
-                    model: i64::from(shared.model != ModelSettings::default()),
-                    slack: i64::from(shared.slack.is_some()),
-                    memory: i64::from(shared.memory.is_some()),
-                    telegram: i64::from(shared.telegram.is_some()),
-                    discord: i64::from(shared.discord.is_some()),
-                    assistant: i64::from(shared.assistant.is_some()),
-                    language: i64::from(shared.language.is_some()),
-                },
-                shared,
-            },
-        };
-        if known.as_ref() != Some(&stamped) {
-            write_stamp(&self.stamp, &stamped);
-            *known = Some(stamped.clone());
-        }
-        Some(stamped)
+        self.read().ok().map(|(_, stamped)| stamped)
     }
 
     /// Takes the parts of another PC's settings that changed later than these. A PC `joining`
@@ -210,85 +157,44 @@ impl SettingsCopies {
     /// in practice. Merging change by change would add a log and conflict rules for a case that
     /// does not occur.
     pub(crate) fn take(&self, times: Times, shared: Shared, joining: bool) -> Result<bool, String> {
-        let mut known = self.known.lock().expect("unpoisoned");
-        let Some(here) = self.current_held(&mut known) else {
-            return Err(String::from("the settings here cannot be read"));
-        };
-        let mine = if joining {
-            here.times.changed_here()
-        } else {
-            here.times
-        };
-        let mut taken = here.clone();
-        if times.model > mine.model && shared.model != here.shared.model {
-            taken.times.model = times.model;
-            taken.shared.model = shared.model;
-        }
-        if times.slack > mine.slack && shared.slack != here.shared.slack {
-            taken.times.slack = times.slack;
-            taken.shared.slack = shared.slack;
-        }
-        if times.memory > mine.memory && shared.memory != here.shared.memory {
-            taken.times.memory = times.memory;
-            taken.shared.memory = shared.memory;
-        }
-        if times.telegram > mine.telegram && shared.telegram != here.shared.telegram {
-            taken.times.telegram = times.telegram;
-            taken.shared.telegram = shared.telegram;
-        }
-        if times.discord > mine.discord && shared.discord != here.shared.discord {
-            taken.times.discord = times.discord;
-            taken.shared.discord = shared.discord;
-        }
-        if times.assistant > mine.assistant && shared.assistant != here.shared.assistant {
-            taken.times.assistant = times.assistant;
-            taken.shared.assistant = shared.assistant;
-        }
-        let first = |language: Option<Language>| language.map(Language::code);
-        let language_later = times.language > mine.language
-            || (times.language == mine.language
-                && first(shared.language) < first(here.shared.language));
-        if language_later && shared.language.is_some() && shared.language != here.shared.language {
-            taken.times.language = times.language;
-            taken.shared.language = shared.language;
-        }
-        if taken == here {
-            return Ok(false);
-        }
-        let mut settings = Settings::load(&self.settings)?;
-        let mut parts = Vec::new();
-        if taken.shared.model != here.shared.model {
-            settings.model = taken.shared.model.clone();
-            parts.push("model");
-        }
-        if taken.shared.slack != here.shared.slack {
-            settings.slack = taken.shared.slack.clone();
-            parts.push("slack");
-        }
-        if taken.shared.memory != here.shared.memory {
-            settings.memory = taken.shared.memory.clone();
-            parts.push("memory");
-        }
-        if taken.shared.telegram != here.shared.telegram {
-            settings.telegram = taken.shared.telegram.clone();
-            parts.push("telegram");
-        }
-        if taken.shared.discord != here.shared.discord {
-            settings.discord = taken.shared.discord.clone();
-            parts.push("discord");
-        }
-        if taken.shared.assistant != here.shared.assistant {
-            settings.assistant = taken.shared.assistant.clone();
-            parts.push("assistant");
-        }
-        if taken.shared.language != here.shared.language {
-            settings.language = taken.shared.language;
-            parts.push("language");
-        }
-        settings.save_parts(&self.settings, &parts)?;
-        write_stamp(&self.stamp, &taken);
-        *known = Some(taken);
-        Ok(true)
+        Settings::take_parts(&self.settings, |settings, kept| {
+            let here = Times::of(kept);
+            let mine = if joining { here.changed_here() } else { here };
+            let mut taken = Vec::new();
+            if times.model > mine.model && shared.model != settings.model {
+                settings.model = shared.model;
+                taken.push(("model", times.model));
+            }
+            if times.slack > mine.slack && shared.slack != settings.slack {
+                settings.slack = shared.slack;
+                taken.push(("slack", times.slack));
+            }
+            if times.memory > mine.memory && shared.memory != settings.memory {
+                settings.memory = shared.memory;
+                taken.push(("memory", times.memory));
+            }
+            if times.telegram > mine.telegram && shared.telegram != settings.telegram {
+                settings.telegram = shared.telegram;
+                taken.push(("telegram", times.telegram));
+            }
+            if times.discord > mine.discord && shared.discord != settings.discord {
+                settings.discord = shared.discord;
+                taken.push(("discord", times.discord));
+            }
+            if times.assistant > mine.assistant && shared.assistant != settings.assistant {
+                settings.assistant = shared.assistant;
+                taken.push(("assistant", times.assistant));
+            }
+            let first = |language: Option<Language>| language.map(Language::code);
+            let language_later = times.language > mine.language
+                || (times.language == mine.language
+                    && first(shared.language) < first(settings.language));
+            if language_later && shared.language.is_some() && shared.language != settings.language {
+                settings.language = shared.language;
+                taken.push(("language", times.language));
+            }
+            taken
+        })
     }
 
     fn message(&self) -> Option<Value> {
@@ -380,35 +286,6 @@ impl SettingsCopies {
             }
         }
     }
-}
-
-fn next(before: i64, changed: bool, now: i64) -> i64 {
-    if changed {
-        now.max(before.saturating_add(1))
-    } else {
-        before
-    }
-}
-
-fn read_stamp(path: &Path) -> Option<Stamped> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
-}
-
-fn write_stamp(path: &Path, stamped: &Stamped) {
-    let Ok(text) = serde_json::to_string(stamped) else {
-        return;
-    };
-    let draft = path.with_extension("stamp.new");
-    if let Err(error) = std::fs::write(&draft, text).and_then(|()| std::fs::rename(&draft, path)) {
-        eprintln!("dotori: {}: {error}", path.display());
-    }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

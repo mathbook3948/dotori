@@ -77,7 +77,7 @@ use crate::settings::SubSessionSettings;
 use crate::settings::TELEGRAM_KEY;
 use crate::settings::TelegramForm;
 use crate::settings::WindowSettings;
-use crate::settings::environment;
+use crate::settings::optional_key;
 use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
@@ -126,7 +126,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::SIDEBAR;
 use crate::words::words;
 
-/// The settings window. It writes `settings.toml`, which the daemon reads when it starts.
+/// The settings window. It changes the settings, which the daemon follows while it runs.
 pub(crate) struct SettingsView {
     home: Home,
     title: Option<Title>,
@@ -134,7 +134,6 @@ pub(crate) struct SettingsView {
     openai_compatible: bool,
     model: Entity<TextInput>,
     base_url: Entity<TextInput>,
-    api_key_env: Option<String>,
     api_key: Entity<TextInput>,
     context_window: Entity<TextInput>,
     max_tokens: Entity<TextInput>,
@@ -657,7 +656,6 @@ impl SettingsView {
             openai_compatible: form.openai_compatible,
             model: field("", form.model, cx),
             base_url: field("", form.base_url, cx),
-            api_key_env: form.api_key_env,
             api_key,
             context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
             max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
@@ -743,9 +741,7 @@ impl SettingsView {
         if self.walk.is_none() || !self.api_key.read(cx).text().is_empty() {
             return;
         }
-        let saved = self
-            .api_key_name()
-            .and_then(|name| self.vault.get(&name).ok().flatten());
+        let saved = self.vault.get(self.api_key_name()).ok().flatten();
         if let Some(saved) = saved {
             self.api_key
                 .update(cx, |input, cx| input.set_text(&saved, cx));
@@ -766,7 +762,6 @@ impl SettingsView {
         };
         fill(&self.model, next.model, cx);
         fill(&self.base_url, next.base_url, cx);
-        self.api_key_env = next.api_key_env;
         self.api_key.update(cx, |input, cx| input.set_text("", cx));
         fill(&self.effort, next.effort, cx);
         fill(
@@ -799,7 +794,6 @@ impl SettingsView {
             openai_compatible: self.openai_compatible,
             model: read(&self.model),
             base_url: read(&self.base_url),
-            api_key_env: self.api_key_env.clone(),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
                 .ok()
                 .flatten(),
@@ -851,16 +845,6 @@ impl SettingsView {
         SlackForm {
             on: self.slack_on,
             owner: read(&self.slack_owner),
-            app_token_env: self
-                .earlier
-                .slack
-                .as_ref()
-                .and_then(|slack| slack.app_token_env.clone()),
-            bot_token_env: self
-                .earlier
-                .slack
-                .as_ref()
-                .and_then(|slack| slack.bot_token_env.clone()),
         }
     }
 
@@ -872,11 +856,6 @@ impl SettingsView {
         TelegramForm {
             on: self.telegram_on,
             owner: read(&self.telegram_owner),
-            token_env: self
-                .earlier
-                .telegram
-                .as_ref()
-                .and_then(|telegram| telegram.token_env.clone()),
         }
     }
 
@@ -888,11 +867,6 @@ impl SettingsView {
         DiscordForm {
             on: self.discord_on,
             owner: read(&self.discord_owner),
-            token_env: self
-                .earlier
-                .discord
-                .as_ref()
-                .and_then(|discord| discord.token_env.clone()),
         }
     }
 
@@ -900,7 +874,7 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{:?}",
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 self.openai_compatible,
                 text(&self.model),
                 text(&self.base_url),
@@ -908,7 +882,6 @@ impl SettingsView {
                 text(&self.effort),
                 text(&self.context_window),
                 text(&self.max_tokens),
-                self.api_key_env,
             ),
             "sub_sessions" => {
                 let mut shown = self.default_at.to_string();
@@ -1077,12 +1050,10 @@ impl SettingsView {
     }
 
     fn model_form(&self, cx: &Context<Self>) -> ModelForm {
-        let mut form = self.form(cx);
-        let key = self.api_key.read(cx).text().trim().to_owned();
-        if form.openai_compatible && form.api_key_env.is_none() && !key.is_empty() {
-            form.api_key_env = Some(MODEL_KEY.to_owned());
+        ModelForm {
+            form: self.form(cx),
+            key: self.api_key.read(cx).text().trim().to_owned(),
         }
-        ModelForm { form, key }
     }
 
     fn persist_with(
@@ -1097,7 +1068,6 @@ impl SettingsView {
         let typed_name = self.name.read(cx).text().trim().to_owned();
         let typed_pc = self.pcs.read(cx).typed_name(cx);
         let memory = self.memory_settings(cx);
-        let search_env = self.search_key_to_save(cx);
         let owns = |part: &str| parts.contains(&part);
         let owns_search = owns("memory") && !self.search_unfinished(cx);
         let wanted = Settings::load(&self.home.settings()).and_then(|on_disk| {
@@ -1146,7 +1116,6 @@ impl SettingsView {
                     let typed = browser_file(self.browser_path.read(cx).text());
                     (!typed.is_empty()).then(|| BrowserSettings {
                         path: Some(PathBuf::from(typed)),
-                        old_headless: None,
                     })
                 } else {
                     on_disk.browser.clone()
@@ -1159,23 +1128,7 @@ impl SettingsView {
             if let Some(gap) = self.gaps(parts, cx).first() {
                 return Err(gap.words.to_string());
             }
-            let before = if owns("model") {
-                mem::replace(&mut self.api_key_env, model.form.api_key_env.clone())
-            } else {
-                self.api_key_env.clone()
-            };
-            if let Err(error) = self.keep_secrets(&typed, cx) {
-                let kept_model_key = self
-                    .api_key_name()
-                    .is_some_and(|name| self.vault.names().unwrap_or_default().contains(&name));
-                if !kept_model_key {
-                    self.api_key_env = before;
-                }
-                return Err(error);
-            }
-            if owns_search && self.embedding.by == search::SearchBy::Api {
-                self.embedding.key_env = search_env;
-            }
+            self.keep_secrets(&typed, cx)?;
             let used_before = Settings::load(&self.home.settings())?.used_secrets();
             settings.save_parts(&self.home.settings(), parts)?;
             let used_after = settings.used_secrets();
@@ -1202,7 +1155,7 @@ impl SettingsView {
         };
         let kept = self.vault.names().unwrap_or_default();
         for name in unused {
-            if !used.contains(&name) && kept.contains(&name) && !accounts::is_account(&name) {
+            if !used.contains(&name) && kept.contains(&name) {
                 let _ = self
                     .vault
                     .remove(&name, now_ms())
@@ -1213,8 +1166,8 @@ impl SettingsView {
     }
 
     fn model_key_missing(&self) -> bool {
-        self.api_key_name()
-            .is_some_and(|name| environment(&name).is_none() && !self.kept.contains(&name))
+        let name = self.api_key_name();
+        !optional_key(name) && !self.kept.iter().any(|kept| kept == name)
     }
 
     fn leave(
@@ -1313,10 +1266,7 @@ impl SettingsView {
         }
         Ok((
             settings,
-            model
-                .key_name()
-                .filter(|_| !model.key.is_empty())
-                .map(|name| (name, model.key.clone())),
+            (!model.key.is_empty()).then(|| (model.key_name().to_owned(), model.key.clone())),
         ))
     }
 
@@ -1382,11 +1332,11 @@ struct ModelForm {
 }
 
 impl ModelForm {
-    fn key_name(&self) -> Option<String> {
-        match (&self.form.api_key_env, self.form.openai_compatible) {
-            (Some(name), _) => Some(name.clone()),
-            (None, false) => Some(ANTHROPIC_KEY.to_owned()),
-            (None, true) => None,
+    fn key_name(&self) -> &'static str {
+        if self.form.openai_compatible {
+            MODEL_KEY
+        } else {
+            ANTHROPIC_KEY
         }
     }
 }
@@ -1740,10 +1690,10 @@ impl SettingsView {
                         .child(words.effort_hint),
                 );
             fields
+                .child(address)
                 .child(model)
                 .child(key)
                 .child(effort)
-                .child(address)
                 .child(capacity)
         };
         div()
@@ -3219,68 +3169,31 @@ impl SettingsView {
 }
 
 impl SettingsView {
-    fn secrets(&self) -> [(&Entity<TextInput>, Option<String>); 5] {
-        let named = |named: Option<&String>, default: &str| {
-            named.cloned().unwrap_or_else(|| default.to_owned())
-        };
-        let slack = self.earlier.slack.as_ref();
+    fn secrets(&self) -> [(&Entity<TextInput>, &'static str); 5] {
         [
             (&self.api_key, self.api_key_name()),
-            (
-                &self.slack_app_token,
-                Some(named(
-                    slack.and_then(|slack| slack.app_token_env.as_ref()),
-                    SLACK_APP_KEY,
-                )),
-            ),
-            (
-                &self.slack_bot_token,
-                Some(named(
-                    slack.and_then(|slack| slack.bot_token_env.as_ref()),
-                    SLACK_BOT_KEY,
-                )),
-            ),
-            (
-                &self.telegram_token,
-                Some(named(
-                    self.earlier
-                        .telegram
-                        .as_ref()
-                        .and_then(|telegram| telegram.token_env.as_ref()),
-                    TELEGRAM_KEY,
-                )),
-            ),
-            (
-                &self.discord_token,
-                Some(named(
-                    self.earlier
-                        .discord
-                        .as_ref()
-                        .and_then(|discord| discord.token_env.as_ref()),
-                    DISCORD_KEY,
-                )),
-            ),
+            (&self.slack_app_token, SLACK_APP_KEY),
+            (&self.slack_bot_token, SLACK_BOT_KEY),
+            (&self.telegram_token, TELEGRAM_KEY),
+            (&self.discord_token, DISCORD_KEY),
         ]
     }
 
-    fn api_key_name(&self) -> Option<String> {
-        match (&self.api_key_env, self.openai_compatible) {
-            (Some(name), _) => Some(name.clone()),
-            (None, false) => Some(ANTHROPIC_KEY.to_owned()),
-            (None, true) => None,
+    fn api_key_name(&self) -> &'static str {
+        if self.openai_compatible {
+            MODEL_KEY
+        } else {
+            ANTHROPIC_KEY
         }
     }
 
     fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Secret> {
         let [(model_input, _), slack_app, slack_bot, telegram, discord] = self.secrets();
-        let model_key = model
-            .key_name()
-            .filter(|_| parts.contains(&"model"))
-            .map(|name| Secret {
-                input: model_input.clone(),
-                name,
-                value: model.key.clone(),
-            });
+        let model_key = parts.contains(&"model").then(|| Secret {
+            input: model_input.clone(),
+            name: model.key_name().to_owned(),
+            value: model.key.clone(),
+        });
         let channels = [
             ("slack", self.slack_on, slack_app),
             ("slack", self.slack_on, slack_bot),
@@ -3289,12 +3202,10 @@ impl SettingsView {
         ]
         .into_iter()
         .filter(|(part, on, _)| *on && parts.contains(part))
-        .filter_map(|(_, _, (input, name))| {
-            Some(Secret {
-                input: input.clone(),
-                name: name?,
-                value: input.read(cx).text().trim().to_owned(),
-            })
+        .map(|(_, _, (input, name))| Secret {
+            input: input.clone(),
+            name: name.to_owned(),
+            value: input.read(cx).text().trim().to_owned(),
         });
         model_key
             .into_iter()
@@ -3313,10 +3224,8 @@ impl SettingsView {
             (discord, discord_name),
         ] = self.secrets();
         let empty = |input: &Entity<TextInput>| input.read(cx).text().trim().is_empty();
-        let no_token = |input: &Entity<TextInput>, name: Option<String>| {
-            empty(input)
-                && name
-                    .is_none_or(|name| environment(&name).is_none() && !self.kept.contains(&name))
+        let no_token = |input: &Entity<TextInput>, name: &str| {
+            empty(input) && !self.kept.iter().any(|kept| kept == name)
         };
         let shape = |part: &str| match part {
             "slack" => self.slack_form(cx).settings().err(),
@@ -3469,12 +3378,6 @@ impl SettingsView {
             .iter()
             .filter(|secret| !secret.value.is_empty())
             .collect();
-        if let Some(secret) = typed
-            .iter()
-            .find(|secret| accounts::is_account(&secret.name))
-        {
-            return Err((words().settings.name_is_an_account)(&secret.name));
-        }
         for secret in &typed {
             self.vault
                 .set(&secret.name, &secret.value, now_ms())
@@ -3633,27 +3536,22 @@ impl SettingsView {
         cx: &mut Context<Self>,
         label: &'static str,
         input: &Entity<TextInput>,
-        name: Option<String>,
+        name: &str,
     ) -> impl IntoElement + use<> {
         let typed = !input.read(cx).text().trim().is_empty();
-        let from_environment = name.as_deref().and_then(environment).is_some();
-        let kept = name
-            .as_ref()
-            .is_some_and(|name| self.kept.iter().any(|kept| kept == name));
+        let kept = self.kept.iter().any(|kept| kept == name);
         let said = &words().settings;
         let alarmed = self.alarmed(input);
         let line = if alarmed {
             None
         } else if typed {
             Some((theme.muted, false, said.key_on_save))
-        } else if from_environment {
-            Some((theme.text, true, said.key_from_environment))
         } else if kept {
             Some((theme.text, true, said.key_kept))
-        } else if name.is_none() {
-            None
-        } else {
+        } else if !optional_key(name) {
             Some((theme.warn, false, said.key_missing))
+        } else {
+            None
         };
         div()
             .flex()
@@ -4480,7 +4378,6 @@ impl SettingsView {
                 cx,
             );
         }
-        let variable = connector_token_name(&name);
         if token_page.is_some() && token.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Token),
@@ -4488,52 +4385,41 @@ impl SettingsView {
                 cx,
             );
         }
-        if !token.is_empty()
-            && (environment(&variable).is_some() || fresh.secret_names().contains(&variable))
-        {
-            return self.refuse_connector(
-                Some(ConnectorBad::Name),
-                SharedString::from((said.connector_token_taken)(&variable)),
-                cx,
-            );
-        }
-        let before = (!token.is_empty())
-            .then(|| self.vault.get(&variable).ok().flatten())
-            .flatten();
-        if !token.is_empty()
-            && let Err(error) = self.vault.set(&variable, &token, now_ms())
-        {
-            return self.refuse_connector(
-                Some(ConnectorBad::Token),
-                SharedString::from(vault_failed(true, &error)),
-                cx,
-            );
-        }
+        let kept = if token.is_empty() {
+            Ok(None)
+        } else {
+            connector_token_name(&name).and_then(|kept| {
+                self.vault.set(&kept, &token, now_ms())?;
+                Ok(Some(kept))
+            })
+        };
+        let kept = match kept {
+            Ok(kept) => kept,
+            Err(error) => {
+                return self.refuse_connector(
+                    Some(ConnectorBad::Token),
+                    SharedString::from(vault_failed(true, &error)),
+                    cx,
+                );
+            }
+        };
         fresh.mcp.push(RelaySettings {
-            name: name.clone(),
+            name,
             url: (!by_program).then_some(address),
-            token_env: (!token.is_empty()).then_some(variable.clone()),
             command: by_program.then_some(program),
             args: if by_program {
                 args.split_whitespace().map(str::to_owned).collect()
             } else {
                 Vec::new()
             },
-            tools: None,
-            confirm: if ask {
-                vec![String::from("*")]
-            } else {
-                Vec::new()
-            },
+            ask,
+            token_name: kept.clone(),
         });
         if let Err(error) = self.save_connectors(&fresh.mcp) {
-            if !token.is_empty() {
-                let _ = match before {
-                    Some(before) => self.vault.set(&variable, &before, now_ms()),
-                    None => self.vault.remove(&variable, now_ms()),
-                };
-                self.kept = self.vault.names().unwrap_or_default();
+            if let Some(kept) = &kept {
+                let _ = self.vault.remove(kept, now_ms());
             }
+            self.kept = self.vault.names().unwrap_or_default();
             return self.refuse_connector(None, SharedString::from(error), cx);
         }
         self.connectors = fresh.mcp;
@@ -4554,31 +4440,15 @@ impl SettingsView {
         });
         self.connector_note = match gone {
             Ok((fresh, gone)) => {
-                self.connectors = fresh.mcp.clone();
-                gone.and_then(|gone| self.forget_connector_token(&gone, &fresh))
+                self.connectors = fresh.mcp;
+                gone.and_then(|gone| gone.token_name)
+                    .and_then(|kept| self.vault.remove(&kept, now_ms()).err())
+                    .map(|error| SharedString::from(vault_failed(false, &error)))
             }
             Err(error) => Some(SharedString::from(error)),
         };
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
-    }
-
-    fn forget_connector_token(
-        &self,
-        gone: &RelaySettings,
-        remaining: &Settings,
-    ) -> Option<SharedString> {
-        let variable = gone.token_env.as_ref()?;
-        if *variable != connector_token_name(&gone.name)
-            || accounts::is_account(variable)
-            || remaining.secret_names().contains(variable)
-        {
-            return None;
-        }
-        self.vault
-            .remove(variable, now_ms())
-            .err()
-            .map(|error| SharedString::from(vault_failed(false, &error)))
     }
 
     fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {
@@ -5051,12 +4921,15 @@ fn connector_name_fits(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-fn connector_address_fits(address: &str) -> bool {
-    address.starts_with("http://") || address.starts_with("https://")
+fn connector_token_name(name: &str) -> Result<String, String> {
+    let mut tag = [0_u8; 8];
+    getrandom::fill(&mut tag).map_err(|error| format!("no random source: {error}"))?;
+    let tag: String = tag.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("connector:{name}#{tag}"))
 }
 
-fn connector_token_name(name: &str) -> String {
-    format!("{}_TOKEN", name.to_ascii_uppercase().replace('-', "_"))
+fn connector_address_fits(address: &str) -> bool {
+    address.starts_with("http://") || address.starts_with("https://")
 }
 
 fn channel_card(

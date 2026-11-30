@@ -22,12 +22,10 @@ mod when;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-use std::time::SystemTime;
 
 use gpui::App;
 use gpui::AppContext;
@@ -87,7 +85,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     let settings_path = home.settings();
     let home_lock = home.lock();
     let icon_folder = home.icons();
-    let seen = stamp(&settings_path);
+    let seen = crate::settings::changes(&settings_path);
     apply_look(&settings_path);
     language::choose(language::saved(&settings_path));
     identity::choose(Identity::read(&settings_path, &icon_folder));
@@ -265,16 +263,7 @@ impl Title {
     }
 }
 
-/// When a file was last written and how long it is, to tell that it changed.
-pub(crate) type Stamp = Option<(SystemTime, u64)>;
-
-/// The stamp of the file at `path`, or none when it cannot be read.
-pub(crate) fn stamp(path: &Path) -> Stamp {
-    let found = fs::metadata(path).ok()?;
-    Some((found.modified().ok()?, found.len()))
-}
-
-fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Stamp, cx: &mut App) {
+fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Option<i64>, cx: &mut App) {
     let mut shown_icon = identity::icon();
     cx.spawn(async move |cx| {
         let mut ticks = 0_u32;
@@ -288,7 +277,7 @@ fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Stamp, cx: &mu
             let (now, look, identity) = cx
                 .background_executor()
                 .spawn(async move {
-                    let now = stamp(&path);
+                    let now = crate::settings::changes(&path);
                     let changed = now != last;
                     let look = if changed {
                         saved_look(&path).map(|look| (look, language::saved(&path)))

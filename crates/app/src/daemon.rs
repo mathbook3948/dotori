@@ -1,4 +1,5 @@
 use std::fs;
+use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -107,10 +108,8 @@ use crate::vault::Vault;
 use crate::vector_copies;
 use crate::vector_copies::VECTORS_JOB;
 use crate::vector_copies::VectorCopies;
-use crate::window::Stamp;
 use crate::window::identity;
 use crate::window::identity::Identity;
-use crate::window::stamp;
 
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
@@ -148,10 +147,10 @@ pub(crate) async fn serve(
 ) -> Result<(), String> {
     keep_to_itself();
     let _lock = DaemonLock::take(&home.lock())?;
-    let seen = stamp(&home.settings());
+    let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home.root));
-    let settings_copies = Arc::new(SettingsCopies::new(home.settings(), home.settings_stamp()));
+    let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let peers = peers::start(&home, &Settings::load(&home.settings())?)
         .await
         .map(|(hub, heard)| {
@@ -258,7 +257,7 @@ pub(crate) async fn serve(
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     let relayed = connected.tools();
-    let asked = live::asked_among(&relay_settings, relayed.iter().map(|tool| tool.name()));
+    let asked = live::asked(&relay_settings);
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forgetting = MemoryConfig {
@@ -328,7 +327,7 @@ pub(crate) async fn serve(
                     eprintln!("dotori: an MCP server is left out: {problem}");
                 }
                 let relayed = connected.tools();
-                let asked = live::asked_among(&settings, relayed.iter().map(|tool| tool.name()));
+                let asked = live::asked(&settings);
                 guarding(relayed);
                 asking.set_asked(asked);
             });
@@ -695,37 +694,56 @@ pub(crate) async fn serve(
     stopped
 }
 
-async fn follow_settings(home: Home, mut seen: Stamp, hub: Option<Arc<Hub>>) {
+async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
     let mut ticks = 0_u32;
     loop {
         time::sleep(FOLLOW_EVERY).await;
         ticks = ticks.wrapping_add(1);
-        let now = stamp(&home.settings());
-        if now != seen {
-            seen = now;
-            live::take_settings(&home);
-            if let Some(hub) = &hub {
-                listen_when_asked(hub, &home).await;
-            }
-        } else {
-            if let Some(hub) = &hub
-                && ticks.is_multiple_of(ADDRESS_EVERY)
-                && let Ok(settings) = Settings::load(&home.settings())
-            {
+        let looking = home.clone();
+        let for_hub = hub.is_some();
+        let Ok(looked) =
+            tokio::task::spawn_blocking(move || look_at_settings(&looking, seen, ticks, for_hub))
+                .await
+        else {
+            continue;
+        };
+        let changed = looked.changes != seen;
+        seen = looked.changes;
+        if let (Some(hub), Some(settings)) = (&hub, looked.settings) {
+            if changed {
+                listen_when_asked(hub, settings).await;
+            } else if let Ok(settings) = settings {
                 hub.set_address(peers::advertised(&settings));
-            }
-            if ticks.is_multiple_of(PICTURE_EVERY) {
-                identity::choose(Identity::read(&home.settings(), &home.icons()));
             }
         }
     }
 }
 
-async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
-    let listened = match Settings::load(&home.settings()) {
+struct Looked {
+    changes: Option<i64>,
+    settings: Option<Result<Settings, String>>,
+}
+
+fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -> Looked {
+    let changes = crate::settings::changes(&home.settings());
+    let changed = changes != seen;
+    if changed {
+        live::take_settings(home);
+    } else if ticks.is_multiple_of(PICTURE_EVERY) {
+        identity::choose(Identity::read(&home.settings(), &home.icons()));
+    }
+    let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
+    Looked {
+        changes,
+        settings: wanted.then(|| Settings::load(&home.settings())),
+    }
+}
+
+async fn listen_when_asked(hub: &Arc<Hub>, settings: Result<Settings, String>) {
+    let listened = match settings {
         Ok(settings) => {
             hub.set_address(peers::advertised(&settings));
-            listen_as_set(hub, &settings).await
+            listen_at(hub, peers::listen(&settings)).await
         }
         Err(error) => Err(error),
     };
@@ -734,16 +752,13 @@ async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
     }
 }
 
-async fn listen_as_set(hub: &Arc<Hub>, settings: &Settings) -> Result<(), String> {
-    let Some(wanted) = peers::listen(settings)? else {
+async fn listen_at(hub: &Arc<Hub>, wanted: Option<SocketAddr>) -> Result<(), String> {
+    let Some(wanted) = wanted else {
         hub.stop_listening();
         return Ok(());
     };
-    if let Some(bound) = hub.listening() {
-        if bound == wanted || (wanted.port() == 0 && bound.ip() == wanted.ip()) {
-            return Ok(());
-        }
-        hub.stop_listening();
+    if hub.listening().is_some() {
+        return Ok(());
     }
     let mut tries = REBIND_TRIES;
     loop {

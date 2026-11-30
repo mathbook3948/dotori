@@ -1,6 +1,6 @@
 //! What the windows call the assistant and the picture they show it as, from the settings. Every
 //! window of this process reads the same choice, and the windows, the tray and the daemon follow
-//! the settings file when it changes.
+//! the settings when they change.
 
 use std::path::Path;
 use std::path::PathBuf;

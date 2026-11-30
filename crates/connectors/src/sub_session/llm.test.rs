@@ -95,7 +95,7 @@ impl Dotori {
         let work = root.join("dotori").join("work");
         let project = work.join("project");
         std::fs::create_dir_all(&project).expect("made");
-        std::fs::write(root.join("dotori").join("settings.toml"), "secret").expect("written");
+        std::fs::write(root.join("dotori").join("settings.sqlite3"), "secret").expect("written");
         Self {
             root,
             work,
@@ -336,7 +336,7 @@ async fn a_job_without_a_folder_works_in_the_work_folder() {
 async fn a_job_about_a_folder_still_reaches_the_work_folder_but_not_the_rest_of_dotori() {
     let dotori = Dotori::new();
     let kept = dotori.work.join("kept.txt");
-    let settings = dotori.root.join("dotori").join("settings.toml");
+    let settings = dotori.root.join("dotori").join("settings.sqlite3");
     let (runner, model) = runner_with(
         dotori.basic(),
         vec![

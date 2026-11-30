@@ -6,7 +6,11 @@ fn pc(name: &str) -> SettingsCopies {
         std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
-    SettingsCopies::new(folder.join("settings.toml"), folder.join("settings.stamp"))
+    SettingsCopies::new(folder.join("settings.sqlite3"))
+}
+
+fn folder_of(copies: &SettingsCopies) -> &std::path::Path {
+    copies.settings.parent().expect("a folder")
 }
 
 fn save(copies: &SettingsCopies, settings: &Settings) {
@@ -16,7 +20,6 @@ fn save(copies: &SettingsCopies, settings: &Settings) {
 fn slack(owner: &str) -> SlackSettings {
     SlackSettings {
         owner: Some(owner.to_owned()),
-        ..SlackSettings::default()
     }
 }
 
@@ -29,17 +32,15 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
         &Settings {
             slack: Some(slack("U1")),
             memory: Some(MemorySettings::default()),
-            peers: Some(PeerSettings {
-                name: Some(String::from("데스크톱")),
-                ..PeerSettings::default()
-            }),
+            peers: Some(PeerSettings { off: true }),
             ..Settings::default()
         },
     );
     save(&fresh, &Settings::default());
     let set = configured.current().expect("read");
     let empty = fresh.current().expect("read");
-    assert_eq!((set.times.slack, empty.times.slack), (1, 0));
+    assert!(set.times.slack > UNCHOSEN_MS);
+    assert_eq!(empty.times.slack, 0);
 
     assert!(
         !configured
@@ -60,16 +61,15 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     changed.model = ModelSettings::OpenaiCompatible {
         base_url: String::from("http://x"),
         model: String::from("m"),
-        api_key_env: None,
         max_tokens: None,
         context_window: None,
     };
     save(&fresh, &changed);
     let edited = fresh.current().expect("read");
-    assert!(edited.times.model > 1);
+    assert!(edited.times.model > set.times.slack);
     assert_eq!(
         edited.times.slack, set.times.slack,
-        "taking is not a change here"
+        "a part taken keeps the time of the PC it came from"
     );
 
     assert!(
@@ -81,35 +81,18 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     assert_eq!(now.model, changed.model);
     assert_eq!(now.slack, Some(slack("U1")));
     assert!(now.memory.is_some());
-    assert_eq!(
-        now.peers.and_then(|peers| peers.name).as_deref(),
-        Some("데스크톱")
-    );
+    assert_eq!(now.peers, Some(PeerSettings { off: true }));
 }
 
 #[test]
-fn a_change_here_always_comes_after_the_time_it_replaces() {
-    assert_eq!(next(100, true, 50), 101);
-    assert_eq!(next(100, true, 500), 500);
-    assert_eq!(next(100, false, 500), 100);
-}
-
-#[test]
-fn a_pc_joining_in_first_run_takes_settings_as_old_as_its_own_and_a_set_up_pc_does_not() {
-    let model = |url: &str| ModelSettings::OpenaiCompatible {
-        base_url: url.to_owned(),
-        model: String::from("m"),
-        api_key_env: None,
-        max_tokens: None,
-        context_window: None,
-    };
-    let running = pc("running");
-    let joining = pc("joining");
-    let set_up = pc("set-up");
+fn a_pc_joining_in_first_run_takes_a_language_it_only_settled_and_a_set_up_pc_does_not() {
+    let running = pc("settled-running");
+    let joining = pc("settled-joining");
+    let set_up = pc("settled-set-up");
     save(
         &running,
         &Settings {
-            model: model("http://running"),
+            language: Some(Language::Korean),
             ..Settings::default()
         },
     );
@@ -117,7 +100,7 @@ fn a_pc_joining_in_first_run_takes_settings_as_old_as_its_own_and_a_set_up_pc_do
         save(
             copies,
             &Settings {
-                model: model("http://here"),
+                language: Some(Language::English),
                 ..Settings::default()
             },
         );
@@ -125,11 +108,11 @@ fn a_pc_joining_in_first_run_takes_settings_as_old_as_its_own_and_a_set_up_pc_do
     let theirs = running.current().expect("read");
     assert_eq!(
         (
-            theirs.times.model,
-            joining.current().expect("read").times.model
+            theirs.times.language,
+            joining.current().expect("read").times.language
         ),
-        (1, 1),
-        "both were set before either kept a time"
+        (UNCHOSEN_MS, UNCHOSEN_MS),
+        "both settled on their own"
     );
 
     assert!(
@@ -144,12 +127,12 @@ fn a_pc_joining_in_first_run_takes_settings_as_old_as_its_own_and_a_set_up_pc_do
     );
 
     assert_eq!(
-        Settings::load(&joining.settings).expect("loaded").model,
-        model("http://running")
+        Settings::load(&joining.settings).expect("loaded").language,
+        Some(Language::Korean)
     );
     assert_eq!(
-        Settings::load(&set_up.settings).expect("loaded").model,
-        model("http://here")
+        Settings::load(&set_up.settings).expect("loaded").language,
+        Some(Language::English)
     );
 }
 
@@ -158,7 +141,6 @@ fn a_pc_joining_keeps_what_its_owner_set_here_since_even_against_an_older_time()
     let model = |url: &str| ModelSettings::OpenaiCompatible {
         base_url: url.to_owned(),
         model: String::from("m"),
-        api_key_env: None,
         max_tokens: None,
         context_window: None,
     };
@@ -179,7 +161,6 @@ fn a_pc_joining_keeps_what_its_owner_set_here_since_even_against_an_older_time()
         },
     );
     let theirs = running.current().expect("read");
-    joining.current().expect("stamped before the owner edits");
     save(
         &joining,
         &Settings {
@@ -320,7 +301,7 @@ fn a_language_that_goes_missing_is_not_sent_as_a_change() {
     save(&here, &Settings::default());
     let after = here.current().expect("read");
     assert_eq!(after.times.language, before.times.language);
-    assert_eq!(after.shared.language, Some(Language::Korean));
+    assert_eq!(after.shared.language, None);
 }
 
 #[test]
@@ -381,4 +362,100 @@ fn two_pcs_that_each_saved_their_own_system_language_end_up_with_one() {
         Settings::load(&korean.settings).expect("loaded").language,
         Settings::load(&english.settings).expect("loaded").language,
     );
+}
+
+#[test]
+fn a_part_taken_from_another_pc_is_kept_with_that_pcs_time_and_nothing_else_gets_one() {
+    let here = pc("taken-time");
+    save(&here, &Settings::default());
+    let mut shared = here.current().expect("read").shared;
+    shared.slack = Some(slack("U9"));
+    let times = Times {
+        slack: 1_700_000_000_000,
+        ..Times::default()
+    };
+
+    assert!(here.take(times, shared, false).expect("taken"));
+
+    let (settings, kept) = Settings::load_timed(&here.settings).expect("loaded");
+    assert_eq!(settings.slack, Some(slack("U9")));
+    assert_eq!(kept.get("slack"), Some(&1_700_000_000_000));
+    assert_ne!(kept.get("model"), Some(&1_700_000_000_000));
+    assert_eq!(kept.len(), 2, "the model saved before, and the slack taken");
+    assert_eq!(here.current().expect("read").times.slack, times.slack);
+}
+
+#[test]
+fn a_part_taken_is_not_sent_back_as_a_change_made_here() {
+    let here = pc("taken-not-sent");
+    save(&here, &Settings::default());
+    let mut shared = here.current().expect("read").shared;
+    shared.slack = Some(slack("U9"));
+    let times = Times {
+        slack: 5,
+        ..Times::default()
+    };
+    here.take(times, shared, false).expect("taken");
+    let before = here.current().expect("read");
+
+    save(
+        &here,
+        &Settings {
+            slack: Some(slack("U9")),
+            ..Settings::default()
+        },
+    );
+
+    assert_eq!(here.current().expect("read"), before);
+}
+
+#[test]
+fn a_part_changed_here_is_sent_with_the_time_it_was_saved_at() {
+    let here = pc("saved-time");
+    let before = now_ms();
+    save(
+        &here,
+        &Settings {
+            slack: Some(slack("U1")),
+            ..Settings::default()
+        },
+    );
+    let sent = here.current().expect("read");
+
+    assert!(sent.times.slack >= before);
+    assert_eq!(sent.times.memory, 0);
+    assert_eq!(sent.shared.slack, Some(slack("U1")));
+}
+
+#[test]
+fn nothing_reads_or_writes_a_settings_stamp_file() {
+    let here = pc("no-stamp-file");
+    let stamp = folder_of(&here).join("settings.stamp");
+    let old = r#"{"times":{"model":99999999999999,"slack":99999999999999},"shared":{}}"#;
+    std::fs::write(&stamp, old).expect("written");
+
+    save(
+        &here,
+        &Settings {
+            slack: Some(slack("U1")),
+            ..Settings::default()
+        },
+    );
+    let read = here.current().expect("read");
+    let mut shared = read.shared.clone();
+    shared.memory = Some(MemorySettings::default());
+    let times = Times {
+        memory: 7,
+        ..Times::default()
+    };
+    here.take(times, shared, false).expect("taken");
+
+    assert_eq!(std::fs::read_to_string(&stamp).expect("kept"), old);
+    assert!(read.times.slack < 99_999_999_999_999);
+    let others: Vec<_> = std::fs::read_dir(folder_of(&here))
+        .expect("listed")
+        .map(|entry| entry.expect("entry").file_name())
+        .filter(|name| name != "settings.stamp" && name != "settings.sqlite3")
+        .collect();
+    assert!(others.is_empty(), "{others:?}");
 }

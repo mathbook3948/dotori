@@ -28,8 +28,9 @@ impl Home {
             .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))
     }
 
+    /// The owner's settings, which only the settings window changes.
     pub(crate) fn settings(&self) -> PathBuf {
-        self.root.join("settings.toml")
+        self.root.join("settings.sqlite3")
     }
 
     /// The raw record, one SQLite file per year.
@@ -75,11 +76,6 @@ impl Home {
     /// writes it.
     pub(crate) fn jobs(&self) -> PathBuf {
         self.root.join("jobs.json")
-    }
-
-    /// When the settings every PC shares last changed.
-    pub(crate) fn settings_stamp(&self) -> PathBuf {
-        self.root.join("settings.stamp")
     }
 
     /// The browser's cookies, for the owner's other PCs, while this PC holds the browser.

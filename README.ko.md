@@ -54,7 +54,7 @@ dotori를 시작하려면:
 	dotori
 	```
 
-2. 처음 실행하면 시작하기 창이 열립니다. Anthropic API 키를 붙여 넣고 단계를 따라가면 키를 저장하는 대로 dotori가 시작합니다. 키를 환경 변수 `ANTHROPIC_API_KEY`에 넣어도 됩니다.
+2. 처음 실행하면 시작하기 창이 열립니다. Anthropic API 키를 붙여 넣고 단계를 따라가면 키를 저장하는 대로 dotori가 시작합니다.
 3. 트레이 메뉴의 **대화창 열기**를 누르거나 `dotori window`를 실행합니다.
 4. 모델이나 언어를 바꾸거나 Slack, Telegram, Discord를 연결하려면 트레이 메뉴의 **설정**을 누르거나 `dotori settings`를 실행합니다. 창은 한국어와 영어로 말하고, 언어를 고르기 전에는 시스템 언어를 따릅니다.
 

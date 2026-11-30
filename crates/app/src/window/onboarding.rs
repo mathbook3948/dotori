@@ -35,7 +35,6 @@ use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::home::Home;
 use crate::settings::Settings;
-use crate::settings::environment;
 use crate::vault;
 use crate::vault::Vault;
 use crate::window::chrome::Frame;
@@ -796,9 +795,6 @@ impl SettingsView {
             Some(Note::Failed(error)) => Some(error.clone()),
             _ => None,
         };
-        let name = self.api_key_name();
-        let typed = !self.api_key.read(cx).text().trim().is_empty();
-        let from_environment = name.as_deref().and_then(environment).is_some();
         let missing = |input: &Entity<TextInput>| input.read(cx).text().trim().is_empty();
         let no_address = failed.is_some() && missing(&self.base_url);
         let no_model = failed.is_some() && missing(&self.model);
@@ -915,35 +911,14 @@ impl SettingsView {
                 ),
             );
         }
-        let from_environment = !typed && from_environment;
-        let body = body.child(if from_environment {
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .mt_2p5()
-                .child(
-                    svg()
-                        .path(CHECK_ICON)
-                        .flex_none()
-                        .size(px(14.))
-                        .text_color(theme.ok),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(13.))
-                        .text_color(theme.text)
-                        .child(words.key_from_environment),
-                )
-        } else {
+        let body = body.child(
             div()
                 .mt_2()
                 .text_size(px(13.))
                 .line_height(px(20.))
                 .text_color(theme.muted)
-                .child(prose(words.key_safe))
-        });
+                .child(prose(words.key_safe)),
+        );
         self.under_tabs(head, body)
     }
 

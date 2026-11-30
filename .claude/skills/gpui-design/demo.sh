@@ -58,19 +58,23 @@ start)
   for _ in $(seq 50); do [ -s "$home/model.port" ] && break; sleep 0.1; done
   [ -s "$home/model.port" ] || { echo "the fake model did not start; see $home/model.log" >&2; exit 1; }
   port="$(cat "$home/model.port")"
-  cat >"$home/settings.toml" <<EOF
-[model]
-provider = "openai-compatible"
-base_url = "http://127.0.0.1:$port/v1"
-model = "fake"
-api_key_env = "DOTORI_DEMO_KEY"
-
-[browser]
-path = "no-browser-in-demo"
+  python3 -I - "$home/settings.sqlite3" "$port" <<'EOF'
+import json, sqlite3, sys
+store = sqlite3.connect(sys.argv[1])
+store.executescript(
+    "CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, value TEXT NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);"
+    "PRAGMA user_version = 1;"
+)
+model = {"provider": "openai-compatible", "base_url": f"http://127.0.0.1:{sys.argv[2]}/v1", "model": "fake"}
+for name, value in [("model", model), ("browser", {"path": "no-browser-in-demo"})]:
+    store.execute("INSERT OR REPLACE INTO parts (name, value) VALUES (?, ?)", (name, json.dumps(value)))
+store.execute("INSERT INTO meta (key, value) VALUES ('changes', 1) ON CONFLICT (key) DO UPDATE SET value = value + 1")
+store.commit()
 EOF
   rm -f "$home/door.json"
   background "$home/dotori.log" \
-    env -u WAYLAND_DISPLAY DISPLAY=":$display" HOME="$home" DOTORI_HOME="$home" DOTORI_DEMO_KEY=fake \
+    env -u WAYLAND_DISPLAY DISPLAY=":$display" HOME="$home" DOTORI_HOME="$home" \
     HTTPS_PROXY="$offline" HTTP_PROXY="$offline" ALL_PROXY="$offline" NO_PROXY=127.0.0.1,localhost \
     "$dotori"
   for _ in $(seq 100); do [ -s "$home/door.json" ] && break; sleep 0.1; done

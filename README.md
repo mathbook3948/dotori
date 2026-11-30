@@ -54,7 +54,7 @@ To start dotori:
 	dotori
 	```
 
-2. On the first run the onboarding window opens. Paste your Anthropic API key, then continue through the steps. dotori starts when the key is saved. You can also set `ANTHROPIC_API_KEY` in the environment instead.
+2. On the first run the onboarding window opens. Paste your Anthropic API key, then continue through the steps. dotori starts when the key is saved.
 3. Open the chat window from the tray menu, or run `dotori window`.
 4. To change the model or the language, or to connect Slack, Telegram, or Discord, open the settings window from the tray menu, or run `dotori settings`. The windows speak Korean or English and follow your system language until you choose one.
 

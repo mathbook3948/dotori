@@ -1021,10 +1021,7 @@ impl SettingsView {
         };
         let typed_key = self.api_key.read(cx).text().trim().to_owned();
         let key = if typed_key.is_empty() {
-            self.api_key_name().and_then(|name| {
-                crate::settings::environment(&name)
-                    .or_else(|| crate::vault::lookup(&self.vault)(&name))
-            })
+            crate::vault::lookup(&self.vault)(self.api_key_name())
         } else {
             Some(typed_key)
         };

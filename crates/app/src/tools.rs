@@ -50,7 +50,6 @@ use crate::live::Looked;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
-use crate::window::stamp;
 
 const START_WAIT: Duration = Duration::from_secs(30);
 const RELAY_LOOK: Duration = Duration::from_secs(1);
@@ -96,7 +95,7 @@ async fn follow_embedding(memory: Arc<Memory>, home: Home, vault: Arc<Vault>) {
         let now = {
             let path = path.clone();
             let vault = Arc::clone(&vault);
-            tokio::task::spawn_blocking(move || (stamp(&path), vault.changes().ok()))
+            tokio::task::spawn_blocking(move || live::looked(&path, &vault))
                 .await
                 .ok()
         };

@@ -105,7 +105,6 @@ pub(crate) struct Settings {
     /// The refusal of a reply limit larger than the context window.
     pub(crate) reply_exceeds_window: &'static str,
     pub(crate) key_on_save: &'static str,
-    pub(crate) key_from_environment: &'static str,
     pub(crate) key_kept: &'static str,
     pub(crate) key_missing: &'static str,
     pub(crate) remove: &'static str,
@@ -152,8 +151,6 @@ pub(crate) struct Settings {
     pub(crate) discord_owner: &'static str,
     pub(crate) discord_owner_hint: &'static str,
     pub(crate) discord_owner_shape: &'static str,
-    /// The refusal of a token pasted where the name of its environment variable goes.
-    pub(crate) not_a_key_name: fn(&str) -> String,
     pub(crate) openai_needs_address: &'static str,
     /// The section of the notes.
     pub(crate) memory: &'static str,
@@ -182,8 +179,6 @@ pub(crate) struct Settings {
     pub(crate) missing_bot_token: &'static str,
     pub(crate) missing_member_id: &'static str,
     pub(crate) missing_user_id: &'static str,
-    /// The refusal of a key whose name is where a linked site's account is kept.
-    pub(crate) name_is_an_account: fn(&str) -> String,
     /// The section of the connectors made elsewhere.
     pub(crate) connectors_title: &'static str,
     pub(crate) connectors_about: &'static str,
@@ -212,8 +207,7 @@ pub(crate) struct Settings {
     /// The refusal of a name another connector already has.
     pub(crate) connector_name_taken: fn(&str) -> String,
     /// The refusal of a connector whose token would be kept under the key name `name`, which a
-    /// key, another connector or an environment variable already has.
-    pub(crate) connector_token_taken: fn(&str) -> String,
+    /// key or another connector already has.
     pub(crate) vault_title: &'static str,
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
@@ -305,7 +299,6 @@ pub(crate) const KOREAN: Settings = Settings {
     capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요."),
     reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요.",
     key_on_save: "붙여 넣으면 암호화되어 보관돼요",
-    key_from_environment: "이 PC의 환경 변수에 있는 키를 써요",
     key_kept: "키가 암호화되어 보관돼 있어요",
     key_missing: "아직 넣지 않았어요",
     remove: "지우기",
@@ -361,9 +354,6 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_owner: "내 Discord 사용자 ID",
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
-    not_a_key_name: |name| {
-        format!("`{name}`은 키 이름이 아니에요. 토큰은 설정창의 칸에 붙여 넣어 주세요")
-    },
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
     memory: "기억",
     search_title: "임베딩 모델",
@@ -402,11 +392,6 @@ pub(crate) const KOREAN: Settings = Settings {
     missing_bot_token: "봇 토큰",
     missing_member_id: "내 멤버 ID",
     missing_user_id: "내 사용자 ID",
-    name_is_an_account: |name| {
-        format!(
-            "`{name}` 이름은 연동한 사이트의 계정 자리라서 키를 넣을 수 없어요. 설정에서 키 이름을 바꿔 주세요"
-        )
-    },
     connectors_title: "커넥터",
     connectors_about: "다른 앱의 기능을 도구로 더해요.",
     connectors_known: "추천",
@@ -430,9 +415,6 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_bad_address: "주소는 http://나 https://로 시작해야 해요",
     connector_add: "추가",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
-    connector_token_taken: |name| {
-        format!("이 이름이면 토큰이 `{name}`로 저장돼요. 그 이름은 이미 써요")
-    },
     vault_title: "금고",
     vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
@@ -519,7 +501,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     capacity_range: |most| format!("Enter a whole number from 1 to {most}."),
     reply_exceeds_window: "The reply limit cannot be larger than the context window.",
     key_on_save: "I'll encrypt and keep it once you paste it.",
-    key_from_environment: "I'm using the key from an environment variable on this PC.",
     key_kept: "The key is kept encrypted.",
     key_missing: "You haven't added one yet.",
     remove: "Remove",
@@ -575,9 +556,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     discord_owner: "Your Discord user ID",
     discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". I only listen to this person.",
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
-    not_a_key_name: |name| {
-        format!("`{name}` isn't a key name. Paste the token into its field in the settings.")
-    },
     openai_needs_address: "Enter the address and choose a model.",
     memory: "Memory",
     search_title: "Embedding model",
@@ -615,11 +593,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     missing_bot_token: "the bot token",
     missing_member_id: "your member ID",
     missing_user_id: "your user ID",
-    name_is_an_account: |name| {
-        format!(
-            "`{name}` is where a linked site's account is kept, so a key can't go there. Change the key name in the settings."
-        )
-    },
     connectors_title: "Connectors",
     connectors_about: "Add another app's features as tools.",
     connectors_known: "Suggested",
@@ -643,9 +616,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_bad_address: "The address starts with http:// or https://.",
     connector_add: "Add",
     connector_name_taken: |name| format!("`{name}` is already used."),
-    connector_token_taken: |name| {
-        format!("This name would keep its token as `{name}`, which is already used.")
-    },
     vault_title: "Vault",
     vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
