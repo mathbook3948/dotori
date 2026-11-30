@@ -50,19 +50,18 @@ start)
   for _ in $(seq 50); do [ -s "$home/model.port" ] && break; sleep 0.1; done
   [ -s "$home/model.port" ] || { echo "the fake model did not start; see $home/model.log" >&2; exit 1; }
   port="$(cat "$home/model.port")"
-  cat >"$home/settings.toml" <<TOML
-[model]
-provider = "openai-compatible"
-base_url = "http://127.0.0.1:$port/v1"
-model = "fake"
-api_key_env = "DOTORI_DEMO_KEY"
-
-[browser]
-path = "no-browser-in-demo"
-TOML
+  sqlite3 "$home/settings.sqlite3" <<SQL
+CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+PRAGMA user_version = 1;
+INSERT OR REPLACE INTO parts (name, value) VALUES
+  ('model', '{"provider":"openai-compatible","base_url":"http://127.0.0.1:$port/v1","model":"fake"}'),
+  ('browser', '{"path":"no-browser-in-demo"}');
+INSERT INTO meta (key, value) VALUES ('changes', 1) ON CONFLICT (key) DO UPDATE SET value = value + 1;
+SQL
   rm -f "$home/door.json"
   background "$home/dotori.log" \
-    env HOME="$home" DOTORI_HOME="$home" DOTORI_DEMO_KEY=fake DOTORI_TEST_WITHOUT_TRAY=1 \
+    env HOME="$home" DOTORI_HOME="$home" DOTORI_TEST_WITHOUT_TRAY=1 \
     HTTPS_PROXY="$offline" HTTP_PROXY="$offline" ALL_PROXY="$offline" NO_PROXY=127.0.0.1,localhost \
     "$dotori"
   for _ in $(seq 100); do [ -s "$home/door.json" ] && break; sleep 0.1; done
