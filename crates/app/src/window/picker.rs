@@ -21,6 +21,7 @@ use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::KeyDownEvent;
+use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::Pixels;
 use gpui::SharedString;
@@ -69,6 +70,8 @@ fn default_effort(model: &str) -> &'static str {
 }
 
 const ROW: f32 = 38.;
+const DETAILED_ROW: f32 = 56.;
+const DETAILED_WIDTH: f32 = 320.;
 const ROWS_SHOWN: usize = 8;
 const MENU_EDGE: f32 = 4.;
 const GAP: f32 = 4.;
@@ -163,13 +166,41 @@ impl Drawn {
     }
 }
 
-/// One thing to do in a menu of actions: its id, its words, the mark it shows and what it does.
-pub(super) type Action = (
-    &'static str,
-    &'static str,
-    Option<&'static str>,
-    fn(&mut SettingsView, &mut Context<SettingsView>),
-);
+/// One thing to do in a menu of actions: its id, its words, a line that says what it is, the mark
+/// it shows and what it does.
+pub(super) struct Action {
+    id: &'static str,
+    label: &'static str,
+    detail: Option<&'static str>,
+    icon: Option<&'static str>,
+    act: fn(&mut SettingsView, &mut Context<SettingsView>),
+}
+
+impl Action {
+    pub(super) fn new(
+        id: &'static str,
+        label: &'static str,
+        act: fn(&mut SettingsView, &mut Context<SettingsView>),
+    ) -> Self {
+        Self {
+            id,
+            label,
+            detail: None,
+            icon: None,
+            act,
+        }
+    }
+
+    pub(super) fn with_detail(mut self, detail: &'static str) -> Self {
+        self.detail = Some(detail);
+        self
+    }
+
+    pub(super) fn with_icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
 
 /// The id an open menu of actions keeps in `open_picker`, as the menu under the picture.
 pub(super) const AVATAR_MENU: &str = "avatar-menu";
@@ -195,10 +226,12 @@ struct Picker {
     picks: Vec<Pick>,
     searchable: bool,
     prefix: Option<&'static str>,
+    input: Option<Entity<TextInput>>,
 }
 
 pub(super) const LANGUAGE_PICKER: &str = "language-picker";
 pub(super) const ZONE_PICKER: &str = "zone-picker";
+pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
 
 fn zone_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -316,6 +349,7 @@ impl SettingsView {
             picks,
             searchable: false,
             prefix: None,
+            input: None,
         }
     }
 
@@ -365,6 +399,7 @@ impl SettingsView {
             picks,
             searchable: false,
             prefix: None,
+            input: None,
         }
     }
 
@@ -392,6 +427,55 @@ impl SettingsView {
             picks,
             searchable: false,
             prefix: Some(words().settings.default_prefix),
+            input: None,
+        }
+    }
+
+    fn runner_model_picks(&self, cx: &App) -> Picker {
+        let idle = Picker {
+            id: RUNNER_MODEL_PICKER,
+            sits: Sits::Settings,
+            shown: SharedString::default(),
+            chosen: String::new(),
+            picks: Vec::new(),
+            searchable: false,
+            prefix: None,
+            input: None,
+        };
+        let Some(form) = self.provider_form.as_ref() else {
+            return idle;
+        };
+        let typed = form.model.read(cx).text().trim().to_owned();
+        let mut picks: Vec<Pick> = vec![Pick {
+            value: String::new(),
+            label: SharedString::new_static(words().settings.provider_default_model),
+            default: true,
+        }];
+        if !typed.is_empty() && !form.models.iter().any(|model| model.value == typed) {
+            picks.push(Pick {
+                value: typed.clone(),
+                label: SharedString::from(typed.clone()),
+                default: false,
+            });
+        }
+        picks.extend(form.models.iter().map(|model| Pick {
+            value: model.value.clone(),
+            label: SharedString::from(model.label.clone()),
+            default: false,
+        }));
+        let shown = picks.iter().find(|pick| pick.value == typed).map_or_else(
+            || SharedString::from(typed.clone()),
+            |pick| pick.label.clone(),
+        );
+        Picker {
+            id: RUNNER_MODEL_PICKER,
+            sits: Sits::Settings,
+            shown,
+            chosen: typed,
+            picks,
+            searchable: false,
+            prefix: None,
+            input: Some(form.model.clone()),
         }
     }
 
@@ -417,6 +501,7 @@ impl SettingsView {
             picks,
             searchable: false,
             prefix: None,
+            input: None,
         }
     }
 
@@ -449,6 +534,7 @@ impl SettingsView {
             picks,
             searchable: true,
             prefix: None,
+            input: None,
         }
     }
 
@@ -481,6 +567,18 @@ impl SettingsView {
     ) -> Div {
         let picker = self.model_picks(cx);
         self.picker(theme, window, cx, picker, sits)
+    }
+
+    /// The model of the runner whose form is open: its agent's names, with the words the owner
+    /// types kept as they are.
+    pub(super) fn runner_model_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let picker = self.runner_model_picks(cx);
+        self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
     pub(super) fn effort_picker(
@@ -538,15 +636,73 @@ impl SettingsView {
             Sits::Onboarding { alarm } => (super::onboarding::FIELD, alarm),
         };
         picker.sits = sits;
+        let empty = picker.picks.is_empty();
+        let unchosen = picker.chosen.is_empty() && !picker.picks.iter().any(|pick| pick.default);
+        let drawn = self.drawn.clone();
+        let input = picker.input.clone();
+        let editable = input.is_some();
+        let editing = input.as_ref().is_some_and(|input| {
+            input.focus_handle(cx).is_focused(window) && window.is_window_active()
+        });
         let ring = if alarm {
             Some(theme.danger.into())
         } else {
-            open.then(|| theme.primary.into())
+            (open || editing).then(|| theme.primary.into())
         };
-        let empty = picker.picks.is_empty();
-        let searchable = picker.searchable;
-        let unchosen = picker.chosen.is_empty() && !picker.picks.iter().any(|pick| pick.default);
-        let drawn = self.drawn.clone();
+        let text = match &input {
+            Some(input)
+                if editing
+                    || (picker.chosen.is_empty()
+                        && !picker.picks.iter().any(|pick| pick.default)) =>
+            {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(input.clone())
+                    .into_any_element()
+            }
+            Some(_) => {
+                let focus = input
+                    .as_ref()
+                    .map(|input| input.focus_handle(cx))
+                    .expect("an editable picker has a field");
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .cursor_text()
+                    .child(picker.shown.clone())
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        window.focus(&focus);
+                        cx.stop_propagation();
+                    })
+                    .into_any_element()
+            }
+            None => div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(unchosen, |text| text.text_color(theme.muted))
+                .child(picker.shown.clone())
+                .into_any_element(),
+        };
+        let chevron = div()
+            .id(SharedString::from(format!("{id}-toggle")))
+            .debug_selector(move || format!("{id}-toggle"))
+            .flex_none()
+            .when(editable && !empty, |chevron| chevron.cursor_pointer())
+            .when(editable, |chevron| {
+                chevron.on_click(
+                    cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
+                )
+            })
+            .child(
+                svg()
+                    .path(CHEVRON_ICON)
+                    .flex_none()
+                    .size(px(14.))
+                    .text_color(theme.muted),
+            );
         let trigger = div()
             .id(id)
             .debug_selector(move || id.to_owned())
@@ -560,7 +716,7 @@ impl SettingsView {
             .when(sits != Sits::Settings, |trigger| {
                 trigger.h(px(42. - 2. * width)).px_3p5()
             })
-            .when(!empty, |trigger| trigger.cursor_pointer())
+            .when(!empty && !editable, |trigger| trigger.cursor_pointer())
             .when_some(picker.prefix, |trigger, prefix| {
                 trigger.child(
                     div()
@@ -570,50 +726,13 @@ impl SettingsView {
                         .child(prefix),
                 )
             })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(unchosen, |text| text.text_color(theme.muted))
-                    .child(picker.shown.clone()),
-            )
-            .child(
-                svg()
-                    .path(CHEVRON_ICON)
-                    .flex_none()
-                    .size(px(14.))
-                    .text_color(theme.muted),
-            )
-            .on_click(cx.listener(move |view, _, window, cx| {
-                if empty {
-                    return;
-                }
-                view.open_picker = if view.open_picker == Some(id) {
-                    None
-                } else {
-                    Some(id)
-                };
-                if view.open_picker == Some(id) {
-                    view.highlight = view
-                        .picks_of(id, cx)
-                        .and_then(|picker| {
-                            picker
-                                .picks
-                                .iter()
-                                .position(|pick| pick.value == picker.chosen)
-                        })
-                        .unwrap_or(0);
-                    view.picker_scroll.scroll_to_item(view.highlight);
-                    if searchable {
-                        view.search.update(cx, |input, cx| input.set_text("", cx));
-                        window.focus(&view.search.focus_handle(cx));
-                    } else {
-                        window.focus(&view.picker_focus);
-                    }
-                }
-                cx.notify();
-            }));
+            .child(text)
+            .child(chevron)
+            .when(!editable, |trigger| {
+                trigger.on_click(
+                    cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
+                )
+            });
         let holder = div()
             .relative()
             .child(framed(ring, radius - width, width, trigger))
@@ -638,8 +757,10 @@ impl SettingsView {
             chosen,
             picks,
             searchable,
+            input,
             ..
         } = picker;
+        let show_default = input.is_none();
         let picks = self.matching(searchable, picks, cx);
         let highlight = self.highlight.min(picks.len().saturating_sub(1));
         let nothing = picks.is_empty();
@@ -697,7 +818,7 @@ impl SettingsView {
                             .when(is_chosen, |text| text.font_weight(FontWeight::SEMIBOLD))
                             .child(pick.label),
                     )
-                    .when(pick.default, |row| {
+                    .when(pick.default && show_default, |row| {
                         row.child(
                             div()
                                 .flex_none()
@@ -827,7 +948,14 @@ impl SettingsView {
         actions: Vec<Action>,
     ) -> Option<impl IntoElement + use<>> {
         let bounds = self.drawn.at(id)?;
-        let tall = px(ROW * actions.len() as f32 + 2. * MENU_EDGE);
+        let detailed = actions.iter().any(|action| action.detail.is_some());
+        let row = if detailed { DETAILED_ROW } else { ROW };
+        let wide = if detailed {
+            bounds.size.width.max(px(DETAILED_WIDTH))
+        } else {
+            bounds.size.width
+        };
+        let tall = px(row * actions.len() as f32 + 2. * MENU_EDGE);
         let below =
             bounds.bottom() + px(GAP) + tall <= window.viewport_size().height - px(WINDOW_EDGE);
         let (corner, at) = if below {
@@ -847,12 +975,13 @@ impl SettingsView {
             super::FIELD_RADIUS
         };
         let drawn = self.drawn.clone();
-        let rows = actions.into_iter().map(|(name, label, icon, act)| {
+        let rows = actions.into_iter().map(|action| {
+            let name = action.id;
             div()
                 .id(name)
                 .debug_selector(move || name.to_owned())
                 .flex_none()
-                .h(px(ROW))
+                .h(px(row))
                 .px_3()
                 .flex()
                 .items_center()
@@ -861,23 +990,49 @@ impl SettingsView {
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(|row| row.bg(theme.bubble))
-                .when_some(icon, |row, icon| {
+                .when_some(action.icon, |row, icon| {
                     row.child(
                         div()
                             .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(px(24.))
+                            .size(px(if detailed { 30. } else { 24. }))
                             .rounded_md()
                             .bg(theme.bubble)
-                            .child(svg().path(icon).size(px(14.)).text_color(theme.text)),
+                            .child(
+                                svg()
+                                    .path(icon)
+                                    .size(px(if detailed { 18. } else { 14. }))
+                                    .text_color(theme.text),
+                            ),
                     )
                 })
-                .child(label)
+                .child(match action.detail {
+                    Some(detail) => div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(action.label),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .child(detail),
+                        )
+                        .into_any_element(),
+                    None => div().child(action.label).into_any_element(),
+                })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.open_picker = None;
-                    act(view, cx);
+                    (action.act)(view, cx);
                     cx.notify();
                 }))
         });
@@ -890,6 +1045,7 @@ impl SettingsView {
                     .child(
                         div()
                             .occlude()
+                            .w(wide)
                             .flex()
                             .flex_col()
                             .p(px(MENU_EDGE))
@@ -919,6 +1075,7 @@ impl SettingsView {
         match id {
             MODEL_PICKER => Some(self.model_picks(cx)),
             EFFORT_PICKER => Some(self.effort_picks(cx)),
+            RUNNER_MODEL_PICKER => Some(self.runner_model_picks(cx)),
             PROVIDER_PICKER => Some(self.provider_picks()),
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
@@ -941,6 +1098,34 @@ impl SettingsView {
         let id = self.open_picker?;
         let picker = self.picks_of(id, cx)?;
         Some((id, self.matching(picker.searchable, picker.picks, cx)))
+    }
+
+    fn toggle_picker(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_picker == Some(id) {
+            self.open_picker = None;
+            cx.notify();
+            return;
+        }
+        let Some(picker) = self.picks_of(id, cx) else {
+            return;
+        };
+        if picker.picks.is_empty() {
+            return;
+        }
+        self.open_picker = Some(id);
+        self.highlight = picker
+            .picks
+            .iter()
+            .position(|pick| pick.value == picker.chosen)
+            .unwrap_or(0);
+        self.picker_scroll.scroll_to_item(self.highlight);
+        if picker.searchable {
+            self.search.update(cx, |input, cx| input.set_text("", cx));
+            window.focus(&self.search.focus_handle(cx));
+        } else {
+            window.focus(&self.picker_focus);
+        }
+        cx.notify();
     }
 
     fn step_highlight(&mut self, by: isize, cx: &mut Context<Self>) {
@@ -987,6 +1172,12 @@ impl SettingsView {
             PROVIDER_PICKER => {
                 if let Ok(at) = value.parse::<usize>() {
                     self.set_default_provider(at, cx);
+                }
+            }
+            RUNNER_MODEL_PICKER => {
+                if let Some(form) = self.provider_form.as_ref() {
+                    form.model
+                        .update(cx, |input, cx| input.set_text(&value, cx));
                 }
             }
             _ => {

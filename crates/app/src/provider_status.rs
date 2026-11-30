@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
+use std::process::ChildStdin;
 use std::process::Command;
 use std::process::ExitStatus;
 use std::process::Output;
@@ -30,6 +31,13 @@ const CARD: &str = "dotori-account.json";
 const SAID: usize = 600;
 
 const LIMIT: Duration = Duration::from_secs(8);
+
+const MODELS: Duration = Duration::from_secs(20);
+
+const LIST_MODELS: &str = concat!(
+    "{\"type\":\"control_request\",\"request_id\":\"dotori-models\",",
+    "\"request\":{\"subtype\":\"list_models\"}}\n"
+);
 
 const GRACE: Duration = Duration::from_millis(1500);
 
@@ -243,13 +251,27 @@ fn version(
 }
 
 fn run(mut command: Command, limit: Duration) -> std::io::Result<Output> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdin(Stdio::null());
+    run_piped(command, None, limit)
+}
+
+fn run_with_input(mut command: Command, input: &[u8], limit: Duration) -> std::io::Result<Output> {
+    command.stdin(Stdio::piped());
+    run_piped(command, Some(input), limit)
+}
+
+fn run_piped(
+    mut command: Command,
+    input: Option<&[u8]>,
+    limit: Duration,
+) -> std::io::Result<Output> {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     detach(&mut command);
     let mut child = command.spawn()?;
     let id = child.id();
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        let _ = stdin.write_all(input);
+    }
     let stdout = collect(child.stdout.take());
     let stderr = collect(child.stderr.take());
     let deadline = Instant::now() + limit;
@@ -511,6 +533,224 @@ fn url_in(line: &str) -> Option<String> {
         .take_while(|character| !character.is_whitespace() && *character != '"')
         .collect();
     Some(url.trim_end_matches(['.', ',', ')']).to_owned())
+}
+
+/// One model a coding agent offers for its model setting, as the agent lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Model {
+    pub(crate) value: String,
+    pub(crate) label: String,
+}
+
+/// The models an agent offers, read from the agent itself so the list matches what the login in
+/// use can run. An agent that cannot list them gives none.
+pub(crate) fn models(
+    kind: RunnerKind,
+    typed: Option<&Path>,
+    account: Option<&Path>,
+    hidden: &[String],
+) -> Vec<Model> {
+    let Some(agent) = agent(kind) else {
+        return Vec::new();
+    };
+    match kind {
+        RunnerKind::ClaudeCode => claude_models(program(agent, typed), account, hidden),
+        RunnerKind::Codex => codex_models(program(agent, typed), account, hidden),
+        RunnerKind::Llm => Vec::new(),
+    }
+}
+
+fn claude_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    let mut command = account_command(RunnerKind::ClaudeCode, &program, account, hidden);
+    command.args([
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--strict-mcp-config",
+        "--settings",
+        "{\"disableAllHooks\":true}",
+    ]);
+    let output = match run_with_input(command, LIST_MODELS.as_bytes(), MODELS) {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("dotori: {} model list: {error}", program.display());
+            return Vec::new();
+        }
+    };
+    listed_models(&output.stdout)
+}
+
+fn listed_models(stdout: &[u8]) -> Vec<Model> {
+    for line in stdout.split(|byte| *byte == b'\n') {
+        let Ok(answer) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        if answer.get("type").and_then(serde_json::Value::as_str) != Some("control_response")
+            || answer
+                .pointer("/response/subtype")
+                .and_then(serde_json::Value::as_str)
+                != Some("success")
+        {
+            continue;
+        }
+        let Some(models) = answer
+            .pointer("/response/response/models")
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        return models
+            .iter()
+            .filter_map(|model| {
+                let value = model.get("value")?.as_str()?.trim();
+                if value.is_empty()
+                    || value == "default"
+                    || model.get("disabled").and_then(serde_json::Value::as_bool) == Some(true)
+                {
+                    return None;
+                }
+                let label = model
+                    .get("displayName")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|label| !label.is_empty())
+                    .unwrap_or(value);
+                Some(Model {
+                    value: value.to_owned(),
+                    label: label.to_owned(),
+                })
+            })
+            .collect();
+    }
+    Vec::new()
+}
+
+fn codex_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    let mut command = account_command(RunnerKind::Codex, &program, account, hidden);
+    command.args([
+        "-c",
+        "approval_policy=never",
+        "-c",
+        "features.plugins=false",
+        "app-server",
+    ]);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    detach(&mut command);
+    let Ok(mut child) = command.spawn() else {
+        return Vec::new();
+    };
+    let group = child.id();
+    let models = ask_codex(&mut child).unwrap_or_default();
+    signal_group(group, true);
+    let _ = child.kill();
+    let _ = child.wait();
+    models
+}
+
+fn ask_codex(child: &mut Child) -> Option<Vec<Model>> {
+    let (sender, answers) = mpsc::channel();
+    let stdout = child.stdout.take()?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(answer) = serde_json::from_str::<serde_json::Value>(&line)
+                && sender.send(answer).is_err()
+            {
+                break;
+            }
+        }
+    });
+    let mut stdin = child.stdin.take()?;
+    let deadline = Instant::now() + MODELS;
+    let mut next = 0;
+    let mut ask = |stdin: &mut ChildStdin, method: &str, params: serde_json::Value| {
+        next += 1;
+        let id = next;
+        let request = serde_json::json!({ "id": id, "method": method, "params": params });
+        stdin.write_all(format!("{request}\n").as_bytes()).ok()?;
+        loop {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            let answer = answers.recv_timeout(left).ok()?;
+            if answer.get("id").and_then(serde_json::Value::as_u64) == Some(id) {
+                return answer.get("result").cloned();
+            }
+        }
+    };
+    ask(
+        &mut stdin,
+        "initialize",
+        serde_json::json!({
+            "clientInfo": {
+                "name": "dotori",
+                "title": "Dotori",
+                "version": env!("CARGO_PKG_VERSION"),
+            },
+        }),
+    )?;
+    stdin.write_all(b"{\"method\":\"initialized\"}\n").ok()?;
+    let mut models = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..5 {
+        let mut params = serde_json::json!({ "limit": 100, "includeHidden": false });
+        if let Some(after) = &cursor {
+            params["cursor"] = serde_json::Value::from(after.clone());
+        }
+        let Some(result) = ask(&mut stdin, "model/list", params) else {
+            break;
+        };
+        let (page, next) = listed_codex_models(&result);
+        for model in page {
+            if !models.iter().any(|kept: &Model| kept.value == model.value) {
+                models.push(model);
+            }
+        }
+        cursor = next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Some(models)
+}
+
+fn listed_codex_models(result: &serde_json::Value) -> (Vec<Model>, Option<String>) {
+    let rows = result
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let models = rows
+        .iter()
+        .filter(|row| row.get("hidden").and_then(serde_json::Value::as_bool) != Some(true))
+        .filter_map(|row| {
+            let value = row
+                .get("model")
+                .or_else(|| row.get("id"))
+                .and_then(serde_json::Value::as_str)?
+                .trim()
+                .to_owned();
+            if value.is_empty() {
+                return None;
+            }
+            let label = row
+                .get("displayName")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| value.clone());
+            Some(Model { value, label })
+        })
+        .collect();
+    let cursor = result
+        .get("nextCursor")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    (models, cursor)
 }
 
 fn agent(kind: RunnerKind) -> Option<CodingAgent> {

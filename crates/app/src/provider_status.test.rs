@@ -237,3 +237,79 @@ mod unix {
         assert!(started.elapsed() < Duration::from_millis(500));
     }
 }
+
+#[test]
+fn the_agents_model_list_is_read_from_its_control_answer() {
+    let said = concat!(
+        r#"{"type":"system","subtype":"hook_started"}"#,
+        "\n",
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"probe","response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)"},{"value":"opus","displayName":"Opus 5.5"},{"value":"sonnet","displayName":"Sonnet 5.5"},{"value":"cc-update-required-1","displayName":"Update","disabled":true},{"value":"claude-haiku-4-5-20251001"},{"value":" "},{"value":null}]}}}"#,
+        "\n",
+    );
+
+    let models = listed_models(said.as_bytes());
+    let listed: Vec<(&str, &str)> = models
+        .iter()
+        .map(|model| (model.value.as_str(), model.label.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            ("opus", "Opus 5.5"),
+            ("sonnet", "Sonnet 5.5"),
+            ("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001"),
+        ],
+        "the default row, a disabled one and nameless ones stay out"
+    );
+}
+
+#[test]
+fn an_answer_without_a_model_list_gives_none() {
+    assert!(listed_models(b"").is_empty());
+    assert!(listed_models(b"{\"type\":\"system\"}\n").is_empty());
+    assert!(
+        listed_models(
+            br#"{"type":"control_response","response":{"subtype":"error","response":{"models":[]}}}"#
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_codex_model_page_is_read_with_its_names_and_cursor() {
+    let page = serde_json::json!({
+        "data": [
+            {"model": "gpt-5.6-sol", "displayName": "GPT-5.6 Sol"},
+            {"id": "gpt-5.5"},
+            {"model": "gpt-5.5-codex", "displayName": "GPT-5.5 Codex", "hidden": true},
+            {"model": "   "},
+            {"model": "gpt-5.4-mini", "displayName": "  "}
+        ],
+        "nextCursor": "page-2"
+    });
+
+    let (models, cursor) = listed_codex_models(&page);
+    assert_eq!(
+        models,
+        vec![
+            Model {
+                value: String::from("gpt-5.6-sol"),
+                label: String::from("GPT-5.6 Sol"),
+            },
+            Model {
+                value: String::from("gpt-5.5"),
+                label: String::from("gpt-5.5"),
+            },
+            Model {
+                value: String::from("gpt-5.4-mini"),
+                label: String::from("gpt-5.4-mini"),
+            },
+        ],
+        "a hidden row, a nameless one and a blank one stay out"
+    );
+    assert_eq!(cursor.as_deref(), Some("page-2"));
+
+    let (none, cursor) = listed_codex_models(&serde_json::json!({}));
+    assert!(none.is_empty());
+    assert_eq!(cursor, None);
+}

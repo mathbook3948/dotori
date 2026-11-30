@@ -209,6 +209,89 @@ fn sub_session_providers_are_registered_labeled_and_chosen_as_the_default(cx: &m
 }
 
 #[gpui::test]
+fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-pick", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+
+    view.update(cx, |view, _| {
+        view.provider_form.as_mut().expect("a provider form").models = vec![
+            provider_status::Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            },
+            provider_status::Model {
+                value: String::from("fable"),
+                label: String::from("Fable 5.2"),
+            },
+        ];
+    });
+
+    click(cx, "runner-model-picker-toggle");
+    click(cx, "runner-model-picker-opus");
+    let model = view.read_with(cx, |view, cx| {
+        view.provider_form
+            .as_ref()
+            .expect("a provider form")
+            .model
+            .read(cx)
+            .text()
+            .to_owned()
+    });
+    assert_eq!(model, "opus");
+
+    fill_provider(&view, cx, "Work", "claude", "claude-sonnet-5-5-20260101");
+    click(cx, "provider-save");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(
+        section.providers[1].model.as_deref(),
+        Some("claude-sonnet-5-5-20260101"),
+        "a name the list does not hold is kept as the owner typed it"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_runner_whose_agent_lists_no_models_only_offers_the_default(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-none", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+
+    click(cx, "runner-model-picker-toggle");
+    assert!(cx.debug_bounds("runner-model-picker-default").is_some());
+    assert!(
+        cx.debug_bounds("runner-model-picker-opus").is_none(),
+        "nothing the agent did not name is offered"
+    );
+
+    click(cx, "runner-model-picker-default");
+    let model = view.read_with(cx, |view, cx| {
+        view.provider_form
+            .as_ref()
+            .expect("a provider form")
+            .model
+            .read(cx)
+            .text()
+            .to_owned()
+    });
+    assert!(model.is_empty(), "the default leaves the field empty");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-account", json!({}));
     let account = home.account("claude-1");
