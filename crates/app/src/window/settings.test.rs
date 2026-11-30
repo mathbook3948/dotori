@@ -3,6 +3,7 @@ use crate::settings::MemorySettings;
 use crate::settings::local_model;
 use dotori_connectors::peer::hub::JoinError;
 use dotori_mcp::memory::LocalModel;
+use dotori_mcp::relay::Reach;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -2162,22 +2163,19 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let notes = &saved.mcp[0];
     assert_eq!(notes.name, "notes");
     assert_eq!(notes.url.as_deref(), Some("https://notes.example/mcp"));
+    let kept = notes.token_name.clone().expect("a token");
+    assert!(kept.starts_with("connector:notes#"), "{kept}");
     assert_eq!(
-        Vault::new(&root)
-            .get(&notes.token_name())
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(&kept).expect("read").as_deref(),
         Some("notes-secret")
+    );
+    assert_eq!(
+        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
+        None,
+        "a connector of the same name on another PC never shares the token"
     );
     assert!(notes.ask);
     assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
-    assert_eq!(
-        Vault::new(&root)
-            .get("NOTES_TOKEN")
-            .expect("read")
-            .as_deref(),
-        Some("notes-secret")
-    );
     let file = settings_file(&root);
     assert!(
         !file.contains("notes-secret"),
@@ -2192,7 +2190,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
             .is_empty()
     );
     assert_eq!(
-        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
+        Vault::new(&root).get(&kept).expect("read"),
         None,
         "the token leaves the vault with its connector"
     );
@@ -2218,7 +2216,7 @@ fn fill_connector(
 }
 
 #[gpui::test]
-fn two_names_that_share_a_token_name_do_not_share_a_token(cx: &mut TestAppContext) {
+fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-twins", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
@@ -2227,15 +2225,15 @@ fn two_names_that_share_a_token_name_do_not_share_a_token(cx: &mut TestAppContex
     fill_connector(&view, cx, "a-b", "first");
     fill_connector(&view, cx, "a_b", "second");
 
-    assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
     let saved = Settings::load(&home.settings()).expect("loaded");
-    assert_eq!(saved.mcp.len(), 1);
-    assert_eq!(saved.mcp[0].name, "a-b");
-    assert_eq!(
-        Vault::new(&root).get("A_B_TOKEN").expect("read").as_deref(),
-        Some("first"),
-        "the second connector did not take the first one's token"
-    );
+    let vault = Vault::new(&root);
+    let token = |at: usize| {
+        let kept = saved.mcp[at].token_name.as_deref().expect("a token");
+        vault.get(kept).expect("read")
+    };
+    assert_eq!(saved.mcp.len(), 2);
+    assert_eq!(token(0).as_deref(), Some("first"));
+    assert_eq!(token(1).as_deref(), Some("second"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2360,18 +2358,23 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
             "mcp": [
                 {
                     "name": "mine",
-                    "url": "https://a.example/mcp"
+                    "url": "https://a.example/mcp",
+                    "token_name": "connector:mine#1"
                 },
                 {
                     "name": "other",
-                    "url": "https://b.example/mcp"
+                    "url": "https://b.example/mcp",
+                    "token_name": "connector:other#1"
                 }
             ]
         }),
     );
     let vault = Vault::new(&root);
-    vault.set("MINE_TOKEN", "mine", 1).expect("kept");
-    vault.set("OTHER_TOKEN", "other", 1).expect("kept");
+    vault.set("connector:mine#1", "mine", 1).expect("kept");
+    vault.set("connector:other#1", "other", 1).expect("kept");
+    vault
+        .set("connector:mine#2", "another PC's mine", 1)
+        .expect("kept");
     vault
         .set("site:https://x.example#1", "account", 1)
         .expect("kept");
@@ -2381,10 +2384,14 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 
     view.update(cx, |view, cx| view.remove_connector("mine", cx));
 
-    assert_eq!(vault.get("MINE_TOKEN").expect("read"), None);
+    assert_eq!(vault.get("connector:mine#1").expect("read"), None);
     assert_eq!(
-        vault.get("OTHER_TOKEN").expect("read").as_deref(),
+        vault.get("connector:other#1").expect("read").as_deref(),
         Some("other")
+    );
+    assert_eq!(
+        vault.get("connector:mine#2").expect("read").as_deref(),
+        Some("another PC's mine")
     );
     assert!(
         vault
@@ -2397,7 +2404,7 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn a_token_left_in_the_vault_is_not_given_to_a_connector_added_without_one(
+fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("connector-leftover", json!({}));
@@ -2424,10 +2431,25 @@ fn a_token_left_in_the_vault_is_not_given_to_a_connector_added_without_one(
     fill_connector(&view, cx, "notes", "");
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
+    assert_eq!(saved.mcp[0].token_name, None);
+    let (relayed, _) = saved.relays(vault::lookup(&Vault::new(&root)), false, &[]);
     assert_eq!(
-        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
-        None,
+        relayed[0].reach,
+        Reach::Http {
+            url: String::from("https://notes.example/mcp"),
+            token: None,
+        },
         "a connector added without a token is sent none"
+    );
+
+    view.update(cx, |view, cx| view.remove_connector("notes", cx));
+    assert_eq!(
+        Vault::new(&root)
+            .get("NOTES_TOKEN")
+            .expect("read")
+            .as_deref(),
+        Some("left from before"),
+        "what the vault keeps for others stays"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

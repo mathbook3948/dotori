@@ -699,29 +699,48 @@ async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>
     loop {
         time::sleep(FOLLOW_EVERY).await;
         ticks = ticks.wrapping_add(1);
-        let now = crate::settings::changes(&home.settings());
-        if now != seen {
-            seen = now;
-            live::take_settings(&home);
-            if let Some(hub) = &hub {
-                listen_when_asked(hub, &home).await;
-            }
-        } else {
-            if let Some(hub) = &hub
-                && ticks.is_multiple_of(ADDRESS_EVERY)
-                && let Ok(settings) = Settings::load(&home.settings())
-            {
+        let looking = home.clone();
+        let for_hub = hub.is_some();
+        let Ok(looked) =
+            tokio::task::spawn_blocking(move || look_at_settings(&looking, seen, ticks, for_hub))
+                .await
+        else {
+            continue;
+        };
+        let changed = looked.changes != seen;
+        seen = looked.changes;
+        if let (Some(hub), Some(settings)) = (&hub, looked.settings) {
+            if changed {
+                listen_when_asked(hub, settings).await;
+            } else if let Ok(settings) = settings {
                 hub.set_address(peers::advertised(&settings));
-            }
-            if ticks.is_multiple_of(PICTURE_EVERY) {
-                identity::choose(Identity::read(&home.settings(), &home.icons()));
             }
         }
     }
 }
 
-async fn listen_when_asked(hub: &Arc<Hub>, home: &Home) {
-    let listened = match Settings::load(&home.settings()) {
+struct Looked {
+    changes: Option<i64>,
+    settings: Option<Result<Settings, String>>,
+}
+
+fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -> Looked {
+    let changes = crate::settings::changes(&home.settings());
+    let changed = changes != seen;
+    if changed {
+        live::take_settings(home);
+    } else if ticks.is_multiple_of(PICTURE_EVERY) {
+        identity::choose(Identity::read(&home.settings(), &home.icons()));
+    }
+    let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
+    Looked {
+        changes,
+        settings: wanted.then(|| Settings::load(&home.settings())),
+    }
+}
+
+async fn listen_when_asked(hub: &Arc<Hub>, settings: Result<Settings, String>) {
+    let listened = match settings {
         Ok(settings) => {
             hub.set_address(peers::advertised(&settings));
             listen_at(hub, peers::listen(&settings)).await

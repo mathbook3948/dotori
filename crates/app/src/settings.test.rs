@@ -574,7 +574,8 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
         "mcp": [
             {
                 "name": "notes",
-                "url": "https://notes.example/mcp"
+                "url": "https://notes.example/mcp",
+                "token_name": "connector:notes#ab"
             },
             {
                 "name": "files",
@@ -604,7 +605,7 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
     );
     assert_eq!(wrong.len(), 1);
     let (chosen, _) = settings.relays(
-        |name| (name == "NOTES_TOKEN").then(|| String::from("t")),
+        |name| (name == "connector:notes#ab").then(|| String::from("t")),
         false,
         &[],
     );
@@ -614,6 +615,11 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
             url: String::from("https://notes.example/mcp"),
             token: Some(String::from("t")),
         }
+    );
+    let (chosen, _) = settings.relays(|_| Some(String::from("another's")), false, &[]);
+    assert!(
+        matches!(&chosen[1].reach, Reach::Command { token: None, .. }),
+        "a server given no token is sent none, whatever the vault holds"
     );
     assert_eq!(kept("relays", &settings), settings);
 }
@@ -855,8 +861,13 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
             "discord": {"owner": "123456789012345678"},
             "memory": {"embeddings": {"base_url": "http://e", "model": "e"}},
             "mcp": [
-                {"name": "mail", "url": "https://mail.example/mcp", "ask": true},
-                {"name": "notes", "command": "notes-mcp"}
+                {
+                    "name": "mail",
+                    "url": "https://mail.example/mcp",
+                    "ask": true,
+                    "token_name": "connector:mail#1"
+                },
+                {"name": "notes", "command": "notes-mcp", "token_name": "connector:notes#1"}
             ]
         });
         parts["model"] = model["model"].clone();
@@ -910,7 +921,12 @@ fn the_names_in_use_follow_what_is_set_up() {
         "mcp": [
             {
                 "name": "notes",
-                "command": "notes-mcp"
+                "command": "notes-mcp",
+                "token_name": "connector:notes#1"
+            },
+            {
+                "name": "files",
+                "command": "files-mcp"
             }
         ]
     }))
@@ -921,10 +937,10 @@ fn the_names_in_use_follow_what_is_set_up() {
             "ANTHROPIC_API_KEY",
             "DISCORD_BOT_TOKEN",
             "DOTORI_EMBEDDING_API_KEY",
-            "NOTES_TOKEN",
             "SLACK_APP_TOKEN",
             "SLACK_BOT_TOKEN",
             "TELEGRAM_BOT_TOKEN",
+            "connector:notes#1",
         ]
     );
 
@@ -941,14 +957,22 @@ fn the_names_in_use_follow_what_is_set_up() {
 
 #[test]
 fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
-    let settings =
-        parse(json!({"mcp": [{"name": "my-notes", "command": "notes-mcp"}]})).expect("parsed");
+    let settings = parse(json!({"mcp": [{
+        "name": "my-notes",
+        "command": "notes-mcp",
+        "token_name": "connector:my-notes#1"
+    }]}))
+    .expect("parsed");
     let hidden = vec![
         String::from("MY_NOTES_TOKEN"),
         String::from("ANTHROPIC_API_KEY"),
     ];
 
-    let (chosen, _) = settings.relays(|_| Some(String::from("t")), false, &hidden);
+    let (chosen, _) = settings.relays(
+        |name| (name == "connector:my-notes#1").then(|| String::from("t")),
+        false,
+        &hidden,
+    );
 
     assert_eq!(
         chosen[0].reach,
@@ -959,11 +983,9 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
             hidden_env: hidden,
         }
     );
-    assert!(
-        settings
-            .secret_names()
-            .contains(&String::from("MY_NOTES_TOKEN"))
-    );
+    let names = settings.secret_names();
+    assert!(names.contains(&String::from("MY_NOTES_TOKEN")));
+    assert!(names.contains(&String::from("connector:my-notes#1")));
 }
 
 #[test]
@@ -1034,29 +1056,104 @@ fn a_saved_part_is_kept_with_the_time_it_changed_and_a_save_that_changes_nothing
 #[test]
 fn a_part_taken_is_kept_with_exactly_the_time_it_came_with_and_counts_as_one_change() {
     let path = store("taken-times");
-    let settings = Settings {
-        memory: Some(MemorySettings::default()),
-        ..Settings::default()
-    };
-    settings.save_parts(&path, &["model"]).expect("saved");
+    Settings::default()
+        .save_parts(&path, &["model"])
+        .expect("saved");
     let before = changes(&path);
+    let take_memory = |time: i64| {
+        Settings::take_parts(&path, |settings, _| {
+            settings.memory = Some(MemorySettings::default());
+            vec![("memory", time)]
+        })
+        .expect("taken")
+    };
 
-    settings
-        .save_taken(&path, &[("memory", 42)])
-        .expect("taken");
+    assert!(take_memory(42));
 
     let (loaded, times) = Settings::load_timed(&path).expect("loaded");
-    assert_eq!(loaded.memory, settings.memory);
+    assert_eq!(loaded.memory, Some(MemorySettings::default()));
     assert_eq!(times["memory"], 42);
     assert_eq!(changes(&path), before.map(|count| count + 1));
-    settings
-        .save_taken(&path, &[("memory", 50)])
-        .expect("taken");
-    assert_eq!(
-        Settings::load_timed(&path).expect("loaded").1["memory"],
-        42,
+    assert!(
+        !take_memory(50),
         "a value that is already here is not a change"
     );
+    assert_eq!(Settings::load_timed(&path).expect("loaded").1["memory"], 42);
+    assert_eq!(changes(&path), before.map(|count| count + 1));
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
+    let path = store("taken-meanwhile");
+    Settings::default()
+        .save_parts(&path, &["model"])
+        .expect("saved");
+    let mine = ModelSettings::OpenaiCompatible {
+        base_url: String::from("http://mine"),
+        model: String::from("mine"),
+        max_tokens: None,
+        context_window: None,
+    };
+    let saving = std::thread::spawn({
+        let path = path.clone();
+        let mine = mine.clone();
+        move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            Settings {
+                model: mine,
+                ..Settings::default()
+            }
+            .save_parts(&path, &["model"])
+        }
+    });
+
+    Settings::take_parts(&path, |settings, _| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        settings.model = ModelSettings::OpenaiCompatible {
+            base_url: String::from("http://theirs"),
+            model: String::from("theirs"),
+            max_tokens: None,
+            context_window: None,
+        };
+        vec![("model", 150)]
+    })
+    .expect("taken");
+    saving.join().expect("joined").expect("saved");
+
+    let (loaded, times) = Settings::load_timed(&path).expect("loaded");
+    assert_eq!(
+        loaded.model, mine,
+        "the change made here is not overwritten"
+    );
+    assert!(times["model"] > 150, "and it is newer than what was taken");
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn a_part_first_given_its_default_is_not_a_choice_but_going_back_to_it_is() {
+    let path = store("default-times");
+    let mut settings = Settings::default();
+
+    settings.save_parts(&path, &["model"]).expect("saved");
+    assert_eq!(
+        Settings::load_timed(&path).expect("loaded").1["model"],
+        UNCHOSEN_MS
+    );
+
+    settings.model = ModelSettings::OpenaiCompatible {
+        base_url: String::from("http://a"),
+        model: String::from("m"),
+        max_tokens: None,
+        context_window: None,
+    };
+    settings.save_parts(&path, &["model"]).expect("saved");
+    let chosen = Settings::load_timed(&path).expect("loaded").1["model"];
+    assert!(chosen > UNCHOSEN_MS);
+
+    settings.model = ModelSettings::default();
+    settings.save_parts(&path, &["model"]).expect("saved");
+    assert!(Settings::load_timed(&path).expect("loaded").1["model"] > chosen);
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 

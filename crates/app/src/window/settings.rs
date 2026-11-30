@@ -4378,8 +4378,33 @@ impl SettingsView {
                 cx,
             );
         }
-        let server = RelaySettings {
-            name: name.clone(),
+        if token_page.is_some() && token.is_empty() {
+            return self.refuse_connector(
+                Some(ConnectorBad::Token),
+                SharedString::from(said.connector_needs_token),
+                cx,
+            );
+        }
+        let kept = if token.is_empty() {
+            Ok(None)
+        } else {
+            connector_token_name(&name).and_then(|kept| {
+                self.vault.set(&kept, &token, now_ms())?;
+                Ok(Some(kept))
+            })
+        };
+        let kept = match kept {
+            Ok(kept) => kept,
+            Err(error) => {
+                return self.refuse_connector(
+                    Some(ConnectorBad::Token),
+                    SharedString::from(vault_failed(true, &error)),
+                    cx,
+                );
+            }
+        };
+        fresh.mcp.push(RelaySettings {
+            name,
             url: (!by_program).then_some(address),
             command: by_program.then_some(program),
             args: if by_program {
@@ -4388,45 +4413,12 @@ impl SettingsView {
                 Vec::new()
             },
             ask,
-        };
-        let variable = server.token_name();
-        if token_page.is_some() && token.is_empty() {
-            return self.refuse_connector(
-                Some(ConnectorBad::Token),
-                SharedString::from(said.connector_needs_token),
-                cx,
-            );
-        }
-        if fresh.secret_names().contains(&variable) {
-            return self.refuse_connector(
-                Some(ConnectorBad::Name),
-                SharedString::from((said.connector_token_taken)(&variable)),
-                cx,
-            );
-        }
-        let before = self.vault.get(&variable).ok().flatten();
-        let kept = if token.is_empty() {
-            match before {
-                Some(_) => self.vault.remove(&variable, now_ms()),
-                None => Ok(()),
-            }
-        } else {
-            self.vault.set(&variable, &token, now_ms())
-        };
-        if let Err(error) = kept {
-            return self.refuse_connector(
-                Some(ConnectorBad::Token),
-                SharedString::from(vault_failed(true, &error)),
-                cx,
-            );
-        }
-        fresh.mcp.push(server);
+            token_name: kept.clone(),
+        });
         if let Err(error) = self.save_connectors(&fresh.mcp) {
-            let _ = match before {
-                Some(before) => self.vault.set(&variable, &before, now_ms()),
-                None if token.is_empty() => Ok(()),
-                None => self.vault.remove(&variable, now_ms()),
-            };
+            if let Some(kept) = &kept {
+                let _ = self.vault.remove(kept, now_ms());
+            }
             self.kept = self.vault.names().unwrap_or_default();
             return self.refuse_connector(None, SharedString::from(error), cx);
         }
@@ -4448,30 +4440,15 @@ impl SettingsView {
         });
         self.connector_note = match gone {
             Ok((fresh, gone)) => {
-                self.connectors = fresh.mcp.clone();
-                gone.and_then(|gone| self.forget_connector_token(&gone, &fresh))
+                self.connectors = fresh.mcp;
+                gone.and_then(|gone| gone.token_name)
+                    .and_then(|kept| self.vault.remove(&kept, now_ms()).err())
+                    .map(|error| SharedString::from(vault_failed(false, &error)))
             }
             Err(error) => Some(SharedString::from(error)),
         };
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
-    }
-
-    fn forget_connector_token(
-        &self,
-        gone: &RelaySettings,
-        remaining: &Settings,
-    ) -> Option<SharedString> {
-        let variable = gone.token_name();
-        if remaining.secret_names().contains(&variable)
-            || !self.vault.names().unwrap_or_default().contains(&variable)
-        {
-            return None;
-        }
-        self.vault
-            .remove(&variable, now_ms())
-            .err()
-            .map(|error| SharedString::from(vault_failed(false, &error)))
     }
 
     fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {
@@ -4942,6 +4919,13 @@ fn connector_name_fits(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn connector_token_name(name: &str) -> Result<String, String> {
+    let mut tag = [0_u8; 8];
+    getrandom::fill(&mut tag).map_err(|error| format!("no random source: {error}"))?;
+    let tag: String = tag.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("connector:{name}#{tag}"))
 }
 
 fn connector_address_fits(address: &str) -> bool {

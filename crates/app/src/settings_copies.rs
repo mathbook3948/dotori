@@ -157,50 +157,44 @@ impl SettingsCopies {
     /// in practice. Merging change by change would add a log and conflict rules for a case that
     /// does not occur.
     pub(crate) fn take(&self, times: Times, shared: Shared, joining: bool) -> Result<bool, String> {
-        let (mut settings, here) = self.read()?;
-        let mine = if joining {
-            here.times.changed_here()
-        } else {
-            here.times
-        };
-        let mut taken: Vec<(&str, i64)> = Vec::new();
-        if times.model > mine.model && shared.model != here.shared.model {
-            settings.model = shared.model;
-            taken.push(("model", times.model));
-        }
-        if times.slack > mine.slack && shared.slack != here.shared.slack {
-            settings.slack = shared.slack;
-            taken.push(("slack", times.slack));
-        }
-        if times.memory > mine.memory && shared.memory != here.shared.memory {
-            settings.memory = shared.memory;
-            taken.push(("memory", times.memory));
-        }
-        if times.telegram > mine.telegram && shared.telegram != here.shared.telegram {
-            settings.telegram = shared.telegram;
-            taken.push(("telegram", times.telegram));
-        }
-        if times.discord > mine.discord && shared.discord != here.shared.discord {
-            settings.discord = shared.discord;
-            taken.push(("discord", times.discord));
-        }
-        if times.assistant > mine.assistant && shared.assistant != here.shared.assistant {
-            settings.assistant = shared.assistant;
-            taken.push(("assistant", times.assistant));
-        }
-        let first = |language: Option<Language>| language.map(Language::code);
-        let language_later = times.language > mine.language
-            || (times.language == mine.language
-                && first(shared.language) < first(here.shared.language));
-        if language_later && shared.language.is_some() && shared.language != here.shared.language {
-            settings.language = shared.language;
-            taken.push(("language", times.language));
-        }
-        if taken.is_empty() {
-            return Ok(false);
-        }
-        settings.save_taken(&self.settings, &taken)?;
-        Ok(true)
+        Settings::take_parts(&self.settings, |settings, kept| {
+            let here = Times::of(kept);
+            let mine = if joining { here.changed_here() } else { here };
+            let mut taken = Vec::new();
+            if times.model > mine.model && shared.model != settings.model {
+                settings.model = shared.model;
+                taken.push(("model", times.model));
+            }
+            if times.slack > mine.slack && shared.slack != settings.slack {
+                settings.slack = shared.slack;
+                taken.push(("slack", times.slack));
+            }
+            if times.memory > mine.memory && shared.memory != settings.memory {
+                settings.memory = shared.memory;
+                taken.push(("memory", times.memory));
+            }
+            if times.telegram > mine.telegram && shared.telegram != settings.telegram {
+                settings.telegram = shared.telegram;
+                taken.push(("telegram", times.telegram));
+            }
+            if times.discord > mine.discord && shared.discord != settings.discord {
+                settings.discord = shared.discord;
+                taken.push(("discord", times.discord));
+            }
+            if times.assistant > mine.assistant && shared.assistant != settings.assistant {
+                settings.assistant = shared.assistant;
+                taken.push(("assistant", times.assistant));
+            }
+            let first = |language: Option<Language>| language.map(Language::code);
+            let language_later = times.language > mine.language
+                || (times.language == mine.language
+                    && first(shared.language) < first(settings.language));
+            if language_later && shared.language.is_some() && shared.language != settings.language {
+                settings.language = shared.language;
+                taken.push(("language", times.language));
+            }
+            taken
+        })
     }
 
     fn message(&self) -> Option<Value> {

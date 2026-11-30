@@ -30,6 +30,7 @@ use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
+use rusqlite::TransactionBehavior;
 use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS meta (\
 );";
 
 /// The time a part gets when it is given its first value without the owner choosing it against
-/// another PC's, such as the system's language. Any later change comes after it.
+/// another PC's, such as the system's language or the value the part has by default. Any later
+/// change comes after it.
 pub(crate) const UNCHOSEN_MS: i64 = 1;
 const LANGUAGE: &str = "language";
 
@@ -222,7 +224,8 @@ pub(crate) struct PeerSettings {
 }
 
 /// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
-/// Its token, when it has one, is kept in the vault under [`RelaySettings::token_name`]. When it
+/// When the owner gave it a token, `token_name` is where the vault keeps it: a name made for this
+/// server on this PC alone, so a server of the same name on another PC never shares it. When it
 /// `ask`s, every call to its tools waits for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -236,12 +239,13 @@ pub(crate) struct RelaySettings {
     pub(crate) args: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) ask: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) token_name: Option<String>,
 }
 
 impl RelaySettings {
-    /// The name the server's token is kept under in the vault, and the environment variable a
-    /// server started as a command gets it in.
-    pub(crate) fn token_name(&self) -> String {
+    /// The environment variable a server started as a command gets its token in.
+    pub(crate) fn variable(&self) -> String {
         format!("{}_TOKEN", self.name.to_ascii_uppercase().replace('-', "_"))
     }
 }
@@ -657,36 +661,41 @@ impl Settings {
         if !path.exists() {
             return Ok((Self::default(), BTreeMap::new()));
         }
-        let fail = |error: String| format!("{}: {error}", path.display());
         let connection = versioned::open(path, SCHEMA, VERSION)?;
         let snapshot = connection
             .unchecked_transaction()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        read_timed(&snapshot).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    /// Takes parts from another PC into the settings at `path`, deciding and keeping them in one
+    /// write that keeps every other writer out, so a change saved here meanwhile is never lost.
+    /// `choose` gets the settings with each part's time as they stand and changes the parts it
+    /// takes, naming each with the time the other PC changed it. Says whether any was taken.
+    pub(crate) fn take_parts(
+        path: &Path,
+        choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
+    ) -> Result<bool, String> {
+        let fail = |error: String| format!("{}: {error}", path.display());
+        let mut connection = versioned::open(path, SCHEMA, VERSION)?;
+        let held = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| fail(error.to_string()))?;
-        let rows: Vec<(String, String)> = snapshot
-            .prepare("SELECT name, value FROM parts")
-            .and_then(|mut found| {
-                found
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .collect()
-            })
-            .map_err(|error| fail(error.to_string()))?;
-        let times: BTreeMap<String, i64> = snapshot
-            .prepare("SELECT name, changed_ms FROM part_times")
-            .and_then(|mut found| {
-                found
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .collect()
-            })
-            .map_err(|error| fail(error.to_string()))?;
-        let mut parts = Map::new();
-        for (name, value) in rows {
-            let value =
-                serde_json::from_str(&value).map_err(|error| fail(format!("{name}: {error}")))?;
-            parts.insert(name, value);
+        let (mut settings, times) = read_timed(&held).map_err(fail)?;
+        let taken = choose(&mut settings, &times);
+        let fresh = settings.parts().map_err(fail)?;
+        let mut changed = 0;
+        for (name, time) in &taken {
+            changed += put(&held, name, fresh.get(*name), Changed::At(*time))
+                .map_err(|error| fail(error.to_string()))?;
         }
-        let settings = serde_json::from_value(Value::Object(parts))
+        if changed == 0 {
+            return Ok(false);
+        }
+        bump(&held)
+            .and_then(|()| held.commit())
             .map_err(|error| fail(error.to_string()))?;
-        Ok((settings, times))
+        Ok(true)
     }
 
     /// Keeps every part of these settings at `path`, in place of what was there.
@@ -718,19 +727,6 @@ impl Settings {
             let mut changed = 0;
             for name in parts {
                 changed += put(connection, name, fresh.get(*name), Changed::Here)?;
-            }
-            Ok(changed)
-        })
-    }
-
-    /// Keeps only the parts named in `taken` from these settings at `path`, each with the time
-    /// the other PC it came from changed it, in the same write as its value.
-    pub(crate) fn save_taken(&self, path: &Path, taken: &[(&str, i64)]) -> Result<(), String> {
-        let fresh = self.parts()?;
-        write(path, |connection| {
-            let mut changed = 0;
-            for (name, time) in taken {
-                changed += put(connection, name, fresh.get(*name), Changed::At(*time))?;
             }
             Ok(changed)
         })
@@ -896,14 +892,10 @@ impl Settings {
         })
     }
 
-    /// The names the tokens of the servers only the main session reaches are kept under, which
-    /// coding agents must not see.
+    /// The names the tokens of the servers only the main session reaches go by, in the vault
+    /// and as variables, which coding agents must not see.
     pub(crate) fn guarded_secrets(&self) -> Vec<String> {
-        self.mcp
-            .iter()
-            .filter(|server| server.ask)
-            .map(RelaySettings::token_name)
-            .collect()
+        token_names(self.mcp.iter().filter(|server| server.ask))
     }
 
     /// Every name a secret is kept under for these settings, used now or not.
@@ -919,7 +911,7 @@ impl Settings {
         ]
         .map(str::to_owned)
         .to_vec();
-        names.extend(self.mcp.iter().map(RelaySettings::token_name));
+        names.extend(token_names(&self.mcp));
         names.sort();
         names.dedup();
         names
@@ -949,7 +941,11 @@ impl Settings {
             names.push(DISCORD_KEY);
         }
         let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
-        names.extend(self.mcp.iter().map(RelaySettings::token_name));
+        names.extend(
+            self.mcp
+                .iter()
+                .filter_map(|server| server.token_name.clone()),
+        );
         names.sort();
         names.dedup();
         names
@@ -997,8 +993,11 @@ impl Settings {
             if server.ask != guarded {
                 continue;
             }
-            let name = server.token_name();
-            let token = key(&name).map(|token| (name, token));
+            let token = server
+                .token_name
+                .as_deref()
+                .and_then(&key)
+                .map(|token| (server.variable(), token));
             let reach = match (&server.url, &server.command) {
                 (Some(url), None) => Reach::Http {
                     url: url.clone(),
@@ -1104,6 +1103,14 @@ impl Settings {
     }
 }
 
+fn token_names<'a>(servers: impl IntoIterator<Item = &'a RelaySettings>) -> Vec<String> {
+    servers
+        .into_iter()
+        .flat_map(|server| [Some(server.variable()), server.token_name.clone()])
+        .flatten()
+        .collect()
+}
+
 /// The model memory search runs on this PC for `language`.
 pub(crate) fn local_model(language: Language) -> LocalModel {
     match language {
@@ -1128,6 +1135,33 @@ pub(crate) fn changes(path: &Path) -> Option<i64> {
         return Some(0);
     }
     versioned::changes(&versioned::open(path, SCHEMA, VERSION).ok()?).ok()
+}
+
+fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {
+    let rows: Vec<(String, String)> = connection
+        .prepare("SELECT name, value FROM parts")
+        .and_then(|mut found| {
+            found
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(|error| error.to_string())?;
+    let times: BTreeMap<String, i64> = connection
+        .prepare("SELECT name, changed_ms FROM part_times")
+        .and_then(|mut found| {
+            found
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(|error| error.to_string())?;
+    let mut parts = Map::new();
+    for (name, value) in rows {
+        let value = serde_json::from_str(&value).map_err(|error| format!("{name}: {error}"))?;
+        parts.insert(name, value);
+    }
+    let settings =
+        serde_json::from_value(Value::Object(parts)).map_err(|error| error.to_string())?;
+    Ok((settings, times))
 }
 
 fn write(
@@ -1178,7 +1212,7 @@ fn put(
     let time = match changed {
         Changed::At(time) => time,
         Changed::Here if name == LANGUAGE && value.is_none() => before,
-        Changed::Here if name == LANGUAGE && !had => before.max(UNCHOSEN_MS),
+        Changed::Here if !had && unchosen(name, value) => before.max(UNCHOSEN_MS),
         Changed::Here => now_ms().max(before.saturating_add(1)),
     };
     if time != before {
@@ -1189,6 +1223,13 @@ fn put(
         )?;
     }
     Ok(count)
+}
+
+fn unchosen(name: &str, value: Option<&Value>) -> bool {
+    name == LANGUAGE
+        || Settings::default()
+            .parts()
+            .is_ok_and(|defaults| defaults.get(name) == value)
 }
 
 /// The time now, in milliseconds since the Unix epoch.

@@ -340,7 +340,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let shared =
         crate::settings_copies::Shared::of(&Settings::load(&other.settings()).expect("there"));
     let times = crate::settings_copies::Times {
-        model: crate::settings::now_ms() + 1_000,
+        model: 1,
         ..Default::default()
     };
     send.send(from(serde_json::json!({ "kind": "linked" })))
@@ -457,7 +457,7 @@ async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away()
         "a PC already listening stays where it is"
     );
 
-    listen_when_asked(&hub, &home).await;
+    listen_when_asked(&hub, Settings::load(&home.settings())).await;
     assert_eq!(hub.listening(), None);
 
     listen_at(&hub, local(bound.port()))
