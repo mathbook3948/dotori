@@ -1,7 +1,7 @@
-//! Erasing memory at the owner's request: what the owner asked dotori to keep in mind, by its
-//! number, and records, which the model finds with memory search and names by number. The owner
-//! sees what they hold on a card and allows it; then they leave the raw record, the memory graph
-//! with the facts that rest on them alone, the kept notes, and the owner's other PCs.
+//! Erasing memory at the owner's request: facts and records, which the model finds with memory
+//! search and names by number. The owner sees what they hold on a card and allows it. A fact
+//! leaves the memory graph, and its records stay. Records leave the raw record, the memory graph
+//! with the facts that rest on them alone, and the owner's other PCs.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -24,12 +24,10 @@ use jiff::tz::TimeZone;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::notes::Notes;
-
 /// The name of the tool that erases memory.
 pub(crate) const FORGET: &str = "erase_memory";
 /// The fields a card shows, as the keys the card turns into the owner's words.
-pub(crate) const NOTES_SHOWN: &str = "notes_shown";
+pub(crate) const FACTS_SHOWN: &str = "facts_shown";
 pub(crate) const RECORDS_SHOWN: &str = "records_shown";
 pub(crate) const CARRIERS_SHOWN: &str = "carriers_shown";
 const MOST: usize = 50;
@@ -40,7 +38,6 @@ pub(crate) struct Forget {
     pub(crate) store: SqliteStore,
     pub(crate) memory: Arc<Memory>,
     pub(crate) copies: Arc<OnceLock<Arc<Copies>>>,
-    pub(crate) notes: Arc<Notes>,
     /// The agent running the main session here, if any, which drops what was erased.
     pub(crate) agent: Arc<Mutex<Option<Forgets>>>,
 }
@@ -52,21 +49,22 @@ impl Tool for Forget {
 
     fn description(&self) -> &str {
         "Erases memory for good, only when the owner asked you to forget or delete something. \
-         Give `notes` by the numbers of what you keep in mind, and `records` by the numbers \
-         search_memory shows. Records leave the record, memory search and the owner's other PCs, \
-         and so does every record that carries their numbers, such as a search result. Your own \
-         replies that repeated what they said carry no number: search for those too and give \
-         their numbers. The owner sees what goes and decides in the chat window."
+         Give `facts` and `records` by the numbers search_memory shows. A fact leaves memory \
+         on this PC, and the records it rests on stay. Records leave the record, memory search \
+         and the owner's other PCs, and so does every record that carries their numbers, such \
+         as a search result. A fact that rests only on erased records leaves memory with them. Your own replies that repeated what \
+         they said carry no number: search for those too and give their numbers. The owner sees \
+         what goes and decides in the chat window."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "notes": {
+                "facts": {
                     "type": "array",
-                    "items": { "type": "integer" },
-                    "description": "The numbers of what you keep in mind."
+                    "items": { "type": "string" },
+                    "description": "The fact numbers search_memory shows."
                 },
                 "records": {
                     "type": "array",
@@ -79,73 +77,102 @@ impl Tool for Forget {
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(async move {
-            let (ids, notes) = asked(&arguments)?;
+            let (ids, facts) = asked(&arguments)?;
             let mut said = Vec::new();
-            if !notes.is_empty() {
-                let kept = Arc::clone(&self.notes);
-                let erased = tokio::task::spawn_blocking(move || {
-                    notes
-                        .into_iter()
-                        .map(|id| kept.drop_note(id).map(|_| ()))
-                        .collect::<Result<Vec<()>, String>>()
-                })
-                .await
-                .map_err(|error| error.to_string())??;
-                said.push(format!(
-                    "Erased {} note(s) from what you keep in mind.",
-                    erased.len()
-                ));
+            let mut done = self.erase_facts(facts, &mut said).await;
+            if done.is_ok() && !ids.is_empty() {
+                done = self.erase_records(ids, &arguments, &mut said).await;
             }
-            if ids.is_empty() {
-                return Ok(said.join(" "));
+            match done {
+                Ok(()) => Ok(said.join(" ")),
+                Err(error) if said.is_empty() => Err(error),
+                Err(error) => {
+                    said.push(format!("Then erasing stopped: {error}"));
+                    Err(said.join(" "))
+                }
             }
-            let carriers: Vec<String> = arguments
-                .get("carriers")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect();
-            let forgotten = self
-                .store
-                .forget(ids, carriers)
-                .await
-                .map_err(|error| error.to_string())?;
-            let running = self.agent.lock().expect("unpoisoned").clone();
-            if let Some(agent) = running {
-                agent.forget(forgotten.entries).await;
-            }
-            let memory = Arc::clone(&self.memory);
-            let dropped = tokio::task::spawn_blocking(move || memory.drop_forgotten())
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|dropped| dropped);
-            if let Some(copies) = self.copies.get() {
-                copies.forget(&forgotten.list);
-            }
-            said.push(format!(
-                "Erased {} record(s). They are gone from the record and from memory search, and \
-                 the owner's other PCs forget them when they are linked. Do not repeat what they \
-                 held.",
-                forgotten.list.len()
-            ));
-            if let Err(error) = dropped {
-                said.push(format!(
-                    "Memory lets go of them on the next search: {error}"
-                ));
-            }
-            Ok(said.join(" "))
         })
     }
 }
 
+impl Forget {
+    async fn erase_facts(&self, facts: Vec<String>, said: &mut Vec<String>) -> Result<(), String> {
+        if facts.is_empty() {
+            return Ok(());
+        }
+        let memory = Arc::clone(&self.memory);
+        let (erased, failed) = tokio::task::spawn_blocking(move || {
+            let mut erased = 0;
+            for id in &facts {
+                match memory.erase_fact(id) {
+                    Ok(found) => erased += usize::from(found),
+                    Err(error) => return (erased, Some(error)),
+                }
+            }
+            (erased, None)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        if erased > 0 || failed.is_none() {
+            said.push(format!(
+                "Erased {erased} fact(s) from memory on this PC. The records they rested on stay."
+            ));
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    async fn erase_records(
+        &self,
+        ids: Vec<String>,
+        arguments: &Value,
+        said: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let carriers: Vec<String> = arguments
+            .get("carriers")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let forgotten = self
+            .store
+            .forget(ids, carriers)
+            .await
+            .map_err(|error| error.to_string())?;
+        let running = self.agent.lock().expect("unpoisoned").clone();
+        if let Some(agent) = running {
+            agent.forget(forgotten.entries).await;
+        }
+        let memory = Arc::clone(&self.memory);
+        let dropped = tokio::task::spawn_blocking(move || memory.drop_forgotten())
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|dropped| dropped);
+        if let Some(copies) = self.copies.get() {
+            copies.forget(&forgotten.list);
+        }
+        said.push(format!(
+            "Erased {} record(s). They are gone from the record and from memory search, and \
+             the owner's other PCs forget them when they are linked. Do not repeat what they \
+             held.",
+            forgotten.list.len()
+        ));
+        if let Err(error) = dropped {
+            said.push(format!(
+                "Memory lets go of them on the next search: {error}"
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Shows the owner what an erase call would remove before it waits for their OK, by adding what
-/// the notes and records say to the call. A number that is not there fails at once.
+/// the facts and records say to the call. A number that is not there fails at once.
 pub(crate) struct Previewed {
     pub(crate) inner: Arc<dyn Toolbox>,
     pub(crate) store: SqliteStore,
-    pub(crate) notes: Arc<Notes>,
+    pub(crate) memory: Arc<Memory>,
 }
 
 impl Toolbox for Previewed {
@@ -165,20 +192,29 @@ impl Toolbox for Previewed {
             let failed = |detail: String| ToolError { detail };
             let arguments: Value = serde_json::from_str(&call.input)
                 .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
-            let (ids, notes) = asked(&arguments).map_err(failed)?;
-            let kept = self.notes.list().map_err(failed)?;
-            let noted: Vec<String> = notes
-                .iter()
-                .map(|id| {
-                    kept.iter()
-                        .find(|(kept, _)| kept == id)
-                        .map(|(id, text)| format!("[{id}] {text}"))
-                        .ok_or_else(|| failed(format!("there is no note [{id}]")))
-                })
-                .collect::<Result<_, _>>()?;
-            let mut input = json!({ "records": ids, "notes": notes });
-            if !noted.is_empty() {
-                input[NOTES_SHOWN] = json!(noted.join("\n"));
+            let (ids, facts) = asked(&arguments).map_err(failed)?;
+            let mut input = json!({ "records": ids, "facts": facts });
+            if !facts.is_empty() {
+                let memory = Arc::clone(&self.memory);
+                let wanted = facts.clone();
+                let found = tokio::task::spawn_blocking(move || memory.facts(&wanted))
+                    .await
+                    .map_err(|error| failed(error.to_string()))?
+                    .map_err(failed)?;
+                if let Some(missing) = facts
+                    .iter()
+                    .find(|id| !found.iter().any(|fact| &fact.id == *id))
+                {
+                    return Err(failed(format!(
+                        "there is no fact {missing}; find the fact numbers with search_memory \
+                         first"
+                    )));
+                }
+                let shown: Vec<String> = found
+                    .iter()
+                    .map(|fact| fact.text.replace('\n', " "))
+                    .collect();
+                input[FACTS_SHOWN] = json!(shown.join("\n"));
             }
             if !ids.is_empty() {
                 let found = self.store.described(ids.clone()).await.map_err(|error| {
@@ -209,33 +245,32 @@ impl Toolbox for Previewed {
     }
 }
 
-fn asked(arguments: &Value) -> Result<(Vec<String>, Vec<i64>), String> {
-    let listed = |key: &str| {
+fn asked(arguments: &Value) -> Result<(Vec<String>, Vec<String>), String> {
+    let listed = |key: &str| -> Result<Vec<String>, String> {
         arguments
             .get(key)
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|id| id.as_str().map(|id| id.trim().to_owned()))
+            .collect::<Option<Vec<String>>>()
+            .map(|mut ids| {
+                let mut seen = std::collections::HashSet::new();
+                ids.retain(|id| seen.insert(id.clone()));
+                ids
+            })
+            .ok_or_else(|| format!("each of `{key}` is a number as a string"))
     };
-    let ids: Vec<String> = listed("records")
-        .iter()
-        .map(|id| id.as_str().map(|id| id.trim().to_owned()))
-        .collect::<Option<_>>()
-        .ok_or("each record number is a string")?;
-    let notes: Vec<i64> = listed("notes")
-        .iter()
-        .map(Value::as_i64)
-        .collect::<Option<_>>()
-        .ok_or("each note number is a whole number")?;
-    if ids.is_empty() && notes.is_empty() {
+    let (ids, facts) = (listed("records")?, listed("facts")?);
+    if ids.is_empty() && facts.is_empty() {
         return Err(String::from(
-            "give `notes` or `records`, the numbers of what to erase",
+            "give `facts` or `records`, the numbers of what to erase",
         ));
     }
-    if ids.len() + notes.len() > MOST {
+    if ids.len() + facts.len() > MOST {
         return Err(format!("erase at most {MOST} at a time"));
     }
-    Ok((ids, notes))
+    Ok((ids, facts))
 }
 
 /// One record as the forget card shows it.

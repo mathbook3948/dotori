@@ -3,13 +3,13 @@
 use dotori_connectors::tool::basic::PURPOSE;
 
 use crate::forget::CARRIERS_SHOWN;
+use crate::forget::FACTS_SHOWN;
 use crate::forget::FORGET;
-use crate::forget::NOTES_SHOWN;
 use crate::forget::RECORDS_SHOWN;
 use crate::words::words;
 
 pub(crate) const SHOWN_VALUE: usize = 600;
-const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "notes"];
+const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 
 /// Whether `tool` is one of dotori's own, whose card says what it does without naming the tool.
@@ -30,7 +30,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
-        NOTES_SHOWN => chat.notes_shown_field,
+        FACTS_SHOWN => chat.facts_shown_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         other => other,
@@ -38,7 +38,7 @@ pub(crate) fn field_label(key: &str) -> &str {
 }
 
 /// The fields of a waiting call as the card shows them, and whether any was shortened. An erase
-/// shows what the notes and records say, not their numbers, and a command leaves out how long it
+/// shows what the facts and records say, not their numbers, and a command leaves out how long it
 /// may run.
 pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String, String)>, bool) {
     let hidden: &[&str] = match tool {

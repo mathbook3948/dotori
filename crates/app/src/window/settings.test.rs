@@ -1416,7 +1416,6 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::SubSessions => "section-sub-sessions",
             Section::Elsewhere => "section-elsewhere",
             Section::Connectors => "section-connectors",
-            Section::Memory => "section-memory",
             Section::Routines => "section-routines",
             Section::Pcs => "section-pcs",
             Section::Safety => "section-safety",

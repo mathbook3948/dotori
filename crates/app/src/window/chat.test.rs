@@ -1509,12 +1509,12 @@ fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext)
 fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "side");
 
-    click(cx, "side-notes");
+    click(cx, "side-routines");
 
     assert!(view.read_with(cx, |view, _| view.in_settings));
     assert!(
-        cx.debug_bounds("part-notes").is_some(),
-        "the notes are shown"
+        cx.debug_bounds("part-routines").is_some(),
+        "the routines are shown"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

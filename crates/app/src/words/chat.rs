@@ -5,8 +5,6 @@ use crate::window::identity::called;
 /// Strings of the chat window.
 #[derive(Debug)]
 pub(crate) struct Chat {
-    /// The side panel's line when there are no notes.
-    pub(crate) no_notes: &'static str,
     /// The first item of the settings list, which goes back to the conversation.
     pub(crate) back: &'static str,
     pub(crate) declined: &'static str,
@@ -72,7 +70,7 @@ pub(crate) struct Chat {
     pub(crate) old_field: &'static str,
     pub(crate) new_field: &'static str,
     pub(crate) all_field: &'static str,
-    pub(crate) notes_shown_field: &'static str,
+    pub(crate) facts_shown_field: &'static str,
     pub(crate) records_shown_field: &'static str,
     pub(crate) carriers_shown_field: &'static str,
     /// The note under a value cut short, given how many characters the whole has.
@@ -109,7 +107,6 @@ pub(crate) struct Chat {
 }
 
 pub(crate) const KOREAN: Chat = Chat {
-    no_notes: "아직 메모가 없어요",
     back: "대화",
     declined: "거절했어요",
     expired: "이제 할 수 없어요. 다시 부탁해 주세요",
@@ -176,7 +173,7 @@ pub(crate) const KOREAN: Chat = Chat {
     old_field: "바꿀 글",
     new_field: "새 글",
     all_field: "모두 바꾸기",
-    notes_shown_field: "지울 메모",
+    facts_shown_field: "지울 사실",
     records_shown_field: "지울 기록",
     carriers_shown_field: "함께 지울 기록 (검색 결과 등)",
     cut_note: |total| format!("(전체 {total}자 중 앞부분)"),
@@ -218,7 +215,6 @@ pub(crate) const KOREAN: Chat = Chat {
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
-    no_notes: "No notes yet.",
     back: "Chat",
     declined: "Declined",
     expired: "I can't do this anymore. Ask me again.",
@@ -274,7 +270,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     old_field: "Old text",
     new_field: "New text",
     all_field: "Replace all",
-    notes_shown_field: "Notes to erase",
+    facts_shown_field: "Facts to erase",
     records_shown_field: "Records to erase",
     carriers_shown_field: "Also erased (search results and so on)",
     cut_note: |total| format!("(first part of {total} characters)"),

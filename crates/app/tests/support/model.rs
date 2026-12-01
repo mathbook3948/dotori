@@ -30,6 +30,12 @@ pub const REMINDER_DATE: &str = "2099-12-31";
 pub const REMINDED: &str = "알겠어요. 내일 아침 8시에 치과 예약을 알려 드릴게요.";
 /// The reply after the week is searched.
 pub const LISTED: &str = "이번 주 일정이에요.\n\n- **화 10:00** 디자인 리뷰\n- **수 13:00** 민지 님과 점심\n- **목 10:30** 치과, 아침 8시에 알려 드려요";
+/// The fact the owner asks to keep.
+pub const FACT: &str = "주인은 커피를 아이스로 마신다";
+/// The reply after the fact is kept.
+pub const KEPT: &str = "기억할게요.";
+/// The reply after a search finds the fact.
+pub const RECALLED: &str = "커피는 아이스로 드시죠.";
 /// The reply after the command ran.
 pub const RAN: &str = "실행했어요.";
 /// The reply after the owner declined the command.
@@ -151,8 +157,14 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             if let (Some(called), Ok(mut results)) = (&called, script.results.lock()) {
                 results.push(called.clone());
             }
+            let result = text_of(last);
             match called.as_deref() {
                 Some("add_routine") => to_owner(REMINDED),
+                Some("add_memory") if result.contains("Kept as fact ") => to_owner(KEPT),
+                Some("add_memory") => to_owner(&result),
+                Some("search_memory") if result.contains("[fact ") && result.contains(FACT) => {
+                    to_owner(RECALLED)
+                }
                 Some("search_memory") => to_owner(LISTED),
                 _ => done(),
             }
@@ -186,6 +198,15 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "date": REMINDER_DATE
                     }),
                 );
+            }
+            if said.text.contains("기억해") {
+                return call(
+                    "add_memory",
+                    json!({ "text": FACT, "about": [{ "kind": "person", "name": "주인" }] }),
+                );
+            }
+            if said.text.contains("커피") {
+                return call("search_memory", json!({ "query": "커피 아이스" }));
             }
             if said.text.contains("일정") {
                 return call("search_memory", json!({ "query": "이번 주 일정" }));

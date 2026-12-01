@@ -23,7 +23,7 @@ dotori is in early development. There is no release yet, and the formats of the 
 
 * Stays in the tray. The chat window and the settings window are [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) windows that each run in their own process, so a closed window holds no memory.
 * Works for one owner. The chat window, Slack, Telegram, and Discord all continue one conversation. What other people write is only reference for dotori, never an instruction.
-* Remembers. dotori keeps the raw record of every conversation, searches it by keyword and, with an embedding API, by meaning, keeps notes you ask it to keep, and forgets records when you ask.
+* Remembers. dotori keeps the raw record of every conversation, searches it by keyword and, with an embedding API, by meaning, keeps the facts you ask it to remember, and forgets records and facts when you ask.
 * Drives its own browser. dotori downloads its own Chrome for Testing, keeps your logins in its own profile, and runs Playwright-style scripts in a JavaScript interpreter written in Rust. You can watch the browser and take it over from the chat window.
 * Hands off large jobs. A sub-session runs on Claude Code, Codex, OpenCode, or Pi, and its result comes back into the conversation.
 * Runs routines at a time you set, on the days you choose or once.

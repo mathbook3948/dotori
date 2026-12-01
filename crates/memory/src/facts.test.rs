@@ -156,6 +156,123 @@ async fn a_changed_fact_ends_the_old_one_and_both_are_found() {
 }
 
 #[tokio::test]
+async fn memory_search_shows_facts_first_with_their_records_and_when_they_ended() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("민지는 서울에 산다", 0, &["r0001"]))
+        .await
+        .expect("added");
+    let new = memory
+        .supersede_fact(
+            old.clone(),
+            fact("민지는 부산에 산다", 86_400_000, &["r0001", "r0002"]),
+        )
+        .await
+        .expect("replaced");
+
+    let found = memory
+        .search(String::from("민지 서울 부산"), 10)
+        .await
+        .expect("searched");
+
+    let lines: Vec<&str> = found.lines().collect();
+    assert_eq!(lines.len(), 4, "{found}");
+    assert!(
+        lines[..2].iter().all(|line| line.starts_with("[fact ")),
+        "{found}"
+    );
+    assert!(
+        lines[2..].iter().all(|line| line.starts_with("[record ")),
+        "{found}"
+    );
+    assert!(
+        found.contains(&format!(
+            "[fact {old}] since 1970-01-01 00:00 UTC, ended 1970-01-02 00:00 UTC: 민지는 서울에 산다 \
+             (rests on record r0001)"
+        )),
+        "{found}"
+    );
+    assert!(
+        found.contains(&format!(
+            "[fact {new}] since 1970-01-02 00:00 UTC: 민지는 부산에 산다 \
+             (rests on record r0001, record r0002)"
+        )),
+        "{found}"
+    );
+    let shown = memory
+        .facts(&[new.clone(), old.clone()])
+        .expect("looked up");
+    assert_eq!(
+        shown
+            .iter()
+            .map(|fact| fact.text.as_str())
+            .collect::<Vec<_>>(),
+        ["민지는 부산에 산다", "민지는 서울에 산다"]
+    );
+    let known: Vec<String> = memory
+        .facts(&[String::from("none"), new.clone()])
+        .expect("looked up")
+        .into_iter()
+        .map(|fact| fact.id)
+        .collect();
+    assert_eq!(known, [new]);
+}
+
+#[tokio::test]
+async fn the_same_fact_again_rests_on_the_new_record_and_keeps_its_number() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 서울 산다니까")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let first = memory
+        .add_fact(fact("민지는 서울에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+
+    let again = memory
+        .add_fact(fact("민지는 서울에 산다", 2_000, &["r0001", "r0002"]))
+        .await
+        .expect("added again");
+
+    assert_eq!(again, first);
+    let shown = memory
+        .facts(std::slice::from_ref(&first))
+        .expect("looked up");
+    assert_eq!(shown[0].evidence, ["r0001", "r0002"]);
+    assert_eq!(shown[0].valid_from_ms, 1_000);
+    assert_eq!(
+        names(&memory, "MATCH (f:Fact) RETURN f.id"),
+        std::slice::from_ref(&first)
+    );
+    let moved = memory
+        .supersede_fact(first.clone(), fact("민지는 부산에 산다", 3_000, &["r0003"]))
+        .await
+        .expect("replaced");
+    let back = memory
+        .add_fact(fact("민지는 서울에 산다", 4_000, &["r0002"]))
+        .await
+        .expect("added after it ended");
+    assert!(
+        back != first && back != moved,
+        "an ended fact is not taken up again"
+    );
+}
+
+#[tokio::test]
 async fn erasing_a_fact_keeps_its_records_and_the_fact_it_ended() {
     let config = config();
     record(

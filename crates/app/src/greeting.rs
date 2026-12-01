@@ -21,8 +21,6 @@ use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::record::RecordStore;
 
-use crate::notes::Notes;
-
 /// The channel the note comes in on, and the thread the greeting goes to.
 pub(crate) const GREETING: &str = "greeting";
 
@@ -37,11 +35,9 @@ fn note(name: &str, language: &str) -> String {
     )
 }
 
-/// Whether the owner is new: nothing said or noted here, and this PC never joined another.
-pub(crate) async fn is_new(records: &dyn RecordStore, notes: &Notes, joined: bool) -> bool {
-    !joined
-        && notes.list().is_ok_and(|notes| notes.is_empty())
-        && records.load().await.is_ok_and(|records| records.is_empty())
+/// Whether the owner is new: nothing said here, and this PC never joined another.
+pub(crate) async fn is_new(records: &dyn RecordStore, joined: bool) -> bool {
+    !joined && records.load().await.is_ok_and(|records| records.is_empty())
 }
 
 /// Hands the main session the note once, and takes nothing back, since the greeting reaches the

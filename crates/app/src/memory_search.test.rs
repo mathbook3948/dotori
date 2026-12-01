@@ -53,20 +53,26 @@ fn the_search_evaluation_scores_as_many_hits_as_search_memory_shows() {
 }
 
 #[test]
-fn the_search_index_from_before_the_graph_is_deleted() {
+fn the_search_index_and_the_notes_from_before_the_graph_are_deleted() {
     let folder = std::env::temp_dir().join(format!("dotori-old-index-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let home = Home {
         root: folder.clone(),
     };
-    for old in ["search.sqlite3", "search.sqlite3-wal"] {
+    for old in [
+        "search.sqlite3",
+        "search.sqlite3-wal",
+        "notes.sqlite3",
+        "notes.sqlite3-wal",
+        "notes.sqlite3-shm",
+    ] {
         std::fs::write(folder.join(old), "old").expect("written");
     }
     std::fs::write(home.graph(), "kept").expect("written");
 
-    delete_old_index(&home);
-    delete_old_index(&home);
+    delete_old_memory(&home);
+    delete_old_memory(&home);
 
     let mut left: Vec<String> = std::fs::read_dir(&folder)
         .expect("listed")

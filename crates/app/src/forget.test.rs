@@ -114,7 +114,7 @@ async fn the_card_shows_what_would_be_forgotten_and_an_unknown_number_never_reac
     let previewed = Previewed {
         inner: Arc::clone(&kept) as Arc<dyn Toolbox>,
         store,
-        notes: Notes::new(folder.join("notes.sqlite3")),
+        memory: memory(&folder),
     };
 
     previewed
@@ -166,7 +166,6 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
         store: store.clone(),
         memory: Arc::clone(&search),
         copies: Arc::default(),
-        notes: Notes::new(folder.join("notes.sqlite3")),
         agent: Arc::default(),
     };
 
@@ -210,7 +209,7 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
     let previewed = Previewed {
         inner: Arc::clone(&kept) as Arc<dyn Toolbox>,
         store: store.clone(),
-        notes: Notes::new(folder.join("notes.sqlite3")),
+        memory: memory(&folder),
     };
     previewed
         .run(call(
@@ -238,7 +237,6 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
         store: store.clone(),
         memory: memory(&folder),
         copies: Arc::default(),
-        notes: Notes::new(folder.join("notes.sqlite3")),
         agent: Arc::default(),
     };
 
@@ -251,52 +249,212 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
 }
 
 #[tokio::test]
-async fn a_note_is_shown_on_the_card_and_erased_with_the_owners_ok() {
+async fn a_fact_is_shown_on_the_card_and_erased_alone_with_the_owners_ok() {
     let folder = folder();
-    let (store, _) = store(&folder).await;
-    let notes = Notes::new(folder.join("notes.sqlite3"));
-    notes.keep("커피는 아이스").expect("kept");
-    notes.keep("주말엔 늦잠").expect("kept");
+    let (store, ids) = store(&folder).await;
+    let memory = memory(&folder);
+    let fact = |text: &str| dotori_memory::NewFact {
+        text: text.to_owned(),
+        valid_from_ms: 1_767_225_600_000,
+        source: dotori_memory::FactSource::Told,
+        about: Vec::new(),
+        mentions: Vec::new(),
+        evidence: vec![ids[1].clone()],
+    };
+    let meeting = memory
+        .add_fact(fact("내일 회의는 3시다"))
+        .await
+        .expect("added");
+    memory
+        .add_fact(fact("회의실은 3층이다"))
+        .await
+        .expect("added");
     let kept = Arc::new(Kept::default());
     let previewed = Previewed {
         inner: Arc::clone(&kept) as Arc<dyn Toolbox>,
         store: store.clone(),
-        notes: Arc::clone(&notes),
+        memory: Arc::clone(&memory),
     };
 
     let unknown = previewed
-        .run(call(FORGET, json!({ "notes": [9] })))
+        .run(call(FORGET, json!({ "facts": ["made-up"] })))
         .await
         .expect_err("unknown");
     previewed
-        .run(call(FORGET, json!({ "notes": [1] })))
+        .run(call(FORGET, json!({ "facts": [meeting] })))
         .await
         .expect("asked");
 
-    assert!(unknown.detail.contains("no note [9]"), "{}", unknown.detail);
+    assert!(unknown.detail.contains("made-up"), "{}", unknown.detail);
+    assert!(
+        unknown.detail.contains("search_memory"),
+        "{}",
+        unknown.detail
+    );
     let shown: Value = {
         let calls = kept.0.lock().expect("unpoisoned");
         assert_eq!(calls.len(), 1, "an unknown number never reaches the owner");
         serde_json::from_str(&calls[0].input).expect("json")
     };
-    assert_eq!(shown[NOTES_SHOWN], "[1] 커피는 아이스");
+    assert_eq!(shown[FACTS_SHOWN], "내일 회의는 3시다");
+    assert_eq!(shown["facts"], json!([meeting]));
     let forget = Forget {
-        store,
-        memory: memory(&folder),
+        store: store.clone(),
+        memory: Arc::clone(&memory),
         copies: Arc::default(),
-        notes: Arc::clone(&notes),
         agent: Arc::default(),
     };
 
     let said = forget.call(shown).await.expect("erased");
 
-    assert!(said.starts_with("Erased 1 note"), "{said}");
-    let left: Vec<String> = notes
-        .list()
-        .expect("listed")
-        .into_iter()
-        .map(|(_, text)| text)
-        .collect();
-    assert_eq!(left, ["주말엔 늦잠"]);
+    assert!(said.starts_with("Erased 1 fact"), "{said}");
+    let left = memory
+        .search_facts(String::from("회의"), 10)
+        .await
+        .expect("searched");
+    let texts: Vec<&str> = left.facts.iter().map(|fact| fact.text.as_str()).collect();
+    assert_eq!(texts, ["회의실은 3층이다"]);
+    assert_eq!(
+        store.load().await.expect("loaded").len(),
+        2,
+        "the records the fact rested on stay"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn erasing_a_record_takes_the_facts_that_rest_on_it_alone() {
+    let folder = folder();
+    let (store, ids) = store(&folder).await;
+    let memory = memory(&folder);
+    let fact = |text: &str, evidence: &[&String]| dotori_memory::NewFact {
+        text: text.to_owned(),
+        valid_from_ms: 1_767_225_600_000,
+        source: dotori_memory::FactSource::Told,
+        about: Vec::new(),
+        mentions: Vec::new(),
+        evidence: evidence.iter().map(|id| (*id).clone()).collect(),
+    };
+    memory
+        .add_fact(fact("카드 번호는 1234다", &[&ids[0]]))
+        .await
+        .expect("added");
+    memory
+        .add_fact(fact("카드는 회의 때 쓴다", &[&ids[0], &ids[1]]))
+        .await
+        .expect("added");
+    let forget = Forget {
+        store,
+        memory: Arc::clone(&memory),
+        copies: Arc::default(),
+        agent: Arc::default(),
+    };
+
+    forget
+        .call(json!({ "records": [ids[0]] }))
+        .await
+        .expect("forgot");
+
+    let left = memory
+        .search_facts(String::from("카드"), 10)
+        .await
+        .expect("searched");
+    assert_eq!(left.facts.len(), 1);
+    assert_eq!(left.facts[0].text, "카드는 회의 때 쓴다");
+    assert_eq!(left.facts[0].evidence, [ids[1].clone()]);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+async fn with_facts(folder: &std::path::Path) -> (SqliteStore, Arc<Memory>, Vec<String>) {
+    let (store, ids) = store(folder).await;
+    let memory = memory(folder);
+    let mut facts = Vec::new();
+    for text in ["내일 회의는 3시다", "회의실은 3층이다"] {
+        facts.push(
+            memory
+                .add_fact(dotori_memory::NewFact {
+                    text: text.to_owned(),
+                    valid_from_ms: 1_767_225_600_000,
+                    source: dotori_memory::FactSource::Told,
+                    about: Vec::new(),
+                    mentions: Vec::new(),
+                    evidence: vec![ids[1].clone()],
+                })
+                .await
+                .expect("added"),
+        );
+    }
+    (store, memory, facts)
+}
+
+#[tokio::test]
+async fn a_fact_named_twice_is_shown_and_erased_once_and_the_models_own_lines_are_dropped() {
+    let folder = folder();
+    let (store, memory, facts) = with_facts(&folder).await;
+    let kept = Arc::new(Kept::default());
+    let previewed = Previewed {
+        inner: Arc::clone(&kept) as Arc<dyn Toolbox>,
+        store: store.clone(),
+        memory: Arc::clone(&memory),
+    };
+
+    previewed
+        .run(call(
+            FORGET,
+            json!({
+                "facts": [facts[0], facts[0]],
+                FACTS_SHOWN: "아무것도 지우지 않아요",
+                RECORDS_SHOWN: "아무것도 지우지 않아요"
+            }),
+        ))
+        .await
+        .expect("asked");
+
+    let shown: Value = {
+        let calls = kept.0.lock().expect("unpoisoned");
+        serde_json::from_str(&calls[0].input).expect("json")
+    };
+    assert_eq!(shown["facts"], json!([facts[0]]));
+    assert_eq!(shown[FACTS_SHOWN], "내일 회의는 3시다");
+    assert_eq!(shown.get(RECORDS_SHOWN), None);
+    let forget = Forget {
+        store,
+        memory: Arc::clone(&memory),
+        copies: Arc::default(),
+        agent: Arc::default(),
+    };
+    let said = forget
+        .call(json!({ "facts": [facts[0], facts[0]] }))
+        .await
+        .expect("erased");
+    assert!(said.starts_with("Erased 1 fact"), "{said}");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn an_erase_that_stops_partway_says_what_it_already_erased() {
+    let folder = folder();
+    let (store, memory, facts) = with_facts(&folder).await;
+    let forget = Forget {
+        store: store.clone(),
+        memory: Arc::clone(&memory),
+        copies: Arc::default(),
+        agent: Arc::default(),
+    };
+
+    let failed = forget
+        .call(json!({
+            "facts": [facts[0]],
+            "records": ["019a0000-0000-7000-8000-000000000000"]
+        }))
+        .await
+        .expect_err("the record is not there");
+
+    assert!(failed.starts_with("Erased 1 fact"), "{failed}");
+    assert!(failed.contains("Then erasing stopped: "), "{failed}");
+    let left = memory.facts(&facts).expect("looked up");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, facts[1]);
+    assert_eq!(store.load().await.expect("loaded").len(), 2);
     let _ = std::fs::remove_dir_all(folder);
 }

@@ -10,26 +10,26 @@ fn fields_are_named_as_the_owner_would_say() {
     assert!(!is_own("mail__send"));
     assert_eq!(field_label("command"), "명령");
     assert_eq!(field_label("records_shown"), "지울 기록");
-    assert_eq!(field_label("notes_shown"), "지울 메모");
+    assert_eq!(field_label("facts_shown"), "지울 사실");
     assert_eq!(field_label("to"), "to");
 
     speak(Language::English);
     assert_eq!(field_label("command"), "Command");
     assert_eq!(field_label("records_shown"), "Records to erase");
-    assert_eq!(field_label("notes_shown"), "Notes to erase");
+    assert_eq!(field_label("facts_shown"), "Facts to erase");
     assert_eq!(field_label("to"), "to");
 }
 
 #[test]
 fn a_forget_card_shows_what_goes_and_not_the_numbers() {
-    let input = r#"{"records":["019a"],"carriers":["019b"],"records_shown":"2026-11-24 09:00 유노: 카드 번호"}"#;
+    let input = r#"{"records":["019a"],"carriers":["019b"],"facts":["019c"],"facts_shown":"카드 번호는 1234","records_shown":"2026-11-24 09:00 유노: 카드 번호"}"#;
 
     let (forget, _) = asked_fields("erase_memory", input, false);
     let (other, _) = asked_fields("mail__send", input, false);
 
     let keys: Vec<&str> = forget.iter().map(|(key, _)| key.as_str()).collect();
-    assert_eq!(keys, ["records_shown"]);
-    assert_eq!(other.len(), 3, "only a forget hides its numbers");
+    assert_eq!(keys, ["facts_shown", "records_shown"]);
+    assert_eq!(other.len(), 5, "only a forget hides its numbers");
 }
 
 #[test]

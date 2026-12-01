@@ -53,7 +53,7 @@ What to keep
 How to write
 - Merge with the previous summary into one. Newer information wins. Drop requests that are done and topics that are closed. Keep the rest, however old.
 - Write only what was said and done in the conversation. Do not guess or add anything.
-- Leave out dotori's own instructions and notes. dotori gets them separately with every request.
+- Leave out dotori's own instructions. dotori gets them separately with every request.
 - Write in the language the owner writes in.
 - Keep names, numbers and identifiers exactly as written. Write dates as dates, never as today or tomorrow.
 - Use short bullets under these headings: Open requests, Owner's decisions and preferences, People and topics, What dotori did, Search words.

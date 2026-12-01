@@ -294,6 +294,11 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.say("이번 주 일정 정리해 줘").await;
     window.reply(model::LISTED).await;
 
+    window.say("나 커피는 아이스로 마셔. 기억해 줘").await;
+    window.reply(model::KEPT).await;
+    window.say("내가 커피 어떻게 마시지?").await;
+    window.reply(model::RECALLED).await;
+
     window.say("확인 명령 실행해 줘").await;
     let allowed = window.asked_to_run(command).await;
     window.decide(allowed, true).await;

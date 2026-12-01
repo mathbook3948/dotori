@@ -124,8 +124,8 @@ fn limit_error() -> String {
     format!("`limit` must be from 1 to {MAX_LIMIT}")
 }
 
-/// `search_memory`: finds earlier messages and answers by their words, through the daemon's
-/// search channel.
+/// `search_memory`: finds the facts the owner told and the earlier messages and answers, through
+/// the daemon's search channel.
 #[derive(Debug)]
 pub struct MemorySearch {
     channel: SearchChannel,
@@ -175,10 +175,12 @@ impl Tool for MemorySearch {
     }
 
     fn description(&self) -> &str {
-        "Searches everything you have heard and said for these words, and for their meaning \
-         when that is set up, best matches first. \
-         Each hit names its record, time, place, and who said it. Hits can hold the owner's \
-         private messages: pass them on only to the owner."
+        "Searches memory for these words, and for their meaning when that is set up, best \
+         matches first. Facts the owner told you come first: each shows its fact number, since \
+         when it is true, when it ended if a newer fact replaced it, and the records it rests \
+         on. Then come the records of everything you have heard and said: each shows its record \
+         number, time, place, and who said it. Hits can hold the owner's private messages: pass \
+         them on only to the owner."
     }
 
     fn input_schema(&self) -> Value {
