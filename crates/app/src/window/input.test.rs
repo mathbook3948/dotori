@@ -130,6 +130,43 @@ fn a_sent_message_is_not_brought_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn composing_over_a_selection_keeps_the_highlight_on_the_new_text(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    input.update(cx, |input, cx| input.set_text("hello", cx));
+    input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(Some(0..5), "안", Some(0..1), window, cx);
+    });
+    input.read_with(cx, |input, _| {
+        assert_eq!(input.text(), "안");
+        assert_eq!(
+            input.selected_range,
+            0..3,
+            "the highlight covers only the new text"
+        );
+        assert_eq!(input.marked_range, Some(0..3));
+        assert!(input.selected_range.end <= input.text().len());
+    });
+}
+
+#[gpui::test]
+fn composing_in_the_middle_keeps_the_highlight_on_the_new_text(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    input.update(cx, |input, cx| input.set_text("ab", cx));
+    input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(Some(1..1), "안", Some(0..1), window, cx);
+    });
+    input.read_with(cx, |input, _| {
+        assert_eq!(input.text(), "a안b");
+        assert_eq!(
+            input.selected_range,
+            1..4,
+            "the highlight covers only the new text"
+        );
+        assert_eq!(input.marked_range, Some(1..4));
+    });
+}
+
+#[gpui::test]
 fn korean_put_together_by_an_input_method_is_taken_back_a_word_at_a_time(cx: &mut TestAppContext) {
     let (input, cx) = focused_field(cx);
     input.update_in(cx, |input, window, cx| {
