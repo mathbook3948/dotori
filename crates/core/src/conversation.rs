@@ -27,7 +27,7 @@ impl ThreadRef {
 
 /// A heard message, named by what is the same on every PC. Conversation positions and record
 /// numbers are not.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MessageRef {
     pub channel: ChannelId,
     pub id: ExternalMessageId,

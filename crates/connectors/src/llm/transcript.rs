@@ -6,6 +6,7 @@ use dotori_core::carried::Room;
 use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Attached;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Audience;
 use dotori_core::message::Role;
@@ -75,8 +76,10 @@ impl PartialEq for Said {
     }
 }
 
+/// Each heard message is followed by what `attached` adds to it, in the same user turn.
 pub(crate) fn build(
     conversation: &[Entry],
+    attached: &[Attached],
     provider: &str,
     zone: &TimeZone,
     room: Room,
@@ -98,7 +101,15 @@ pub(crate) fn build(
         None => {}
     }
     for index in order(conversation, carried.start) {
-        builder.add(index, &conversation[index], provider, zone);
+        let entry = &conversation[index];
+        builder.add(index, entry, provider, zone);
+        if let Entry::Heard { message, .. } = entry
+            && let Some(added) = attached.iter().find(|added| {
+                added.message.channel == message.address.channel && added.message.id == message.id
+            })
+        {
+            builder.notes.push(tagged("attached", &[], &added.text));
+        }
     }
     builder.finish()
 }

@@ -18,6 +18,7 @@ use dotori_core::record::RecordStore;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCallId;
+use dotori_memory::FoundFact;
 use dotori_memory::MemoryConfig;
 
 use super::*;
@@ -516,7 +517,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
 }
 
 #[tokio::test]
-async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_after_its_prompt() {
+async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_related_memory() {
     struct Seen(Mutex<Option<ModelRequest>>);
     impl Model for Seen {
         fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
@@ -538,12 +539,27 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_after_i
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(settings.clone())),
+        recall: Arc::new(Recall::new(Arc::new(|_| {
+            Box::pin(async {
+                Ok(vec![FoundFact {
+                    id: String::from("f1"),
+                    text: String::from("엄마 생일은 5월 3일"),
+                    valid_from_ms: 1_767_225_600_000,
+                    valid_to_ms: None,
+                    source: FactSource::Told,
+                    created_ms: 1_767_225_600_000,
+                    about: Vec::new(),
+                    evidence: vec![String::from("r1")],
+                }])
+            })
+        }))),
         routines: Routines::new(folder.join("routines.sqlite3")),
     };
     let ask = || ModelRequest {
         conversation: vec![heard(Role::Owner)],
         tools: Vec::new(),
         context: None,
+        attached: Vec::new(),
         time_zone: None,
     };
     let told = || {
@@ -558,6 +574,26 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_after_i
     model.complete(ask()).await.expect("answered");
     assert!(turn.spoke().is_ok());
     assert_eq!(told(), None, "no instructions, nothing after the prompt");
+    let attached = seen
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .clone()
+        .expect("asked")
+        .attached;
+    assert_eq!(attached.len(), 1);
+    assert_eq!(
+        attached[0].message,
+        MessageRef {
+            channel: ChannelId::parse("app").expect("valid"),
+            id: ExternalMessageId::new("m"),
+        }
+    );
+    assert!(
+        attached[0].text.contains("[fact f1]") && attached[0].text.contains("엄마 생일은 5월 3일"),
+        "{}",
+        attached[0].text
+    );
 
     instructions::add(&settings, "답은 짧게 해 줘").expect("added");
     model.complete(ask()).await.expect("answered");

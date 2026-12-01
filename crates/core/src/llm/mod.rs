@@ -5,6 +5,7 @@ use crate::BoxFuture;
 use crate::carried::Room;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::conversation::MessageRef;
 use crate::tool::ToolSpec;
 
 #[derive(Clone, Debug)]
@@ -14,8 +15,18 @@ pub struct ModelRequest {
     /// What the app adds to the model's instructions, such as the owner's profile. Core leaves
     /// it empty.
     pub context: Option<String>,
+    /// What the app adds right after heard messages, such as memory related to them. Core
+    /// leaves it empty.
+    pub attached: Vec<Attached>,
     /// The IANA name of the time zone message times are shown in, or `None` for the connector's own PC.
     pub time_zone: Option<String>,
+}
+
+/// Words the app adds right after one heard message. They are not part of the message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attached {
+    pub message: MessageRef,
+    pub text: String,
 }
 
 /// What a model is asked to summarize: the summary so far and what came after it.

@@ -206,6 +206,31 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
+    /// Finds the `limit` facts that have not ended, nearest in meaning to `query`, best first.
+    /// Finds none until the vectors of the embedding are ready.
+    pub async fn nearest_facts(
+        self: &Arc<Self>,
+        query: String,
+        limit: u64,
+    ) -> Result<Vec<FoundFact>, String> {
+        let Some(meaning) = self.meaning_of(&query).await else {
+            return Ok(Vec::new());
+        };
+        let wanted = meaning.wanted?;
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some((graph, _)) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let mut ids = graph.live_facts_by_meaning(&meaning.model, &wanted)?;
+            ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            graph.found_facts(&ids)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
     pub(crate) fn ranked_facts(
         &self,
         state: &mut State,
@@ -493,6 +518,16 @@ impl Graph {
             model,
             wanted,
             count,
+        )
+    }
+
+    fn live_facts_by_meaning(&self, model: &str, wanted: &[f32]) -> Result<Vec<String>, String> {
+        self.by_meaning(
+            "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node \
+             WHERE node.model = $model AND node.valid_to_ms IS NULL RETURN node.id",
+            model,
+            wanted,
+            CANDIDATES,
         )
     }
 

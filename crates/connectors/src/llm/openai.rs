@@ -185,6 +185,7 @@ fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelEr
     ];
     for turn in transcript::build(
         &request.conversation,
+        &request.attached,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
         config.room(),

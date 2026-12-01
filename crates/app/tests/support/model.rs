@@ -34,7 +34,7 @@ pub const LISTED: &str = "이번 주 일정이에요.\n\n- **화 10:00** 디자�
 pub const FACT: &str = "주인은 커피를 아이스로 마신다";
 /// The reply after the fact is kept.
 pub const KEPT: &str = "기억할게요.";
-/// The reply after a search finds the fact.
+/// The reply once the fact is attached to the question or a search finds it.
 pub const RECALLED: &str = "커피는 아이스로 드시죠.";
 /// The instruction the owner gives.
 pub const INSTRUCTION: &str = "나를 민수 님이라고 불러 줘";
@@ -90,6 +90,14 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         }
     };
     let asked: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let line = String::from_utf8_lossy(&read)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    if line.contains("/embeddings ") {
+        return answer_raw(&mut stream, &embeddings(&asked)).await;
+    }
     let names = asked["tools"]
         .as_array()
         .into_iter()
@@ -119,13 +127,36 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         "object": "chat.completion",
         "choices": [{ "index": 0, "message": message, "finish_reason": "stop" }],
         "usage": { "prompt_tokens": 1, "completion_tokens": 1 }
-    })
-    .to_string();
+    });
+    answer_raw(&mut stream, &out).await
+}
+
+async fn answer_raw(stream: &mut TcpStream, out: &Value) -> std::io::Result<()> {
+    let out = out.to_string();
     let response = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}",
         out.len()
     );
     stream.write_all(response.as_bytes()).await
+}
+
+/// Vectors in the OpenAI `/embeddings` shape that put whatever is about coffee close together.
+fn embeddings(asked: &Value) -> Value {
+    let data: Vec<Value> = asked["input"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, text)| {
+            let coffee = if text.as_str().unwrap_or_default().contains("커피") {
+                1.0
+            } else {
+                0.0
+            };
+            json!({ "index": index, "embedding": [coffee, 0.1] })
+        })
+        .collect();
+    json!({ "data": data })
 }
 
 /// The summary of a conversation of `count` messages.
@@ -225,6 +256,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return to_owner(if instructed { ADDRESSED } else { OTHER });
             }
             if said.text.contains("커피") {
+                if text.contains("<attached>") && text.contains(FACT) {
+                    return to_owner(RECALLED);
+                }
                 return call("search_memory", json!({ "query": "커피 아이스" }));
             }
             if said.text.contains("일정") {

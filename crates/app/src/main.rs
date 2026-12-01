@@ -27,6 +27,7 @@ mod main_tools;
 mod memory_search;
 mod peers;
 mod provider_status;
+mod recall;
 mod replace;
 mod room_cards;
 mod routines;

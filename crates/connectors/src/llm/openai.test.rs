@@ -52,6 +52,7 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
             input_schema: String::from(r#"{"type":"object"}"#),
         }],
         context: None,
+        attached: Vec::new(),
         time_zone: None,
     }
 }
