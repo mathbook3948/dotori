@@ -3,24 +3,50 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::fs::TryLockError;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
+use std::time::Instant;
 
-/// Held for as long as a daemon runs on a home, so a second daemon cannot share its record.
+const RETRY: Duration = Duration::from_millis(10);
+
+/// Held for as long as the process that took it runs, so a second process cannot share what it
+/// guards.
 #[derive(Debug)]
-pub(crate) struct DaemonLock {
+pub(crate) struct Exclusive {
     _file: File,
 }
 
-impl DaemonLock {
+impl Exclusive {
     pub(crate) fn take(path: &Path) -> Result<Self, String> {
+        Self::try_take(path)?.ok_or_else(|| String::from("dotori is already running"))
+    }
+
+    /// Takes the lock when it is free, and gives `None` when another process holds it.
+    pub(crate) fn try_take(path: &Path) -> Result<Option<Self>, String> {
         let file = open(path)?;
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
-            Err(TryLockError::WouldBlock) => Err(String::from("dotori is already running")),
+            Ok(()) => Ok(Some(Self { _file: file })),
+            Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(format!("{}: {error}", path.display())),
         }
     }
 
-    /// Whether a daemon holds the lock right now. A window checks this before it trusts the door.
+    /// Takes the lock like `try_take`, trying again until `within` passes. A check with `held`
+    /// holds the lock for a moment, so one refusal does not mean another process keeps it.
+    pub(crate) fn try_take_within(path: &Path, within: Duration) -> Result<Option<Self>, String> {
+        let until = Instant::now() + within;
+        loop {
+            if let Some(lock) = Self::try_take(path)? {
+                return Ok(Some(lock));
+            }
+            if Instant::now() >= until {
+                return Ok(None);
+            }
+            thread::sleep(RETRY);
+        }
+    }
+
+    /// Whether a process holds the lock right now.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
         if !path.exists() {
             return Ok(false);

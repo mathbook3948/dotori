@@ -31,6 +31,8 @@ use crate::daemon;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
+use crate::lock::Exclusive;
+use crate::window::Which;
 use crate::window::app_icon;
 use crate::window::identity;
 use crate::words::words;
@@ -49,6 +51,7 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
     let daemon_ready = Arc::clone(&ready);
     let onboarding = Arc::new(AtomicBool::new(false));
     let daemon_onboarding = Arc::clone(&onboarding);
+    let window_home = home.clone();
     let door = home.door();
     let daemon = tokio::spawn(daemon::serve(
         home,
@@ -69,7 +72,7 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
             async {}
         })
         .detach();
-        cx.spawn(async move |cx| watch(daemon, ready, onboarding, quit, cx).await)
+        cx.spawn(async move |cx| watch(daemon, ready, onboarding, quit, window_home, cx).await)
             .detach();
     });
     Ok(())
@@ -91,12 +94,19 @@ struct Items {
     chat: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
+    home: Home,
     shown: (String, Language),
     pictured: Option<PathBuf>,
 }
 
 impl Items {
     fn follow(&mut self, tray: &TrayIcon) {
+        for (item, which) in [(&self.chat, Which::Chat), (&self.settings, Which::Settings)] {
+            let open = Exclusive::held(&self.home.window_lock(which.name())).unwrap_or(false);
+            if item.is_enabled() == open {
+                item.set_enabled(!open);
+            }
+        }
         let picture = identity::icon();
         if picture != self.pictured {
             match tray_picture() {
@@ -129,6 +139,7 @@ async fn watch(
     ready: Arc<AtomicBool>,
     onboarding: Arc<AtomicBool>,
     quit: Rc<RefCell<Option<oneshot::Sender<()>>>>,
+    home: Home,
     cx: &mut AsyncApp,
 ) {
     let mut shown = None;
@@ -155,7 +166,7 @@ async fn watch(
             if walking {
                 open("onboarding");
             }
-            match tray() {
+            match tray(home.clone()) {
                 Ok(made) => shown = Some(made),
                 Err(error) => eprintln!("dotori: no tray icon: {error}"),
             }
@@ -179,7 +190,7 @@ async fn watch(
     }
 }
 
-fn tray() -> Result<(TrayIcon, Items), String> {
+fn tray(home: Home) -> Result<(TrayIcon, Items), String> {
     let words = &words().common;
     let chat = MenuItem::new(words.open_chat, true, None);
     let settings = MenuItem::new(words.settings, true, None);
@@ -199,6 +210,7 @@ fn tray() -> Result<(TrayIcon, Items), String> {
         chat,
         settings,
         quit,
+        home,
         shown: (name, language::current()),
         pictured: identity::icon(),
     };

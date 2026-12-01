@@ -75,7 +75,7 @@ use crate::language;
 use crate::live;
 use crate::live::Followed;
 use crate::live::LiveModel;
-use crate::lock::DaemonLock;
+use crate::lock::Exclusive;
 use crate::logins;
 use crate::logins::LoginFiles;
 use crate::main_session;
@@ -144,7 +144,7 @@ pub(crate) async fn serve(
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
     keep_to_itself();
-    let _lock = DaemonLock::take(&home.lock())?;
+    let _lock = Exclusive::take(&home.lock())?;
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home.root));

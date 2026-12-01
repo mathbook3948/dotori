@@ -50,7 +50,7 @@ use gpui::size;
 use crate::home::Home;
 use crate::language;
 use crate::link;
-use crate::lock::DaemonLock;
+use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
 use crate::window::identity::Identity;
@@ -68,6 +68,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 const UNSEEN_VARIABLE: &str = "DOTORI_WINDOW_UNSEEN";
 const UNSEEN_AT: f32 = -20_000.;
 const ICON_EVERY: u32 = 4;
+const WINDOW_LOCK_WAIT: Duration = Duration::from_millis(200);
 
 /// Which window the process opens. Each runs in a process of its own, so closing it frees
 /// everything GPUI held.
@@ -78,7 +79,23 @@ pub(crate) enum Which {
     Onboarding,
 }
 
+impl Which {
+    /// The name its lock file goes by.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Settings => "settings",
+            Self::Onboarding => "onboarding",
+        }
+    }
+}
+
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
+    let Some(_window_lock) =
+        Exclusive::try_take_within(&home.window_lock(which.name()), WINDOW_LOCK_WAIT)?
+    else {
+        return Ok(());
+    };
     let settings = match which {
         Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
         Which::Chat | Which::Settings => None,
@@ -223,7 +240,7 @@ fn close_with_dotori(lock: PathBuf, handle: WindowHandle<SettingsView>, cx: &mut
             let path = lock.clone();
             let held = cx
                 .background_executor()
-                .spawn(async move { DaemonLock::held(&path) })
+                .spawn(async move { Exclusive::held(&path) })
                 .await;
             let Ok(held) = held else {
                 continue;
