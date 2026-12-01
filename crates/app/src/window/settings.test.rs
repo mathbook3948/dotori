@@ -443,6 +443,58 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-card-status", json!({}));
+    let account = home.account("claude-1");
+    std::fs::create_dir_all(&account).expect("an account folder");
+    std::fs::write(
+        account.join("dotori-account.json"),
+        r#"{"id":"claude-1","kind":"claude-code","email":"owner@example.com","plan":"pro"}"#,
+    )
+    .expect("a card");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    let checked = view.read_with(cx, |view, _| {
+        view.provider_form.as_ref().map(|form| {
+            form.card_status
+                .iter()
+                .map(|(account, status)| (account.clone(), status.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    assert_eq!(
+        checked,
+        Some(vec![(
+            Some(String::from("claude-1")),
+            ProviderStatus::Checking
+        )]),
+        "the account the owner is not working with is checked"
+    );
+
+    click(cx, "provider-account-claude-1");
+    let checked = view.read_with(cx, |view, _| {
+        view.provider_form.as_ref().map(|form| {
+            form.card_status
+                .iter()
+                .map(|(account, status)| (account.clone(), status.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    assert_eq!(
+        checked,
+        Some(vec![(None, ProviderStatus::Checking)]),
+        "the default login is checked once another account is picked"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-cancel", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
