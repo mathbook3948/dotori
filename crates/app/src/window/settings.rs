@@ -505,6 +505,19 @@ impl ProviderForm {
             .map(|(_, status)| status)
     }
 
+    fn choose(&mut self, account: Option<String>) {
+        let left = std::mem::replace(&mut self.account, account);
+        let status = std::mem::replace(&mut self.status, ProviderStatus::Checking);
+        self.card_status.retain(|(kept, _)| *kept != self.account);
+        self.card_status.push((left, status));
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.accounts.retain(|account| account.id != id);
+        self.card_status
+            .retain(|(account, _)| account.as_deref() != Some(id));
+    }
+
     fn give_up_login(&mut self, home: &Home) {
         let Some(signing) = self.signing.take() else {
             return;
@@ -512,10 +525,10 @@ impl ProviderForm {
         self.login = None;
         self.code = None;
         self.seen = LoginSeen::default();
+        self.choose(signing.previous);
         if provider_status::abandon(&home.account(&signing.id)) {
-            self.accounts.retain(|account| account.id != signing.id);
+            self.forget(&signing.id);
         }
-        self.account = signing.previous;
     }
 }
 
@@ -2620,13 +2633,13 @@ impl SettingsView {
             let Some(form) = self.provider_form.as_mut() else {
                 return;
             };
-            form.accounts.retain(|account| account.id != id);
-            form.card_status
-                .retain(|(account, _)| account.as_deref() != Some(id.as_str()));
             form.removing = None;
             let selected = form.account.as_deref() == Some(id.as_str());
             if selected {
-                form.account = None;
+                form.choose(None);
+            }
+            form.forget(&id);
+            if selected {
                 form.login = None;
                 form.code = None;
                 form.seen = LoginSeen::default();
@@ -2707,6 +2720,7 @@ impl SettingsView {
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
+        self.refresh_card_statuses(cx);
         self.read_models(cx);
         cx.notify();
     }
@@ -2953,7 +2967,6 @@ impl SettingsView {
                 account_id.as_deref().map(|id| self.home.account(id)),
             )
         };
-        self.refresh_card_statuses(cx);
         if cfg!(test) {
             return;
         }
@@ -3050,11 +3063,10 @@ impl SettingsView {
                 return;
             }
             form.give_up_login(&self.home);
-            form.account = account;
+            form.choose(account);
             form.login = None;
             form.code = None;
             form.seen = LoginSeen::default();
-            form.status = ProviderStatus::Checking;
             form.note = None;
             true
         };
@@ -3097,8 +3109,7 @@ impl SettingsView {
                         previous: form.account.clone(),
                         id: id.clone(),
                     });
-                    form.account = Some(id.clone());
-                    form.status = ProviderStatus::Checking;
+                    form.choose(Some(id.clone()));
                     form.seen = LoginSeen::default();
                     form.login = Some(login);
                     form.code = code;
@@ -5440,11 +5451,25 @@ fn account_state_line(
             [(36., 12.), (104., 12.)],
         ));
     };
-    let said = match plan {
-        Some(plan) if !said.starts_with(plan) => format!("{plan}, {said}"),
-        _ => said,
+    let said = match plan_beside(plan, status) {
+        Some(plan) => format!("{plan}, {said}"),
+        None => said,
     };
     div().truncate().text_xs().text_color(color).child(said)
+}
+
+fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {
+    match status {
+        ProviderStatus::Ready {
+            plan: Some(_),
+            account: None,
+            ..
+        } => None,
+        ProviderStatus::Ready {
+            plan: Some(read), ..
+        } => Some(read),
+        _ => kept,
+    }
 }
 
 fn provider_state_text(theme: &Theme, status: &ProviderStatus) -> Option<(String, Rgba)> {
