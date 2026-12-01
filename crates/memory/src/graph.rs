@@ -10,6 +10,7 @@ use rhizodb::IndexTarget;
 use rhizodb::OpenOptions;
 use rhizodb::Parameters;
 use rhizodb::QueryResult;
+use rhizodb::Role;
 use rhizodb::Value;
 use rhizodb::VectorMetric;
 use rhizodb::WriteTransaction;
@@ -21,12 +22,15 @@ use super::raw::RawRecord;
 pub(crate) const FORMAT: i64 = 1;
 /// How much of the graph file stays in memory, so the daemon stays small.
 pub(crate) const CACHE_BYTES: usize = 16 << 20;
+/// How much log the writer keeps for the other PCs, past which one that fell further behind
+/// takes a whole copy again.
+pub(crate) const RETAINED_BYTES: u64 = 256 << 20;
 const SUMMARY: &str = "summarized";
 const CLEAR_BATCH: i64 = 500;
 const REWORD_BATCH: i64 = 500;
 const KEYWORD_INDEXES: [(&str, &str); 2] = [("record_words", "Record"), ("fact_words", "Fact")];
 const VECTOR_INDEXES: [(&str, &str); 2] = [("record_vectors", "Record"), ("fact_vectors", "Fact")];
-const PROPERTY_INDEXES: [(&str, &str, &str); 9] = [
+const PROPERTY_INDEXES: [(&str, &str, &str); 8] = [
     ("record_id", "Record", "id"),
     ("record_seq", "Record", "seq"),
     ("record_extracted", "Record", "extracted"),
@@ -35,7 +39,10 @@ const PROPERTY_INDEXES: [(&str, &str, &str); 9] = [
     ("entity_id", "Entity", "id"),
     ("entity_name", "Entity", "name"),
     ("alias_name", "Alias", "name"),
-    ("copied_record", "CopiedVector", "record"),
+];
+const COPIES_GONE: [&str; 2] = [
+    "MATCH (c:CopiedVector) DETACH DELETE c",
+    "MATCH (s:VectorSource) DETACH DELETE s",
 ];
 
 /// The graph file, opened once per process.
@@ -70,10 +77,15 @@ pub(crate) struct Meta {
     pub(crate) vector_done: i64,
     /// The last vector order given.
     pub(crate) vector_n: i64,
-    /// For each year of the raw record, the last `arrived` seq copied in, as `year:seq`.
+    /// For each writer and year of the raw record, the last `arrived` seq of that writer's raw
+    /// record copied in, as `writer year:seq`.
     pub(crate) arrived: Vec<String>,
-    /// For each year of the raw record, the last `forgotten` row taken, as `year:n`.
+    /// For each writer and year of the raw record, the last `forgotten` row taken, as
+    /// `writer year:n`.
     pub(crate) forgotten: Vec<String>,
+    /// How many times the writer erased something, so a PC that follows the graph knows to
+    /// compact its file.
+    pub(crate) erased: i64,
 }
 
 /// Texts waiting for vectors, by record number, and the last record looked at.
@@ -93,19 +105,26 @@ pub(crate) struct Hit {
 }
 
 impl Graph {
-    /// Opens the graph at `path` for writing, shared with other processes that read it, and
-    /// makes it when there is none.
-    pub(crate) fn open(path: &Path) -> Result<Self, String> {
+    /// Opens the graph at `path`, shared with other processes that read it, and makes it when
+    /// there is none. One that `follows` another PC's graph writes nothing, and when it is new
+    /// it starts as a copy that waits for that PC's changes.
+    pub(crate) fn open(path: &Path, follows: bool) -> Result<Self, String> {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
         }
         let db = OpenOptions::new()
             .multi_process(true)
+            .replica(follows && !path.exists())
             .cache_bytes(CACHE_BYTES)
+            .max_retained_bytes(RETAINED_BYTES)
             .open(path)
             .map_err(fail)?;
         let graph = Self { db };
-        graph.settle()?;
+        if follows || graph.db.role() != Role::Writer {
+            graph.check_format()?;
+        } else {
+            graph.settle()?;
+        }
         Ok(graph)
     }
 
@@ -121,11 +140,16 @@ impl Graph {
             Err(error) => return Err(fail(error)),
         };
         let graph = Self { db };
-        let format = graph.meta()?.format;
+        graph.check_format()?;
+        Ok(Some(graph))
+    }
+
+    fn check_format(&self) -> Result<(), String> {
+        let format = self.meta()?.format;
         if format > FORMAT {
             return Err(newer(format));
         }
-        Ok(Some(graph))
+        Ok(())
     }
 
     #[cfg(test)]
@@ -137,7 +161,7 @@ impl Graph {
         graph
     }
 
-    fn settle(&self) -> Result<(), String> {
+    pub(crate) fn settle(&self) -> Result<(), String> {
         let mut tx = self.db.begin_write().map_err(fail)?;
         let found = tx
             .execute("MATCH (m:Meta) RETURN m.format", &Parameters::new())
@@ -148,7 +172,7 @@ impl Graph {
             None => {
                 tx.execute(
                     "INSERT (:Meta {format: $format, graph: $graph, seq: 0, words_done: 0, \
-                     vector_done: 0, vector_n: 0, arrived: [], forgotten: []})",
+                     vector_done: 0, vector_n: 0, arrived: [], forgotten: [], erased: 0})",
                     &Parameters::from([
                         ("format", Value::from(FORMAT)),
                         ("graph", Value::from(uuid::Uuid::now_v7().to_string())),
@@ -157,7 +181,11 @@ impl Graph {
                 .map_err(fail)?;
             }
         }
+        for gone in COPIES_GONE {
+            tx.execute(gone, &Parameters::new()).map_err(fail)?;
+        }
         tx.commit().map_err(fail)?;
+        self.db.drop_index("copied_record").map_err(fail)?;
         for (name, label) in KEYWORD_INDEXES {
             self.db
                 .create_keyword_index(name, IndexTarget::Label(label), &["words"])
@@ -187,6 +215,10 @@ impl Graph {
                 .map_err(fail)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn db(&self) -> &Database {
+        &self.db
     }
 
     pub(crate) fn execute(
@@ -219,20 +251,31 @@ impl Graph {
             .is_empty())
     }
 
-    /// Copies records of the raw record's `year` into the graph, with words from `analyzer`, and
-    /// moves the year's cursor to `arrived`. Summaries get no node.
+    /// Copies records of a writer's year of the raw record, its cursor `place`, into the graph,
+    /// with words from `analyzer`, and moves that cursor to `arrived`. Summaries get no node, and
+    /// a record already in the graph is left as it is.
     pub(crate) fn add_records(
         &self,
-        year: &str,
+        place: &str,
         arrived: i64,
         records: &[RawRecord],
         analyzer: &Analyzer,
     ) -> Result<(), String> {
         let mut tx = self.begin_write()?;
         let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
+        let asked: Vec<String> = records.iter().map(|record| record.id.clone()).collect();
+        let held = ids(&tx
+            .execute(
+                "MATCH (r:Record) WHERE r.id IN $ids RETURN r.id",
+                &Parameters::from([("ids", strings(&asked))]),
+            )
+            .map_err(fail)?)?;
         let mut seq = meta.seq;
         let mut rows = Vec::new();
-        for record in records.iter().filter(|record| record.kind != SUMMARY) {
+        for record in records
+            .iter()
+            .filter(|record| record.kind != SUMMARY && !held.contains(&record.id))
+        {
             seq += 1;
             rows.push(map([
                 ("id", Value::from(record.id.as_str())),
@@ -267,7 +310,7 @@ impl Graph {
             &Parameters::from([
                 ("seq", Value::from(seq)),
                 ("words_done", Value::from(words_done)),
-                ("arrived", strings(&moved(&meta.arrived, year, arrived))),
+                ("arrived", strings(&moved(&meta.arrived, place, arrived))),
             ]),
         )
         .map_err(fail)?;
@@ -350,15 +393,18 @@ impl Graph {
         Ok(true)
     }
 
-    /// Erases the records `ids` of the raw record's `year` and moves its cursor of forgotten
-    /// rows to `n`. Says whether anything left the graph.
-    pub(crate) fn forget(&self, year: &str, n: i64, ids: &[String]) -> Result<bool, String> {
+    /// Erases the records `ids` of a writer's year of the raw record, its cursor `place`, and
+    /// moves that cursor of forgotten rows to `n`. Says whether anything left the graph.
+    pub(crate) fn forget(&self, place: &str, n: i64, ids: &[String]) -> Result<bool, String> {
         let mut tx = self.begin_write()?;
         let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
         let erased = erase_records(&mut tx, ids)?;
         tx.execute(
-            "MATCH (m:Meta) SET m.forgotten = $forgotten",
-            &Parameters::from([("forgotten", strings(&moved(&meta.forgotten, year, n)))]),
+            "MATCH (m:Meta) SET m.forgotten = $forgotten, m.erased = $erased",
+            &Parameters::from([
+                ("forgotten", strings(&moved(&meta.forgotten, place, n))),
+                ("erased", Value::from(meta.erased + i64::from(erased))),
+            ]),
         )
         .map_err(fail)?;
         tx.commit().map_err(fail)?;
@@ -603,13 +649,15 @@ impl Graph {
 }
 
 pub(crate) const META: &str = "MATCH (m:Meta) RETURN m.format, m.graph, m.model, m.dimension, m.analyzer, \
-                    m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared";
+                    m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared, \
+                    m.erased";
 
+/// What the `Meta` node says, or what a graph that has none yet holds: nothing, as a copy that
+/// waits for its first changes.
 pub(crate) fn meta_in(found: &QueryResult) -> Result<Meta, String> {
-    let row = found
-        .rows()
-        .first()
-        .ok_or("the memory graph has no Meta node")?;
+    let Some(row) = found.rows().first() else {
+        return Ok(Meta::default());
+    };
     let listed = |value: &Value| match value {
         Value::List(items) => items.iter().filter_map(text).collect(),
         _ => Vec::new(),
@@ -627,6 +675,7 @@ pub(crate) fn meta_in(found: &QueryResult) -> Result<Meta, String> {
         arrived: listed(&row[9]),
         forgotten: listed(&row[10]),
         cleared: matches!(row[11], Value::Boolean(true)),
+        erased: int(&row[12]).unwrap_or(0),
     })
 }
 
@@ -651,14 +700,8 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
             &ids,
         )
         .map_err(fail)?;
-    let copies = tx
-        .execute(
-            "MATCH (c:CopiedVector) WHERE c.record IN $ids DELETE c RETURN count(*)",
-            &ids,
-        )
-        .map_err(fail)?;
     erase_orphans(tx)?;
-    Ok([facts, records, copies].iter().any(|counted| {
+    Ok([facts, records].iter().any(|counted| {
         counted
             .rows()
             .first()
@@ -696,6 +739,16 @@ pub(crate) fn any_of(terms: &[String]) -> String {
         .map(|term| format!("\"{}\"", term.replace('"', " ")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The name of the cursor of `writer`'s raw record in `year`. The writer before any PC took
+/// over names none.
+pub(crate) fn place(writer: &str, year: &str) -> String {
+    if writer.is_empty() {
+        year.to_owned()
+    } else {
+        format!("{writer} {year}")
+    }
 }
 
 /// The cursor of `year` in a list of `year:seq`.
@@ -773,20 +826,6 @@ pub(crate) fn text(value: &Value) -> Option<String> {
 pub(crate) fn int(value: &Value) -> Option<i64> {
     match value {
         Value::Integer(number) => Some(*number),
-        _ => None,
-    }
-}
-
-pub(crate) fn floats(value: &Value) -> Option<Vec<f32>> {
-    match value {
-        Value::List(items) => items
-            .iter()
-            .map(|item| match item {
-                Value::Float(number) => Some(*number as f32),
-                Value::Integer(number) => Some(*number as f32),
-                _ => None,
-            })
-            .collect(),
         _ => None,
     }
 }

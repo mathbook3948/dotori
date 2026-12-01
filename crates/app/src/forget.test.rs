@@ -36,7 +36,7 @@ fn memory(folder: &std::path::Path) -> Arc<Memory> {
         graph: folder.join("graph.rhizodb"),
         dictionaries: folder.join("dictionaries"),
         embedding: None,
-        jobs: None,
+        follows: false,
         read_only: false,
     })
 }

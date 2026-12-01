@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 mod analyzer;
-mod copies;
 mod dictionary;
 mod embedding;
 mod eval;
@@ -13,6 +12,7 @@ mod facts;
 mod graph;
 mod local;
 mod raw;
+mod replication;
 mod vectors;
 
 use std::path::Path;
@@ -25,16 +25,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use serde_json::Value;
-
 use analyzer::Analyzer;
-pub use copies::SharedVector;
 use embedding::Embedder;
 pub use embedding::Embedding;
 pub use embedding::EmbeddingConfig;
 use embedding::Use;
-pub use embedding::from_bytes;
-pub use embedding::to_bytes;
 pub use eval::Case;
 pub use eval::HITS;
 pub use eval::Method;
@@ -51,6 +46,9 @@ use graph::Graph;
 use graph::Hit;
 pub use local::LocalModel;
 use raw::RawRecord;
+pub use replication::Answer;
+pub use replication::Mark;
+pub use replication::lsn_of;
 
 const BATCH: i64 = 200;
 const FORGET_BATCH: usize = 200;
@@ -60,6 +58,8 @@ const SHOWN: usize = 400;
 const CANDIDATES: u64 = 50;
 const EMBED_BATCH: i64 = 64;
 const NO_WORDS: &str = "the query has no words to search for";
+const NOT_WRITER: &str =
+    "this PC does not write the memory graph now; the PC that runs the main session does";
 const QUERY_WAIT: Duration = Duration::from_secs(15);
 const BATCH_PAUSE: Duration = Duration::from_secs(1);
 const FILL_PAUSE: Duration = Duration::from_secs(30);
@@ -74,9 +74,9 @@ pub struct MemoryConfig {
     pub dictionaries: PathBuf,
     /// What makes vectors. Without it, memory search matches words only.
     pub embedding: Option<Embedding>,
-    /// A file that says whether this PC makes vectors, when the owner's PCs share that job.
-    /// Without it, this PC makes them.
-    pub jobs: Option<PathBuf>,
+    /// Starts as a copy of the graph another PC writes, which writes nothing here until
+    /// [`Memory::lead`] makes this PC the writer.
+    pub follows: bool,
     /// Opens the graph only to read it, beside the daemon that writes it. Nothing is written,
     /// and a graph not made yet is empty.
     pub read_only: bool,
@@ -87,6 +87,7 @@ pub struct Memory {
     config: MemoryConfig,
     embedder: RwLock<Current>,
     meaning_ready: AtomicBool,
+    leading: AtomicBool,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
     state: Mutex<State>,
@@ -115,11 +116,17 @@ impl Current {
     }
 }
 
-#[derive(Default)]
 struct State {
     graph: Option<Graph>,
     analyzer: Analyzer,
     dictionary_failed: bool,
+    part: Part,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Part {
+    Writes(String),
+    Follows,
 }
 
 impl std::fmt::Debug for Memory {
@@ -156,13 +163,24 @@ impl Memory {
     }
 
     fn make(config: MemoryConfig, embedding: Option<Embedding>) -> Arc<Self> {
+        let part = if config.follows {
+            Part::Follows
+        } else {
+            Part::Writes(String::new())
+        };
         Arc::new(Self {
+            leading: AtomicBool::new(!config.follows && !config.read_only),
             config,
             embedder: RwLock::new(Current::of(embedding)),
             meaning_ready: AtomicBool::new(false),
             filling: AtomicBool::new(false),
             wake_fill: Arc::new(tokio::sync::Notify::new()),
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                graph: None,
+                analyzer: Analyzer::default(),
+                dictionary_failed: false,
+                part,
+            }),
         })
     }
 
@@ -228,13 +246,7 @@ impl Memory {
         &self,
         state: &'a mut State,
     ) -> Result<Option<(&'a Graph, &'a Analyzer)>, String> {
-        if state.graph.is_none() {
-            state.graph = if self.config.read_only {
-                Graph::open_read_only(&self.config.graph)?
-            } else {
-                Some(Graph::open(&self.config.graph)?)
-            };
-        }
+        self.open(state)?;
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed
             && dictionary::ready(&self.config.dictionaries)
@@ -247,17 +259,55 @@ impl Memory {
                 }
             }
         }
-        let State {
-            graph, analyzer, ..
-        } = state;
-        let Some(graph) = graph.as_ref() else {
-            return Ok(None);
+        let erased = match (&state.graph, &state.part) {
+            (Some(graph), Part::Writes(writer)) if !self.config.read_only => {
+                catch_up(graph, &self.config.record, &state.analyzer, writer).map_err(|error| {
+                    format!("memory could not catch up with the record: {error}")
+                })?
+            }
+            _ => false,
         };
-        if !self.config.read_only {
-            catch_up(graph, &self.config.record, analyzer)
-                .map_err(|error| format!("memory could not catch up with the record: {error}"))?;
+        if erased {
+            self.compacted(state)?;
         }
-        Ok(Some((graph, analyzer)))
+        Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
+    }
+
+    fn compacted(&self, state: &mut State) -> Result<(), String> {
+        if let Some(graph) = state.graph.as_ref() {
+            graph.compact()?;
+        }
+        state.graph = None;
+        self.open(state)
+    }
+
+    fn open(&self, state: &mut State) -> Result<(), String> {
+        if state.graph.is_some() {
+            return Ok(());
+        }
+        if self.config.read_only {
+            state.graph = Graph::open_read_only(&self.config.graph)?;
+            return Ok(());
+        }
+        let graph = Graph::open(&self.config.graph, state.part == Part::Follows)?;
+        if let Err(error) = graph.take(&state.part) {
+            state.part = Part::Follows;
+            self.leading.store(false, Ordering::SeqCst);
+            return Err(error);
+        }
+        state.graph = Some(graph);
+        Ok(())
+    }
+
+    fn writer<'a>(&self, state: &'a mut State) -> Result<(&'a Graph, &'a Analyzer), String> {
+        if self.config.read_only {
+            return Err(String::from("memory is only read here"));
+        }
+        if state.part == Part::Follows {
+            return Err(String::from(NOT_WRITER));
+        }
+        self.caught_up(state)?
+            .ok_or_else(|| String::from("the memory graph is not open"))
     }
 
     async fn fill_once(self: &Arc<Self>) -> Result<bool, String> {
@@ -267,20 +317,24 @@ impl Memory {
         let wanted = model.clone();
         let (records, facts, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
+            let follows = state.part == Part::Follows;
             let Some((graph, _)) = memory.caught_up(&mut state)? else {
                 return Ok((Vec::new(), Vec::new(), None));
             };
             let Some(model) = wanted else {
                 return Ok((Vec::new(), Vec::new(), None));
             };
+            if follows {
+                if graph.any_vector(&model)? {
+                    memory.ready_for(&model);
+                }
+                return Ok((Vec::new(), Vec::new(), None));
+            }
             graph.use_model(&model)?;
-            if graph.merge_copies(&model)? || graph.any_vector(&model)? {
+            if graph.any_vector(&model)? {
                 memory.ready_for(&model);
             }
             let facts = graph.facts_waiting_for_vectors(&model, EMBED_BATCH)?;
-            if !makes_vectors(memory.config.jobs.as_deref()) {
-                return Ok((Vec::new(), facts, None));
-            }
             let (records, last) = graph.waiting_for_vectors(&model, EMBED_BATCH)?;
             Ok::<_, String>((records, facts, last))
         })
@@ -298,7 +352,9 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let state = memory.lock();
-            if !memory.embedder().is_some_and(|now| now.name() == model) {
+            if !memory.embedder().is_some_and(|now| now.name() == model)
+                || state.part == Part::Follows
+            {
                 return Ok(());
             }
             let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
@@ -319,22 +375,31 @@ impl Memory {
 
     /// Erases from the graph every record the raw record has forgotten since the last time,
     /// with the facts that rest on them alone, without waiting for the next search.
+    /// On a PC that only follows another's graph it does nothing, since the erasures arrive
+    /// with that graph.
     pub fn drop_forgotten(&self) -> Result<(), String> {
         if self.config.read_only {
             return Ok(());
         }
         let mut state = self.lock();
+        let Part::Writes(writer) = state.part.clone() else {
+            return Ok(());
+        };
         let graph = self.writable(&mut state)?;
-        drop_forgotten(graph, &self.config.record)
+        if drop_forgotten(graph, &self.config.record, &writer)? {
+            self.compacted(&mut state)?;
+        }
+        Ok(())
     }
 
     fn writable<'a>(&self, state: &'a mut State) -> Result<&'a Graph, String> {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
-        if state.graph.is_none() {
-            state.graph = Some(Graph::open(&self.config.graph)?);
+        if state.part == Part::Follows {
+            return Err(String::from(NOT_WRITER));
         }
+        self.open(state)?;
         state
             .graph
             .as_ref()
@@ -566,33 +631,31 @@ impl Hit {
     }
 }
 
-fn makes_vectors(jobs: Option<&Path>) -> bool {
-    let Some(jobs) = jobs else {
-        return true;
-    };
-    match std::fs::read_to_string(jobs) {
-        Ok(text) => serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|jobs| jobs.get("vectors").and_then(Value::as_bool))
-            .unwrap_or(true),
-        Err(_) => true,
-    }
-}
-
-fn catch_up(graph: &Graph, folder: &Path, analyzer: &Analyzer) -> Result<(), String> {
-    drop_forgotten(graph, folder)?;
+fn catch_up(
+    graph: &Graph,
+    folder: &Path,
+    analyzer: &Analyzer,
+    writer: &str,
+) -> Result<bool, String> {
+    let erased = drop_forgotten(graph, folder, writer)?;
     graph.use_analyzer(analyzer)?;
-    copy_records(graph, folder, analyzer)?;
+    copy_records(graph, folder, analyzer, writer)?;
     while graph.reword_some(analyzer)? {}
-    Ok(())
+    Ok(erased)
 }
 
-fn copy_records(graph: &Graph, folder: &Path, analyzer: &Analyzer) -> Result<(), String> {
+fn copy_records(
+    graph: &Graph,
+    folder: &Path,
+    analyzer: &Analyzer,
+    writer: &str,
+) -> Result<(), String> {
     let read = |error: rusqlite::Error| format!("the raw record: {error}");
-    for (name, year) in raw::years(folder).map_err(read)? {
+    for (year, file) in raw::years(folder).map_err(read)? {
+        let name = graph::place(writer, &year);
         loop {
             let arrived = graph::cursor(&graph.meta()?.arrived, &name);
-            let rows = raw::arrived_after(&year, arrived, BATCH).map_err(read)?;
+            let rows = raw::arrived_after(&file, arrived, BATCH).map_err(read)?;
             let Some(last) = rows.last().map(|(seq, _)| *seq) else {
                 break;
             };
@@ -603,12 +666,13 @@ fn copy_records(graph: &Graph, folder: &Path, analyzer: &Analyzer) -> Result<(),
     Ok(())
 }
 
-fn drop_forgotten(graph: &Graph, folder: &Path) -> Result<(), String> {
+fn drop_forgotten(graph: &Graph, folder: &Path, writer: &str) -> Result<bool, String> {
     let read = |error: rusqlite::Error| format!("the raw record: {error}");
     let mut erased = false;
-    for (name, year) in raw::years(folder).map_err(read)? {
+    for (year, file) in raw::years(folder).map_err(read)? {
+        let name = graph::place(writer, &year);
         let seen = graph::cursor(&graph.meta()?.forgotten, &name);
-        let rows = raw::forgotten_after(&year, seen).map_err(read)?;
+        let rows = raw::forgotten_after(&file, seen).map_err(read)?;
         for chunk in rows.chunks(FORGET_BATCH) {
             let Some((last, _)) = chunk.last() else {
                 continue;
@@ -617,10 +681,7 @@ fn drop_forgotten(graph: &Graph, folder: &Path) -> Result<(), String> {
             erased |= graph.forget(&name, *last, &ids)?;
         }
     }
-    if erased {
-        graph.compact()?;
-    }
-    Ok(())
+    Ok(erased)
 }
 
 fn when(at_ms: i64) -> String {

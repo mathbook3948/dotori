@@ -15,7 +15,7 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
         graph: folder.join("graph.rhizodb"),
         dictionaries: folder.join("dictionaries"),
         embedding: None,
-        jobs: None,
+        follows: false,
         read_only: false,
     });
     let direct = memory

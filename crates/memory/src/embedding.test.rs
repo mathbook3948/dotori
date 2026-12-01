@@ -29,12 +29,6 @@ fn a_short_or_broken_answer_is_refused() {
 }
 
 #[test]
-fn a_vector_survives_its_stored_bytes() {
-    let vector = vec![0.25, -1.5, 3.0];
-    assert_eq!(from_bytes(&to_bytes(&vector)), vector);
-}
-
-#[test]
 fn the_name_changes_with_the_model_and_its_size() {
     let config = |dimensions| EmbeddingConfig {
         base_url: String::from("https://api.example.com/v1/"),

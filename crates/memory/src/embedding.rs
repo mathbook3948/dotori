@@ -229,24 +229,6 @@ pub(crate) fn unit(mut vector: Vec<f32>) -> Result<Vec<f32>, String> {
     Ok(vector)
 }
 
-/// The bytes of a vector as it travels between PCs: each number in four little-endian bytes.
-pub fn to_bytes(vector: &[f32]) -> Vec<u8> {
-    vector
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
-
-/// A vector from the bytes [`to_bytes`] made.
-pub fn from_bytes(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|chunk| f32::from_le_bytes(*chunk))
-        .collect()
-}
-
 #[cfg(test)]
 #[path = "embedding.test.rs"]
 mod tests;

@@ -139,6 +139,9 @@ impl Memory {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
+        if !self.leads() {
+            return Err(String::from(super::NOT_WRITER));
+        }
         if fact.text.trim().is_empty() {
             return Err(String::from("a fact needs words"));
         }
@@ -167,9 +170,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let (graph, analyzer) = memory
-                .caught_up(&mut state)?
-                .ok_or("the memory graph is not open")?;
+            let (graph, analyzer) = memory.writer(&mut state)?;
             let words = analyzer.terms(&fact.text).join(" ");
             let created_ms = now_ms();
             let vector = vector
@@ -284,9 +285,16 @@ impl Memory {
             .and_then(|row| int(&row[0]))
             .is_some_and(|erased| erased > 0);
         graph::erase_orphans(&mut tx)?;
+        if erased {
+            tx.execute(
+                "MATCH (m:Meta) SET m.erased = coalesce(m.erased, 0) + 1",
+                &Parameters::new(),
+            )
+            .map_err(fail)?;
+        }
         tx.commit().map_err(fail)?;
         if erased {
-            graph.compact()?;
+            self.compacted(&mut state)?;
         }
         Ok(erased)
     }

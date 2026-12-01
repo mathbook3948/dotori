@@ -25,11 +25,13 @@ const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
 /// Opens memory, follows the embedding the settings choose, and answers searches on a channel of
 /// its own on 127.0.0.1, apart from the app channel. The MCP server is handed the channel. The
-/// search index from before the graph and the notes are deleted.
+/// search index from before the graph and the notes are deleted. Memory that `follows` writes
+/// nothing until this PC takes over the main session.
 pub(crate) async fn start(
     home: &Home,
     vault: &Arc<Vault>,
     settings: &Settings,
+    follows: bool,
 ) -> Result<(Arc<Memory>, SearchChannel), String> {
     delete_old_memory(home);
     language::choose(language::saved(&home.settings()));
@@ -38,7 +40,7 @@ pub(crate) async fn start(
         graph: home.graph(),
         dictionaries: home.dictionaries(),
         embedding: search_embedding(settings, vault, home),
-        jobs: Some(home.jobs()),
+        follows,
         read_only: false,
     });
     tokio::spawn(follow_embedding(

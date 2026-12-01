@@ -301,3 +301,16 @@ async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
 
     assert!(task.await.expect_err("stopped").is_cancelled());
 }
+
+#[test]
+fn jobs_are_written_whole() {
+    let folder = std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let jobs = folder.join("jobs.json");
+    write_job(&jobs, "linked", false);
+    write_job(&jobs, "browser", true);
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&jobs).expect("read")).expect("json");
+    assert_eq!(written, json!({ "browser": true, "linked": false }));
+    assert!(!jobs.with_extension("json.new").exists());
+}

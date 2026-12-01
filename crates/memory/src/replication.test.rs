@@ -1,0 +1,366 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rusqlite::Connection;
+use rusqlite::params;
+
+use super::super::FactSource;
+use super::super::MemoryConfig;
+use super::super::NewFact;
+use super::super::graph;
+use super::super::tests::config;
+use super::super::tests::embedded;
+use super::super::tests::embedding_api;
+use super::super::tests::forget_in_record;
+use super::super::tests::memory;
+use super::super::tests::record;
+use super::super::tests::rows;
+use super::*;
+
+fn following(config: MemoryConfig) -> MemoryConfig {
+    MemoryConfig {
+        follows: true,
+        ..config
+    }
+}
+
+fn said_as(config: &MemoryConfig, id: &str, text: &str) {
+    record(config, &[]);
+    let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
+    record
+        .execute(
+            "INSERT INTO records (id, device, at_ms, kind, channel, place, sender_name, role, text, line) \
+             VALUES (?1, 'pc', 1700000000123, 'heard', 'app', 'main', '유노', 'owner', ?2, '{}')",
+            params![id, text],
+        )
+        .expect("inserted");
+    record
+        .execute("INSERT INTO arrived (id) VALUES (?1)", [id])
+        .expect("arrived");
+}
+
+fn fact(text: &str, evidence: &str) -> NewFact {
+    NewFact {
+        text: text.to_owned(),
+        valid_from_ms: 1_000,
+        source: FactSource::Told,
+        about: Vec::new(),
+        mentions: Vec::new(),
+        evidence: vec![evidence.to_owned()],
+    }
+}
+
+fn copy_file(to: &MemoryConfig) -> PathBuf {
+    to.graph.with_file_name("taking.copy")
+}
+
+fn sync(from: &Memory, to: &Memory, to_config: &MemoryConfig, peer: &str) -> bool {
+    let mut copied = false;
+    loop {
+        let (position, history) = to.place().expect("a place");
+        match from.answer(peer, &position, &history).expect("answered") {
+            Answer::Changes(changes) => {
+                if !to.apply(&changes).expect("applied") {
+                    return copied;
+                }
+            }
+            Answer::Behind => return copied,
+            Answer::Copy => {
+                let file = copy_file(to_config);
+                from.copy_into(peer, &file).expect("copied");
+                to.install(&file).expect("installed");
+                std::fs::remove_file(&file).expect("removed");
+                copied = true;
+            }
+        }
+    }
+}
+
+fn ids(memory: &Memory, query: &str) -> Vec<String> {
+    let mut ids: Vec<String> = rows(memory, query)
+        .iter()
+        .filter_map(|row| graph::text(&row[0]))
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn holds_bytes(config: &MemoryConfig, wanted: &str) -> bool {
+    let name = config
+        .graph
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("a name")
+        .to_owned();
+    std::fs::read_dir(config.graph.parent().expect("a folder"))
+        .expect("listed")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&name))
+        .filter(|entry| entry.path().is_file())
+        .any(|entry| {
+            std::fs::read(entry.path()).is_ok_and(|bytes| {
+                bytes
+                    .windows(wanted.len())
+                    .any(|window| window == wanted.as_bytes())
+            })
+        })
+}
+
+async fn filled(memory: &Arc<Memory>) {
+    memory.found("아무거나", 10, None).ok();
+    while memory.fill_once().await.expect("filled") {}
+}
+
+#[tokio::test]
+async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds_them() {
+    let base_url = embedding_api(false).await;
+    let writes = config();
+    record(
+        &writes,
+        &[
+            ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
+            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+        ],
+    );
+    let writer = embedded(writes, base_url.clone());
+    writer.lead("a").expect("leads");
+    filled(&writer).await;
+    writer
+        .add_fact(fact("민지와 미팅은 3시", "r0001"))
+        .await
+        .expect("added");
+    let follows = following(config());
+    record(
+        &follows,
+        &[("heard", Some("유노"), Some("여기서만 들은 저녁 이야기"))],
+    );
+    let copy = embedded(follows.clone(), base_url);
+
+    sync(&writer, &copy, &follows, "b");
+    filled(&copy).await;
+
+    assert!(!copy.leads());
+    assert_eq!(
+        ids(
+            &copy,
+            "MATCH (r:Record) WHERE r.vector IS NOT NULL RETURN r.id"
+        ),
+        ["r0001", "r0002"]
+    );
+    assert_eq!(
+        ids(
+            &copy,
+            "MATCH (f:Fact) WHERE f.vector IS NOT NULL RETURN f.text"
+        ),
+        ["민지와 미팅은 3시"]
+    );
+    let found = copy
+        .search(String::from("meeting"), 1)
+        .await
+        .expect("searched");
+    assert!(found.contains("민지와 미팅은 3시"), "{found}");
+    assert!(found.contains("[record r0001]"), "{found}");
+    assert_eq!(
+        copy.found("저녁", 10, None).expect("searched"),
+        "Nothing in memory matches.",
+        "its own raw record stays out of a graph it only follows"
+    );
+    assert!(copy.add_fact(fact("다른 사실", "r0002")).await.is_err());
+    assert!(copy.erase_fact("none").is_err());
+    assert!(copy.keep_extracted(Vec::new(), Vec::new()).await.is_err());
+    assert!(copy.drop_forgotten().is_ok());
+
+    writer
+        .add_fact(fact("유노는 점심 메뉴를 고른다", "r0002"))
+        .await
+        .expect("added");
+    assert!(
+        !sync(&writer, &copy, &follows, "b"),
+        "only the changes travel"
+    );
+    assert_eq!(
+        ids(&copy, "MATCH (f:Fact) RETURN f.text"),
+        ["민지와 미팅은 3시", "유노는 점심 메뉴를 고른다"]
+    );
+}
+
+#[tokio::test]
+async fn an_erasure_reaches_the_copy_and_leaves_both_files() {
+    let writes = config();
+    said_as(&writes, "r1", "내 카드 번호는 9876-5432야");
+    said_as(&writes, "r2", "내일 회의 3시");
+    let writer = memory(writes.clone());
+    writer.lead("a").expect("leads");
+    writer.found("회의", 10, None).expect("caught up");
+    let follows = following(config());
+    let copy = memory(follows.clone());
+    sync(&writer, &copy, &follows, "b");
+    assert!(holds_bytes(&follows, "9876-5432"), "the copy held the text");
+
+    forget_in_record(&writes, "r1");
+    writer.drop_forgotten().expect("dropped");
+    assert!(!sync(&writer, &copy, &follows, "b"));
+
+    assert_eq!(ids(&copy, "MATCH (r:Record) RETURN r.id"), ["r2"]);
+    assert!(!holds_bytes(&follows, "9876-5432"), "the copy compacted");
+    writer.forget_peers(&[String::from("b")]);
+    writer.compact().expect("compacted");
+    assert!(
+        !holds_bytes(&writes, "9876-5432"),
+        "the writer let its log go"
+    );
+}
+
+#[tokio::test]
+async fn the_next_writer_takes_the_rest_and_goes_on_without_making_the_graph_again() {
+    let base_url = embedding_api(false).await;
+    let writes = config();
+    said_as(&writes, "r1", "내일 미팅은 3시");
+    said_as(&writes, "r2", "점심 메뉴 추천해줘");
+    let first = embedded(writes.clone(), base_url.clone());
+    first.lead("a").expect("leads");
+    filled(&first).await;
+    let next_config = following(config());
+    said_as(&next_config, "r1", "내일 미팅은 3시");
+    let next = embedded(next_config.clone(), base_url);
+    sync(&first, &next, &next_config, "b");
+    said_as(&writes, "r3", "저녁은 미팅 뒤에");
+    filled(&first).await;
+
+    first.follow(&[String::from("b")]).expect("stepped down");
+    assert!(!first.leads());
+    assert!(!sync(&first, &next, &next_config, "b"), "the rest arrives");
+    said_as(&next_config, "r2", "점심 메뉴 추천해줘");
+    said_as(&next_config, "r3", "저녁은 미팅 뒤에");
+    said_as(&next_config, "r4", "주말에 부산 가");
+    next.lead("b").expect("leads");
+    filled(&next).await;
+
+    let numbered = |memory: &Memory| -> Vec<(String, i64, i64)> {
+        let mut numbered: Vec<(String, i64, i64)> =
+            rows(memory, "MATCH (r:Record) RETURN r.id, r.seq, r.vector_n")
+                .iter()
+                .map(|row| {
+                    (
+                        graph::text(&row[0]).expect("an id"),
+                        graph::int(&row[1]).expect("a seq"),
+                        graph::int(&row[2]).unwrap_or(0),
+                    )
+                })
+                .collect();
+        numbered.sort();
+        numbered
+    };
+    assert_eq!(
+        numbered(&next),
+        [
+            (String::from("r1"), 1, 1),
+            (String::from("r2"), 2, 2),
+            (String::from("r3"), 3, 3),
+            (String::from("r4"), 4, 4),
+        ],
+        "only the record the graph lacked was put in and embedded"
+    );
+    next.add_fact(fact("주말에 부산", "r4"))
+        .await
+        .expect("the next writer writes");
+    assert!(first.add_fact(fact("옛 쓰는 쪽", "r1")).await.is_err());
+
+    assert!(!sync(&next, &first, &writes, "a"), "the first follows on");
+    assert_eq!(numbered(&first), numbered(&next));
+    assert_eq!(ids(&first, "MATCH (f:Fact) RETURN f.text"), ["주말에 부산"]);
+}
+
+#[tokio::test]
+async fn two_writers_cut_off_end_with_the_main_pcs_graph_and_its_records_read_again() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    a.found("말", 10, None).expect("caught up");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+
+    b.lead("b").expect("b also leads while cut off");
+    said_as(&b_config, "rb", "b에서만 들은 말");
+    b.found("말", 10, None).expect("caught up");
+    b.add_fact(fact("b의 사실", "rb")).await.expect("added");
+    rows(&b, "MATCH (r:Record {id: 'rb'}) SET r.extracted = true");
+    said_as(&a_config, "ra", "a에서만 들은 말");
+    a.found("말", 10, None).expect("caught up");
+    a.add_fact(fact("a의 사실", "ra")).await.expect("added");
+
+    b.follow(&[]).expect("b steps down");
+    assert!(sync(&a, &b, &b_config, "b"), "b takes a's whole graph");
+    assert_eq!(ids(&b, "MATCH (f:Fact) RETURN f.text"), ["a의 사실"]);
+    assert_eq!(ids(&b, "MATCH (r:Record) RETURN r.id"), ["r1", "ra"]);
+
+    said_as(&a_config, "rb", "b에서만 들은 말");
+    a.found("말", 10, None).expect("caught up");
+    assert!(!sync(&a, &b, &b_config, "b"));
+
+    assert_eq!(
+        rows(&b, "MATCH (r:Record {id: 'rb'}) RETURN r.extracted"),
+        [vec![rhizodb::Value::Boolean(false)]],
+        "extraction reads the record b alone had again"
+    );
+    assert_eq!(ids(&a, "MATCH (r:Record) RETURN r.id"), ["r1", "ra", "rb"]);
+}
+
+#[tokio::test]
+async fn a_writer_that_starts_again_behind_the_next_one_steps_down_and_follows() {
+    let a_config = following(config());
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    a.found("말", 10, None).expect("caught up");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    drop(a);
+    b.lead("b").expect("leads");
+    b.add_fact(fact("b의 사실", "r1")).await.expect("added");
+
+    let again = memory(a_config.clone());
+    sync(&b, &again, &a_config, "a");
+
+    assert!(!again.leads());
+    assert_eq!(ids(&again, "MATCH (f:Fact) RETURN f.text"), ["b의 사실"]);
+    assert!(!sync(&b, &again, &a_config, "a"), "it follows on");
+}
+
+#[tokio::test]
+async fn a_pc_that_runs_alone_writes_the_graph_it_followed() {
+    let a_config = following(config());
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    a.found("말", 10, None).expect("caught up");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    drop(b);
+
+    let alone_config = MemoryConfig {
+        follows: false,
+        ..b_config
+    };
+    said_as(&alone_config, "r2", "혼자 들은 말");
+    let alone = memory(alone_config);
+
+    assert!(alone.leads());
+    assert!(
+        alone
+            .found("혼자", 10, None)
+            .expect("searched")
+            .contains("혼자 들은 말")
+    );
+    alone
+        .add_fact(fact("혼자 쓴 사실", "r2"))
+        .await
+        .expect("added");
+}
