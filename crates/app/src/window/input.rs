@@ -424,18 +424,7 @@ impl TextInput {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-
-        utf8_offset
+        utf16_to_byte(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
@@ -709,8 +698,11 @@ impl EntityInputHandler for TextInput {
         }
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.end)
+            .map(|range_utf16| {
+                let start = utf16_to_byte(new_text, range_utf16.start);
+                let end = utf16_to_byte(new_text, range_utf16.end);
+                range.start + start..range.start + end
+            })
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
 
         cx.notify();
@@ -972,7 +964,9 @@ impl Element for TextElement {
         let wrap = input.multiline.then_some(bounds.size.width);
         let shaped = Shaped::new(&text, &runs, font_size, wrap, window.line_height(), window);
         let theme = Theme::of(window);
-        let selected = input.selected_range.clone();
+        let end = input.selected_range.end.min(input.content.len());
+        let start = input.selected_range.start.min(end);
+        let selected = start..end;
         let cursor_at = shaped.position(if input.content.is_empty() {
             0
         } else {
@@ -1148,6 +1142,19 @@ impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
+}
+
+fn utf16_to_byte(text: &str, offset: usize) -> usize {
+    let mut utf8_offset = 0;
+    let mut utf16_count = 0;
+    for ch in text.chars() {
+        if utf16_count >= offset {
+            break;
+        }
+        utf16_count += ch.len_utf16();
+        utf8_offset += ch.len_utf8();
+    }
+    utf8_offset
 }
 
 /// The keys every text field answers to. `secondary` is Cmd on macOS and Ctrl elsewhere.
