@@ -2,6 +2,7 @@ pub(crate) mod app_icon;
 mod browser;
 mod chat;
 mod chrome;
+mod front;
 pub(crate) mod identity;
 mod input;
 mod motion;
@@ -28,6 +29,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Application;
@@ -46,6 +48,7 @@ use gpui::actions;
 use gpui::point;
 use gpui::px;
 use gpui::size;
+use tokio::sync::mpsc;
 
 use crate::home::Home;
 use crate::language;
@@ -53,6 +56,7 @@ use crate::link;
 use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
+use crate::window::front::Front;
 use crate::window::identity::Identity;
 use crate::window::parts::Assets;
 use crate::window::parts::FONT_FILES;
@@ -91,11 +95,21 @@ impl Which {
 }
 
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
-    let Some(_window_lock) =
-        Exclusive::try_take_within(&home.window_lock(which.name()), WINDOW_LOCK_WAIT)?
-    else {
+    let lock = home.window_lock(which.name());
+    let window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+        Some(taken) => Some(taken),
+        None if front::raise(&home, which) => None,
+        None => Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?,
+    };
+    let Some(_window_lock) = window_lock else {
         return Ok(());
     };
+    let (raised, mut requests) = mpsc::unbounded_channel();
+    let mut reachable = Front::open(&home, which, raised)
+        .inspect_err(|error| {
+            eprintln!("dotori: another launch cannot bring this window forward: {error}");
+        })
+        .ok();
     let settings = match which {
         Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
         Which::Chat | Which::Settings => None,
@@ -165,7 +179,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                         app_icon::show_on(window);
                         view
                     })
-                    .map(|_| ()),
+                    .map(AnyWindowHandle::from),
                 Some(settings) => cx
                     .open_window(options, |window, cx| {
                         let view = cx.new(|cx| {
@@ -182,13 +196,33 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                         app_icon::show_on(window);
                         view
                     })
-                    .map(|handle| close_with_dotori(home_lock.clone(), handle, cx)),
+                    .map(|handle| {
+                        close_with_dotori(home_lock.clone(), handle, cx);
+                        AnyWindowHandle::from(handle)
+                    }),
             };
-            if let Err(error) = opened {
-                *failed.borrow_mut() = Some(error.to_string());
-                cx.quit();
-                return;
-            }
+            let handle = match opened {
+                Ok(handle) => handle,
+                Err(error) => {
+                    *failed.borrow_mut() = Some(error.to_string());
+                    cx.quit();
+                    return;
+                }
+            };
+            cx.spawn(async move |cx| {
+                while requests.recv().await.is_some() {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        cx.activate(true);
+                    });
+                }
+            })
+            .detach();
+            cx.on_app_quit(move |_| {
+                reachable.take();
+                async {}
+            })
+            .detach();
             follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
