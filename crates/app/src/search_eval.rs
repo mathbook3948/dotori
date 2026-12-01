@@ -3,12 +3,12 @@
 
 use std::fmt::Write;
 
-use dotori_mcp::memory::Case;
-use dotori_mcp::memory::HITS;
-use dotori_mcp::memory::Memory;
-use dotori_mcp::memory::MemoryConfig;
-use dotori_mcp::memory::Method;
-use dotori_mcp::memory::Report;
+use dotori_memory::Case;
+use dotori_memory::HITS;
+use dotori_memory::Memory;
+use dotori_memory::MemoryConfig;
+use dotori_memory::Method;
+use dotori_memory::Report;
 
 use crate::home::Home;
 use crate::language;

@@ -12,7 +12,7 @@ use std::time::Instant;
 use dotori_connectors::peer::base64url;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::unbase64url;
-use dotori_mcp::memory::open_index;
+use dotori_memory::open_index;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::params;

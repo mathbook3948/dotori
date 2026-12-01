@@ -41,9 +41,9 @@ use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
-use dotori_mcp::memory::Memory;
-use dotori_mcp::memory::MemoryConfig;
 use dotori_mcp::relay::RelaySet;
+use dotori_memory::Memory;
+use dotori_memory::MemoryConfig;
 
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
@@ -87,6 +87,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::memory_search;
 use crate::notes;
 use crate::notes::MainTools;
 use crate::notes::Noted;
@@ -144,6 +145,7 @@ pub(crate) async fn serve(
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
     keep_to_itself();
+    dotori_native::return_freed_memory_at_once();
     let _lock = Exclusive::take(&home.lock())?;
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
@@ -179,7 +181,8 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
-    let shared = match tools::SharedTools::start().await {
+    let search = memory_search::start(&home, &vault, &settings).await?;
+    let shared = match tools::SharedTools::start(search).await {
         Ok(tools) => Some(Arc::new(tools)),
         Err(error) => {
             eprintln!("dotori: no shared tools: {error}");

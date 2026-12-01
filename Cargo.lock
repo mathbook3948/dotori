@@ -1852,6 +1852,7 @@ dependencies = [
  "dotori-connectors",
  "dotori-core",
  "dotori-mcp",
+ "dotori-memory",
  "dotori-native",
  "embed-resource",
  "getrandom 0.4.3",
@@ -1905,15 +1906,28 @@ dependencies = [
 name = "dotori-mcp"
 version = "0.1.0"
 dependencies = [
- "dotori-native",
  "futures-util",
  "htmd",
  "http-body-util",
  "hyper",
  "hyper-util",
- "lindera",
  "md-5 0.11.0",
  "native-tls",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-native-tls",
+ "tokio-tungstenite",
+ "zip",
+]
+
+[[package]]
+name = "dotori-memory"
+version = "0.1.0"
+dependencies = [
+ "dotori-native",
+ "lindera",
  "reqwest",
  "rusqlite",
  "serde",
@@ -1921,8 +1935,6 @@ dependencies = [
  "sha2 0.11.1",
  "tokenizers",
  "tokio",
- "tokio-native-tls",
- "tokio-tungstenite",
  "tract-onnx",
  "zip",
 ]

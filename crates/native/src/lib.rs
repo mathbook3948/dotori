@@ -4,6 +4,8 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
 /// a large unloaded model leaves behind. Where mimalloc is not the allocator, it has nothing to
 /// hand back.
@@ -11,6 +13,15 @@ pub fn return_unused_memory() {
     // ast-grep-ignore
     // SAFETY: mi_collect takes no pointers and only frees pages that hold no live allocation.
     unsafe { libmimalloc_sys::mi_collect(true) }
+}
+
+/// From now on, has mimalloc hand freed memory back to the operating system at once rather than
+/// after its purge delay, so that loading a large model peaks lower. Where mimalloc is not the
+/// allocator, it changes nothing.
+pub fn return_freed_memory_at_once() {
+    // ast-grep-ignore
+    // SAFETY: mi_option_set takes no pointers, and mimalloc reads the purge delay again at every purge.
+    unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, 0) }
 }
 
 /// Shows `small` and `big`, whole PNG images of their side in pixels, as the icon of the window

@@ -25,3 +25,18 @@ fn a_handle_that_names_no_window_is_refused_where_windows_has_windows() {
         assert!(set.is_ok(), "nothing to do here");
     }
 }
+
+#[test]
+fn the_purge_delay_option_sits_where_mimalloc_numbers_it() {
+    assert_eq!(PURGE_DELAY, libmimalloc_sys::mi_option_use_numa_nodes - 1);
+}
+
+#[test]
+fn freed_memory_goes_back_at_once_after_it_is_asked_for() {
+    return_freed_memory_at_once();
+
+    // ast-grep-ignore
+    // SAFETY: mi_option_get takes no pointers and only reads the option.
+    let delay = unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) };
+    assert_eq!(delay, 0);
+}

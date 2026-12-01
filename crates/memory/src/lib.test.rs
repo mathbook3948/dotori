@@ -1,6 +1,8 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use serde_json::json;
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -67,19 +69,19 @@ fn a_search_finds_records_by_their_words_and_names_them() {
     );
     let memory = memory(config.clone());
 
-    let found = memory.search("회의 언제", 10, None).expect("searched");
+    let found = memory.found("회의 언제", 10, None).expect("searched");
     assert_eq!(
         found,
         "[record r0001] 2023-11-14 22:13 UTC in slack C1, 민지 (other): 내일 회의는 3시에 해요"
     );
-    assert_eq!(memory.search("민지가", 10, None).expect("by sender"), found);
+    assert_eq!(memory.found("민지가", 10, None).expect("by sender"), found);
     assert_eq!(
-        memory.search("저녁", 10, None).expect("searched"),
+        memory.found("저녁", 10, None).expect("searched"),
         "Nothing in memory matches."
     );
 
     record(&config, &[("acted", None, Some("회의 장소는 2층입니다"))]);
-    let later = memory.search("회의", 10, None).expect("caught up");
+    let later = memory.found("회의", 10, None).expect("caught up");
     assert!(
         later.contains("[record r0004]") && later.contains("dotori: 회의 장소"),
         "{later}"
@@ -91,7 +93,7 @@ fn a_search_finds_records_by_their_words_and_names_them() {
 fn nothing_recorded_yet_is_not_an_error() {
     let memory = memory(config());
     assert_eq!(
-        memory.search("아무거나", 10, None).expect("searched"),
+        memory.found("아무거나", 10, None).expect("searched"),
         "Nothing is recorded yet."
     );
 }
@@ -100,7 +102,7 @@ fn nothing_recorded_yet_is_not_an_error() {
 fn a_query_of_only_symbols_is_refused() {
     let config = config();
     record(&config, &[("heard", Some("민지"), Some("안녕"))]);
-    assert!(memory(config).search("?!", 10, None).is_err());
+    assert!(memory(config).found("?!", 10, None).is_err());
 }
 
 #[test]
@@ -147,7 +149,7 @@ fn a_record_file_without_its_table_yet_is_empty() {
     std::fs::create_dir_all(&config.record).expect("made");
     Connection::open(config.record.join("2026.sqlite3")).expect("made");
     assert_eq!(
-        memory(config).search("회의", 10, None).expect("searched"),
+        memory(config).found("회의", 10, None).expect("searched"),
         "Nothing is recorded yet."
     );
 }
@@ -266,15 +268,14 @@ async fn records_are_also_found_by_their_meaning() {
     );
     let memory = embedded(config.clone(), embedding_api(false).await);
     while memory.fill_once().await.expect("filled") {}
-    let search = &memory.tools()[0];
 
-    let found = search
-        .call(json!({ "query": "meeting", "limit": 1 }))
+    let found = memory
+        .search(String::from("meeting"), 1)
         .await
         .expect("searched");
     assert!(found.starts_with("[record r0001]"), "{found}");
-    let both = search
-        .call(json!({ "query": "점심 meeting" }))
+    let both = memory
+        .search(String::from("점심 meeting"), 10)
         .await
         .expect("searched");
     assert_eq!(both.lines().count(), 2, "{both}");
@@ -282,8 +283,8 @@ async fn records_are_also_found_by_their_meaning() {
 
     record(&config, &[("acted", None, Some("회의실은 2층입니다"))]);
     while memory.fill_once().await.expect("filled again") {}
-    let later = search
-        .call(json!({ "query": "meeting", "limit": 2 }))
+    let later = memory
+        .search(String::from("meeting"), 2)
         .await
         .expect("searched");
     assert!(
@@ -302,8 +303,8 @@ async fn a_failing_embedding_api_leaves_word_search_working() {
     let memory = embedded(config, embedding_api(true).await);
     let refused = memory.fill_once().await.expect_err("the API is down");
     assert!(refused.contains("500"), "{refused}");
-    let words = memory.tools()[0]
-        .call(json!({ "query": "회의" }))
+    let words = memory
+        .search(String::from("회의"), 10)
         .await
         .expect("searched");
     assert!(
@@ -313,8 +314,8 @@ async fn a_failing_embedding_api_leaves_word_search_working() {
 
     memory.meaning_ready.store(true, Ordering::SeqCst);
 
-    let found = memory.tools()[0]
-        .call(json!({ "query": "회의" }))
+    let found = memory
+        .search(String::from("회의"), 10)
         .await
         .expect("searched");
     assert!(found.starts_with("[record r0001]"), "{found}");
@@ -344,8 +345,8 @@ async fn another_model_makes_every_vector_again() {
         })),
     );
     assert!(second.fill_once().await.expect("starts over"));
-    let found = second.tools()[0]
-        .call(json!({ "query": "meeting" }))
+    let found = second
+        .search(String::from("meeting"), 10)
         .await
         .expect("searched");
     assert!(found.starts_with("[record r0001]"), "{found}");
@@ -408,8 +409,8 @@ async fn another_embedding_waits_for_its_vectors_and_then_searches_with_them() {
     while memory.fill_once().await.expect("filled again") {}
     assert!(memory.meaning_ready.load(Ordering::SeqCst));
     assert_eq!(kept_models(&config), [format!("{base_url} second")]);
-    let found = memory.tools()[0]
-        .call(json!({ "query": "meeting" }))
+    let found = memory
+        .search(String::from("meeting"), 10)
         .await
         .expect("searched");
     assert!(found.starts_with("[record r0001]"), "{found}");
@@ -461,7 +462,7 @@ async fn a_query_is_compared_with_the_vectors_of_the_model_that_embedded_it() {
 
     memory.use_embedding(Some(api_embedding(&base_url, "second")));
     let found = memory
-        .search(
+        .found(
             "meeting",
             10,
             Some(Meaning {
@@ -490,14 +491,14 @@ async fn no_embedding_leaves_words_only() {
 
     assert!(!memory.meaning_ready.load(Ordering::SeqCst));
     assert!(!memory.fill_once().await.expect("nothing to make"));
-    let words = memory.tools()[0]
-        .call(json!({ "query": "미팅" }))
+    let words = memory
+        .search(String::from("미팅"), 10)
         .await
         .expect("searched");
     assert!(words.starts_with("[record r0001]"), "{words}");
     assert!(!words.contains("Only words"), "{words}");
-    let meaning_only = memory.tools()[0]
-        .call(json!({ "query": "meeting" }))
+    let meaning_only = memory
+        .search(String::from("meeting"), 10)
         .await
         .expect("searched");
     assert!(
@@ -578,7 +579,7 @@ fn records_from_every_year_are_found_and_an_older_index_is_made_again() {
     drop(old);
 
     let found = memory(config.clone())
-        .search("회의", 10, None)
+        .found("회의", 10, None)
         .expect("searched");
 
     assert!(found.contains("[record r0001]"), "{found}");
@@ -597,7 +598,7 @@ fn a_record_copied_in_later_with_a_smaller_number_is_still_found() {
     let memory = memory(config.clone());
     assert!(
         memory
-            .search("회의", 10, None)
+            .found("회의", 10, None)
             .expect("searched")
             .contains("r0001")
     );
@@ -609,7 +610,7 @@ fn a_record_copied_in_later_with_a_smaller_number_is_still_found() {
     )
     .expect("copied in");
 
-    let found = memory.search("회의", 10, None).expect("searched");
+    let found = memory.found("회의", 10, None).expect("searched");
 
     assert!(found.contains("[record a0001]"), "{found}");
 }
@@ -724,7 +725,7 @@ fn a_forgotten_record_leaves_the_search_index() {
     let memory = memory(config.clone());
     assert_eq!(
         memory
-            .search("카드", 10, None)
+            .found("카드", 10, None)
             .expect("searched")
             .lines()
             .count(),
@@ -733,11 +734,11 @@ fn a_forgotten_record_leaves_the_search_index() {
 
     forget_in_record(&config, "r0001");
 
-    let found = memory.search("카드", 10, None).expect("searched");
+    let found = memory.found("카드", 10, None).expect("searched");
     assert_eq!(found.lines().count(), 1, "{found}");
     assert!(found.starts_with("[record r0002]"), "{found}");
     assert_eq!(
-        memory.search("1234", 10, None).expect("searched"),
+        memory.found("1234", 10, None).expect("searched"),
         "Nothing in memory matches."
     );
     let index = Connection::open(&config.index).expect("opened");
@@ -761,16 +762,15 @@ async fn a_forgotten_record_loses_its_vector_too() {
     );
     let memory = embedded(config.clone(), embedding_api(false).await);
     while memory.fill_once().await.expect("filled") {}
-    let search = &memory.tools()[0];
-    let before = search
-        .call(json!({ "query": "meeting", "limit": 1 }))
+    let before = memory
+        .search(String::from("meeting"), 1)
         .await
         .expect("searched");
     assert!(before.starts_with("[record r0001]"), "{before}");
 
     forget_in_record(&config, "r0001");
-    let after = search
-        .call(json!({ "query": "meeting", "limit": 2 }))
+    let after = memory
+        .search(String::from("meeting"), 2)
         .await
         .expect("searched");
 

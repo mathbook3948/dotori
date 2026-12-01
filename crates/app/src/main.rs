@@ -22,6 +22,7 @@ mod live;
 mod lock;
 mod logins;
 mod main_session;
+mod memory_search;
 mod notes;
 mod peers;
 mod provider_status;

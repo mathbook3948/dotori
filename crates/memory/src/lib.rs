@@ -1,5 +1,7 @@
-//! The memory search tool: keyword search over the raw record, joined with search by meaning, from
-//! an index that can always be made again from the record.
+//! Memory search: keyword search over the raw record, joined with search by meaning, from an index
+//! that can always be made again from the record.
+
+#![forbid(unsafe_code)]
 
 mod analyzer;
 mod dictionary;
@@ -24,10 +26,7 @@ use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
 use rusqlite::params;
 use serde_json::Value;
-use serde_json::json;
 
-use crate::Tool;
-use crate::ToolFuture;
 use analyzer::Analyzer;
 use embedding::Embedder;
 pub use embedding::Embedding;
@@ -309,11 +308,32 @@ impl Memory {
         drop_forgotten(&mut index, &config.record).map_err(|error| error.to_string())
     }
 
-    /// The tools that use this memory.
-    pub fn tools(self: &Arc<Self>) -> Vec<Box<dyn Tool>> {
-        vec![Box::new(MemorySearch {
-            memory: Arc::clone(self),
-        })]
+    /// Finds the `limit` records that best match `query`, by its words and, once the vectors of
+    /// the embedding are ready, by its meaning, as one line per record.
+    pub async fn search(self: &Arc<Self>, query: String, limit: u64) -> Result<String, String> {
+        let meaning = match self.embedder() {
+            Some(embedder) if self.meaning_ready.load(Ordering::SeqCst) => Some(Meaning {
+                model: embedder.name(),
+                wanted: match tokio::time::timeout(
+                    QUERY_WAIT,
+                    embedder.embed(
+                        &[query.chars().take(vectors::LONGEST).collect()],
+                        Use::Query,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(mut vectors)) => vectors.pop().ok_or_else(|| String::from("no vector")),
+                    Ok(Err(refused)) => Err(refused.detail),
+                    Err(_) => Err(String::from("the embedding took too long")),
+                },
+            }),
+            _ => None,
+        };
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || memory.found(&query, limit, meaning))
+            .await
+            .map_err(|error| error.to_string())?
     }
 
     fn ranked(
@@ -417,7 +437,7 @@ impl Memory {
         }))
     }
 
-    fn search(&self, query: &str, limit: u64, meaning: Option<Meaning>) -> Result<String, String> {
+    fn found(&self, query: &str, limit: u64, meaning: Option<Meaning>) -> Result<String, String> {
         let mut state = self.lock();
         let Some(Ranked {
             by_words,
@@ -937,78 +957,6 @@ fn when(at_ms: i64) -> String {
     )
 }
 
-/// `search_memory`: finds earlier messages and answers by their words.
-#[derive(Debug)]
-pub struct MemorySearch {
-    memory: Arc<Memory>,
-}
-
-impl Tool for MemorySearch {
-    fn name(&self) -> &str {
-        "search_memory"
-    }
-
-    fn description(&self) -> &str {
-        "Searches everything you have heard and said for these words, and for their meaning \
-         when that is set up, best matches first. \
-         Each hit names its record, time, place, and who said it. Hits can hold the owner's \
-         private messages: pass them on only to the owner."
-    }
-
-    fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "query": { "type": "string", "description": "Words to look for." },
-                "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIMIT }
-            },
-            "required": ["query"]
-        })
-    }
-
-    fn call(&self, arguments: Value) -> ToolFuture<'_> {
-        let memory = Arc::clone(&self.memory);
-        Box::pin(async move {
-            let query = arguments
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or("`query` is required")?
-                .to_owned();
-            let limit = match arguments.get("limit") {
-                None => DEFAULT_LIMIT,
-                Some(limit) => limit
-                    .as_u64()
-                    .filter(|limit| (1..=MAX_LIMIT).contains(limit))
-                    .ok_or_else(|| format!("`limit` must be from 1 to {MAX_LIMIT}"))?,
-            };
-            let meaning = match memory.embedder() {
-                Some(embedder) if memory.meaning_ready.load(Ordering::SeqCst) => Some(Meaning {
-                    model: embedder.name(),
-                    wanted: match tokio::time::timeout(
-                        QUERY_WAIT,
-                        embedder.embed(
-                            &[query.chars().take(vectors::LONGEST).collect()],
-                            Use::Query,
-                        ),
-                    )
-                    .await
-                    {
-                        Ok(Ok(mut vectors)) => {
-                            vectors.pop().ok_or_else(|| String::from("no vector"))
-                        }
-                        Ok(Err(refused)) => Err(refused.detail),
-                        Err(_) => Err(String::from("the embedding took too long")),
-                    },
-                }),
-                _ => None,
-            };
-            tokio::task::spawn_blocking(move || memory.search(&query, limit, meaning))
-                .await
-                .map_err(|error| error.to_string())?
-        })
-    }
-}
-
 #[cfg(test)]
-#[path = "mod.test.rs"]
+#[path = "lib.test.rs"]
 mod tests;

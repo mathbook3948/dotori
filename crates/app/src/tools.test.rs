@@ -86,6 +86,10 @@ async fn shared(
             specs: std::sync::Mutex::new(tools.specs()),
             owner_specs: std::sync::Mutex::new(owner.specs()),
             running: Mutex::new(running),
+            search: SearchChannel {
+                port: 0,
+                token: String::new(),
+            },
         },
         offered,
     )
