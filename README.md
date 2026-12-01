@@ -17,7 +17,7 @@ dotori lives in the tray of your PC and keeps one conversation with you. You tal
 
 ## Status
 
-dotori is in early development. There is no release yet, and the formats of the files it keeps can still change. The windows are in Korean only. Memory search works on the raw record now, and the graph database for memory is still in development.
+dotori is in early development. There is no release yet, and the formats of the files it keeps can still change. The windows are in Korean only. Memory search works on a graph built from the raw record now, and the facts in that graph are still in development.
 
 ## Features
 

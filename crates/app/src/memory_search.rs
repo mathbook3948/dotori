@@ -24,26 +24,40 @@ use crate::vault::Vault;
 const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
 /// Opens memory, follows the embedding the settings choose, and answers searches on a channel of
-/// its own on 127.0.0.1, apart from the app channel. The MCP server is handed what it returns.
+/// its own on 127.0.0.1, apart from the app channel. The MCP server is handed the channel. The
+/// search index from before the graph is deleted.
 pub(crate) async fn start(
     home: &Home,
     vault: &Arc<Vault>,
     settings: &Settings,
-) -> Result<SearchChannel, String> {
+) -> Result<(Arc<Memory>, SearchChannel), String> {
+    delete_old_index(home);
     language::choose(language::saved(&home.settings()));
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
-        index: home.search_index(),
+        graph: home.graph(),
         dictionaries: home.dictionaries(),
         embedding: search_embedding(settings, vault, home),
         jobs: Some(home.jobs()),
+        read_only: false,
     });
     tokio::spawn(follow_embedding(
         Arc::clone(&memory),
         home.clone(),
         Arc::clone(vault),
     ));
-    answer(memory).await
+    let channel = answer(Arc::clone(&memory)).await?;
+    Ok((memory, channel))
+}
+
+fn delete_old_index(home: &Home) {
+    for old in home.old_search_index() {
+        if let Err(error) = std::fs::remove_file(&old)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("dotori: {}: {error}", old.display());
+        }
+    }
 }
 
 async fn answer(memory: Arc<Memory>) -> Result<SearchChannel, String> {

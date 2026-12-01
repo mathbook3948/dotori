@@ -1,9 +1,8 @@
 //! Copies search vectors from the PC that makes them to the others, so the embedding is
 //! paid once. Each PC asks the maker for the vectors made since the last ones it got, by the
-//! order the maker made them in, and keeps them until their records reach its own index.
+//! order the maker made them in, and keeps them until their records reach its own graph.
 
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -12,10 +11,10 @@ use std::time::Instant;
 use dotori_connectors::peer::base64url;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::unbase64url;
-use dotori_memory::open_index;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::params;
+use dotori_memory::Memory;
+use dotori_memory::SharedVector;
+use dotori_memory::from_bytes;
+use dotori_memory::to_bytes;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -25,10 +24,8 @@ use tokio::time;
 use crate::main_session::Linked;
 
 pub(crate) const VECTORS_JOB: &str = "vectors";
-const BATCH: i64 = 200;
 const ASK_EVERY: Duration = Duration::from_secs(30);
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
-const BUSY: Duration = Duration::from_secs(5);
 
 /// One vector as it travels: the record it is for, the model that made it, and its bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,126 +35,60 @@ pub(crate) struct Sent {
     pub(crate) vector: String,
 }
 
-/// The vectors made here after the `after`th one in the index named `asked`, the place of the
-/// last one given, and this index's name. An index made again since starts from the first.
+impl Sent {
+    fn of(shared: SharedVector) -> Self {
+        Self {
+            record: shared.record,
+            model: shared.model,
+            vector: base64url(&to_bytes(&shared.vector)),
+        }
+    }
+
+    fn shared(&self) -> Result<SharedVector, String> {
+        let bytes = unbase64url(&self.vector)
+            .filter(|bytes| !bytes.is_empty() && bytes.len() % 4 == 0)
+            .ok_or_else(|| format!("a vector for {} does not read", self.record))?;
+        Ok(SharedVector {
+            record: self.record.clone(),
+            model: self.model.clone(),
+            vector: from_bytes(&bytes),
+        })
+    }
+}
+
+/// The vectors made here after the `after`th one in the graph named `asked`, the place of the
+/// last one given, and this graph's name. A graph made again since starts from the first.
 pub(crate) fn made_after(
-    index: &Path,
+    memory: &Memory,
     asked: &str,
     after: i64,
 ) -> Result<(Vec<Sent>, i64, String), String> {
-    let fail = |error: rusqlite::Error| error.to_string();
-    let connection = Connection::open(index).map_err(fail)?;
-    connection.busy_timeout(BUSY).map_err(fail)?;
-    let name: String = match connection
-        .query_row("SELECT value FROM meta WHERE key = 'index_id'", [], |row| {
-            row.get(0)
-        })
-        .optional()
-    {
-        Ok(name) => name.unwrap_or_default(),
-        Err(error) if error.to_string().contains("no such table") => {
-            return Ok((Vec::new(), 0, String::new()));
-        }
-        Err(error) => return Err(fail(error)),
-    };
-    let after = if asked == name { after } else { 0 };
-    let found = connection.prepare(
-        "SELECT l.n, d.record, v.model, v.vector FROM vector_log l \
-         JOIN vectors v ON v.seq = l.seq JOIN docs d ON d.seq = l.seq \
-         WHERE l.n > ?1 ORDER BY l.n LIMIT ?2",
-    );
-    let mut found = match found {
-        Ok(found) => found,
-        Err(error) if error.to_string().contains("no such table") => {
-            return Ok((Vec::new(), after, name));
-        }
-        Err(error) => return Err(fail(error)),
-    };
-    let rows: Vec<(i64, String, String, Vec<u8>)> = found
-        .query_map(params![after, BATCH], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })
-        .map_err(fail)?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(fail)?;
-    let last = rows.last().map_or(after, |row| row.0);
-    let sent = rows
-        .into_iter()
-        .map(|(_, record, model, vector)| Sent {
-            record,
-            model,
-            vector: base64url(&vector),
-        })
-        .collect();
-    Ok((sent, last, name))
+    let (shared, last, name) = memory.vectors_made_after(asked, after)?;
+    Ok((shared.into_iter().map(Sent::of).collect(), last, name))
 }
 
-/// Keeps vectors from the PC `from` until their records are indexed here, and how far this PC
-/// got with that PC's index `name`.
+/// Keeps vectors from the PC `from` until their records are in the graph here, and how far this
+/// PC got with that PC's graph `name`.
 pub(crate) fn keep(
-    index: &Path,
+    memory: &Memory,
     from: &str,
     sent: &[Sent],
     name: &str,
     upto: i64,
 ) -> Result<(), String> {
-    let fail = |error: rusqlite::Error| error.to_string();
-    let mut connection = open_index(index)?;
-    let batch = connection.transaction().map_err(fail)?;
-    for one in sent {
-        let forgotten: bool = batch
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM dropped WHERE record = ?1)",
-                [&one.record],
-                |row| row.get(0),
-            )
-            .map_err(fail)?;
-        if forgotten {
-            continue;
-        }
-        let vector = unbase64url(&one.vector)
-            .filter(|bytes| bytes.len() % 4 == 0)
-            .ok_or_else(|| format!("a vector for {} does not read", one.record))?;
-        batch
-            .execute(
-                "INSERT OR REPLACE INTO copied_vectors (record, model, vector) VALUES (?1, ?2, ?3)",
-                params![one.record, one.model, vector],
-            )
-            .map_err(fail)?;
-    }
-    batch
-        .execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-            params![mark_key(from), format!("{upto} {name}")],
-        )
-        .map_err(fail)?;
-    batch.commit().map_err(fail)
+    let shared = sent
+        .iter()
+        .map(Sent::shared)
+        .collect::<Result<Vec<_>, _>>()?;
+    memory.keep_copied_vectors(from, &shared, name, upto)
 }
 
-/// How far this PC got with the vectors of the PC `from`, and the name of that PC's index then.
-pub(crate) fn mark(index: &Path, from: &str) -> (i64, String) {
-    let Ok(connection) = Connection::open(index) else {
-        return (0, String::new());
-    };
-    if connection.busy_timeout(BUSY).is_err() {
-        return (0, String::new());
-    }
-    let kept = connection
-        .query_row(
-            "SELECT value FROM meta WHERE key = ?1",
-            [mark_key(from)],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let (upto, name) = kept.split_once(' ').unwrap_or((kept.as_str(), ""));
-    (upto.parse().unwrap_or(0), name.to_owned())
-}
-
-fn mark_key(from: &str) -> String {
-    format!("vectors_from:{from}")
+/// How far this PC got with the vectors of the PC `from`, and the name of that PC's graph then.
+pub(crate) fn mark(memory: &Memory, from: &str) -> (i64, String) {
+    memory.copied_upto(from).unwrap_or_else(|error| {
+        eprintln!("dotori: how far vectors were copied does not read: {error}");
+        (0, String::new())
+    })
 }
 
 /// Asks the PC that makes vectors for the ones it made since the last this PC got, one question
@@ -165,15 +96,15 @@ fn mark_key(from: &str) -> String {
 #[derive(Debug)]
 pub(crate) struct VectorCopies {
     linked: Linked,
-    index: PathBuf,
+    memory: Arc<Memory>,
     asked: Mutex<Option<Instant>>,
 }
 
 impl VectorCopies {
-    pub(crate) fn new(linked: Linked, index: PathBuf) -> Arc<Self> {
+    pub(crate) fn new(linked: Linked, memory: Arc<Memory>) -> Arc<Self> {
         Arc::new(Self {
             linked,
-            index,
+            memory,
             asked: Mutex::new(None),
         })
     }
@@ -198,7 +129,7 @@ impl VectorCopies {
         let copies = Arc::clone(self);
         let from = maker.clone();
         let Ok((upto, name)) =
-            tokio::task::spawn_blocking(move || mark(&copies.index, &from)).await
+            tokio::task::spawn_blocking(move || mark(&copies.memory, &from)).await
         else {
             return;
         };
@@ -218,7 +149,7 @@ impl VectorCopies {
     }
 
     /// Takes a message about vectors from another PC. Says whether it was one. The work with
-    /// the index happens apart, so other messages do not wait for it.
+    /// the graph happens apart, so other messages do not wait for it.
     pub(crate) fn hear(self: &Arc<Self>, heard: &Heard) -> bool {
         let kind = heard.message.get("kind").and_then(Value::as_str);
         if !matches!(kind, Some("vectors_since" | "vectors")) {
@@ -247,9 +178,9 @@ impl VectorCopies {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned();
-                let index = self.index.clone();
+                let memory = Arc::clone(&self.memory);
                 let made =
-                    tokio::task::spawn_blocking(move || made_after(&index, &asked, after)).await;
+                    tokio::task::spawn_blocking(move || made_after(&memory, &asked, after)).await;
                 match made {
                     Ok(Ok((sent, upto, name))) => {
                         self.linked.hub.send(
@@ -281,10 +212,10 @@ impl VectorCopies {
                     return;
                 };
                 let more = !sent.is_empty();
-                let index = self.index.clone();
+                let memory = Arc::clone(&self.memory);
                 let from = heard.key.clone();
                 let kept =
-                    tokio::task::spawn_blocking(move || keep(&index, &from, &sent, &name, upto))
+                    tokio::task::spawn_blocking(move || keep(&memory, &from, &sent, &name, upto))
                         .await;
                 match kept {
                     Ok(Ok(())) if more => self.ask().await,

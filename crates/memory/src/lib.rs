@@ -1,13 +1,17 @@
-//! Memory search: keyword search over the raw record, joined with search by meaning, from an index
-//! that can always be made again from the record.
+//! Memory: a graph of record nodes copied from the raw record and of facts that rest on them,
+//! searched by words and by meaning. Record nodes can always be made again from the record.
 
 #![forbid(unsafe_code)]
 
 mod analyzer;
+mod copies;
 mod dictionary;
 mod embedding;
 mod eval;
+mod facts;
+mod graph;
 mod local;
+mod raw;
 mod vectors;
 
 use std::path::Path;
@@ -20,27 +24,33 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use rusqlite::Connection;
-use rusqlite::OpenFlags;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
 use serde_json::Value;
 
 use analyzer::Analyzer;
+pub use copies::SharedVector;
 use embedding::Embedder;
 pub use embedding::Embedding;
 pub use embedding::EmbeddingConfig;
 use embedding::Use;
+pub use embedding::from_bytes;
+pub use embedding::to_bytes;
 pub use eval::Case;
 pub use eval::HITS;
 pub use eval::Method;
 pub use eval::Report;
 pub use eval::Score;
+pub use facts::EntityName;
+pub use facts::FactSource;
+pub use facts::FoundFact;
+pub use facts::FoundFacts;
+pub use facts::NewFact;
+use graph::Graph;
+use graph::Hit;
 pub use local::LocalModel;
-use vectors::Vectors;
+use raw::RawRecord;
 
-const BATCH: i64 = 1000;
+const BATCH: i64 = 200;
+const FORGET_BATCH: usize = 200;
 const DEFAULT_LIMIT: u64 = 10;
 const MAX_LIMIT: u64 = 50;
 const SHOWN: usize = 400;
@@ -51,59 +61,25 @@ const QUERY_WAIT: Duration = Duration::from_secs(15);
 const BATCH_PAUSE: Duration = Duration::from_secs(1);
 const FILL_PAUSE: Duration = Duration::from_secs(30);
 const FAILED_PAUSE: Duration = Duration::from_secs(300);
-const VERSION: i64 = 3;
-const OLD_FORMAT: &str = "2";
-const BUSY: Duration = Duration::from_secs(5);
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS docs (
-    seq INTEGER PRIMARY KEY,
-    record TEXT NOT NULL UNIQUE,
-    at_ms INTEGER NOT NULL,
-    kind TEXT NOT NULL,
-    channel TEXT,
-    place TEXT,
-    sender_name TEXT,
-    role TEXT,
-    text TEXT
-);
-CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(words, tokenize = 'unicode61');
-CREATE TABLE IF NOT EXISTS vectors (seq INTEGER PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL);
-CREATE TABLE IF NOT EXISTS vector_log (n INTEGER PRIMARY KEY AUTOINCREMENT, seq INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS copied_vectors (
-    record TEXT NOT NULL,
-    model TEXT NOT NULL,
-    vector BLOB NOT NULL,
-    PRIMARY KEY (record, model)
-);
-CREATE TABLE IF NOT EXISTS dropped (record TEXT PRIMARY KEY) WITHOUT ROWID;
-";
-const DROP: &str = "
-DROP TABLE IF EXISTS meta;
-DROP TABLE IF EXISTS docs;
-DROP TABLE IF EXISTS terms;
-DROP TABLE IF EXISTS vectors;
-DROP TABLE IF EXISTS vector_log;
-DROP TABLE IF EXISTS copied_vectors;
-DROP TABLE IF EXISTS forgotten;
-DROP TABLE IF EXISTS dropped;
-";
 
-/// Where memory reads the raw record, keeps its index, and keeps dictionaries. The record is a
+/// Where memory reads the raw record, keeps its graph, and keeps dictionaries. The record is a
 /// folder with one SQLite file per year.
 #[derive(Clone, Debug)]
 pub struct MemoryConfig {
     pub record: PathBuf,
-    pub index: PathBuf,
+    pub graph: PathBuf,
     pub dictionaries: PathBuf,
     /// What makes vectors. Without it, memory search matches words only.
     pub embedding: Option<Embedding>,
     /// A file that says whether this PC makes vectors, when the owner's PCs share that job.
     /// Without it, this PC makes them.
     pub jobs: Option<PathBuf>,
+    /// Opens the graph only to read it, beside the daemon that writes it. Nothing is written,
+    /// and a graph not made yet is empty.
+    pub read_only: bool,
 }
 
-/// Memory shared by its tools. The index catches up with the raw record before every search.
+/// Memory shared by its tools. The graph catches up with the raw record before every search.
 pub struct Memory {
     config: MemoryConfig,
     embedder: RwLock<Current>,
@@ -138,10 +114,9 @@ impl Current {
 
 #[derive(Default)]
 struct State {
-    index: Option<Connection>,
+    graph: Option<Graph>,
     analyzer: Analyzer,
     dictionary_failed: bool,
-    vectors: Vectors,
 }
 
 impl std::fmt::Debug for Memory {
@@ -154,8 +129,9 @@ impl std::fmt::Debug for Memory {
 
 impl Memory {
     /// Starts fetching the Korean dictionary in the background. Until it arrives, words are
-    /// split by a simpler rule. With an embedding, records get vectors in the background too, and
-    /// a model on this PC is downloaded first.
+    /// split by a simpler rule. Unless it only reads, a background job copies new records into
+    /// the graph, and with an embedding gives them vectors, after a model on this PC is
+    /// downloaded.
     pub fn new(config: MemoryConfig) -> Arc<Self> {
         let embedding = config.embedding.clone();
         let memory = Self::make(config, embedding);
@@ -168,6 +144,8 @@ impl Memory {
             });
             if let Some(embedder) = memory.embedder() {
                 prepare_later(embedder);
+            }
+            if !memory.config.read_only {
                 memory.fill_later();
             }
         }
@@ -186,8 +164,8 @@ impl Memory {
     }
 
     /// Uses `embedding` from now on, while running. The same one changes nothing. A new one waits
-    /// for its vectors before search by meaning uses it, and the other model's vectors are dropped
-    /// when the first vector of the new one is made.
+    /// for its vectors before search by meaning uses it, and the background job drops the other
+    /// model's vectors and makes them again.
     pub fn use_embedding(self: &Arc<Self>, embedding: Option<Embedding>) {
         let embedder = {
             let mut current = self
@@ -205,7 +183,6 @@ impl Memory {
             && let Some(embedder) = embedder
         {
             prepare_later(embedder);
-            self.fill_later();
             self.wake_fill.notify_one();
         }
     }
@@ -244,105 +221,17 @@ impl Memory {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn opened(&self, state: &mut State) -> Result<(), String> {
-        if state.index.is_none() {
-            state.index = Some(open_index(&self.config.index)?);
-        }
-        Ok(())
-    }
-
-    async fn fill_once(self: &Arc<Self>) -> Result<bool, String> {
-        let Some(embedder) = self.embedder() else {
-            return Ok(false);
-        };
-        let model = embedder.name();
-        let memory = Arc::clone(self);
-        let wanted = model.clone();
-        let (texts, last) = tokio::task::spawn_blocking(move || {
-            let mut state = memory.lock();
-            memory.opened(&mut state)?;
-            let index = state.index.as_mut().ok_or("no index")?;
-            if vectors::any(index, &wanted).map_err(|error| error.to_string())? {
-                memory.ready_for(&wanted);
-            }
-            drop_forgotten(index, &memory.config.record).map_err(|error| error.to_string())?;
-            copy_records(index, &memory.config.record).map_err(|error| error.to_string())?;
-            if vectors::merge_copied(index).map_err(|error| error.to_string())? {
-                memory.ready_for(&wanted);
-            }
-            if !makes_vectors(memory.config.jobs.as_deref()) {
-                return Ok((Vec::new(), None));
-            }
-            vectors::pending(index, &wanted, EMBED_BATCH).map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| error.to_string())??;
-        let Some(last) = last else {
-            return Ok(false);
-        };
-        embedder.prepare().await?;
-        let made = made(&embedder, texts).await?;
-        let memory = Arc::clone(self);
-        tokio::task::spawn_blocking(move || {
-            let mut state = memory.lock();
-            if !memory.embedder().is_some_and(|now| now.name() == model) {
-                return Ok(());
-            }
-            memory.opened(&mut state)?;
-            let index = state.index.as_mut().ok_or("no index")?;
-            vectors::store(index, &model, &made, last)?;
-            if !made.is_empty() {
-                memory.ready_for(&model);
-            }
-            Ok::<(), String>(())
-        })
-        .await
-        .map_err(|error| error.to_string())??;
-        Ok(true)
-    }
-
-    /// Removes from the search index and its vectors every record the raw record has forgotten
-    /// since the last time, without waiting for the next search.
-    pub fn drop_forgotten(config: &MemoryConfig) -> Result<(), String> {
-        let mut index = open_index(&config.index)?;
-        drop_forgotten(&mut index, &config.record).map_err(|error| error.to_string())
-    }
-
-    /// Finds the `limit` records that best match `query`, by its words and, once the vectors of
-    /// the embedding are ready, by its meaning, as one line per record.
-    pub async fn search(self: &Arc<Self>, query: String, limit: u64) -> Result<String, String> {
-        let meaning = match self.embedder() {
-            Some(embedder) if self.meaning_ready.load(Ordering::SeqCst) => Some(Meaning {
-                model: embedder.name(),
-                wanted: match tokio::time::timeout(
-                    QUERY_WAIT,
-                    embedder.embed(
-                        &[query.chars().take(vectors::LONGEST).collect()],
-                        Use::Query,
-                    ),
-                )
-                .await
-                {
-                    Ok(Ok(mut vectors)) => vectors.pop().ok_or_else(|| String::from("no vector")),
-                    Ok(Err(refused)) => Err(refused.detail),
-                    Err(_) => Err(String::from("the embedding took too long")),
-                },
-            }),
-            _ => None,
-        };
-        let memory = Arc::clone(self);
-        tokio::task::spawn_blocking(move || memory.found(&query, limit, meaning))
-            .await
-            .map_err(|error| error.to_string())?
-    }
-
-    fn ranked(
+    fn caught_up<'a>(
         &self,
-        state: &mut State,
-        query: &str,
-        limit: u64,
-        meaning: Option<Meaning>,
-    ) -> Result<Option<Ranked>, String> {
+        state: &'a mut State,
+    ) -> Result<Option<(&'a Graph, &'a Analyzer)>, String> {
+        if state.graph.is_none() {
+            state.graph = if self.config.read_only {
+                Graph::open_read_only(&self.config.graph)?
+            } else {
+                Some(Graph::open(&self.config.graph)?)
+            };
+        }
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed
             && dictionary::ready(&self.config.dictionaries)
@@ -355,80 +244,150 @@ impl Memory {
                 }
             }
         }
-        self.opened(state)?;
         let State {
-            index,
-            analyzer,
-            vectors,
-            ..
+            graph, analyzer, ..
         } = state;
-        let index = index.as_mut().ok_or("no index")?;
-        catch_up(index, &self.config.record, analyzer)
-            .map_err(|error| format!("the search index could not catch up: {error}"))?;
-        let indexed: i64 = index
-            .query_row("SELECT count(*) FROM docs", [], |row| row.get(0))
-            .map_err(|error| error.to_string())?;
-        if indexed == 0 {
+        let Some(graph) = graph.as_ref() else {
+            return Ok(None);
+        };
+        if !self.config.read_only {
+            catch_up(graph, &self.config.record, analyzer)
+                .map_err(|error| format!("memory could not catch up with the record: {error}"))?;
+        }
+        Ok(Some((graph, analyzer)))
+    }
+
+    async fn fill_once(self: &Arc<Self>) -> Result<bool, String> {
+        let embedder = self.embedder();
+        let model = embedder.as_ref().map(|embedder| embedder.name());
+        let memory = Arc::clone(self);
+        let wanted = model.clone();
+        let (records, facts, last) = tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some((graph, _)) = memory.caught_up(&mut state)? else {
+                return Ok((Vec::new(), Vec::new(), None));
+            };
+            let Some(model) = wanted else {
+                return Ok((Vec::new(), Vec::new(), None));
+            };
+            graph.use_model(&model)?;
+            if graph.merge_copies(&model)? || graph.any_vector(&model)? {
+                memory.ready_for(&model);
+            }
+            let facts = graph.facts_waiting_for_vectors(&model, EMBED_BATCH)?;
+            if !makes_vectors(memory.config.jobs.as_deref()) {
+                return Ok((Vec::new(), facts, None));
+            }
+            let (records, last) = graph.waiting_for_vectors(&model, EMBED_BATCH)?;
+            Ok::<_, String>((records, facts, last))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let (Some(embedder), Some(model)) = (embedder, model) else {
+            return Ok(false);
+        };
+        if last.is_none() && facts.is_empty() {
+            return Ok(false);
+        }
+        embedder.prepare().await?;
+        let made_records = made(&embedder, records).await?;
+        let made_facts = made(&embedder, facts.clone()).await?;
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let state = memory.lock();
+            if !memory.embedder().is_some_and(|now| now.name() == model) {
+                return Ok(());
+            }
+            let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
+            if let Some(last) = last {
+                graph.store_vectors(&model, &made_records, last)?;
+            }
+            let tried: Vec<String> = facts.into_iter().map(|(id, _)| id).collect();
+            graph.store_fact_vectors(&model, &made_facts, &tried)?;
+            if !made_records.is_empty() || !made_facts.is_empty() {
+                memory.ready_for(&model);
+            }
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        Ok(true)
+    }
+
+    /// Erases from the graph every record the raw record has forgotten since the last time,
+    /// with the facts that rest on them alone, without waiting for the next search.
+    pub fn drop_forgotten(&self) -> Result<(), String> {
+        if self.config.read_only {
+            return Ok(());
+        }
+        let mut state = self.lock();
+        let graph = self.writable(&mut state)?;
+        drop_forgotten(graph, &self.config.record)
+    }
+
+    fn writable<'a>(&self, state: &'a mut State) -> Result<&'a Graph, String> {
+        if self.config.read_only {
+            return Err(String::from("memory is only read here"));
+        }
+        if state.graph.is_none() {
+            state.graph = Some(Graph::open(&self.config.graph)?);
+        }
+        state
+            .graph
+            .as_ref()
+            .ok_or_else(|| String::from("the memory graph is not open"))
+    }
+
+    /// Finds the `limit` records that best match `query`, by its words and, once the vectors of
+    /// the embedding are ready, by its meaning, as one line per record.
+    pub async fn search(self: &Arc<Self>, query: String, limit: u64) -> Result<String, String> {
+        let meaning = self.meaning_of(&query).await;
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || memory.found(&query, limit, meaning))
+            .await
+            .map_err(|error| error.to_string())?
+    }
+
+    async fn meaning_of(&self, query: &str) -> Option<Meaning> {
+        let embedder = self.embedder()?;
+        if !self.meaning_ready.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(Meaning {
+            model: embedder.name(),
+            wanted: wanted(&embedder, query).await,
+        })
+    }
+
+    fn ranked(
+        &self,
+        state: &mut State,
+        query: &str,
+        limit: u64,
+        meaning: Option<Meaning>,
+    ) -> Result<Option<Ranked>, String> {
+        let Some((graph, analyzer)) = self.caught_up(state)? else {
+            return Ok(None);
+        };
+        if graph.no_records()? {
             return Ok(None);
         }
         let terms = analyzer.terms(query);
-        let mut note = None;
-        let by_meaning = match meaning {
-            Some(Meaning {
-                model,
-                wanted: Ok(wanted),
-            }) => {
-                match vectors
-                    .load(index, &model)
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| vectors.nearest(&wanted, CANDIDATES as usize))
-                {
-                    Ok(found) => Some(found),
-                    Err(error) => {
-                        note = Some(format!(
-                            "(Only words were matched: search by meaning failed. {error})"
-                        ));
-                        None
-                    }
-                }
-            }
-            Some(Meaning {
-                wanted: Err(error), ..
-            }) => {
-                note = Some(format!(
-                    "(Only words were matched: search by meaning failed. {error})"
-                ));
-                None
-            }
-            None => None,
-        };
+        let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
+            meaning.nearest(|model, wanted| graph.records_by_meaning(model, wanted, CANDIDATES))
+        });
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
         }
-        let by_words: Vec<i64> = if terms.is_empty() {
+        let by_words = if terms.is_empty() {
             Vec::new()
         } else {
-            let matched = terms
-                .iter()
-                .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
-                .collect::<Vec<_>>()
-                .join(" OR ");
             let wanted = if by_meaning.is_some() {
                 CANDIDATES
             } else {
                 limit
             };
-            index
-                .prepare("SELECT rowid FROM terms WHERE words MATCH ?1 ORDER BY rank LIMIT ?2")
-                .and_then(|mut found| {
-                    found
-                        .query_map(
-                            params![matched, i64::try_from(wanted).unwrap_or(MAX_LIMIT as i64)],
-                            |row| row.get(0),
-                        )?
-                        .collect()
-                })
-                .map_err(|error| error.to_string())?
+            graph.records_by_words(&graph::any_of(&terms), wanted)?
         };
         Ok(Some(Ranked {
             by_words,
@@ -447,69 +406,61 @@ impl Memory {
         else {
             return Ok(String::from("Nothing is recorded yet."));
         };
-        let index = state.index.as_mut().ok_or("no index")?;
+        let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         let count = usize::try_from(limit).unwrap_or(MAX_LIMIT as usize);
-        let seqs = match by_meaning {
+        let ids = match by_meaning {
             Some(by_meaning) => vectors::fuse(&[by_words, by_meaning], count),
             None => by_words,
         };
-        if seqs.is_empty() {
+        if ids.is_empty() {
             let mut nothing = String::from("Nothing in memory matches.");
             if let Some(note) = note {
                 nothing = format!("{nothing}\n{note}");
             }
             return Ok(nothing);
         }
-        let mut shown = Vec::new();
-        for seq in seqs {
-            let row = index
-                .query_row(
-                    "SELECT record, at_ms, kind, channel, place, sender_name, role, text FROM docs WHERE seq = ?1",
-                    [seq],
-                    |row| {
-                        Ok(Hit {
-                            record: row.get(0)?,
-                            at_ms: row.get(1)?,
-                            kind: row.get(2)?,
-                            channel: row.get(3)?,
-                            place: row.get(4)?,
-                            sender: row.get(5)?,
-                            role: row.get(6)?,
-                            text: row.get(7)?,
-                        })
-                    },
-                )
-                .optional()
-                .map_err(|error| error.to_string())?;
-            if let Some(hit) = row {
-                shown.push(hit.line());
-            }
-        }
+        let mut shown: Vec<String> = graph.hits(&ids)?.iter().map(Hit::line).collect();
         shown.extend(note);
         Ok(shown.join("\n"))
     }
 }
 
+async fn wanted(embedder: &Embedder, query: &str) -> Result<Vec<f32>, String> {
+    match tokio::time::timeout(
+        QUERY_WAIT,
+        embedder.embed(
+            &[query.chars().take(vectors::LONGEST).collect()],
+            Use::Query,
+        ),
+    )
+    .await
+    {
+        Ok(Ok(mut vectors)) => vectors.pop().ok_or_else(|| String::from("no vector")),
+        Ok(Err(refused)) => Err(refused.detail),
+        Err(_) => Err(String::from("the embedding took too long")),
+    }
+}
+
 async fn made(
     embedder: &Embedder,
-    texts: Vec<(i64, String)>,
-) -> Result<Vec<(i64, Vec<f32>)>, String> {
+    texts: Vec<(String, String)>,
+) -> Result<Vec<(String, Vec<f32>)>, String> {
     if texts.is_empty() {
         return Ok(Vec::new());
     }
     let wording: Vec<String> = texts.iter().map(|(_, text)| text.clone()).collect();
     match embedder.embed(&wording, Use::Record).await {
-        Ok(vectors) => Ok(texts.iter().map(|(seq, _)| *seq).zip(vectors).collect()),
+        Ok(vectors) => Ok(texts.into_iter().map(|(id, _)| id).zip(vectors).collect()),
         Err(refused) if refused.by_text => {
             let mut made = Vec::new();
-            for (seq, text) in texts {
+            for (id, text) in texts {
                 match embedder
                     .embed(std::slice::from_ref(&text), Use::Record)
                     .await
                 {
-                    Ok(mut vectors) => made.extend(vectors.pop().map(|vector| (seq, vector))),
+                    Ok(mut vectors) => made.extend(vectors.pop().map(|vector| (id, vector))),
                     Err(refused) if refused.by_text => {
-                        eprintln!("dotori: record {seq} gets no vector: {}", refused.detail);
+                        eprintln!("dotori: {id} gets no vector: {}", refused.detail);
                     }
                     Err(refused) => return Err(refused.detail),
                 }
@@ -539,7 +490,7 @@ async fn fill(memory: Weak<Memory>) {
             Ok(false) => FILL_PAUSE,
             Err(error) => {
                 if reported.as_ref() != Some(&error) {
-                    eprintln!("dotori: records wait for their vectors: {error}");
+                    eprintln!("dotori: memory waits to catch up: {error}");
                     reported = Some(error);
                 }
                 FAILED_PAUSE
@@ -559,21 +510,27 @@ struct Meaning {
     wanted: Result<Vec<f32>, String>,
 }
 
-struct Ranked {
-    by_words: Vec<i64>,
-    by_meaning: Option<Vec<i64>>,
-    note: Option<String>,
+impl Meaning {
+    fn nearest(
+        self,
+        find: impl FnOnce(&str, &[f32]) -> Result<Vec<String>, String>,
+    ) -> (Option<Vec<String>>, Option<String>) {
+        match self.wanted.and_then(|wanted| find(&self.model, &wanted)) {
+            Ok(found) => (Some(found), None),
+            Err(error) => (
+                None,
+                Some(format!(
+                    "(Only words were matched: search by meaning failed. {error})"
+                )),
+            ),
+        }
+    }
 }
 
-struct Hit {
-    record: String,
-    at_ms: i64,
-    kind: String,
-    channel: Option<String>,
-    place: Option<String>,
-    sender: Option<String>,
-    role: Option<String>,
-    text: Option<String>,
+struct Ranked {
+    by_words: Vec<String>,
+    by_meaning: Option<Vec<String>>,
+    note: Option<String>,
 }
 
 impl Hit {
@@ -601,60 +558,6 @@ impl Hit {
     }
 }
 
-/// Opens the search index at `path`, made again from nothing when it is in another format. Every
-/// table of the index is made here, also for the vectors other PCs send.
-pub fn open_index(path: &Path) -> Result<Connection, String> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    }
-    let index = Connection::open(path).map_err(|error| error.to_string())?;
-    let fail = |error: rusqlite::Error| error.to_string();
-    index.busy_timeout(BUSY).map_err(fail)?;
-    index
-        .pragma_update(None, "secure_delete", "ON")
-        .map_err(fail)?;
-    if current(&index).map_err(fail)? {
-        index.execute_batch(SCHEMA).map_err(fail)?;
-    } else {
-        let upgrade = rusqlite::Transaction::new_unchecked(&index, TransactionBehavior::Immediate)
-            .map_err(fail)?;
-        if !current(&upgrade).map_err(fail)? {
-            match old_format(&upgrade).map_err(fail)?.as_deref() {
-                Some(OLD_FORMAT) => from_old_format(&upgrade).map_err(fail)?,
-                _ => upgrade.execute_batch(DROP).map_err(fail)?,
-            }
-            upgrade.execute_batch(SCHEMA).map_err(fail)?;
-            upgrade
-                .pragma_update(None, "user_version", VERSION)
-                .map_err(fail)?;
-        }
-        upgrade.commit().map_err(fail)?;
-    }
-    index
-        .execute(
-            "INSERT INTO terms (terms, rank) VALUES ('secure-delete', 1)",
-            [],
-        )
-        .map_err(fail)?;
-    index
-        .execute(
-            "INSERT INTO vector_log (seq) SELECT seq FROM vectors \
-             WHERE NOT EXISTS (SELECT 1 FROM vector_log) ORDER BY seq",
-            [],
-        )
-        .map_err(fail)?;
-    let made = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
-    index
-        .execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('index_id', ?1)",
-            [format!("{made}-{}", std::process::id())],
-        )
-        .map_err(fail)?;
-    Ok(index)
-}
-
 fn makes_vectors(jobs: Option<&Path>) -> bool {
     let Some(jobs) = jobs else {
         return true;
@@ -668,268 +571,48 @@ fn makes_vectors(jobs: Option<&Path>) -> bool {
     }
 }
 
-fn record_years(folder: &Path) -> rusqlite::Result<Vec<(String, Connection)>> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Ok(Vec::new());
-    };
-    let mut years: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_suffix(".sqlite3"))
-                .is_some_and(|stem| stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit()))
-        })
-        .collect();
-    years.sort();
-    years
-        .iter()
-        .map(|path| {
-            let year = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or_default()
-                .to_owned();
-            Ok((
-                year,
-                Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
-            ))
-        })
-        .collect()
+fn catch_up(graph: &Graph, folder: &Path, analyzer: &Analyzer) -> Result<(), String> {
+    drop_forgotten(graph, folder)?;
+    graph.use_analyzer(analyzer)?;
+    copy_records(graph, folder, analyzer)?;
+    while graph.reword_some(analyzer)? {}
+    Ok(())
 }
 
-fn has_table(index: &Connection, name: &str) -> rusqlite::Result<bool> {
-    index
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [name],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|found| found.is_some())
-}
-
-fn current(index: &Connection) -> rusqlite::Result<bool> {
-    let version: i64 = index.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    Ok(version == VERSION && old_format(index)?.is_none())
-}
-
-fn old_format(index: &Connection) -> rusqlite::Result<Option<String>> {
-    if !has_table(index, "meta")? {
-        return Ok(None);
-    }
-    meta(index, "format")
-}
-
-fn from_old_format(index: &Connection) -> rusqlite::Result<()> {
-    match (has_table(index, "forgotten")?, has_table(index, "dropped")?) {
-        (true, true) => index.execute_batch(
-            "INSERT OR IGNORE INTO dropped (record) SELECT record FROM forgotten; \
-             DROP TABLE forgotten;",
-        )?,
-        (true, false) => index.execute_batch("ALTER TABLE forgotten RENAME TO dropped;")?,
-        (false, _) => {}
-    }
-    index.execute_batch(
-        "ALTER TABLE docs RENAME COLUMN sender TO sender_name; \
-         DELETE FROM meta WHERE key = 'format';",
-    )
-}
-
-fn meta(index: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    index
-        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
-            row.get(0)
-        })
-        .optional()
-}
-
-fn copy_records(index: &mut Connection, folder: &Path) -> rusqlite::Result<()> {
-    for (name, year) in record_years(folder)? {
-        let key = format!("arrived:{name}");
+fn copy_records(graph: &Graph, folder: &Path, analyzer: &Analyzer) -> Result<(), String> {
+    let read = |error: rusqlite::Error| format!("the raw record: {error}");
+    for (name, year) in raw::years(folder).map_err(read)? {
         loop {
-            let batch = index.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let arrived: i64 = meta(&batch, &key)?
-                .and_then(|seq| seq.parse().ok())
-                .unwrap_or(0);
-            let rows: Vec<(i64, Doc)> = match year.prepare(
-                "SELECT a.seq, r.id, r.at_ms, r.kind, r.channel, r.place, r.sender_name, r.role, r.text \
-                 FROM arrived a JOIN records r ON r.id = a.id \
-                 WHERE a.seq > ?1 ORDER BY a.seq LIMIT ?2",
-            ) {
-                Ok(mut found) => found
-                    .query_map(params![arrived, BATCH], |row| {
-                        Ok((
-                            row.get(0)?,
-                            Doc {
-                                record: row.get(1)?,
-                                at_ms: row.get(2)?,
-                                kind: row.get(3)?,
-                                channel: row.get(4)?,
-                                place: row.get(5)?,
-                                sender: row.get(6)?,
-                                role: row.get(7)?,
-                                text: row.get(8)?,
-                            },
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<_>>()?,
-                Err(error) if error.to_string().contains("no such table") => Vec::new(),
-                Err(error) => return Err(error),
-            };
-            let Some(last) = rows.last().map(|(seq, _)| seq.to_string()) else {
+            let arrived = graph::cursor(&graph.meta()?.arrived, &name);
+            let rows = raw::arrived_after(&year, arrived, BATCH).map_err(read)?;
+            let Some(last) = rows.last().map(|(seq, _)| *seq) else {
                 break;
             };
-            let rows: Vec<Doc> = rows.into_iter().map(|(_, doc)| doc).collect();
-            for doc in &rows {
-                batch.execute(
-                    "INSERT OR IGNORE INTO docs (record, at_ms, kind, channel, place, sender_name, role, text) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![
-                        doc.record,
-                        doc.at_ms,
-                        doc.kind,
-                        doc.channel,
-                        doc.place,
-                        doc.sender,
-                        doc.role,
-                        doc.text
-                    ],
-                )?;
-            }
-            batch.execute(
-                "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-                [&key, &last],
-            )?;
-            batch.commit()?;
+            let records: Vec<RawRecord> = rows.into_iter().map(|(_, record)| record).collect();
+            graph.add_records(&name, last, &records, analyzer)?;
         }
     }
     Ok(())
 }
 
-fn drop_forgotten(index: &mut Connection, folder: &Path) -> rusqlite::Result<()> {
-    let mut dropped_vectors = false;
-    let mut dropped = false;
-    for (name, year) in record_years(folder)? {
-        let key = format!("forgotten:{name}");
-        let seen: i64 = meta(index, &key)?
-            .and_then(|seen| seen.parse().ok())
-            .unwrap_or(0);
-        let rows: Vec<(i64, String)> =
-            match year.prepare("SELECT n, id FROM forgotten WHERE n > ?1 ORDER BY n") {
-                Ok(mut found) => found
-                    .query_map([seen], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .collect::<rusqlite::Result<_>>()?,
-                Err(error) if error.to_string().contains("no such table") => Vec::new(),
-                Err(error) => return Err(error),
-            };
-        let Some(last) = rows.last().map(|(n, _)| n.to_string()) else {
-            continue;
-        };
-        let batch = index.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for (_, record) in &rows {
-            batch.execute(
-                "INSERT OR IGNORE INTO dropped (record) VALUES (?1)",
-                [record],
-            )?;
-            let seq: Option<i64> = batch
-                .query_row("SELECT seq FROM docs WHERE record = ?1", [record], |row| {
-                    row.get(0)
-                })
-                .optional()?;
-            if let Some(seq) = seq {
-                dropped = true;
-                batch.execute("DELETE FROM terms WHERE rowid = ?1", [seq])?;
-                dropped_vectors |= batch.execute("DELETE FROM vectors WHERE seq = ?1", [seq])? > 0;
-                batch.execute("DELETE FROM vector_log WHERE seq = ?1", [seq])?;
-                batch.execute("DELETE FROM docs WHERE seq = ?1", [seq])?;
-            }
-        }
-        batch.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-            [&key, &last],
-        )?;
-        batch.commit()?;
-    }
-    index.execute(
-        "DELETE FROM copied_vectors WHERE record IN (SELECT record FROM dropped)",
-        [],
-    )?;
-    if dropped {
-        index.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-    }
-    if dropped_vectors {
-        let merged: i64 = meta(index, "vectors_merged")?
-            .and_then(|merged| merged.parse().ok())
-            .unwrap_or(0);
-        index.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('vectors_merged', ?1)",
-            [(merged + 1).to_string()],
-        )?;
-    }
-    Ok(())
-}
-
-struct Doc {
-    record: String,
-    at_ms: i64,
-    kind: String,
-    channel: Option<String>,
-    place: Option<String>,
-    sender: Option<String>,
-    role: Option<String>,
-    text: Option<String>,
-}
-
-fn catch_up(index: &mut Connection, folder: &Path, analyzer: &Analyzer) -> rusqlite::Result<()> {
-    drop_forgotten(index, folder)?;
-    copy_records(index, folder)?;
-    vectors::merge_copied(index)?;
-    if meta(index, "analyzer")?.as_deref() != Some(analyzer.name()) {
-        let rebuild = index.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        rebuild.execute("DELETE FROM terms", [])?;
-        rebuild.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('analyzer', ?1), ('done', '0')",
-            [analyzer.name()],
-        )?;
-        rebuild.commit()?;
-    }
-    loop {
-        let batch = index.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let done: i64 = meta(&batch, "done")?
-            .and_then(|done| done.parse().ok())
-            .unwrap_or(0);
-        let rows: Vec<(i64, Option<String>, Option<String>)> = batch
-            .prepare(
-                "SELECT seq, sender_name, text FROM docs WHERE seq > ?1 ORDER BY seq LIMIT ?2",
-            )?
-            .query_map(params![done, BATCH], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        let Some(last) = rows.last().map(|row| row.0) else {
-            return Ok(());
-        };
-        for (seq, sender, text) in &rows {
-            let Some(text) = text else {
+fn drop_forgotten(graph: &Graph, folder: &Path) -> Result<(), String> {
+    let read = |error: rusqlite::Error| format!("the raw record: {error}");
+    let mut erased = false;
+    for (name, year) in raw::years(folder).map_err(read)? {
+        let seen = graph::cursor(&graph.meta()?.forgotten, &name);
+        let rows = raw::forgotten_after(&year, seen).map_err(read)?;
+        for chunk in rows.chunks(FORGET_BATCH) {
+            let Some((last, _)) = chunk.last() else {
                 continue;
             };
-            let mut terms = analyzer.terms(text);
-            if let Some(sender) = sender {
-                terms.extend(analyzer.terms(sender));
-            }
-            batch.execute(
-                "INSERT OR REPLACE INTO terms (rowid, words) VALUES (?1, ?2)",
-                params![seq, terms.join(" ")],
-            )?;
+            let ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
+            erased |= graph.forget(&name, *last, &ids)?;
         }
-        batch.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('done', ?1)",
-            [last.to_string()],
-        )?;
-        batch.commit()?;
     }
+    if erased {
+        graph.compact()?;
+    }
+    Ok(())
 }
 
 fn when(at_ms: i64) -> String {

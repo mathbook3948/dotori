@@ -1,17 +1,19 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use rhizodb::Parameters;
 use serde::Deserialize;
 
 use super::DEFAULT_LIMIT;
 use super::Meaning;
 use super::Memory;
 use super::NO_WORDS;
-use super::QUERY_WAIT;
 use super::Ranked;
-use super::Use;
+use super::graph::Graph;
+use super::graph::ids;
+use super::graph::int;
 use super::vectors;
+use super::wanted;
 
 /// A question from the owner's evaluation set, with words that only the records it should find
 /// hold.
@@ -79,22 +81,10 @@ impl Memory {
         let mut left_out = Vec::new();
         for case in cases {
             let meaning = match &embedder {
-                Some(embedder) if no_meaning.is_none() => {
-                    let wanted = case.question.chars().take(vectors::LONGEST).collect();
-                    Some(Meaning {
-                        model: embedder.name(),
-                        wanted: match tokio::time::timeout(
-                            QUERY_WAIT,
-                            embedder.embed(&[wanted], Use::Query),
-                        )
-                        .await
-                        {
-                            Ok(Ok(mut made)) => made.pop().ok_or_else(|| String::from("no vector")),
-                            Ok(Err(refused)) => Err(refused.detail),
-                            Err(_) => Err(String::from("the embedding took too long")),
-                        },
-                    })
-                }
+                Some(embedder) if no_meaning.is_none() => Some(Meaning {
+                    model: embedder.name(),
+                    wanted: wanted(embedder, &case.question).await,
+                }),
                 _ => None,
             };
             if let Some(Meaning {
@@ -143,7 +133,7 @@ impl Memory {
 }
 
 enum Outcome {
-    Scored(Ranked, HashSet<i64>),
+    Scored(Ranked, HashSet<String>),
     LeftOut(String),
 }
 
@@ -166,8 +156,8 @@ async fn rank(
             }
             Err(error) => return Err(error),
         };
-        let index = state.index.as_ref().ok_or("no index")?;
-        let expected = holding(index, &case.expect)?;
+        let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
+        let expected = holding(graph, &case.expect)?;
         if expected.is_empty() {
             return Ok(Outcome::LeftOut(String::from(
                 "no record holds the words it expects",
@@ -183,60 +173,53 @@ async fn coverage(memory: &Arc<Memory>, model: String) -> Result<(usize, usize),
     let memory = Arc::clone(memory);
     tokio::task::spawn_blocking(move || {
         let mut state = memory.lock();
-        memory.opened(&mut state)?;
-        let index = state.index.as_mut().ok_or("no index")?;
-        vectors::merge_copied(index).map_err(|error| error.to_string())?;
-        let index = &*index;
-        let count = |sql: &str, model: Option<&str>| {
-            match model {
-                Some(model) => index.query_row(sql, [model], |row| row.get::<_, i64>(0)),
-                None => index.query_row(sql, [], |row| row.get::<_, i64>(0)),
-            }
-            .map(|counted| usize::try_from(counted).unwrap_or(0))
-            .map_err(|error| error.to_string())
+        let Some((graph, _)) = memory.caught_up(&mut state)? else {
+            return Ok((0, 0));
+        };
+        let count = |query: &str| {
+            graph
+                .execute(query, &Parameters::from([("model", model.as_str())]))
+                .map(|found| {
+                    found
+                        .rows()
+                        .first()
+                        .and_then(|row| int(&row[0]))
+                        .and_then(|counted| usize::try_from(counted).ok())
+                        .unwrap_or(0)
+                })
         };
         Ok((
-            count(
-                "SELECT count(*) FROM vectors WHERE model = ?1",
-                Some(&model),
-            )?,
-            count(
-                "SELECT count(*) FROM docs WHERE trim(coalesce(text, '')) != ''",
-                None,
-            )?,
+            count("MATCH (r:Record) WHERE r.model = $model RETURN count(r)")?,
+            count("MATCH (r:Record) WHERE trim(coalesce(r.text, '')) <> '' RETURN count(r)")?,
         ))
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn holding(index: &Connection, expect: &[String]) -> Result<HashSet<i64>, String> {
+fn holding(graph: &Graph, expect: &[String]) -> Result<HashSet<String>, String> {
     let mut held = HashSet::new();
-    let mut matching = index
-        .prepare("SELECT seq FROM docs WHERE instr(text, ?1) > 0")
-        .map_err(|error| error.to_string())?;
     for words in expect.iter().filter(|words| !words.trim().is_empty()) {
-        let seqs = matching
-            .query_map([words], |row| row.get::<_, i64>(0))
-            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-            .map_err(|error| error.to_string())?;
-        held.extend(seqs);
+        held.extend(ids(&graph.execute(
+            "MATCH (r:Record) WHERE r.text CONTAINS $words RETURN r.id",
+            &Parameters::from([("words", words.as_str())]),
+        )?)?);
     }
     Ok(held)
 }
 
-fn score(method: Method, found: &[(Ranked, HashSet<i64>)]) -> Score {
+fn score(method: Method, found: &[(Ranked, HashSet<String>)]) -> Score {
     let mut first = 0;
     let mut shown = 0;
     let mut reciprocal = 0.0;
     for (ranked, expected) in found {
         let meaning = ranked.by_meaning.clone().unwrap_or_default();
         let order = match method {
-            Method::Words => ranked.by_words.iter().copied().take(HITS).collect(),
+            Method::Words => ranked.by_words.iter().take(HITS).cloned().collect(),
             Method::Meaning => meaning.into_iter().take(HITS).collect(),
             Method::Both => vectors::fuse(&[ranked.by_words.clone(), meaning], HITS),
         };
-        if let Some(rank) = order.iter().position(|seq| expected.contains(seq)) {
+        if let Some(rank) = order.iter().position(|id| expected.contains(id)) {
             shown += 1;
             if rank == 0 {
                 first += 1;

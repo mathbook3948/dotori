@@ -1,6 +1,8 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use rusqlite::Connection;
+use rusqlite::params;
 use serde_json::json;
 
 use super::*;
@@ -14,10 +16,11 @@ pub(super) fn config() -> MemoryConfig {
     std::fs::create_dir_all(&folder).expect("made");
     MemoryConfig {
         record: folder.join("record"),
-        index: folder.join("search.sqlite3"),
+        graph: folder.join("graph.rhizodb"),
         dictionaries: folder.join("dictionaries"),
         embedding: None,
         jobs: None,
+        read_only: false,
     }
 }
 
@@ -56,6 +59,23 @@ pub(super) fn memory(config: MemoryConfig) -> Arc<Memory> {
     Memory::make(config, None)
 }
 
+pub(super) fn rows(memory: &Memory, query: &str) -> Vec<Vec<rhizodb::Value>> {
+    let state = memory.lock();
+    let graph = state.graph.as_ref().expect("an open graph");
+    graph
+        .execute(query, &rhizodb::Parameters::new())
+        .expect("queried")
+        .rows()
+        .to_vec()
+}
+
+fn texts(memory: &Memory, query: &str) -> Vec<String> {
+    rows(memory, query)
+        .iter()
+        .filter_map(|row| graph::text(&row[0]))
+        .collect()
+}
+
 #[test]
 fn a_search_finds_records_by_their_words_and_names_them() {
     let config = config();
@@ -86,7 +106,7 @@ fn a_search_finds_records_by_their_words_and_names_them() {
         later.contains("[record r0004]") && later.contains("dotori: 회의 장소"),
         "{later}"
     );
-    let _ = std::fs::remove_dir_all(config.index.parent().expect("a folder"));
+    let _ = std::fs::remove_dir_all(config.graph.parent().expect("a folder"));
 }
 
 #[test]
@@ -106,19 +126,24 @@ fn a_query_of_only_symbols_is_refused() {
 }
 
 #[test]
-fn a_change_of_analyzer_rebuilds_the_index() {
+fn a_change_of_analyzer_makes_the_words_again() {
     let config = config();
     record(&config, &[("heard", Some("민지"), Some("회의"))]);
-    let mut index = open_index(&config.index).expect("index");
-    catch_up(&mut index, &config.record, &Analyzer::Plain).expect("caught up");
-    index
-        .execute("UPDATE meta SET value = 'other' WHERE key = 'analyzer'", [])
-        .expect("changed");
-    catch_up(&mut index, &config.record, &Analyzer::Plain).expect("rebuilt");
-    let count: i64 = index
-        .query_row("SELECT count(*) FROM terms", [], |row| row.get(0))
-        .expect("counted");
-    assert_eq!(count, 1);
+    let memory = memory(config);
+    assert!(
+        memory
+            .found("회의", 10, None)
+            .expect("searched")
+            .contains("r0001")
+    );
+    rows(
+        &memory,
+        "MATCH (r:Record) SET r.words = '' WITH r MATCH (m:Meta) SET m.analyzer = 'other'",
+    );
+
+    let found = memory.found("회의", 10, None).expect("searched");
+
+    assert!(found.contains("[record r0001]"), "{found}");
 }
 
 #[test]
@@ -361,15 +386,13 @@ fn api_embedding(base_url: &str, model: &str) -> Embedding {
     })
 }
 
-fn kept_models(config: &MemoryConfig) -> Vec<String> {
-    let index = Connection::open(&config.index).expect("opened");
-    index
-        .prepare("SELECT DISTINCT model FROM vectors")
-        .expect("prepared")
-        .query_map([], |row| row.get(0))
-        .expect("read")
-        .collect::<rusqlite::Result<_>>()
-        .expect("read")
+fn kept_models(memory: &Memory) -> Vec<String> {
+    let mut models = texts(
+        memory,
+        "MATCH (r:Record) WHERE r.vector IS NOT NULL RETURN DISTINCT r.model",
+    );
+    models.sort();
+    models
 }
 
 #[tokio::test]
@@ -398,17 +421,17 @@ async fn another_embedding_waits_for_its_vectors_and_then_searches_with_them() {
         &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
     );
     let base_url = embedding_api(false).await;
-    let memory = Memory::make(config.clone(), Some(api_embedding(&base_url, "first")));
+    let memory = Memory::make(config, Some(api_embedding(&base_url, "first")));
     memory.filling.store(true, Ordering::SeqCst);
     while memory.fill_once().await.expect("filled") {}
-    assert_eq!(kept_models(&config), [format!("{base_url} first")]);
+    assert_eq!(kept_models(&memory), [format!("{base_url} first")]);
 
     memory.use_embedding(Some(api_embedding(&base_url, "second")));
 
     assert!(!memory.meaning_ready.load(Ordering::SeqCst));
     while memory.fill_once().await.expect("filled again") {}
     assert!(memory.meaning_ready.load(Ordering::SeqCst));
-    assert_eq!(kept_models(&config), [format!("{base_url} second")]);
+    assert_eq!(kept_models(&memory), [format!("{base_url} second")]);
     let found = memory
         .search(String::from("meeting"), 10)
         .await
@@ -427,7 +450,7 @@ async fn vectors_of_a_model_swapped_out_while_they_were_made_are_not_kept() {
     let answer = Arc::new(tokio::sync::Semaphore::new(0));
     let slow = held_embedding_api(false, Some((Arc::clone(&asked), Arc::clone(&answer)))).await;
     let fast = embedding_api(false).await;
-    let memory = Memory::make(config.clone(), Some(api_embedding(&slow, "first")));
+    let memory = Memory::make(config, Some(api_embedding(&slow, "first")));
     memory.filling.store(true, Ordering::SeqCst);
     let filling = tokio::spawn({
         let memory = Arc::clone(&memory);
@@ -440,9 +463,9 @@ async fn vectors_of_a_model_swapped_out_while_they_were_made_are_not_kept() {
 
     filling.await.expect("joined").expect("filled");
     assert!(
-        kept_models(&config).is_empty(),
+        kept_models(&memory).is_empty(),
         "{:?}",
-        kept_models(&config)
+        kept_models(&memory)
     );
     assert!(!memory.meaning_ready.load(Ordering::SeqCst));
 }
@@ -518,42 +541,17 @@ async fn a_text_the_api_refuses_is_passed_over() {
             ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
         ],
     );
-    let memory = embedded(config.clone(), embedding_api(false).await);
+    let memory = embedded(config, embedding_api(false).await);
     while memory.fill_once().await.expect("filled") {}
-    let index = open_index(&config.index).expect("index");
-    let kept: Vec<i64> = index
-        .prepare("SELECT seq FROM vectors ORDER BY seq")
-        .expect("prepared")
-        .query_map([], |row| row.get(0))
-        .expect("read")
-        .collect::<rusqlite::Result<_>>()
-        .expect("read");
-    assert_eq!(kept, [1, 3]);
-}
-
-#[test]
-fn vectors_are_kept_only_for_the_current_model_and_length() {
-    let config = config();
-    record(&config, &[("heard", Some("민지"), Some("회의"))]);
-    let mut index = open_index(&config.index).expect("index");
-    copy_records(&mut index, &config.record).expect("copied");
-
-    vectors::pending(&mut index, "a", 10).expect("pending");
-    vectors::store(&mut index, "a", &[(1, vec![1.0, 0.0])], 1).expect("stored");
-    let longer = vectors::store(&mut index, "a", &[(1, vec![1.0, 0.0, 0.0])], 1);
-    assert!(longer.expect_err("another length").contains("length"));
-
-    vectors::pending(&mut index, "b", 10).expect("another model");
-    assert!(!vectors::any(&index, "a").expect("checked"));
-    let late = vectors::store(&mut index, "a", &[(1, vec![1.0, 0.0])], 1);
-    assert!(
-        late.expect_err("the model changed")
-            .contains("another model")
+    let kept = texts(
+        &memory,
+        "MATCH (r:Record) WHERE r.vector IS NOT NULL RETURN r.id ORDER BY r.id",
     );
+    assert_eq!(kept, ["r0001", "r0003"]);
 }
 
 #[test]
-fn records_from_every_year_are_found_and_an_older_index_is_made_again() {
+fn records_from_every_year_are_found() {
     let config = config();
     record(&config, &[("heard", Some("민지"), Some("작년 회의"))]);
     let newer = Connection::open(config.record.join("2024.sqlite3")).expect("opened");
@@ -568,27 +566,11 @@ fn records_from_every_year_are_found_and_an_older_index_is_made_again() {
              INSERT INTO arrived (id) VALUES ('s0001');",
         )
         .expect("made");
-    let old = Connection::open(&config.index).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
-         INSERT INTO meta VALUES ('done', '7'); \
-         CREATE TABLE vectors (seq INTEGER PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL); \
-         INSERT INTO vectors VALUES (7, 'm', x'00000000');",
-    )
-    .expect("made");
-    drop(old);
 
-    let found = memory(config.clone())
-        .found("회의", 10, None)
-        .expect("searched");
+    let found = memory(config).found("회의", 10, None).expect("searched");
 
     assert!(found.contains("[record r0001]"), "{found}");
     assert!(found.contains("[record s0001]"), "{found}");
-    let index = open_index(&config.index).expect("index");
-    let stale: i64 = index
-        .query_row("SELECT count(*) FROM vectors", [], |row| row.get(0))
-        .expect("counted");
-    assert_eq!(stale, 0);
 }
 
 #[test]
@@ -616,43 +598,6 @@ fn a_record_copied_in_later_with_a_smaller_number_is_still_found() {
 }
 
 #[test]
-fn a_vector_from_another_pc_waits_for_its_record_and_is_not_made_again() {
-    let config = config();
-    record(&config, &[("heard", Some("민지"), Some("회의"))]);
-    let mut index = open_index(&config.index).expect("index");
-    index
-        .execute(
-            "INSERT INTO copied_vectors (record, model, vector) VALUES \
-             ('r0001', 'm', x'0000803f'), ('r0002', 'm', x'0000803f')",
-            [],
-        )
-        .expect("copied");
-
-    copy_records(&mut index, &config.record).expect("copied records");
-    assert!(vectors::merge_copied(&mut index).expect("merged"));
-
-    let held: Vec<i64> = index
-        .prepare("SELECT seq FROM vectors")
-        .expect("prepared")
-        .query_map([], |row| row.get(0))
-        .expect("queried")
-        .collect::<rusqlite::Result<_>>()
-        .expect("read");
-    assert_eq!(held, [1]);
-    let waiting: i64 = index
-        .query_row("SELECT count(*) FROM copied_vectors", [], |row| row.get(0))
-        .expect("counted");
-    assert_eq!(waiting, 1, "r0002 waits for its record");
-    let logged: i64 = index
-        .query_row("SELECT count(*) FROM vector_log", [], |row| row.get(0))
-        .expect("counted");
-    assert_eq!(logged, 1);
-    let (texts, last) = vectors::pending(&mut index, "m", 10).expect("pending");
-    assert!(texts.is_empty(), "a record with a vector is not sent again");
-    assert_eq!(last, Some(1));
-}
-
-#[test]
 fn only_the_pc_holding_the_job_makes_vectors() {
     let folder = std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
@@ -669,31 +614,7 @@ fn only_the_pc_holding_the_job_makes_vectors() {
     assert!(makes_vectors(Some(&jobs)));
 }
 
-#[test]
-fn a_copy_made_with_the_makers_newer_model_takes_the_place_of_an_older_vector() {
-    let config = config();
-    record(&config, &[("heard", Some("민지"), Some("회의"))]);
-    let mut index = open_index(&config.index).expect("index");
-    copy_records(&mut index, &config.record).expect("copied records");
-    index
-        .execute_batch(
-            "INSERT INTO vectors (seq, model, vector) VALUES (1, 'old', x'0000803f'); \
-             INSERT INTO vector_log (seq) VALUES (1); \
-             INSERT INTO copied_vectors (record, model, vector) VALUES ('r0001', 'new', x'00000040');",
-        )
-        .expect("held");
-
-    assert!(vectors::merge_copied(&mut index).expect("merged"));
-
-    let mut loaded = vectors::Vectors::default();
-    loaded.load(&index, "new").expect("loaded");
-    assert_eq!(loaded.nearest(&[1.0], 5).expect("compared"), [1]);
-    let mut old = vectors::Vectors::default();
-    old.load(&index, "old").expect("loaded");
-    assert!(old.nearest(&[1.0], 5).expect("compared").is_empty());
-}
-
-fn forget_in_record(config: &MemoryConfig, id: &str) {
+pub(super) fn forget_in_record(config: &MemoryConfig, id: &str) {
     let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
     record
         .execute_batch(
@@ -741,13 +662,8 @@ fn a_forgotten_record_leaves_the_search_index() {
         memory.found("1234", 10, None).expect("searched"),
         "Nothing in memory matches."
     );
-    let index = Connection::open(&config.index).expect("opened");
-    let kept: String = index
-        .query_row("SELECT group_concat(text, ' ') FROM docs", [], |row| {
-            row.get(0)
-        })
-        .expect("read");
-    assert!(!kept.contains("1234"), "{kept}");
+    let kept = texts(&memory, "MATCH (r:Record) RETURN r.text");
+    assert_eq!(kept, ["카드 정리 끝났어"]);
 }
 
 #[tokio::test]
@@ -775,129 +691,100 @@ async fn a_forgotten_record_loses_its_vector_too() {
         .expect("searched");
 
     assert!(!after.contains("r0001"), "{after}");
-    let index = Connection::open(&config.index).expect("opened");
-    let vectors: i64 = index
-        .query_row("SELECT count(*) FROM vectors", [], |row| row.get(0))
-        .expect("counted");
-    assert_eq!(vectors, 1);
-}
-
-const FORMAT_TWO: &str = "
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE docs (seq INTEGER PRIMARY KEY, record TEXT NOT NULL UNIQUE, at_ms INTEGER NOT NULL, \
-    kind TEXT NOT NULL, channel TEXT, place TEXT, sender TEXT, role TEXT, text TEXT);
-CREATE VIRTUAL TABLE terms USING fts5(words, tokenize = 'unicode61');
-CREATE TABLE vectors (seq INTEGER PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL);
-CREATE TABLE vector_log (n INTEGER PRIMARY KEY AUTOINCREMENT, seq INTEGER NOT NULL);
-CREATE TABLE copied_vectors (record TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, \
-    PRIMARY KEY (record, model));
-CREATE TABLE forgotten (record TEXT PRIMARY KEY) WITHOUT ROWID;
-INSERT INTO meta (key, value) VALUES ('format', '2'), ('index_id', 'kept-id');
-INSERT INTO docs (seq, record, at_ms, kind, sender, text) VALUES (1, 'r1', 1, 'heard', '민지', '안녕');
-INSERT INTO vectors (seq, model, vector) VALUES (1, 'm', x'00');
-INSERT INTO forgotten (record) VALUES ('r9');
-";
-
-fn moved_forward(path: &std::path::Path) {
-    let index = open_index(path).expect("opened");
-    let version: i64 = index
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .expect("version");
-    let sender: String = index
-        .query_row("SELECT sender_name FROM docs WHERE seq = 1", [], |row| {
-            row.get(0)
-        })
-        .expect("renamed");
-    let vectors: i64 = index
-        .query_row("SELECT count(*) FROM vectors", [], |row| row.get(0))
-        .expect("counted");
-    let dropped: Vec<String> = index
-        .prepare("SELECT record FROM dropped ORDER BY record")
-        .expect("prepared")
-        .query_map([], |row| row.get(0))
-        .expect("listed")
-        .collect::<Result<_, _>>()
-        .expect("read");
-
-    assert_eq!(version, 3);
-    assert_eq!(sender, "민지");
-    assert_eq!(vectors, 1, "vectors are kept, not made again");
-    assert_eq!(
-        meta(&index, "index_id").expect("read").as_deref(),
-        Some("kept-id")
+    let vectored = texts(
+        &memory,
+        "MATCH (r:Record) WHERE r.vector IS NOT NULL RETURN r.id",
     );
-    assert_eq!(meta(&index, "format").expect("read"), None);
-    assert!(dropped.contains(&String::from("r9")), "{dropped:?}");
+    assert_eq!(vectored, ["r0002"]);
 }
 
 #[test]
-fn an_index_in_the_old_format_moves_forward_and_keeps_its_vectors() {
+fn a_summary_gets_no_record_node() {
     let config = config();
-    Connection::open(&config.index)
-        .expect("opened")
-        .execute_batch(FORMAT_TWO)
-        .expect("made");
+    record(
+        &config,
+        &[
+            ("summarized", None, Some("회의를 요약했다")),
+            ("heard", Some("민지"), Some("회의 끝")),
+        ],
+    );
+    let memory = memory(config);
 
-    moved_forward(&config.index);
+    let found = memory.found("회의", 10, None).expect("searched");
+
+    assert_eq!(found.lines().count(), 1, "{found}");
+    assert!(found.contains("[record r0002]"), "{found}");
+    assert_eq!(texts(&memory, "MATCH (r:Record) RETURN r.id"), ["r0002"]);
 }
 
 #[test]
-fn an_index_an_older_dotori_made_again_after_this_one_moves_forward_too() {
+fn a_record_node_starts_unextracted() {
     let config = config();
-    let older = Connection::open(&config.index).expect("opened");
-    older.execute_batch(FORMAT_TWO).expect("made");
-    older
-        .execute_batch(
-            "PRAGMA user_version = 3; \
-             CREATE TABLE dropped (record TEXT PRIMARY KEY) WITHOUT ROWID; \
-             INSERT INTO dropped (record) VALUES ('r8');",
-        )
-        .expect("left behind");
-    drop(older);
+    record(&config, &[("heard", Some("민지"), Some("회의"))]);
+    let memory = memory(config);
+    memory.found("회의", 10, None).expect("searched");
 
-    moved_forward(&config.index);
-    let index = open_index(&config.index).expect("opened");
-    let kept: i64 = index
-        .query_row(
-            "SELECT count(*) FROM dropped WHERE record = 'r8'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("counted");
-    assert_eq!(kept, 1);
+    assert_eq!(
+        rows(&memory, "MATCH (r:Record) RETURN r.extracted"),
+        [vec![rhizodb::Value::Boolean(false)]]
+    );
 }
 
 #[test]
-fn an_old_index_from_before_forgetting_moves_forward_too() {
+fn memory_that_only_reads_writes_nothing_and_sees_no_graph_as_empty() {
+    let config = MemoryConfig {
+        read_only: true,
+        ..config()
+    };
+    record(&config, &[("heard", Some("민지"), Some("회의"))]);
+    let reader = memory(config.clone());
+    assert_eq!(
+        reader.found("회의", 10, None).expect("searched"),
+        "Nothing is recorded yet."
+    );
+    assert!(!config.graph.exists());
+    drop(reader);
+
+    let writer = memory(MemoryConfig {
+        read_only: false,
+        ..config.clone()
+    });
+    assert!(
+        writer
+            .found("회의", 10, None)
+            .expect("searched")
+            .contains("r0001")
+    );
+    drop(writer);
+    record(&config, &[("heard", Some("유노"), Some("회의 다시"))]);
+    let reader = memory(config);
+
+    let found = reader.found("회의", 10, None).expect("searched");
+
+    assert_eq!(found.lines().count(), 1, "{found}");
+    assert!(reader.drop_forgotten().is_ok());
+    assert!(reader.erase_fact("none").is_err());
+}
+
+#[test]
+fn a_graph_in_a_newer_format_is_not_opened() {
     let config = config();
-    Connection::open(&config.index)
-        .expect("opened")
-        .execute_batch(
-            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
-             CREATE TABLE docs (seq INTEGER PRIMARY KEY, record TEXT NOT NULL UNIQUE, \
-                 at_ms INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT, place TEXT, \
-                 sender TEXT, role TEXT, text TEXT); \
-             CREATE VIRTUAL TABLE terms USING fts5(words, tokenize = 'unicode61'); \
-             CREATE TABLE vectors (seq INTEGER PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL); \
-             INSERT INTO meta (key, value) VALUES ('format', '2'); \
-             INSERT INTO docs (seq, record, at_ms, kind, sender, text) VALUES (1, 'r1', 1, 'heard', '민지', '안녕'); \
-             INSERT INTO vectors (seq, model, vector) VALUES (1, 'm', x'00');",
-        )
-        .expect("made");
+    record(&config, &[("heard", Some("민지"), Some("회의"))]);
+    let writer = memory(config.clone());
+    writer.found("회의", 10, None).expect("searched");
+    rows(&writer, "MATCH (m:Meta) SET m.format = 99");
+    drop(writer);
 
-    let index = open_index(&config.index).expect("opened");
-    let sender: String = index
-        .query_row("SELECT sender_name FROM docs WHERE seq = 1", [], |row| {
-            row.get(0)
-        })
-        .expect("renamed");
-    let vectors: i64 = index
-        .query_row("SELECT count(*) FROM vectors", [], |row| row.get(0))
-        .expect("counted");
+    let refused = memory(config.clone())
+        .found("회의", 10, None)
+        .expect_err("newer");
+    let read = memory(MemoryConfig {
+        read_only: true,
+        ..config
+    })
+    .found("회의", 10, None)
+    .expect_err("newer");
 
-    assert_eq!(sender, "민지");
-    assert_eq!(vectors, 1);
-    assert_eq!(meta(&index, "format").expect("read"), None);
-    drop(index);
-    open_index(&config.index).expect("opened again");
+    assert!(refused.contains("newer"), "{refused}");
+    assert!(read.contains("newer"), "{read}");
 }
