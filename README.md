@@ -25,7 +25,7 @@ dotori is in early development. There is no release yet, and the formats of the 
 * Works for one owner. The chat window, Slack, Telegram, and Discord all continue one conversation. What other people write is only reference for dotori, never an instruction.
 * Remembers. dotori keeps the raw record of every conversation, searches it by keyword and, with an embedding API, by meaning, keeps notes you ask it to keep, and forgets records when you ask.
 * Drives its own browser. dotori downloads its own Chrome for Testing, keeps your logins in its own profile, and runs Playwright-style scripts in a JavaScript interpreter written in Rust. You can watch the browser and take it over from the chat window.
-* Hands off large jobs. A sub-session runs on the LLM API, Claude Code CLI, or Codex CLI, and its result comes back into the conversation.
+* Hands off large jobs. A sub-session runs on Claude Code, Codex, OpenCode, or Pi, and its result comes back into the conversation.
 * Runs routines at a time you set, on the days you choose or once.
 * Relays MCP servers that you add, and lets you choose which of their tools need your confirmation.
 * Joins several PCs into one assistant. One PC answers at a time, the raw record is copied to every PC, and the link between PCs is encrypted.

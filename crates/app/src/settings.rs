@@ -20,8 +20,6 @@ use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
-use dotori_connectors::sub_session::SUB_SESSION_SYSTEM;
-use dotori_connectors::sub_session::llm::LLM_SUB_SESSION_SYSTEM;
 use dotori_core::llm::Model;
 use dotori_mcp::memory::Embedding;
 use dotori_mcp::memory::EmbeddingConfig;
@@ -325,67 +323,53 @@ pub(crate) struct ProviderSettings {
     pub(crate) account: Option<String>,
 }
 
-/// What runs sub-sessions. `providers` are the ones the owner registered; `default` is the label
-/// the main session gets when it names none.
+/// What runs sub-sessions. `providers` are the ones the owner registered.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubSessionSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) default: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) providers: Vec<ProviderSettings>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum RunnerKind {
-    #[default]
-    Llm,
     ClaudeCode,
     Codex,
+    #[serde(rename = "opencode")]
+    OpenCode,
+    Pi,
 }
 
 impl RunnerKind {
     pub(crate) fn default_label(self) -> String {
         let words = &words().settings;
         match self {
-            Self::Llm => words.own_loop.to_owned(),
             Self::ClaudeCode => words.claude_code.to_owned(),
             Self::Codex => words.codex.to_owned(),
+            Self::OpenCode => words.opencode.to_owned(),
+            Self::Pi => words.pi.to_owned(),
         }
+    }
+
+    /// Whether dotori signs this agent in and keeps accounts of it. OpenCode and Pi sign in with
+    /// their own tools.
+    pub(crate) fn has_accounts(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex)
     }
 }
 
 impl SubSessionSettings {
-    /// The providers in use, with dotori's loop always one of them so every sub-session has a
-    /// runner.
+    /// The providers the owner registered. Without one, no sub-session can run.
     pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
-        let mut providers = self.providers.clone();
-        if !providers
-            .iter()
-            .any(|provider| provider.kind == RunnerKind::Llm)
-        {
-            providers.insert(
-                0,
-                ProviderSettings {
-                    label: RunnerKind::Llm.default_label(),
-                    kind: RunnerKind::Llm,
-                    command: None,
-                    model: None,
-                    account: None,
-                },
-            );
-        }
-        providers
+        self.providers.clone()
     }
 
     /// The label the main session gets when it names no provider.
-    pub(crate) fn default_label(&self) -> String {
-        let providers = self.effective();
-        self.default
-            .clone()
-            .filter(|label| providers.iter().any(|provider| &provider.label == label))
-            .unwrap_or_else(|| providers[0].label.clone())
+    pub(crate) fn first_label(&self) -> Option<String> {
+        self.providers
+            .first()
+            .map(|provider| provider.label.clone())
     }
 }
 
@@ -744,7 +728,9 @@ impl Settings {
         &self,
         key: impl Fn(&str) -> Option<String>,
     ) -> Result<Arc<dyn Model>, ModelError> {
-        self.model_told(Some(self.main_system()), true, key)
+        let sessions = self.sub_sessions.clone().unwrap_or_default();
+        let providers = sessions.effective();
+        self.model_told(Some(self.main_system()), !providers.is_empty(), key)
     }
 
     fn main_system(&self) -> String {
@@ -757,9 +743,9 @@ impl Settings {
                 .map(|provider| format!("`{}`", provider.label))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let first = sessions.first_label().unwrap_or_default();
             system.push_str(&format!(
-                "\n\nWhen you hand a job to a sub-session, name one of the owner's providers with `provider`: {labels}. Without one, `{}` runs it.",
-                sessions.default_label()
+                "\n\nWhen you hand a job to a sub-session, name one of the owner's providers with `provider`: {labels}. Without one, `{first}` runs it."
             ));
         }
         system
@@ -775,23 +761,6 @@ impl Settings {
                 &format!("When nothing shows it, write in {language}."),
                 1,
             )
-            .replacen(
-                "sub-session of dotori,",
-                &format!("sub-session of {name},"),
-                1,
-            )
-    }
-
-    /// Builds the model that runs sub-sessions in dotori's loop, told about the sub-session.
-    pub(crate) fn sub_session_model(
-        &self,
-        key: impl Fn(&str) -> Option<String>,
-    ) -> Result<Arc<dyn Model>, ModelError> {
-        self.model_told(
-            Some(self.named(&format!("{SUB_SESSION_SYSTEM}\n{LLM_SUB_SESSION_SYSTEM}"))),
-            false,
-            key,
-        )
     }
 
     fn model_told(
@@ -1167,9 +1136,22 @@ fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64
         let value = serde_json::from_str(&value).map_err(|error| format!("{name}: {error}"))?;
         parts.insert(name, value);
     }
+    let parts = without_old_sub_sessions(parts);
     let settings =
         serde_json::from_value(Value::Object(parts)).map_err(|error| error.to_string())?;
     Ok((settings, times))
+}
+
+fn without_old_sub_sessions(mut parts: Map<String, Value>) -> Map<String, Value> {
+    let Some(sessions) = parts.get_mut("sub_sessions").and_then(Value::as_object_mut) else {
+        return parts;
+    };
+    sessions.remove("default");
+    let Some(providers) = sessions.get_mut("providers").and_then(Value::as_array_mut) else {
+        return parts;
+    };
+    providers.retain(|provider| provider.get("kind").and_then(Value::as_str) != Some("llm"));
+    parts
 }
 
 fn write(

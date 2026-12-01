@@ -5,7 +5,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 pub mod cli;
-pub mod llm;
 
 const PRIVATE: [&str; 2] = ["AppData", "Library"];
 

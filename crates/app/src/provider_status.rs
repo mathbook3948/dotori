@@ -50,6 +50,11 @@ pub(crate) enum Status {
     SignedOut {
         version: String,
     },
+    /// The agent is installed and dotori does not check its sign-in, because the agent signs in
+    /// with its own tools.
+    Present {
+        version: String,
+    },
     Ready {
         version: String,
         account: Option<String>,
@@ -133,13 +138,7 @@ pub(crate) fn read(
     account: Option<&Path>,
     hidden: &[String],
 ) -> Status {
-    let Some(agent) = agent(kind) else {
-        return Status::Ready {
-            version: String::new(),
-            account: None,
-            plan: None,
-        };
-    };
+    let agent = agent(kind);
     let program = program(agent, typed);
     let version = match version(kind, &program, account, hidden) {
         Ok(version) => version,
@@ -148,12 +147,58 @@ pub(crate) fn read(
     match kind {
         RunnerKind::ClaudeCode => claude(&program, account, hidden, version),
         RunnerKind::Codex => codex(&program, account, hidden, version),
-        RunnerKind::Llm => Status::Ready {
-            version,
-            account: None,
-            plan: None,
-        },
+        RunnerKind::OpenCode => open_code(&program, account, hidden, version),
+        RunnerKind::Pi => Status::Present { version },
     }
+}
+
+fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
+    let mut command = account_command(RunnerKind::OpenCode, program, account, hidden);
+    command.args(["--standalone", "auth", "list"]);
+    let output = match run(command, LIMIT) {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("dotori: opencode auth list: {error}");
+            return Status::Failed;
+        }
+    };
+    if !output.status.success() {
+        eprintln!("dotori: opencode auth list ended with {}", output.status);
+        return Status::Failed;
+    }
+    let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
+    said.push_str(&String::from_utf8_lossy(&output.stderr));
+    if open_code_signed_out(&said) {
+        return Status::SignedOut { version };
+    }
+    Status::Ready {
+        version,
+        account: None,
+        plan: None,
+    }
+}
+
+fn open_code_signed_out(said: &str) -> bool {
+    if said.trim().is_empty()
+        || said
+            .to_lowercase()
+            .contains("no authenticated integrations")
+    {
+        return true;
+    }
+    let counted = |noun: &str| {
+        said.lines().find_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            words.windows(2).find_map(|pair| {
+                pair[1]
+                    .trim_end_matches('s')
+                    .eq_ignore_ascii_case(noun)
+                    .then(|| pair[0].parse::<usize>().ok())
+                    .flatten()
+            })
+        })
+    };
+    counted("credential") == Some(0) && counted("environment").unwrap_or(0) == 0
 }
 
 fn claude(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
@@ -243,8 +288,7 @@ fn version(
     let line = said.lines().next().map(str::trim).ok_or(Status::Missing)?;
     match kind {
         RunnerKind::ClaudeCode => line.split_whitespace().next(),
-        RunnerKind::Codex => line.split_whitespace().last(),
-        RunnerKind::Llm => None,
+        RunnerKind::Codex | RunnerKind::OpenCode | RunnerKind::Pi => line.split_whitespace().last(),
     }
     .map(str::to_owned)
     .ok_or(Status::Missing)
@@ -395,14 +439,21 @@ pub(crate) fn start(
     account: &Path,
     hidden: &[String],
 ) -> Result<Login, String> {
-    let Some(agent) = agent(kind) else {
-        return Err(String::from("the built-in loop has no account"));
-    };
+    let agent = agent(kind);
     let program = program(agent, typed);
     let arguments: &[&str] = match kind {
         RunnerKind::ClaudeCode => &["auth", "login"],
         RunnerKind::Codex => &["login", "--device-auth"],
-        RunnerKind::Llm => return Err(String::from("the built-in loop has no account")),
+        RunnerKind::OpenCode => {
+            return Err(String::from(
+                "opencode signs in with `opencode auth login` in a terminal",
+            ));
+        }
+        RunnerKind::Pi => {
+            return Err(String::from(
+                "pi signs in with `pi auth login` in a terminal",
+            ));
+        }
     };
     std::fs::create_dir_all(account)
         .map_err(|error| format!("cannot make {}: {error}", account.display()))?;
@@ -536,14 +587,81 @@ pub(crate) fn models(
     account: Option<&Path>,
     hidden: &[String],
 ) -> Vec<Model> {
-    let Some(agent) = agent(kind) else {
-        return Vec::new();
-    };
+    let agent = agent(kind);
     match kind {
         RunnerKind::ClaudeCode => claude_models(program(agent, typed), account, hidden),
         RunnerKind::Codex => codex_models(program(agent, typed), account, hidden),
-        RunnerKind::Llm => Vec::new(),
+        RunnerKind::OpenCode => open_code_models(program(agent, typed), account, hidden),
+        RunnerKind::Pi => pi_models(program(agent, typed), account, hidden),
     }
+}
+
+fn pi_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    let mut command = account_command(RunnerKind::Pi, &program, account, hidden);
+    command.arg("--list-models");
+    let output = match run(command, MODELS) {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("dotori: pi models: {error}");
+            return Vec::new();
+        }
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let mut models: Vec<Model> = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(provider), Some(model)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        if provider == "provider" && model == "model" {
+            continue;
+        }
+        if !provider
+            .chars()
+            .any(|character| character.is_alphanumeric())
+            || !model.chars().any(|character| character.is_alphanumeric())
+        {
+            continue;
+        }
+        let value = format!("{provider}/{model}");
+        if models.iter().any(|kept| kept.value == value) {
+            continue;
+        }
+        models.push(Model {
+            label: value.clone(),
+            value,
+        });
+    }
+    models
+}
+
+fn open_code_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    let mut command = account_command(RunnerKind::OpenCode, &program, account, hidden);
+    command.args(["--standalone", "models"]);
+    let output = match run(command, MODELS) {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("dotori: opencode models: {error}");
+            return Vec::new();
+        }
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let mut models: Vec<Model> = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let value = line.trim();
+        if value.is_empty() || models.iter().any(|kept| kept.value == value) {
+            continue;
+        }
+        models.push(Model {
+            value: value.to_owned(),
+            label: value.to_owned(),
+        });
+    }
+    models
 }
 
 fn claude_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
@@ -755,11 +873,12 @@ fn listed_codex_models(result: &serde_json::Value) -> (Vec<Model>, Option<String
     (models, cursor)
 }
 
-fn agent(kind: RunnerKind) -> Option<CodingAgent> {
+fn agent(kind: RunnerKind) -> CodingAgent {
     match kind {
-        RunnerKind::ClaudeCode => Some(CodingAgent::ClaudeCode),
-        RunnerKind::Codex => Some(CodingAgent::Codex),
-        RunnerKind::Llm => None,
+        RunnerKind::ClaudeCode => CodingAgent::ClaudeCode,
+        RunnerKind::Codex => CodingAgent::Codex,
+        RunnerKind::OpenCode => CodingAgent::OpenCode,
+        RunnerKind::Pi => CodingAgent::Pi,
     }
 }
 
@@ -790,7 +909,8 @@ fn variable(kind: RunnerKind) -> &'static str {
     match kind {
         RunnerKind::ClaudeCode => "CLAUDE_CONFIG_DIR",
         RunnerKind::Codex => "CODEX_HOME",
-        RunnerKind::Llm => "",
+        RunnerKind::OpenCode => "XDG_DATA_HOME",
+        RunnerKind::Pi => "PI_CODING_AGENT_DIR",
     }
 }
 

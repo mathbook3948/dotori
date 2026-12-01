@@ -13,6 +13,7 @@ use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::CheckError;
+use gpui::AnyView;
 use gpui::App;
 use gpui::Bounds;
 use gpui::Corner;
@@ -49,6 +50,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::tokens::TOOLTIP;
 use crate::words::words;
 
 const CLAUDE_MODELS: [(&str, &str); 4] = [
@@ -79,7 +81,6 @@ const WINDOW_EDGE: f32 = 8.;
 
 pub(super) const MODEL_PICKER: &str = "model-picker";
 pub(super) const EFFORT_PICKER: &str = "effort-picker";
-pub(super) const PROVIDER_PICKER: &str = "provider-picker";
 
 /// What the provider answered when asked for its models, as ids and the names to show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -229,6 +230,46 @@ struct Picker {
     input: Option<Entity<TextInput>>,
 }
 
+struct Tip {
+    lines: Vec<SharedString>,
+}
+
+impl Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        div()
+            .debug_selector(|| String::from("tooltip"))
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .max_w(px(TOOLTIP))
+            .px_2()
+            .py_1p5()
+            .rounded_md()
+            .bg(theme.canvas)
+            .lifted(&theme)
+            .text_color(theme.text)
+            .text_xs()
+            .children(self.lines.clone())
+    }
+}
+
+fn tip(lines: Vec<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |_, cx| {
+        AnyView::from(cx.new(|_| Tip {
+            lines: lines.clone(),
+        }))
+    }
+}
+
+fn tip_lines(label: &SharedString, value: &str) -> Vec<SharedString> {
+    if value.is_empty() || value == label.as_str() {
+        vec![label.clone()]
+    } else {
+        vec![label.clone(), SharedString::from(value.to_owned())]
+    }
+}
+
 pub(super) const LANGUAGE_PICKER: &str = "language-picker";
 pub(super) const ZONE_PICKER: &str = "zone-picker";
 pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
@@ -290,9 +331,18 @@ fn matches(query: &str, value: &str, label: &str) -> bool {
         .iter()
         .find(|(zone, _)| *zone == value)
         .map_or("", |(_, names)| names);
+    let loose = |text: &str| {
+        text.to_lowercase()
+            .chars()
+            .filter(|character| character.is_alphanumeric())
+            .collect::<String>()
+    };
+    let loose_query = loose(&query);
     label.to_lowercase().replace(' ', "_").contains(&query)
         || value.to_lowercase().contains(&query)
         || korean.replace(' ', "_").contains(&query)
+        || loose(label).contains(&loose_query)
+        || loose(value).contains(&loose_query)
 }
 
 impl SettingsView {
@@ -341,13 +391,14 @@ impl SettingsView {
             || SharedString::new_static(said.choose_model),
             |pick| pick.label.clone(),
         );
+        let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: MODEL_PICKER,
             sits: Sits::Settings,
             shown,
             chosen,
             picks,
-            searchable: false,
+            searchable,
             prefix: None,
             input: None,
         }
@@ -403,34 +454,6 @@ impl SettingsView {
         }
     }
 
-    fn provider_picks(&self) -> Picker {
-        let picks: Vec<Pick> = self
-            .providers
-            .iter()
-            .enumerate()
-            .map(|(at, provider)| Pick {
-                value: at.to_string(),
-                label: SharedString::from(provider.label.clone()),
-                default: false,
-            })
-            .collect();
-        let chosen = self.default_at.to_string();
-        let shown = picks
-            .get(self.default_at)
-            .map(|pick| pick.label.clone())
-            .unwrap_or_default();
-        Picker {
-            id: PROVIDER_PICKER,
-            sits: Sits::Settings,
-            shown,
-            chosen,
-            picks,
-            searchable: false,
-            prefix: Some(words().settings.default_prefix),
-            input: None,
-        }
-    }
-
     fn runner_model_picks(&self, cx: &App) -> Picker {
         let idle = Picker {
             id: RUNNER_MODEL_PICKER,
@@ -467,13 +490,14 @@ impl SettingsView {
             || SharedString::from(typed.clone()),
             |pick| pick.label.clone(),
         );
+        let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: RUNNER_MODEL_PICKER,
             sits: Sits::Settings,
             shown,
             chosen: typed,
             picks,
-            searchable: false,
+            searchable,
             prefix: None,
             input: Some(form.model.clone()),
         }
@@ -592,16 +616,6 @@ impl SettingsView {
         self.picker(theme, window, cx, picker, sits)
     }
 
-    pub(super) fn provider_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.provider_picks();
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
     /// The line under the model picker of an OpenAI compatible server, while its models are not
     /// there to pick.
     pub(super) fn served_line(&self, cx: &App) -> Option<(&'static str, bool)> {
@@ -715,6 +729,11 @@ impl SettingsView {
             .gap_2()
             .rounded(px(radius - width))
             .bg(theme.canvas)
+            .when_some(
+                (id == MODEL_PICKER || id == RUNNER_MODEL_PICKER)
+                    .then(|| tip_lines(&picker.shown, &picker.chosen)),
+                |trigger, lines| trigger.tooltip(tip(lines)),
+            )
             .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())
             .when(sits != Sits::Settings, |trigger| {
                 trigger.h(px(42. - 2. * width)).px_3p5()
@@ -799,6 +818,8 @@ impl SettingsView {
                 } else {
                     pick.value.clone()
                 };
+                let tip_text = (id == MODEL_PICKER || id == RUNNER_MODEL_PICKER)
+                    .then(|| tip_lines(&pick.label, &pick.value));
                 let value = pick.value.clone();
                 div()
                     .id(SharedString::from(format!("{id}-{name}")))
@@ -811,6 +832,7 @@ impl SettingsView {
                     .gap_2()
                     .rounded_md()
                     .cursor_pointer()
+                    .when_some(tip_text, |row, lines| row.tooltip(tip(lines)))
                     .when(n == highlight, |row| row.bg(theme.bubble))
                     .hover(|row| row.bg(theme.bubble))
                     .child(
@@ -1079,7 +1101,6 @@ impl SettingsView {
             MODEL_PICKER => Some(self.model_picks(cx)),
             EFFORT_PICKER => Some(self.effort_picks(cx)),
             RUNNER_MODEL_PICKER => Some(self.runner_model_picks(cx)),
-            PROVIDER_PICKER => Some(self.provider_picks()),
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
             _ => None,
@@ -1172,11 +1193,6 @@ impl SettingsView {
                 }
             }
             ZONE_PICKER => self.set_zone((!value.is_empty()).then_some(value), cx),
-            PROVIDER_PICKER => {
-                if let Ok(at) = value.parse::<usize>() {
-                    self.set_default_provider(at, cx);
-                }
-            }
             RUNNER_MODEL_PICKER => {
                 if let Some(form) = self.provider_form.as_ref() {
                     form.model

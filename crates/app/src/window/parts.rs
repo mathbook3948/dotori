@@ -169,6 +169,8 @@ impl AssetSource for Assets {
             SharedString::new_static(RUNNER_ICON),
             SharedString::new_static(CLAUDE_ICON),
             SharedString::new_static(CODEX_ICON),
+            SharedString::new_static(OPENCODE_ICON),
+            SharedString::new_static(PI_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
             SharedString::new_static(SCREEN_ICON),
             SharedString::new_static(PLUG_ICON),
@@ -181,6 +183,7 @@ impl AssetSource for Assets {
             SharedString::new_static(MAXIMIZE_ICON),
             SharedString::new_static(RESTORE_ICON),
             SharedString::new_static(THINKING_ICON),
+            SharedString::new_static(SPINNER_ICON),
             SharedString::new_static(PLUS_ICON),
         ])
     }
@@ -252,6 +255,10 @@ pub(crate) const RUNNER_ICON: &str = "icons/runner.svg";
 pub(crate) const CLAUDE_ICON: &str = "icons/claude.svg";
 /// The Codex mark, from Lobe Icons (MIT).
 pub(crate) const CODEX_ICON: &str = "icons/codex.svg";
+/// The OpenCode mark, from opencode.ai/brand, drawn in one color.
+pub(crate) const OPENCODE_ICON: &str = "icons/opencode.svg";
+/// The Pi mark, from pi.dev, drawn in one color.
+pub(crate) const PI_ICON: &str = "icons/pi.svg";
 /// A notebook, for what the assistant keeps in mind.
 pub(crate) const NOTEBOOK_ICON: &str = "icons/notebook.svg";
 /// A screen, for the owner's PCs.
@@ -282,6 +289,8 @@ pub(crate) const MAXIMIZE_ICON: &str = "icons/maximize.svg";
 pub(crate) const RESTORE_ICON: &str = "icons/restore.svg";
 /// Three dots in a row, the assistant thinking.
 pub(crate) const THINKING_ICON: &str = "icons/thinking.svg";
+/// A circle with a gap, turning while dotori checks something.
+pub(crate) const SPINNER_ICON: &str = "icons/spinner.svg";
 /// A cross in a circle, for a call the owner declined.
 pub(crate) const DECLINED_ICON: &str = "icons/declined.svg";
 /// Two sheets, one over the other, for copying what a message says.
@@ -290,7 +299,7 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 37] = [
+const ICONS: [(&str, &str); 40] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
@@ -310,6 +319,10 @@ const ICONS: [(&str, &str); 37] = [
     (
         THINKING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 6" fill="black"><circle cx="3" cy="3" r="3"/><circle cx="14" cy="3" r="3"/><circle cx="25" cy="3" r="3"/></svg>"#,
+    ),
+    (
+        SPINNER_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/></svg>"#,
     ),
     (
         MAXIMIZE_ICON,
@@ -362,6 +375,14 @@ const ICONS: [(&str, &str); 37] = [
     (
         CODEX_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/></svg>"#,
+    ),
+    (
+        OPENCODE_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><g transform="translate(30 0)"><path fill="black" fill-opacity="0.2" d="M180 240H60V120H180V240Z"/><path fill="black" d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z"/></g></svg>"#,
+    ),
+    (
+        PI_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><path fill="black" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="black" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="black" d="M517.36 400H634.72V634.72H517.36Z"/></svg>"#,
     ),
     (
         NOTEBOOK_ICON,

@@ -13,6 +13,15 @@ fn the_logo_comes_at_twice_the_size_it_is_drawn_at() {
 }
 
 #[test]
+fn every_coding_agent_has_its_own_mark() {
+    for name in [CLAUDE_ICON, CODEX_ICON, OPENCODE_ICON, PI_ICON] {
+        let svg = Assets.load(name).unwrap().unwrap();
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(svg.contains("<svg"), "{name}");
+    }
+}
+
+#[test]
 fn a_picture_is_named_for_its_size_and_only_the_chosen_one_is_served() {
     assert_eq!(
         picture(Path::new("pictures/acorn.png"), 20.),

@@ -19,6 +19,8 @@ pub(crate) const WALK: f32 = 560.;
 pub(crate) const GREET_TEXT: f32 = 380.;
 /// `size.sidebar`: the width of the settings window's list of sections.
 pub(crate) const SIDEBAR: f32 = 220.;
+/// `size.tooltip`: the widest a tooltip grows before its words wrap.
+pub(crate) const TOOLTIP: f32 = 320.;
 /// `size.picture`: the assistant's picture where a window shows it large.
 pub(crate) const PICTURE: f32 = 56.;
 /// `size.tile`: the picture tile of the greeting.

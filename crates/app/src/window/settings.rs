@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::thread;
 
 use dotori_core::llm::CheckError;
+use gpui::Animation;
 use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::App;
@@ -27,11 +28,13 @@ use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Subscription;
 use gpui::Task;
+use gpui::Transformation;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
+use gpui::radians;
 use gpui::relative;
 use gpui::svg;
 
@@ -87,6 +90,7 @@ use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
+use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
 use crate::window::notes::NotesView;
 use crate::window::parts::BACK_ICON;
@@ -100,6 +104,8 @@ use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
+use crate::window::parts::OPENCODE_ICON;
+use crate::window::parts::PI_ICON;
 use crate::window::parts::PLUG_ICON;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::REFRESH_ICON;
@@ -107,9 +113,9 @@ use crate::window::parts::RUNNER_ICON;
 use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::SHIELD_ICON;
 use crate::window::parts::SLIDERS_ICON;
+use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::bolt;
-use crate::window::parts::link_line;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
@@ -118,6 +124,7 @@ use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
 use crate::window::routines::RoutinesView;
 use crate::window::sandbox::SandboxView;
+use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -149,7 +156,6 @@ pub(crate) struct SettingsView {
     provider_height: Rc<Cell<f32>>,
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
-    default_at: usize,
     provider_form: Option<ProviderForm>,
     other: Form,
     slack_on: bool,
@@ -560,11 +566,6 @@ impl SettingsView {
         let slack = SlackForm::of(settings.slack.as_ref());
         let sessions = settings.sub_sessions.clone().unwrap_or_default();
         let entries = sessions.effective();
-        let default_label = sessions.default_label();
-        let default_at = entries
-            .iter()
-            .position(|provider| provider.label == default_label)
-            .unwrap_or(0);
         let providers: Vec<ProviderDraft> = entries
             .into_iter()
             .map(|provider| ProviderDraft {
@@ -673,7 +674,6 @@ impl SettingsView {
             provider_height: Rc::new(Cell::new(0.)),
             provider_closing: None,
             provider_close_task: None,
-            default_at,
             provider_form: None,
             other,
             slack_on: slack.on,
@@ -811,21 +811,14 @@ impl SettingsView {
 
     fn sub_session_settings(&self) -> Option<SubSessionSettings> {
         let command = |provider: &ProviderDraft| {
-            (provider.kind != RunnerKind::Llm)
+            (!provider.command.trim().is_empty())
                 .then(|| provider.command.trim().to_owned())
-                .filter(|command| !command.is_empty())
                 .map(PathBuf::from)
         };
         let model = |provider: &ProviderDraft| {
-            (provider.kind != RunnerKind::Llm)
-                .then(|| provider.model.trim().to_owned())
-                .filter(|model| !model.is_empty())
+            (!provider.model.trim().is_empty()).then(|| provider.model.trim().to_owned())
         };
         Some(SubSessionSettings {
-            default: self
-                .providers
-                .get(self.default_at)
-                .map(|provider| provider.label.clone()),
             providers: self
                 .providers
                 .iter()
@@ -886,21 +879,21 @@ impl SettingsView {
                 text(&self.context_window),
                 text(&self.max_tokens),
             ),
-            "sub_sessions" => {
-                let mut shown = self.default_at.to_string();
-                for provider in &self.providers {
-                    shown.push('\n');
-                    shown.push_str(&format!(
+            "sub_sessions" => self
+                .providers
+                .iter()
+                .map(|provider| {
+                    format!(
                         "{:?}|{}|{}|{}|{:?}",
                         provider.kind,
                         provider.label,
                         provider.command,
                         provider.model,
                         provider.account,
-                    ));
-                }
-                shown
-            }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
             "slack" => format!(
                 "{}\n{}\n{}\n{}",
                 self.slack_on,
@@ -1775,21 +1768,7 @@ impl SettingsView {
                             .child(words.sub_sessions_about),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted)
-                            .child(words.providers_mine),
-                    )
-                    .child(self.provider_picker(theme, window, cx))
-                    .child(mine),
-            )
+            .child(mine)
     }
 
     fn provider_block(
@@ -1827,7 +1806,7 @@ impl SettingsView {
                         .text_color(theme.muted),
                 )
         });
-        let remove = (form.is_none() && kind != RunnerKind::Llm).then(|| {
+        let remove = {
             let id = SharedString::from(format!("remove-provider-{at}"));
             let name = id.to_string();
             div()
@@ -1846,7 +1825,7 @@ impl SettingsView {
                     view.remove_provider(at, cx);
                     cx.stop_propagation();
                 }))
-        });
+        };
         let header = div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
@@ -1871,18 +1850,25 @@ impl SettingsView {
                             .when(editing, |name| name.font_weight(FontWeight::SEMIBOLD))
                             .child(label),
                     )
-                    .child(
+                    .child(if matches!(&status, ProviderStatus::Checking) {
+                        Skeleton::row(
+                            theme,
+                            ("provider-skeleton", at),
+                            [(84., 12.), (128., 12.), (42., 12.)],
+                        )
+                        .into_any_element()
+                    } else {
                         div()
                             .truncate()
                             .text_xs()
+                            .line_height(px(16.))
                             .text_color(theme.muted)
-                            .child(under),
-                    ),
+                            .child(under)
+                            .into_any_element()
+                    }),
             )
-            .when(kind != RunnerKind::Llm, |row| {
-                row.child(provider_state(theme, &status))
-            })
-            .children(remove)
+            .child(provider_state(theme, &status, at))
+            .child(remove)
             .when(!editing, |row| {
                 row.child(
                     div()
@@ -2064,6 +2050,24 @@ impl SettingsView {
             )
             .with_icon(CODEX_ICON)
             .with_detail(words.runner_about_codex),
+            picker::Action::new(
+                "provider-preset-opencode",
+                words.opencode,
+                |view: &mut Self, cx: &mut Context<Self>| {
+                    view.begin_provider(RunnerKind::OpenCode, None, cx);
+                },
+            )
+            .with_icon(OPENCODE_ICON)
+            .with_detail(words.runner_about_opencode),
+            picker::Action::new(
+                "provider-preset-pi",
+                words.pi,
+                |view: &mut Self, cx: &mut Context<Self>| {
+                    view.begin_provider(RunnerKind::Pi, None, cx);
+                },
+            )
+            .with_icon(PI_ICON)
+            .with_detail(words.runner_about_pi),
         ];
         let menu = (self.open_picker == Some("provider-add"))
             .then(|| self.actions_menu(theme, window, cx, "provider-add", actions))
@@ -2123,9 +2127,11 @@ impl SettingsView {
     ) -> Div {
         let words = &words().settings;
         let mut fields = div().flex().flex_col().gap_3().px_2().pb_3().pt_1();
-        if form.kind == RunnerKind::Llm {
-            fields = fields
-                .child(field_ringed(
+        fields = fields.child(
+            div()
+                .flex()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(field_ringed(
                     theme,
                     window,
                     cx,
@@ -2133,69 +2139,49 @@ impl SettingsView {
                     "",
                     &form.label,
                     form.bad_label,
-                ))
-                .child(link_line(
-                    theme,
-                    "runner-model-form",
-                    words.runner_model_moved,
-                    cx.listener(|view, _, _, cx| view.go_to(Part::Model, cx)),
-                ));
-        } else {
-            fields = fields
+                )))
                 .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(div().flex_1().min_w_0().child(field_ringed(
-                            theme,
-                            window,
-                            cx,
-                            words.provider_name,
-                            "",
-                            &form.label,
-                            form.bad_label,
-                        )))
-                        .child(
-                            div().flex_1().min_w_0().child(
+                    div().flex_1().min_w_0().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(words.model))
+                            .child(self.runner_model_picker(theme, window, cx)),
+                    ),
+                ),
+        );
+        if form.kind.has_accounts() {
+            fields = fields.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1p5()
-                                    .child(div().font_weight(FontWeight::MEDIUM).child(words.model))
-                                    .child(self.runner_model_picker(theme, window, cx)),
+                                    .flex_1()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(words.account),
+                            )
+                            .child(
+                                text_button(theme, "provider-account-add", words.account_add)
+                                    .on_click(
+                                        cx.listener(|view, _, _, cx| view.login_account(true, cx)),
+                                    ),
                             ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(words.account),
-                                )
-                                .child(
-                                    text_button(theme, "provider-account-add", words.account_add)
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.login_account(true, cx)
-                                        })),
-                                ),
-                        )
-                        .children(
-                            form.login
-                                .is_some()
-                                .then(|| self.login_panel(theme, window, cx, form)),
-                        )
-                        .child(self.provider_account_cards(theme, cx, form)),
-                );
+                    )
+                    .children(
+                        form.login
+                            .is_some()
+                            .then(|| self.login_panel(theme, window, cx, form)),
+                    )
+                    .child(self.provider_account_cards(theme, cx, form)),
+            );
         }
         fields
             .children(
@@ -2789,21 +2775,9 @@ impl SettingsView {
         let provider = ProviderDraft {
             label,
             kind,
-            command: if kind == RunnerKind::Llm {
-                String::new()
-            } else {
-                command
-            },
-            model: if kind == RunnerKind::Llm {
-                String::new()
-            } else {
-                model
-            },
-            account: if kind == RunnerKind::Llm {
-                None
-            } else {
-                account
-            },
+            command,
+            model,
+            account,
         };
         match at {
             Some(at) if at < self.providers.len() => self.providers[at] = provider,
@@ -2850,33 +2824,29 @@ impl SettingsView {
     }
 
     fn remove_provider(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self.provider_form.is_some()
-            || self
-                .providers
-                .get(at)
-                .is_none_or(|provider| provider.kind == RunnerKind::Llm)
-        {
+        if self.providers.get(at).is_none() {
             return;
         }
+        let edited = self.provider_form.as_ref().and_then(|form| form.at);
+        if edited == Some(at) {
+            if let Some(mut form) = self.provider_form.take() {
+                form.give_up_login(&self.home);
+            }
+            self.provider_login_task = None;
+            self.provider_form_task = None;
+            self.provider_close_task = None;
+            self.provider_closing = None;
+            self.open_picker = None;
+        }
         self.providers.remove(at);
-        if at < self.default_at {
-            self.default_at -= 1;
-        } else if at == self.default_at {
-            self.default_at = 0;
+        if let (Some(form), Some(edited)) = (self.provider_form.as_mut(), edited)
+            && at < edited
+        {
+            form.at = Some(edited - 1);
         }
         self.note = None;
         self.save_part("sub_sessions", false, cx);
         self.refresh_provider_status(cx);
-        cx.notify();
-    }
-
-    fn set_default_provider(&mut self, at: usize, cx: &mut Context<Self>) {
-        if at >= self.providers.len() || at == self.default_at {
-            return;
-        }
-        self.default_at = at;
-        self.note = None;
-        self.save_part("sub_sessions", false, cx);
         cx.notify();
     }
 
@@ -2967,9 +2937,6 @@ impl SettingsView {
             let Some(form) = &self.provider_form else {
                 return;
             };
-            if form.kind == RunnerKind::Llm {
-                return;
-            }
             let typed = form.command.read(cx).text().trim().to_owned();
             let account_id = form.account.clone();
             (
@@ -3034,7 +3001,7 @@ impl SettingsView {
             let Some(form) = self.provider_form.as_ref() else {
                 return;
             };
-            if form.kind == RunnerKind::Llm {
+            if !form.kind.has_accounts() {
                 return;
             }
             let kind = form.kind;
@@ -5216,34 +5183,37 @@ const LOOK: &str = "look";
 
 fn provider_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
-        RunnerKind::Llm => "",
         RunnerKind::ClaudeCode => "claude",
         RunnerKind::Codex => "codex",
+        RunnerKind::OpenCode => "opencode",
+        RunnerKind::Pi => "pi",
     }
 }
 
 fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
-        RunnerKind::Llm => "",
         RunnerKind::ClaudeCode => "sonnet",
         RunnerKind::Codex => "gpt-6.2-sol",
+        RunnerKind::OpenCode | RunnerKind::Pi => "provider/model",
     }
 }
 
 fn provider_icon(kind: RunnerKind) -> &'static str {
     match kind {
-        RunnerKind::Llm => RUNNER_ICON,
         RunnerKind::ClaudeCode => CLAUDE_ICON,
         RunnerKind::Codex => CODEX_ICON,
+        RunnerKind::OpenCode => OPENCODE_ICON,
+        RunnerKind::Pi => PI_ICON,
     }
 }
 
 fn provider_about(kind: RunnerKind) -> &'static str {
     let words = &words().settings;
     match kind {
-        RunnerKind::Llm => words.runner_about_llm,
         RunnerKind::ClaudeCode => words.runner_about_claude,
         RunnerKind::Codex => words.runner_about_codex,
+        RunnerKind::OpenCode => words.runner_about_opencode,
+        RunnerKind::Pi => words.runner_about_pi,
     }
 }
 
@@ -5320,9 +5290,6 @@ fn text_button(
 
 fn provider_under(provider: &ProviderDraft, status: &ProviderStatus) -> String {
     let words = &words().settings;
-    if provider.kind == RunnerKind::Llm {
-        return words.runner_about_llm.to_owned();
-    }
     let model = if provider.model.is_empty() {
         words.provider_default_model
     } else {
@@ -5345,17 +5312,42 @@ fn provider_under(provider: &ProviderDraft, status: &ProviderStatus) -> String {
         ProviderStatus::SignedOut { version } if !version.is_empty() => {
             parts.push(version.clone());
         }
+        ProviderStatus::Present { version } if !version.is_empty() => {
+            parts.push(version.clone());
+        }
         _ => {}
     }
     parts.join(", ")
 }
 
-fn provider_state(theme: &Theme, status: &ProviderStatus) -> Div {
+fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
+    svg()
+        .path(SPINNER_ICON)
+        .size(px(14.))
+        .text_color(theme.muted)
+        .with_animation(
+            id,
+            Animation::new(SPIN.duration)
+                .repeat()
+                .with_easing(|t| SPIN.curve.ease(t)),
+            |icon, t| {
+                icon.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
+            },
+        )
+}
+
+fn provider_state(theme: &Theme, status: &ProviderStatus, at: usize) -> Div {
     let words = &words().settings;
     let (text, color) = match status {
-        ProviderStatus::Checking => (words.account_checking, theme.muted),
+        ProviderStatus::Checking => {
+            return div()
+                .flex_none()
+                .debug_selector(move || format!("provider-checking-{at}"))
+                .child(spinner(theme, ("provider-checking", at)));
+        }
         ProviderStatus::Missing => (words.account_missing, theme.danger),
         ProviderStatus::SignedOut { .. } => (words.account_needs_login, theme.warn),
+        ProviderStatus::Present { .. } => (words.account_present, theme.muted),
         ProviderStatus::Ready { .. } => (words.account_signed_in, theme.muted),
         ProviderStatus::Failed => (words.account_failed, theme.warn),
     };
@@ -5365,7 +5357,12 @@ fn provider_state(theme: &Theme, status: &ProviderStatus) -> Div {
 fn provider_state_line(theme: &Theme, status: &ProviderStatus) -> Div {
     let words = &words().settings;
     let (text, color) = match status {
-        ProviderStatus::Checking => (words.account_checking.to_owned(), theme.muted),
+        ProviderStatus::Checking => {
+            return div()
+                .flex_none()
+                .debug_selector(|| String::from("provider-checking-line"))
+                .child(spinner(theme, "provider-checking-line"));
+        }
         ProviderStatus::Missing => (words.account_missing.to_owned(), theme.danger),
         ProviderStatus::SignedOut { version } => (
             if version.is_empty() {
@@ -5374,6 +5371,14 @@ fn provider_state_line(theme: &Theme, status: &ProviderStatus) -> Div {
                 format!("{}, {version}", words.account_needs_login)
             },
             theme.warn,
+        ),
+        ProviderStatus::Present { version } => (
+            if version.is_empty() {
+                words.account_present.to_owned()
+            } else {
+                format!("{}, {version}", words.account_present)
+            },
+            theme.muted,
         ),
         ProviderStatus::Ready {
             version,
@@ -5400,9 +5405,10 @@ fn provider_state_line(theme: &Theme, status: &ProviderStatus) -> Div {
 
 fn account_slug(kind: RunnerKind) -> &'static str {
     match kind {
-        RunnerKind::Llm => "loop",
         RunnerKind::ClaudeCode => "claude",
         RunnerKind::Codex => "codex",
+        RunnerKind::OpenCode => "opencode",
+        RunnerKind::Pi => "pi",
     }
 }
 
