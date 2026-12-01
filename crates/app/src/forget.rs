@@ -194,6 +194,7 @@ impl Toolbox for Previewed {
                 .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
             let (ids, facts) = asked(&arguments).map_err(failed)?;
             let mut input = json!({ "records": ids, "facts": facts });
+            let mut facts_shown: Vec<String> = Vec::new();
             if !facts.is_empty() {
                 let memory = Arc::clone(&self.memory);
                 let wanted = facts.clone();
@@ -210,11 +211,7 @@ impl Toolbox for Previewed {
                          first"
                     )));
                 }
-                let shown: Vec<String> = found
-                    .iter()
-                    .map(|fact| fact.text.replace('\n', " "))
-                    .collect();
-                input[FACTS_SHOWN] = json!(shown.join("\n"));
+                facts_shown.extend(found.iter().map(|fact| fact.text.replace('\n', " ")));
             }
             if !ids.is_empty() {
                 let found = self.store.described(ids.clone()).await.map_err(|error| {
@@ -238,6 +235,26 @@ impl Toolbox for Previewed {
                         carrying.iter().map(|record| line(record, &zone)).collect();
                     input[CARRIERS_SHOWN] = json!(also.join("\n"));
                 }
+                let memory = Arc::clone(&self.memory);
+                let erased: Vec<String> = ids
+                    .iter()
+                    .cloned()
+                    .chain(carriers.iter().map(|id| (*id).to_owned()))
+                    .collect();
+                let along =
+                    tokio::task::spawn_blocking(move || memory.facts_resting_only_on(&erased))
+                        .await
+                        .map_err(|error| failed(error.to_string()))?
+                        .map_err(failed)?;
+                facts_shown.extend(
+                    along
+                        .iter()
+                        .filter(|fact| !facts.contains(&fact.id))
+                        .map(|fact| fact.text.replace('\n', " ")),
+                );
+            }
+            if !facts_shown.is_empty() {
+                input[FACTS_SHOWN] = json!(facts_shown.join("\n"));
             }
             call.input = input.to_string();
             self.inner.run(call).await
