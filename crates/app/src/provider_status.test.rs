@@ -155,6 +155,23 @@ fn a_sign_in_folder_without_an_account_is_abandoned() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn opencode_counting_no_credentials_is_signed_out() {
+    let listed = "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n";
+    assert!(open_code_signed_out(listed));
+}
+
+#[test]
+fn opencode_with_a_credential_or_a_key_in_the_environment_is_signed_in() {
+    let stored = "┌  Credentials ~/.local/share/opencode/auth.json\n│\n●  Anthropic oauth\n│\n└  1 credentials\n";
+    assert!(!open_code_signed_out(stored));
+    let from_environment = concat!(
+        "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n",
+        "┌  Environment\n│\n●  Anthropic ANTHROPIC_API_KEY\n│\n└  1 environment variable\n",
+    );
+    assert!(!open_code_signed_out(from_environment));
+}
+
 #[cfg(unix)]
 mod unix {
     use super::*;

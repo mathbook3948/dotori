@@ -168,11 +168,7 @@ fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version:
     }
     let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
     said.push_str(&String::from_utf8_lossy(&output.stderr));
-    if said.trim().is_empty()
-        || said
-            .to_lowercase()
-            .contains("no authenticated integrations")
-    {
+    if open_code_signed_out(&said) {
         return Status::SignedOut { version };
     }
     Status::Ready {
@@ -180,6 +176,29 @@ fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version:
         account: None,
         plan: None,
     }
+}
+
+fn open_code_signed_out(said: &str) -> bool {
+    if said.trim().is_empty()
+        || said
+            .to_lowercase()
+            .contains("no authenticated integrations")
+    {
+        return true;
+    }
+    let counted = |noun: &str| {
+        said.lines().find_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            words.windows(2).find_map(|pair| {
+                pair[1]
+                    .trim_end_matches('s')
+                    .eq_ignore_ascii_case(noun)
+                    .then(|| pair[0].parse::<usize>().ok())
+                    .flatten()
+            })
+        })
+    };
+    counted("credential") == Some(0) && counted("environment").unwrap_or(0) == 0
 }
 
 fn claude(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
