@@ -49,7 +49,7 @@ use gpui::size;
 use crate::home::Home;
 use crate::language;
 use crate::link;
-use crate::lock::DaemonLock;
+use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
 use crate::window::identity::Identity;
@@ -78,6 +78,16 @@ pub(crate) enum Which {
 }
 
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
+    let name = match which {
+        Which::Chat => "chat",
+        Which::Settings => "settings",
+        Which::Onboarding => "onboarding",
+    };
+    let _window_lock = match Exclusive::try_take(&home.window_lock(name)) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return Ok(()),
+        Err(error) => return Err(error),
+    };
     let settings = match which {
         Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
         Which::Chat | Which::Settings => None,
@@ -222,7 +232,7 @@ fn close_with_dotori(lock: PathBuf, handle: WindowHandle<SettingsView>, cx: &mut
             let path = lock.clone();
             let held = cx
                 .background_executor()
-                .spawn(async move { DaemonLock::held(&path) })
+                .spawn(async move { Exclusive::held(&path) })
                 .await;
             let Ok(held) = held else {
                 continue;

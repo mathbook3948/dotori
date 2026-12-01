@@ -92,6 +92,11 @@ impl Home {
         self.root.join("daemon.lock")
     }
 
+    /// The lock a window of `name` holds while it is open.
+    pub(crate) fn window_lock(&self, name: &str) -> PathBuf {
+        self.root.join(format!("window-{name}.lock"))
+    }
+
     /// The notes the owner asked dotori to keep in mind.
     pub(crate) fn notes(&self) -> PathBuf {
         self.root.join("notes.sqlite3")

@@ -13,7 +13,7 @@ use tokio::time;
 
 use crate::door::Door;
 use crate::home::Home;
-use crate::lock::DaemonLock;
+use crate::lock::Exclusive;
 
 const RETRY: Duration = Duration::from_secs(2);
 const SETTLE: Duration = Duration::from_millis(500);
@@ -149,7 +149,7 @@ async fn session(
     said: &mut mpsc::UnboundedReceiver<FromWindow>,
     daemon: &mut Daemon,
 ) -> Result<Ended, String> {
-    if !DaemonLock::held(&home.lock())? {
+    if !Exclusive::held(&home.lock())? {
         return Err(String::from(NOT_RUNNING));
     }
     if *daemon != Daemon::Reached {
