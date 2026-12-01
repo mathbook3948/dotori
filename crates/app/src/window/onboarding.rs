@@ -30,6 +30,7 @@ use super::Note;
 use super::SettingsView;
 use super::Step;
 use super::picker::AVATAR_MENU;
+use super::picker::Action;
 use super::switch;
 use crate::first_run;
 use crate::first_run::FirstRun;
@@ -953,10 +954,10 @@ impl SettingsView {
                 cx,
                 AVATAR_MENU,
                 vec![
-                    ("avatar-other", said.other_picture, None, |view, cx| {
+                    Action::new("avatar-other", said.other_picture, |view, cx| {
                         view.pick_icon(cx);
                     }),
-                    ("avatar-default", said.default_picture, None, |view, cx| {
+                    Action::new("avatar-default", said.default_picture, |view, cx| {
                         view.drop_icon(cx);
                     }),
                 ],

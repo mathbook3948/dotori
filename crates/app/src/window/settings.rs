@@ -145,6 +145,7 @@ pub(crate) struct SettingsView {
     provider_login_task: Option<Task<()>>,
     provider_status_seq: usize,
     provider_seq: usize,
+    models_seq: usize,
     provider_height: Rc<Cell<f32>>,
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
@@ -478,6 +479,7 @@ struct ProviderForm {
     note: Option<SharedString>,
     bad_label: bool,
     signing: Option<Signing>,
+    models: Vec<provider_status::Model>,
 }
 
 struct Signing {
@@ -667,6 +669,7 @@ impl SettingsView {
             provider_login_task: None,
             provider_status_seq: 0,
             provider_seq: 0,
+            models_seq: 0,
             provider_height: Rc::new(Cell::new(0.)),
             provider_closing: None,
             provider_close_task: None,
@@ -2043,22 +2046,24 @@ impl SettingsView {
     ) -> AnyElement {
         let words = &words().settings;
         let actions = vec![
-            (
+            picker::Action::new(
                 "provider-preset-claude",
                 words.claude_code,
-                Some(CLAUDE_ICON),
-                (|view: &mut Self, cx: &mut Context<Self>| {
+                |view: &mut Self, cx: &mut Context<Self>| {
                     view.begin_provider(RunnerKind::ClaudeCode, None, cx);
-                }) as fn(&mut Self, &mut Context<Self>),
-            ),
-            (
+                },
+            )
+            .with_icon(CLAUDE_ICON)
+            .with_detail(words.runner_about_claude),
+            picker::Action::new(
                 "provider-preset-codex",
                 words.codex,
-                Some(CODEX_ICON),
                 |view: &mut Self, cx: &mut Context<Self>| {
                     view.begin_provider(RunnerKind::Codex, None, cx);
                 },
-            ),
+            )
+            .with_icon(CODEX_ICON)
+            .with_detail(words.runner_about_codex),
         ];
         let menu = (self.open_picker == Some("provider-add"))
             .then(|| self.actions_menu(theme, window, cx, "provider-add", actions))
@@ -2150,15 +2155,16 @@ impl SettingsView {
                             &form.label,
                             form.bad_label,
                         )))
-                        .child(div().flex_1().min_w_0().child(field_ringed(
-                            theme,
-                            window,
-                            cx,
-                            words.model,
-                            "",
-                            &form.model,
-                            false,
-                        ))),
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(div().font_weight(FontWeight::MEDIUM).child(words.model))
+                                    .child(self.runner_model_picker(theme, window, cx)),
+                            ),
+                        ),
                 )
                 .child(
                     div()
@@ -2637,6 +2643,7 @@ impl SettingsView {
         };
         if selected {
             self.refresh_form_status(cx);
+            self.read_models(cx);
         }
         cx.notify();
     }
@@ -2702,10 +2709,12 @@ impl SettingsView {
             note: None,
             bad_label: false,
             signing: None,
+            models: Vec::new(),
         });
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
+        self.read_models(cx);
         cx.notify();
     }
 
@@ -2921,6 +2930,38 @@ impl SettingsView {
             .collect();
     }
 
+    fn read_models(&mut self, cx: &mut Context<Self>) {
+        self.models_seq = self.models_seq.wrapping_add(1);
+        let seq = self.models_seq;
+        if cfg!(test) {
+            return;
+        }
+        let Some(form) = self.provider_form.as_ref() else {
+            return;
+        };
+        let kind = form.kind;
+        let typed = form.command.read(cx).text().trim().to_owned();
+        let program = (!typed.is_empty()).then(|| PathBuf::from(typed));
+        let account = form.account.as_deref().map(|id| self.home.account(id));
+        let hidden = self.earlier.secret_names();
+        cx.spawn(async move |view, cx| {
+            let models = cx
+                .background_spawn(async move {
+                    provider_status::models(kind, program.as_deref(), account.as_deref(), &hidden)
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.models_seq == seq
+                    && let Some(form) = view.provider_form.as_mut()
+                {
+                    form.models = models;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn refresh_form_status(&mut self, cx: &mut Context<Self>) {
         let (kind, program, account_id, account) = {
             let Some(form) = &self.provider_form else {
@@ -2980,6 +3021,7 @@ impl SettingsView {
         };
         if changed {
             self.refresh_form_status(cx);
+            self.read_models(cx);
             cx.notify();
         }
     }
@@ -3160,7 +3202,9 @@ impl SettingsView {
                     ));
                 }
                 cx.notify();
-                if !matches!(status, ProviderStatus::Ready { .. }) {
+                if matches!(status, ProviderStatus::Ready { .. }) {
+                    view.read_models(cx);
+                } else {
                     view.refresh_form_status(cx);
                 }
             });
@@ -5182,7 +5226,7 @@ fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
         RunnerKind::Llm => "",
         RunnerKind::ClaudeCode => "sonnet",
-        RunnerKind::Codex => "gpt-5.1-codex",
+        RunnerKind::Codex => "gpt-6.2-sol",
     }
 }
 
