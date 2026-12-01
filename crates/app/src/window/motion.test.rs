@@ -23,6 +23,7 @@ fn named(curve: Curve) -> &'static str {
     match curve {
         Curve::EaseOut => "ease-out",
         Curve::EaseInOut => "ease-in-out",
+        Curve::Linear => "linear",
     }
 }
 
@@ -34,6 +35,8 @@ fn the_motion_tokens_match_design_md() {
         ("follow", FOLLOW),
         ("cross-fade", CROSS_FADE),
         ("working", WORKING),
+        ("spin", SPIN),
+        ("skeleton", SKELETON),
         ("greet", GREET),
         ("step", STEP),
         ("switch", SWITCH),
@@ -55,7 +58,7 @@ fn the_motion_tokens_match_design_md() {
 
 #[test]
 fn a_movement_starts_at_zero_ends_at_one_and_never_overshoots() {
-    for curve in [Curve::EaseOut, Curve::EaseInOut] {
+    for curve in [Curve::EaseOut, Curve::EaseInOut, Curve::Linear] {
         assert_eq!(curve.ease(0.0), 0.0);
         assert_eq!(curve.ease(1.0), 1.0);
         assert_eq!(curve.ease(2.0), 1.0);

@@ -249,6 +249,7 @@ size:
   walk: 560px
   greet-text: 380px
   sidebar: 220px
+  tooltip: 320px
   picture: 56px
   tile: 72px
   avatar: 60px
@@ -270,6 +271,12 @@ motion:
     timingFunction: ease-in-out
   working:
     duration: 1600ms
+    timingFunction: ease-in-out
+  spin:
+    duration: 800ms
+    timingFunction: linear
+  skeleton:
+    duration: 1200ms
     timingFunction: ease-in-out
   greet:
     duration: 260ms
@@ -364,7 +371,7 @@ This file is the design the windows are moving to. Until a window has moved, `do
 - A tool line opens and closes with `motion.expand`, its height and opacity together.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- A reply that is being written grows as its text arrives. While dotori works before the first word, the thinking mark breathes in a bubble of its own. The splash's picture breathes the same way while dotori starts. These are the only motions that repeat.
+- A reply that is being written grows as its text arrives. While dotori works before the first word, the thinking mark breathes in a bubble of its own. The splash's picture breathes the same way while dotori starts. These, a spinner's turn while dotori checks something, and a skeleton's breath while a list waits, are the only motions that repeat.
 - Switching themes uses `motion.cross-fade`.
 - In a switch such as the look switch or the model tabs, the raised segment slides from the old choice to the new one with `motion.switch`. The labels change at once.
 - An on and off switch, such as a channel's, slides its knob to the other end and fades its `primary` fill in or out with `motion.switch`.

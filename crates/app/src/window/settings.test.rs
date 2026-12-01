@@ -149,14 +149,17 @@ fn fill_provider(
 }
 
 #[gpui::test]
-fn sub_session_providers_are_registered_labeled_and_chosen_as_the_default(cx: &mut TestAppContext) {
+fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
     click(cx, "section-sub-sessions");
-    let loop_label = view.read_with(cx, |view, _| view.providers[0].label.clone());
+    assert!(
+        view.read_with(cx, |view, _| view.providers.is_empty()),
+        "no runner is registered at first"
+    );
 
     click(cx, "provider-add");
     click(cx, "provider-preset-codex");
@@ -166,17 +169,16 @@ fn sub_session_providers_are_registered_labeled_and_chosen_as_the_default(cx: &m
     settle(cx);
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
-    assert_eq!(section.providers.len(), 2);
-    assert_eq!(section.providers[1].label, "Reviewer");
-    assert_eq!(section.providers[1].kind, RunnerKind::Codex);
+    assert_eq!(section.providers.len(), 1);
+    assert_eq!(section.providers[0].label, "Reviewer");
+    assert_eq!(section.providers[0].kind, RunnerKind::Codex);
     assert_eq!(
-        section.providers[1].command,
+        section.providers[0].command,
         Some(std::path::PathBuf::from("/opt/codex"))
     );
-    assert_eq!(section.providers[1].model.as_deref(), Some("gpt-5.1-codex"));
-    assert_eq!(section.default.as_deref(), Some(loop_label.as_str()));
+    assert_eq!(section.providers[0].model.as_deref(), Some("gpt-5.1-codex"));
 
-    click(cx, "provider-1");
+    click(cx, "provider-0");
     settle(cx);
     fill_provider(&view, cx, "Reviewer 2", "/opt/codex", "gpt-5.1-codex");
     view.update(cx, |view, _| {
@@ -188,23 +190,13 @@ fn sub_session_providers_are_registered_labeled_and_chosen_as_the_default(cx: &m
     settle(cx);
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
-    assert_eq!(section.providers[1].label, "Reviewer 2");
-    assert_eq!(section.providers[1].account.as_deref(), Some("codex-1"));
+    assert_eq!(section.providers[0].label, "Reviewer 2");
+    assert_eq!(section.providers[0].account.as_deref(), Some("codex-1"));
 
-    click(cx, "provider-picker");
-    click(cx, "provider-picker-1");
-    let saved = Settings::load(&home.settings()).expect("saved");
-    assert_eq!(
-        saved.sub_sessions.expect("a section").default.as_deref(),
-        Some("Reviewer 2")
-    );
-
-    click(cx, "remove-provider-1");
+    click(cx, "remove-provider-0");
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
-    assert_eq!(section.providers.len(), 1);
-    assert_eq!(section.providers[0].kind, RunnerKind::Llm);
-    assert_eq!(section.default.as_deref(), Some(loop_label.as_str()));
+    assert!(section.providers.is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -251,9 +243,130 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
     assert_eq!(
-        section.providers[1].model.as_deref(),
+        section.providers[0].model.as_deref(),
         Some("claude-sonnet-5-5-20260101"),
         "a name the list does not hold is kept as the owner typed it"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-search", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-opencode");
+    settle(cx);
+
+    view.update(cx, |view, _| {
+        view.provider_form.as_mut().expect("a provider form").models = (0..12)
+            .map(|n| provider_status::Model {
+                value: format!("opencode-go/model-{n}"),
+                label: format!("Model {n}"),
+            })
+            .chain([provider_status::Model {
+                value: String::from("other/deepseek-v4.1-flash"),
+                label: String::from("DeepSeek V4.1 Flash"),
+            }])
+            .collect();
+    });
+
+    click(cx, "runner-model-picker-toggle");
+    assert!(
+        cx.debug_bounds("runner-model-picker-search").is_some(),
+        "a long list offers a search"
+    );
+    cx.simulate_input("opencode go");
+    cx.run_until_parked();
+    let query = view.read_with(cx, |view, cx| view.search.read(cx).text().to_owned());
+    assert_eq!(query, "opencode go");
+    let shown = view.read_with(cx, |view, cx| view.shown_picks(cx).expect("open").1);
+    assert!(shown.iter().any(|pick| pick.value == "opencode-go/model-3"));
+    assert!(
+        !shown
+            .iter()
+            .any(|pick| pick.value == "other/deepseek-v4.1-flash")
+    );
+    let row = cx
+        .debug_bounds("runner-model-picker-opencode-go/model-3")
+        .expect("the row is drawn");
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_mouse_move(row.center(), None::<gpui::MouseButton>, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("tooltip").is_some(),
+        "a model row shows its whole name on hover"
+    );
+    click(cx, "runner-model-picker-opencode-go/model-3");
+
+    let model = view.read_with(cx, |view, cx| {
+        view.provider_form
+            .as_ref()
+            .expect("a provider form")
+            .model
+            .read(cx)
+            .text()
+            .to_owned()
+    });
+    assert_eq!(model, "opencode-go/model-3");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "providers-spinner",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    {
+                        "label": "Claude",
+                        "kind": "claude-code"
+                    }
+                ]
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    assert!(
+        cx.debug_bounds("provider-checking-0").is_some(),
+        "a runner whose state is not read yet turns a spinner"
+    );
+    assert!(
+        cx.debug_bounds("skeleton").is_some(),
+        "its model, account and version wait as a skeleton"
+    );
+    let loading = cx
+        .debug_bounds("provider-0")
+        .expect("the runner's row")
+        .size
+        .height;
+    view.update(cx, |view, _| {
+        view.provider_status = vec![ProviderStatus::Ready {
+            version: String::from("1.0"),
+            account: Some(String::from("owner@example.com")),
+            plan: None,
+        }];
+    });
+    cx.run_until_parked();
+    let ready = cx
+        .debug_bounds("provider-0")
+        .expect("the runner's row")
+        .size
+        .height;
+    assert_eq!(
+        ready, loading,
+        "the row does not grow when its words arrive"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -325,7 +438,7 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
 
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
-    assert_eq!(section.providers[1].account.as_deref(), Some("claude-1"));
+    assert_eq!(section.providers[0].account.as_deref(), Some("claude-1"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -372,8 +485,8 @@ fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
 
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
-    assert_eq!(section.providers.len(), 2);
-    assert_eq!(section.providers[1].label, "Same");
+    assert_eq!(section.providers.len(), 1);
+    assert_eq!(section.providers[0].label, "Same");
     assert!(view.read_with(cx, |view, _| {
         view.provider_form
             .as_ref()
@@ -1788,7 +1901,19 @@ fn moved_while(
 
 #[gpui::test]
 fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("still", json!({}));
+    let (home, root) = onboarding_home(
+        "still",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    {
+                        "label": "Claude",
+                        "kind": "claude-code"
+                    }
+                ]
+            }
+        }),
+    );
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
@@ -2085,7 +2210,6 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
 fn claude_account_settings() -> Value {
     json!({
         "sub_sessions": {
-            "default": "Claude",
             "providers": [
                 {
                     "label": "Claude",
@@ -2113,24 +2237,75 @@ fn keep_account(home: &Home, id: &str) {
 }
 
 #[gpui::test]
-fn a_runner_cannot_be_removed_while_another_is_being_edited(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-edit-remove", claude_account_settings());
+fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-edit-delete", claude_account_settings());
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
     click(cx, "section-sub-sessions");
-    click(cx, "provider-1");
+    click(cx, "provider-0");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
             .as_ref()
             .and_then(|form| form.at)),
-        Some(1)
+        Some(0)
     );
-    view.update(cx, |view, cx| view.remove_provider(2, cx));
-    click(cx, "remove-provider-2");
+    click(cx, "remove-provider-0");
+    assert!(
+        view.read_with(cx, |view, _| view.provider_form.is_none()),
+        "the form closes with the runner"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.providers.len()),
+        1,
+        "the runner is gone"
+    );
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    let labels: Vec<String> = section
+        .providers
+        .into_iter()
+        .map(|provider| provider.label)
+        .collect();
+    assert_eq!(labels, ["Work"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-edit-remove", claude_account_settings());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-0");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .as_ref()
+            .and_then(|form| form.at)),
+        Some(0)
+    );
+    click(cx, "remove-provider-1");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.providers.len()),
+        1,
+        "another runner can be removed"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .as_ref()
+            .and_then(|form| form.at)),
+        Some(0),
+        "the edit stays on the same runner"
+    );
     fill_provider(&view, cx, "Claude 2", "", "");
     click(cx, "provider-save");
     settle(cx);
@@ -2143,8 +2318,55 @@ fn a_runner_cannot_be_removed_while_another_is_being_edited(cx: &mut TestAppCont
         .into_iter()
         .map(|provider| provider.label)
         .collect();
-    assert_eq!(labels.len(), 3);
-    assert_eq!(labels[1..], ["Claude 2", "Work"]);
+    assert_eq!(labels, ["Claude 2"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "providers-edit-shift",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    {"label": "A", "kind": "claude-code"},
+                    {"label": "B", "kind": "claude-code"},
+                    {"label": "C", "kind": "claude-code"}
+                ]
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-2");
+    settle(cx);
+    click(cx, "remove-provider-0");
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .as_ref()
+            .and_then(|form| form.at)),
+        Some(1),
+        "the form follows the runner down one place"
+    );
+    fill_provider(&view, cx, "C 2", "", "");
+    click(cx, "provider-save");
+    settle(cx);
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let labels: Vec<String> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.label)
+        .collect();
+    assert_eq!(labels, ["B", "C 2"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2172,7 +2394,7 @@ fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) 
         .into_iter()
         .map(|provider| provider.account)
         .collect();
-    assert_eq!(accounts[1..], [None, None]);
+    assert_eq!(accounts, [None, None]);
     assert!(view.read_with(cx, |view, _| {
         view.providers
             .iter()

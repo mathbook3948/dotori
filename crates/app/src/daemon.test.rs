@@ -32,11 +32,11 @@ fn home_needing_a_key(name: &str) -> Home {
 }
 
 #[test]
-fn a_provider_is_chosen_by_label_or_the_default() {
+fn a_provider_is_chosen_by_label_or_the_first_one() {
     let entries = vec![
         Provider {
-            label: String::from("Built-in loop"),
-            kind: RunnerKind::Llm,
+            label: String::from("Claude"),
+            kind: RunnerKind::ClaudeCode,
             command: None,
             model: None,
             account: None,
@@ -51,29 +51,30 @@ fn a_provider_is_chosen_by_label_or_the_default() {
     ];
 
     assert_eq!(
-        Providers::entry_for(&entries, "Built-in loop", None)
-            .expect("the default")
+        Providers::entry_for(&entries, None)
+            .expect("the first one")
             .label,
-        "Built-in loop"
+        "Claude"
     );
     assert_eq!(
-        Providers::entry_for(&entries, "Built-in loop", Some("Codex"))
+        Providers::entry_for(&entries, Some("Codex"))
             .expect("the named one")
             .label,
         "Codex"
     );
     assert_eq!(
-        Providers::entry_for(&entries, "Built-in loop", Some("codex"))
+        Providers::entry_for(&entries, Some("codex"))
             .expect("a name in another case")
             .label,
         "Codex"
     );
-    let unknown =
-        Providers::entry_for(&entries, "Built-in loop", Some("Cursor")).expect_err("unknown");
+    let unknown = Providers::entry_for(&entries, Some("Cursor")).expect_err("unknown");
     assert!(
         unknown.contains("Cursor") && unknown.contains("Codex"),
         "{unknown}"
     );
+    let none = Providers::entry_for(&[], None).expect_err("no provider");
+    assert!(none.contains("no sub-session provider"), "{none}");
 }
 
 #[tokio::test]

@@ -57,6 +57,7 @@ fn the_sizes_match_design_md() {
         ("tile", TILE),
         ("avatar", AVATAR),
         ("sidebar", SIDEBAR),
+        ("tooltip", TOOLTIP),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }

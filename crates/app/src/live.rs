@@ -118,7 +118,6 @@ pub(crate) struct Followed {
     pub(crate) home: Home,
     pub(crate) vault: Arc<Vault>,
     pub(crate) main: Arc<LiveModel>,
-    pub(crate) sub: Arc<LiveModel>,
     pub(crate) sub_sessions: Arc<HandedOff>,
     pub(crate) build_sub_sessions: BuildSubSessions,
     pub(crate) slots: Arc<ChannelSlots>,
@@ -177,9 +176,6 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     followed
         .main
         .swap(built(settings.model(vault::lookup(&followed.vault))));
-    followed.sub.swap(built(
-        settings.sub_session_model(vault::lookup(&followed.vault)),
-    ));
     followed
         .sub_sessions
         .swap((followed.build_sub_sessions)(settings));

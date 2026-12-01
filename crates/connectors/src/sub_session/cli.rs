@@ -24,12 +24,26 @@ use super::working_folder;
 use crate::process::Tree;
 
 const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
+const URL_VARIABLE: &str = "DOTORI_MCP_URL";
+const OPEN_CODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 const SHOWN_ERROR: usize = 2000;
 const TEXT_FILE_BUSY: i32 = if cfg!(unix) { 26 } else { -1 };
 const BUSY_TRIES: u32 = 20;
 const BUSY_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
+const PI_MCP_EXTENSION: &str = r#"export default function (pi) {
+  const url = process.env.DOTORI_MCP_URL;
+  const token = process.env.DOTORI_MCP_TOKEN;
+  if (!url || !token) return;
+  pi.registerMcpServer("dotori", {
+    url,
+    headers: { Authorization: `Bearer ${token}` },
+    exposure: "direct",
+  });
+}
+"#;
 
 /// Where dotori's MCP server listens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +62,8 @@ pub trait McpServer: Send + Sync + 'static {
 pub enum CodingAgent {
     ClaudeCode,
     Codex,
+    OpenCode,
+    Pi,
 }
 
 impl CodingAgent {
@@ -56,6 +72,8 @@ impl CodingAgent {
         match self {
             Self::ClaudeCode => "claude",
             Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Pi => "pi",
         }
     }
 
@@ -147,12 +165,6 @@ impl CliRunner {
         let last = Removed(last);
         let mut command = Command::new(&self.program);
         command
-            .args(arguments(
-                self.agent,
-                address.as_ref(),
-                &last.0,
-                self.model.as_deref(),
-            ))
             .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -164,9 +176,24 @@ impl CliRunner {
             command.env_remove(hidden);
         }
         set_account(&mut command, self.agent, self.account.as_deref());
-        if let Some(address) = &address {
-            command.env(TOKEN_VARIABLE, &address.token);
+        let extension = match &address {
+            Some(address) => configure_mcp(&mut command, self.agent, address)?,
+            None => None,
+        };
+        let mut arguments = arguments(self.agent, address.as_ref(), &last.0, self.model.as_deref());
+        if let Some(extension) = &extension {
+            arguments.push(String::from("--extension"));
+            arguments.push(extension.0.display().to_string());
         }
+        let prompt = prompt(self.agent, &spec);
+        let input = if self.agent == CodingAgent::Pi {
+            arguments.push(String::from("--"));
+            arguments.push(prompt);
+            None
+        } else {
+            Some(prompt)
+        };
+        command.args(arguments);
         let mut tries = 0;
         let mut child = loop {
             match command.spawn() {
@@ -183,11 +210,14 @@ impl CliRunner {
             }
         };
         let mut tree = Tree(child.id());
-        let mut stdin = child.stdin.take().ok_or("the agent has no input")?;
-        let prompt = prompt(self.agent, &spec);
-        tokio::spawn(async move {
-            let _ = stdin.write_all(prompt.as_bytes()).await;
-        });
+        if let Some(prompt) = input {
+            let mut stdin = child.stdin.take().ok_or("the agent has no input")?;
+            tokio::spawn(async move {
+                let _ = stdin.write_all(prompt.as_bytes()).await;
+            });
+        } else {
+            drop(child.stdin.take());
+        }
         let output = time::timeout(self.limit, child.wait_with_output())
             .await
             .map_err(|_| format!("the sub-session did not finish in {:?}", self.limit))?
@@ -215,6 +245,18 @@ impl CliRunner {
                 Some(text) => SubSessionOutcome::Finished(text.trim().to_owned()),
                 None => SubSessionOutcome::Failed(String::from("codex gave no final answer")),
             },
+            CodingAgent::OpenCode | CodingAgent::Pi => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let text = text.trim();
+                if text.is_empty() {
+                    SubSessionOutcome::Failed(format!(
+                        "{} gave no final answer",
+                        self.agent.program()
+                    ))
+                } else {
+                    SubSessionOutcome::Finished(text.to_owned())
+                }
+            }
         })
     }
 }
@@ -229,6 +271,8 @@ fn account_variable(agent: CodingAgent) -> &'static str {
     match agent {
         CodingAgent::ClaudeCode => "CLAUDE_CONFIG_DIR",
         CodingAgent::Codex => "CODEX_HOME",
+        CodingAgent::OpenCode => "XDG_DATA_HOME",
+        CodingAgent::Pi => "PI_CODING_AGENT_DIR",
     }
 }
 
@@ -236,6 +280,68 @@ fn set_account(command: &mut Command, agent: CodingAgent, account: Option<&Path>
     if let Some(account) = account {
         command.env(account_variable(agent), account);
     }
+}
+
+fn configure_mcp(
+    command: &mut Command,
+    agent: CodingAgent,
+    address: &McpAddress,
+) -> Result<Option<Removed>, String> {
+    command.env(TOKEN_VARIABLE, &address.token);
+    match agent {
+        CodingAgent::ClaudeCode | CodingAgent::Codex => Ok(None),
+        CodingAgent::OpenCode => {
+            let existing = std::env::var(OPEN_CODE_CONFIG).ok();
+            command.env(
+                OPEN_CODE_CONFIG,
+                open_code_config(address, existing.as_deref())?,
+            );
+            Ok(None)
+        }
+        CodingAgent::Pi => {
+            command.env(URL_VARIABLE, &address.url);
+            let path = std::env::temp_dir().join(format!(
+                "dotori-sub-session-{}-{}.ts",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::write(&path, PI_MCP_EXTENSION)
+                .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
+            Ok(Some(Removed(path)))
+        }
+    }
+}
+
+fn open_code_config(address: &McpAddress, existing: Option<&str>) -> Result<String, String> {
+    let mut config = match existing.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(text) => {
+            serde_json::from_str::<serde_json::Map<String, Value>>(text).map_err(|error| {
+                format!("opencode's {OPEN_CODE_CONFIG} does not read as JSON: {error}")
+            })?
+        }
+        None => serde_json::Map::new(),
+    };
+    let mcp = config
+        .entry(String::from("mcp"))
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or("opencode's mcp setting is not an object")?;
+    let servers = mcp
+        .entry(String::from("servers"))
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or("opencode's mcp.servers setting is not an object")?;
+    servers.insert(
+        String::from("dotori"),
+        json!({
+            "type": "remote",
+            "url": address.url,
+            "oauth": false,
+            "codemode": false,
+            "headers": { "Authorization": format!("Bearer {{env:{TOKEN_VARIABLE}}}") },
+        }),
+    );
+    serde_json::to_string(&config).map_err(|error| error.to_string())
 }
 
 fn arguments(
@@ -299,14 +405,41 @@ fn arguments(
             }
             arguments.push(String::from("-"));
         }
+        CodingAgent::OpenCode => {
+            arguments.extend(["run", "--standalone", "--auto", "--archived"].map(String::from));
+            if let Some(model) = model {
+                arguments.push(String::from("--model"));
+                arguments.push(model.to_owned());
+            }
+        }
+        CodingAgent::Pi => {
+            arguments.extend(
+                [
+                    "--print",
+                    "--no-session",
+                    "--no-approve",
+                    "--append-system-prompt",
+                    SUB_SESSION_SYSTEM,
+                ]
+                .map(String::from),
+            );
+            if let Some(model) = model {
+                arguments.push(String::from("--model"));
+                arguments.push(model.to_owned());
+            }
+        }
     }
     arguments
 }
 
 fn prompt(agent: CodingAgent, spec: &SubSessionSpec) -> String {
     match agent {
-        CodingAgent::ClaudeCode => format!("# {}\n\n{}", spec.title, spec.brief),
-        CodingAgent::Codex => format!("{SUB_SESSION_SYSTEM}\n\n# {}\n\n{}", spec.title, spec.brief),
+        CodingAgent::ClaudeCode | CodingAgent::Pi => {
+            format!("# {}\n\n{}", spec.title, spec.brief)
+        }
+        CodingAgent::Codex | CodingAgent::OpenCode => {
+            format!("{SUB_SESSION_SYSTEM}\n\n# {}\n\n{}", spec.title, spec.brief)
+        }
     }
 }
 

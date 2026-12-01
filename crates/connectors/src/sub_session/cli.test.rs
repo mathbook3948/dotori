@@ -59,8 +59,72 @@ fn no_server_means_no_server_arguments() {
 }
 
 #[test]
+fn opencode_runs_privately_with_auto_approval() {
+    let arguments = arguments(CodingAgent::OpenCode, None, Path::new("last"), None);
+    assert_eq!(
+        arguments[..4],
+        ["run", "--standalone", "--auto", "--archived"]
+    );
+}
+
+#[test]
+fn pi_prints_one_shot_with_dotoris_instructions() {
+    let arguments = arguments(CodingAgent::Pi, None, Path::new("last"), None);
+    assert!(arguments.contains(&String::from("--print")));
+    assert!(arguments.contains(&String::from("--no-session")));
+    assert!(arguments.contains(&String::from("--no-approve")));
+    let at = arguments
+        .iter()
+        .position(|argument| argument == "--append-system-prompt")
+        .expect("the instructions");
+    assert_eq!(arguments[at + 1], SUB_SESSION_SYSTEM);
+}
+
+#[test]
+fn opencode_gets_dotori_as_a_remote_server_in_its_own_config() {
+    let config = open_code_config(&address(), None).expect("config");
+    let config: Value = serde_json::from_str(&config).expect("json");
+    let server = &config["mcp"]["servers"]["dotori"];
+    assert_eq!(server["type"], "remote");
+    assert_eq!(server["url"], "http://127.0.0.1:4000/mcp");
+    assert_eq!(server["oauth"], false);
+    assert_eq!(
+        server["headers"]["Authorization"],
+        "Bearer {env:DOTORI_MCP_TOKEN}"
+    );
+    assert!(!config.to_string().contains("secret"));
+}
+
+#[test]
+fn opencode_keeps_a_config_it_already_had() {
+    let existing = r#"{"permission":{"*":{"*":"allow"}}}"#;
+    let config = open_code_config(&address(), Some(existing)).expect("config");
+    let config: Value = serde_json::from_str(&config).expect("json");
+    assert_eq!(config["permission"]["*"]["*"], "allow");
+    assert_eq!(
+        config["mcp"]["servers"]["dotori"]["url"],
+        "http://127.0.0.1:4000/mcp"
+    );
+    let broken = open_code_config(&address(), Some("{not json")).expect_err("refused");
+    assert!(broken.contains("does not read as JSON"), "{broken}");
+}
+
+#[test]
+fn pi_reaches_dotoris_tools_through_a_throwaway_extension() {
+    assert!(PI_MCP_EXTENSION.contains("registerMcpServer"));
+    assert!(PI_MCP_EXTENSION.contains("DOTORI_MCP_URL"));
+    assert!(PI_MCP_EXTENSION.contains("DOTORI_MCP_TOKEN"));
+    assert!(!PI_MCP_EXTENSION.contains("127.0.0.1"));
+}
+
+#[test]
 fn a_model_is_asked_for_when_the_provider_names_one() {
-    for agent in [CodingAgent::ClaudeCode, CodingAgent::Codex] {
+    for agent in [
+        CodingAgent::ClaudeCode,
+        CodingAgent::Codex,
+        CodingAgent::OpenCode,
+        CodingAgent::Pi,
+    ] {
         let with = arguments(agent, None, Path::new("last"), Some("chosen-model"));
         let at = with
             .iter()
@@ -78,6 +142,8 @@ fn an_account_points_the_agent_at_its_own_folder() {
     for (agent, variable) in [
         (CodingAgent::ClaudeCode, "CLAUDE_CONFIG_DIR"),
         (CodingAgent::Codex, "CODEX_HOME"),
+        (CodingAgent::OpenCode, "XDG_DATA_HOME"),
+        (CodingAgent::Pi, "PI_CODING_AGENT_DIR"),
     ] {
         let mut command = Command::new("agent");
         set_account(&mut command, agent, Some(&folder));
@@ -263,6 +329,42 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         .rsplit_once(')')
         .is_some_and(|(_, rest)| !rest.trim_start().starts_with(['Z', 'X']));
     assert!(!running, "the child of the agent was left running: {state}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn opencode_and_pi_give_their_last_text() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(format!("dotori-cli-text-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("made");
+    let script = folder.join("fake-agent");
+    std::fs::write(&script, "#!/bin/sh\ncat >/dev/null\nprintf '  done  \\n'\n").expect("written");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    for agent in [CodingAgent::OpenCode, CodingAgent::Pi] {
+        let runner = CliRunner {
+            agent,
+            program: script.clone(),
+            model: None,
+            account: None,
+            folder: folder.clone(),
+            mcp: None,
+            limit: Duration::from_secs(10),
+            hidden_env: Vec::new(),
+        };
+        let outcome = runner
+            .run(SubSessionSpec {
+                title: String::from("t"),
+                brief: String::from("b"),
+                folder: None,
+                provider: None,
+            })
+            .await;
+        assert!(
+            matches!(&outcome, SubSessionOutcome::Finished(text) if text == "done"),
+            "{agent:?}: {outcome:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 

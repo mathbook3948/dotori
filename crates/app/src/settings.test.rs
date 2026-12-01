@@ -437,43 +437,48 @@ fn the_browser_part_names_only_its_path() {
 }
 
 #[test]
-fn the_sub_session_section_registers_providers_and_a_default() {
+fn the_sub_session_section_registers_providers() {
     let settings = parse(json!({
         "sub_sessions": {
-            "default": "Claude",
             "providers": [
-                {
-                    "label": "내장 루프",
-                    "kind": "llm"
-                },
                 {
                     "label": "Claude",
                     "kind": "claude-code",
                     "command": "/opt/claude",
                     "model": "claude-opus-5-5",
                     "account": "claude-1"
+                },
+                {
+                    "label": "Pi",
+                    "kind": "pi"
+                },
+                {
+                    "label": "OpenCode",
+                    "kind": "opencode",
+                    "model": "opencode-go/deepseek-v4.1-flash"
                 }
             ]
         }
     }))
     .expect("parsed");
     let chosen = settings.sub_sessions.expect("a section");
-    assert_eq!(chosen.default_label(), "Claude");
+    assert_eq!(chosen.first_label().as_deref(), Some("Claude"));
     let providers = chosen.effective();
-    assert_eq!(providers.len(), 2);
-    assert_eq!(providers[1].label, "Claude");
-    assert_eq!(providers[1].kind, RunnerKind::ClaudeCode);
+    assert_eq!(providers.len(), 3);
+    assert_eq!(providers[0].label, "Claude");
+    assert_eq!(providers[0].kind, RunnerKind::ClaudeCode);
     assert_eq!(
-        providers[1].command,
+        providers[0].command,
         Some(std::path::PathBuf::from("/opt/claude"))
     );
-    assert_eq!(providers[1].model.as_deref(), Some("claude-opus-5-5"));
-    assert_eq!(providers[1].account.as_deref(), Some("claude-1"));
+    assert_eq!(providers[0].model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(providers[0].account.as_deref(), Some("claude-1"));
+    assert_eq!(providers[1].kind, RunnerKind::Pi);
+    assert_eq!(providers[2].kind, RunnerKind::OpenCode);
     assert!(parse(json!({"sub_sessions": {"providers": {"kind": "llm"}}})).is_err());
     assert!(
         parse(json!({
             "sub_sessions": {
-                "default": "x",
                 "providers": [
                     {
                         "label": "x",
@@ -487,27 +492,47 @@ fn the_sub_session_section_registers_providers_and_a_default() {
 }
 
 #[test]
+fn no_registered_provider_means_none() {
+    let settings = parse(json!({})).expect("parsed");
+    let sessions = settings.sub_sessions.clone().unwrap_or_default();
+    assert!(sessions.effective().is_empty());
+    assert_eq!(sessions.first_label(), None);
+    assert!(
+        !settings
+            .main_system()
+            .contains("name one of the owner's providers")
+    );
+}
+
+#[test]
 fn the_old_table_name_is_not_read() {
     assert!(parse(json!({"sub_tasks": {"default": "x"}})).is_err());
 }
 
 #[test]
-fn the_main_prompt_names_the_registered_providers() {
-    let quiet = parse(json!({})).expect("parsed");
-    assert!(
-        !quiet
-            .main_system()
-            .contains("name one of the owner's providers")
-    );
-
-    let named = parse(json!({
+fn an_old_builtin_loop_provider_is_dropped_when_the_settings_are_read() {
+    let parts = json!({
         "sub_sessions": {
-            "default": "Claude",
+            "default": "내장 루프",
             "providers": [
-                {
-                    "label": "내장 루프",
-                    "kind": "llm"
-                },
+                {"label": "내장 루프", "kind": "llm"},
+                {"label": "Claude", "kind": "claude-code"}
+            ]
+        }
+    });
+    let parts = without_old_sub_sessions(parts.as_object().cloned().expect("an object"));
+    let settings: Settings = serde_json::from_value(Value::Object(parts)).expect("parsed");
+    let sessions = settings.sub_sessions.expect("a section");
+    assert_eq!(sessions.effective().len(), 1);
+    assert_eq!(sessions.effective()[0].label, "Claude");
+    assert_eq!(sessions.first_label().as_deref(), Some("Claude"));
+}
+
+#[test]
+fn the_main_prompt_names_the_registered_providers() {
+    let quiet = parse(json!({
+        "sub_sessions": {
+            "providers": [
                 {
                     "label": "Claude",
                     "kind": "claude-code"
@@ -516,9 +541,30 @@ fn the_main_prompt_names_the_registered_providers() {
         }
     }))
     .expect("parsed");
+    assert!(
+        !quiet
+            .main_system()
+            .contains("name one of the owner's providers")
+    );
+
+    let named = parse(json!({
+        "sub_sessions": {
+            "providers": [
+                {
+                    "label": "Claude",
+                    "kind": "claude-code"
+                },
+                {
+                    "label": "OpenCode",
+                    "kind": "opencode"
+                }
+            ]
+        }
+    }))
+    .expect("parsed");
     let prompt = named.main_system();
-    assert!(prompt.contains("`내장 루프`"));
     assert!(prompt.contains("`Claude`"));
+    assert!(prompt.contains("`OpenCode`"));
     assert!(prompt.contains("`Claude` runs it"));
 }
 
@@ -836,11 +882,6 @@ fn the_assistant_is_told_the_name_the_owner_gave_it() {
         )),
         "{told}"
     );
-    assert!(
-        settings
-            .named(SUB_SESSION_SYSTEM)
-            .contains("sub-session of 별,")
-    );
 }
 
 #[test]
@@ -879,7 +920,6 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
         };
 
         settings.model(key).expect("model");
-        settings.sub_session_model(key).expect("sub-session model");
         settings.embedding(key).expect("embedding");
         let (_, off) = settings.channels(key);
         assert!(off.is_empty(), "{off:?}");

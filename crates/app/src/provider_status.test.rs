@@ -28,7 +28,7 @@ fn a_signed_in_account_is_kept_and_named_by_its_email() {
         accounts(&root, RunnerKind::Codex).is_empty(),
         "a signed out account"
     );
-    assert!(accounts(&root, RunnerKind::Llm).is_empty());
+    assert!(accounts(&root, RunnerKind::Pi).is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -191,6 +191,109 @@ mod unix {
         command.args(["-c", "echo \"${HOME-unset}\""]);
         let output = run(command, Duration::from_secs(5)).expect("ran");
         assert_eq!(output.stdout, b"unset\n");
+    }
+
+    #[test]
+    fn opencode_reports_a_stored_login_and_lists_its_models() {
+        let root = std::env::temp_dir().join(format!("dotori-opencode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("opencode");
+        std::fs::write(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "case \"$2\" in\n",
+                "  auth) echo 'OpenCode  Personal  stored';;\n",
+                "  models) printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
+                "esac\n",
+            ),
+        )
+        .expect("written");
+        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&agent, permissions).expect("executable");
+
+        let status = open_code(&agent, None, &[], String::from("2.0"));
+        assert_eq!(
+            status,
+            Status::Ready {
+                version: String::from("2.0"),
+                account: None,
+                plan: None,
+            }
+        );
+        assert_eq!(
+            open_code_models(agent, None, &[]),
+            vec![
+                Model {
+                    value: String::from("opencode-go/a"),
+                    label: String::from("opencode-go/a"),
+                },
+                Model {
+                    value: String::from("opencode-go/b"),
+                    label: String::from("opencode-go/b"),
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn opencode_without_a_login_is_signed_out() {
+        let root =
+            std::env::temp_dir().join(format!("dotori-opencode-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("opencode");
+        std::fs::write(&agent, "#!/bin/sh\necho 'No authenticated integrations'\n")
+            .expect("written");
+        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&agent, permissions).expect("executable");
+        assert_eq!(
+            open_code(&agent, None, &[], String::from("2.0")),
+            Status::SignedOut {
+                version: String::from("2.0"),
+            }
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pi_lists_the_models_a_provider_registered() {
+        let root = std::env::temp_dir().join(format!("dotori-pi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("pi");
+        std::fs::write(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "printf 'provider  model        context  max-out  thinking  images\\n'\n",
+                "printf 'vllm      qwen3.6-35b  128K     16.4K    no        no\\n'\n",
+                "printf 'openai    gpt-5.6-sol  200K     32K      yes       yes\\n'\n",
+            ),
+        )
+        .expect("written");
+        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&agent, permissions).expect("executable");
+
+        assert_eq!(
+            pi_models(agent, None, &[]),
+            vec![
+                Model {
+                    value: String::from("vllm/qwen3.6-35b"),
+                    label: String::from("vllm/qwen3.6-35b"),
+                },
+                Model {
+                    value: String::from("openai/gpt-5.6-sol"),
+                    label: String::from("openai/gpt-5.6-sol"),
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

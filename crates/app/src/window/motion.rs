@@ -14,6 +14,8 @@ pub(crate) enum Curve {
     EaseOut,
     /// Slow at both ends, for what changes in place.
     EaseInOut,
+    /// The same speed the whole way, for a spinner that turns without a seam.
+    Linear,
 }
 
 impl Curve {
@@ -23,6 +25,7 @@ impl Curve {
         match self {
             Self::EaseOut => ease_out_quint()(t),
             Self::EaseInOut => ease_in_out(t),
+            Self::Linear => t,
         }
     }
 }
@@ -85,8 +88,12 @@ pub(crate) const GLIDE: Motion = Motion::new("glide", 320, Curve::EaseInOut);
 pub(crate) const CROSS_FADE: Motion = Motion::new("cross-fade", 180, Curve::EaseInOut);
 /// The conversation following new text.
 pub(crate) const FOLLOW: Motion = Motion::new("follow", 180, Curve::EaseOut);
-/// One breath of the logo while dotori works or starts. The only motion that repeats.
+/// One breath of the logo while dotori works or starts. It repeats.
 pub(crate) const WORKING: Motion = Motion::new("working", 1600, Curve::EaseInOut);
+/// One turn of a spinner while dotori checks something. It repeats without a seam.
+pub(crate) const SPIN: Motion = Motion::new("spin", 800, Curve::Linear);
+/// One breath of a skeleton while a list waits for what it will show. It repeats.
+pub(crate) const SKELETON: Motion = Motion::new("skeleton", 1200, Curve::EaseInOut);
 
 /// How far what arrives rises as it fades in, `spacing.rise` of DESIGN.md.
 pub(crate) const RISE: f32 = 6.;
