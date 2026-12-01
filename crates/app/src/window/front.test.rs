@@ -36,11 +36,11 @@ fn the_address_goes_when_the_window_closes() {
     let home = home("closes");
     let (raised, _told) = mpsc::unbounded_channel();
     let front = Front::open(&home, Which::Chat, raised).expect("listens");
-    assert!(home.window_front("chat").exists());
+    assert!(home.window_front(Which::Chat.name()).exists());
 
     drop(front);
 
-    assert!(!home.window_front("chat").exists());
+    assert!(!home.window_front(Which::Chat.name()).exists());
     let _ = fs::remove_dir_all(&home.root);
 }
 
@@ -49,7 +49,7 @@ fn a_launch_that_did_not_read_the_address_does_not_raise_the_window() {
     let home = home("token");
     let (raised, mut told) = mpsc::unbounded_channel();
     let _front = Front::open(&home, Which::Chat, raised).expect("listens");
-    let address = Address::read(&home.window_front("chat")).expect("address");
+    let address = Door::read(&home.window_front(Which::Chat.name())).expect("address");
 
     let target = SocketAddr::from(([127, 0, 0, 1], address.port));
     let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).expect("connects");

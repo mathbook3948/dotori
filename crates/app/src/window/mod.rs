@@ -96,22 +96,20 @@ impl Which {
 
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     let lock = home.window_lock(which.name());
-    let _window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-        Some(lock) => lock,
-        None if crate::window::front::raise(&home, which) => return Ok(()),
-        None => match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-            Some(lock) => lock,
-            None => return Ok(()),
-        },
+    let window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+        Some(taken) => Some(taken),
+        None if front::raise(&home, which) => None,
+        None => Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?,
+    };
+    let Some(_window_lock) = window_lock else {
+        return Ok(());
     };
     let (raised, mut requests) = mpsc::unbounded_channel();
-    let _front = match Front::open(&home, which, raised) {
-        Ok(front) => Some(front),
-        Err(error) => {
+    let mut reachable = Front::open(&home, which, raised)
+        .inspect_err(|error| {
             eprintln!("dotori: another launch cannot bring this window forward: {error}");
-            None
-        }
-    };
+        })
+        .ok();
     let settings = match which {
         Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
         Which::Chat | Which::Settings => None,
@@ -141,7 +139,6 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 Which::Onboarding => (words().common.onboarding_title)(),
             };
             let (opens_at, smallest) = (WINDOW, WINDOW_MIN);
-            let front_path = home.window_front(which.name());
             let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
             let opens_as = size(px(opens_at.0), px(opens_at.1));
             let bounds = if unseen {
@@ -222,7 +219,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             })
             .detach();
             cx.on_app_quit(move |_| {
-                let _ = std::fs::remove_file(&front_path);
+                reachable.take();
                 async {}
             })
             .detach();

@@ -3,22 +3,21 @@
 //! another window.
 
 use std::fs;
+use std::io::BufRead;
+use std::io::BufReader;
 use std::io::Read;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::path::Path;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-use serde::Deserialize;
-use serde::Serialize;
 use tokio::sync::mpsc;
 
-use crate::door::keep_private;
+use crate::door::Door;
 use crate::door::token;
 use crate::home::Home;
 use crate::window::Which;
@@ -27,26 +26,7 @@ const CONNECT_WAIT: Duration = Duration::from_millis(500);
 const CALL_WAIT: Duration = Duration::from_secs(1);
 const RAISE_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(10);
-const LINE: usize = 256;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Address {
-    port: u16,
-    token: String,
-}
-
-impl Address {
-    fn write(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string(self).map_err(|error| error.to_string())?;
-        keep_private(path, &text)
-    }
-
-    fn read(path: &Path) -> Result<Self, String> {
-        let text =
-            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-    }
-}
+const LINE: u64 = 256;
 
 /// The line that another launch calls a window on, kept for as long as the window is open.
 #[derive(Debug)]
@@ -68,7 +48,7 @@ impl Front {
             .local_addr()
             .map_err(|error| format!("cannot read the listener's address: {error}"))?
             .port();
-        let address = Address {
+        let address = Door {
             port,
             token: token()?,
         };
@@ -91,7 +71,7 @@ pub(crate) fn raise(home: &Home, which: Which) -> bool {
     let path = home.window_front(which.name());
     let until = Instant::now() + RAISE_WAIT;
     loop {
-        if let Ok(address) = Address::read(&path)
+        if let Ok(address) = Door::read(&path)
             && call(&address)
         {
             return true;
@@ -103,7 +83,7 @@ pub(crate) fn raise(home: &Home, which: Which) -> bool {
     }
 }
 
-fn keep(listener: TcpListener, address: Address, raised: mpsc::UnboundedSender<()>) {
+fn keep(listener: TcpListener, address: Door, raised: mpsc::UnboundedSender<()>) {
     for mut stream in listener.incoming().flatten() {
         let Some(sent) = token_sent(&mut stream) else {
             continue;
@@ -120,56 +100,29 @@ fn keep(listener: TcpListener, address: Address, raised: mpsc::UnboundedSender<(
 
 fn token_sent(stream: &mut TcpStream) -> Option<String> {
     stream.set_read_timeout(Some(CALL_WAIT)).ok()?;
-    let mut line = [0_u8; LINE];
-    let mut read = 0;
-    while read < line.len() {
-        match stream.read(&mut line[read..]) {
-            Ok(0) => break,
-            Ok(now) => {
-                read += now;
-                if line[..read].contains(&b'\n') {
-                    break;
-                }
-            }
-            Err(_) => return None,
-        }
-    }
-    let sent = line[..read]
-        .iter()
-        .position(|byte| *byte == b'\n')
-        .unwrap_or(read);
-    String::from_utf8(line[..sent].to_vec()).ok()
+    read_line(stream)
 }
 
-fn call(address: &Address) -> bool {
+fn call(address: &Door) -> bool {
     let target = SocketAddr::from(([127, 0, 0, 1], address.port));
     let Ok(mut stream) = TcpStream::connect_timeout(&target, CONNECT_WAIT) else {
         return false;
     };
     let timed = stream.set_write_timeout(Some(CALL_WAIT)).is_ok()
         && stream.set_read_timeout(Some(CALL_WAIT)).is_ok();
-    if !timed
-        || stream
+    timed
+        && stream
             .write_all(format!("{}\n", address.token).as_bytes())
-            .is_err()
-    {
-        return false;
-    }
-    let mut reply = [0_u8; 4];
-    let mut read = 0;
-    while read < reply.len() {
-        match stream.read(&mut reply[read..]) {
-            Ok(0) => break,
-            Ok(now) => {
-                read += now;
-                if reply[..read].contains(&b'\n') {
-                    break;
-                }
-            }
-            Err(_) => return false,
-        }
-    }
-    &reply[..read] == b"ok\n"
+            .is_ok()
+        && read_line(&mut stream).as_deref() == Some("ok")
+}
+
+fn read_line(stream: &mut TcpStream) -> Option<String> {
+    let mut line = String::new();
+    BufReader::new(stream.take(LINE))
+        .read_line(&mut line)
+        .ok()?;
+    line.strip_suffix('\n').map(str::to_owned)
 }
 
 #[cfg(test)]
