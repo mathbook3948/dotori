@@ -1674,7 +1674,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.context_window,
-                words.context_window_about,
+                "",
                 &self.context_window,
                 self.alarmed(&self.context_window),
             ))
@@ -1683,11 +1683,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.max_tokens,
-                if self.openai_compatible {
-                    words.max_tokens_about_openai
-                } else {
-                    words.max_tokens_about
-                },
+                "",
                 &self.max_tokens,
                 self.alarmed(&self.max_tokens),
             ));
