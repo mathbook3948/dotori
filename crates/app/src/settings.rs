@@ -154,6 +154,9 @@ pub(crate) struct Settings {
     pub(crate) window: Option<WindowSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
+    /// The rules the owner wants the assistant to always keep, one per line, shared by every PC.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) instructions: Vec<String>,
 }
 
 /// What the owner calls the assistant and the picture it shows as. `icon` names an image the
@@ -680,6 +683,32 @@ impl Settings {
             .and_then(|()| held.commit())
             .map_err(|error| fail(error.to_string()))?;
         Ok(true)
+    }
+
+    /// Changes the settings at `path` as `change` says and keeps the part `name`, reading and
+    /// keeping it in one write that keeps every other writer out, so a change another process
+    /// saved meanwhile is never lost. Gives what `change` gave.
+    pub(crate) fn change_part<T>(
+        path: &Path,
+        name: &str,
+        change: impl FnOnce(&mut Self) -> T,
+    ) -> Result<T, String> {
+        let fail = |error: String| format!("{}: {error}", path.display());
+        let mut connection = open(path)?;
+        let held = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| fail(error.to_string()))?;
+        let (mut settings, _) = read_timed(&held).map_err(fail)?;
+        let changed = change(&mut settings);
+        let fresh = settings.parts().map_err(fail)?;
+        if put(&held, name, fresh.get(name), Changed::Here)
+            .map_err(|error| fail(error.to_string()))?
+            > 0
+        {
+            bump(&held).map_err(|error| fail(error.to_string()))?;
+        }
+        held.commit().map_err(|error| fail(error.to_string()))?;
+        Ok(changed)
     }
 
     /// Keeps every part of these settings at `path`, in place of what was there.

@@ -156,6 +156,18 @@ pub(crate) struct Settings {
     pub(crate) dimensions_about: &'static str,
     /// The refusal of a vector size that is not a whole number of at least 1.
     pub(crate) whole_number: &'static str,
+    /// The section of the instructions.
+    pub(crate) memory: &'static str,
+    pub(crate) instructions_title: &'static str,
+    /// The caption under the instructions card's title, which calls the assistant by its name.
+    pub(crate) instructions_about: fn() -> String,
+    pub(crate) no_instructions: &'static str,
+    /// The placeholder of the field that adds an instruction.
+    pub(crate) instruction_example: &'static str,
+    /// The refusal of an instruction longer than the most characters it may take.
+    pub(crate) instruction_too_long: fn(usize) -> String,
+    /// The refusal of one more instruction than may be kept.
+    pub(crate) instructions_full: fn(usize) -> String,
     /// What a channel turned on still needs, given the channel and the missing fields in order.
     pub(crate) channel_missing: fn(&str, &[&str]) -> String,
     pub(crate) missing_app_token: &'static str,
@@ -347,6 +359,20 @@ pub(crate) const KOREAN: Settings = Settings {
     dimensions: "벡터 길이",
     dimensions_about: "비워 두면 서버가 정한 길이를 써요.",
     whole_number: "1 이상의 정수를 적어 주세요.",
+    memory: "기억",
+    instructions_title: "지침",
+    instructions_about: || {
+        format!(
+            "{} 답할 때마다 지키는 규칙이에요. 채팅창에서 부탁해도 바뀌어요.",
+            identity::called(Particle::Subject)
+        )
+    },
+    no_instructions: "아직 지침이 없어요",
+    instruction_example: "예: 답은 짧게 해 줘",
+    instruction_too_long: |most| format!("지침 한 줄은 {most}자까지 적을 수 있어요"),
+    instructions_full: |most| {
+        format!("지침은 {most}개까지 둘 수 있어요. 하나를 지우고 더해 주세요")
+    },
     channel_missing: |channel, missing| {
         let last = missing.last().copied().unwrap_or_default();
         format!(
@@ -534,6 +560,20 @@ pub(crate) const ENGLISH: Settings = Settings {
     dimensions: "Vector size",
     dimensions_about: "Leave it empty to use the server's size.",
     whole_number: "Enter a whole number of at least 1.",
+    memory: "Memory",
+    instructions_title: "Instructions",
+    instructions_about: || {
+        format!(
+            "Rules {} keeps in every reply. You can also ask in the chat to change them.",
+            identity::name()
+        )
+    },
+    no_instructions: "No instructions yet.",
+    instruction_example: "e.g. Keep your answers short",
+    instruction_too_long: |most| format!("An instruction fits in {most} characters."),
+    instructions_full: |most| {
+        format!("You can keep up to {most} instructions. Remove one to add another.")
+    },
     channel_missing: |channel, missing| {
         let listed = match missing {
             [] => String::new(),

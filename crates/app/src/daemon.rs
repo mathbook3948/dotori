@@ -69,6 +69,7 @@ use crate::history;
 use crate::home::Home;
 use crate::icons;
 use crate::idle::NoTools;
+use crate::instructions::Attach;
 use crate::language;
 use crate::live;
 use crate::live::Followed;
@@ -208,6 +209,7 @@ pub(crate) async fn serve(
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
+        instructions: Arc::new(Attach::new(home.settings())),
         routines: Arc::clone(&routines),
     });
     let owner: Arc<dyn Toolbox> = match &shared {
@@ -331,6 +333,7 @@ pub(crate) async fn serve(
         turn,
         memory: Arc::clone(&memory),
         store: records.clone(),
+        settings: home.settings(),
         routines: Arc::clone(&routines),
         sites: Some(Arc::new(LinkedSites::new(Arc::clone(&vault)))),
         shared: Arc::new(Previewed {

@@ -1,5 +1,6 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model, Slack,
-//! Telegram, Discord, memory search, the assistant's name and icon, and the language. What
+//! Telegram, Discord, memory search, the assistant's name and icon, the owner's instructions, and
+//! the language. What
 //! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
 //! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
 //! wins. The daemon follows the settings, so a part taken from another PC applies as a
@@ -16,6 +17,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::instructions;
 use crate::language::Language;
 use crate::main_session::Linked;
 use crate::settings::AssistantSettings;
@@ -46,6 +48,8 @@ pub(crate) struct Shared {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) instructions: Vec<String>,
     #[serde(
         default,
         deserialize_with = "crate::language::lenient",
@@ -70,6 +74,8 @@ pub(crate) struct Times {
     #[serde(default)]
     pub(crate) assistant: i64,
     #[serde(default)]
+    pub(crate) instructions: i64,
+    #[serde(default)]
     pub(crate) language: i64,
 }
 
@@ -83,6 +89,7 @@ impl Times {
             telegram: time("telegram"),
             discord: time("discord"),
             assistant: time("assistant"),
+            instructions: time(instructions::PART),
             language: time("language"),
         }
     }
@@ -96,6 +103,7 @@ impl Times {
             telegram: changed(self.telegram),
             discord: changed(self.discord),
             assistant: changed(self.assistant),
+            instructions: changed(self.instructions),
             language: changed(self.language),
         }
     }
@@ -116,6 +124,7 @@ impl Shared {
             telegram: settings.telegram.clone(),
             discord: settings.discord.clone(),
             assistant: settings.assistant.clone(),
+            instructions: settings.instructions.clone(),
             language: settings.language,
         }
     }
@@ -185,6 +194,12 @@ impl SettingsCopies {
                 settings.assistant = shared.assistant;
                 taken.push(("assistant", times.assistant));
             }
+            if times.instructions > mine.instructions
+                && shared.instructions != settings.instructions
+            {
+                settings.instructions = shared.instructions;
+                taken.push((instructions::PART, times.instructions));
+            }
             let first = |language: Option<Language>| language.map(Language::code);
             let language_later = times.language > mine.language
                 || (times.language == mine.language
@@ -244,6 +259,7 @@ impl SettingsCopies {
             times.telegram,
             times.discord,
             times.assistant,
+            times.instructions,
             times.language,
         ]
         .iter()

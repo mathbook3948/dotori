@@ -55,6 +55,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
             read_only: false,
         }),
         store: SqliteStore::new(folder.join("record"), "here"),
+        settings: folder.join("settings.sqlite3"),
         routines: Routines::new(folder.join("routines.sqlite3")),
         sites: None,
         shared,
@@ -280,6 +281,8 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_MEMORY,
+            ADD_INSTRUCTION,
+            REMOVE_INSTRUCTION,
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
@@ -290,7 +293,7 @@ fn the_tools_come_before_the_shared_ones() {
     struct Clashing;
     impl Toolbox for Clashing {
         fn specs(&self) -> Vec<ToolSpec> {
-            ["add_memory", "add_routine", "fetch_url"]
+            ["add_memory", "add_instruction", "add_routine", "fetch_url"]
                 .map(|name| ToolSpec {
                     name: String::from(name),
                     description: String::new(),
@@ -312,6 +315,8 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_MEMORY,
+            ADD_INSTRUCTION,
+            REMOVE_INSTRUCTION,
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
@@ -443,7 +448,75 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
 }
 
 #[tokio::test]
-async fn the_model_hears_who_spoke_last_and_gets_nothing_after_its_system_prompt() {
+async fn the_owner_asks_and_instructions_change_only_then() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let tools = tools(&folder, Arc::new(Nothing));
+    let rule = json!({ "text": "나를 민수 님이라고 불러 줘" });
+
+    for conversation in [
+        vec![heard(Role::Owner), said("x", Role::Other)],
+        vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
+        Vec::new(),
+    ] {
+        tools.turn.heard(&conversation);
+        for name in [ADD_INSTRUCTION, REMOVE_INSTRUCTION] {
+            let refused = tools
+                .run(call(name, rule.clone()))
+                .await
+                .expect_err("refused");
+            assert!(
+                refused.detail.contains("only the owner"),
+                "{}",
+                refused.detail
+            );
+        }
+    }
+    assert!(
+        instructions::read(&tools.settings)
+            .expect("read")
+            .is_empty()
+    );
+
+    tools.turn.heard(&[heard(Role::Owner)]);
+    let added = tools
+        .run(call(ADD_INSTRUCTION, rule.clone()))
+        .await
+        .expect("kept");
+    assert_eq!(added, "Kept as an instruction.");
+    assert_eq!(
+        instructions::read(&tools.settings).expect("read"),
+        ["나를 민수 님이라고 불러 줘"]
+    );
+
+    tools.turn.heard(&[
+        heard(Role::Owner),
+        acted(ADD_INSTRUCTION, "a"),
+        returned("a"),
+    ]);
+    let missed = tools
+        .run(call(REMOVE_INSTRUCTION, json!({ "text": "민수" })))
+        .await
+        .expect_err("no line reads so");
+    assert!(
+        missed.detail.contains("- 나를 민수 님이라고 불러 줘"),
+        "{}",
+        missed.detail
+    );
+    tools
+        .run(call(REMOVE_INSTRUCTION, rule))
+        .await
+        .expect("removed after its own change");
+    assert!(
+        instructions::read(&tools.settings)
+            .expect("read")
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_after_its_prompt() {
     struct Seen(Mutex<Option<ModelRequest>>);
     impl Model for Seen {
         fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
@@ -457,26 +530,40 @@ async fn the_model_hears_who_spoke_last_and_gets_nothing_after_its_system_prompt
         }
     }
     let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let settings = folder.join("settings.sqlite3");
     let seen = Arc::new(Seen(Mutex::new(None)));
     let turn = Arc::new(OwnerTurn::default());
     let model = MainModel {
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
+        instructions: Arc::new(Attach::new(settings.clone())),
         routines: Routines::new(folder.join("routines.sqlite3")),
     };
+    let ask = || ModelRequest {
+        conversation: vec![heard(Role::Owner)],
+        tools: Vec::new(),
+        context: None,
+        time_zone: None,
+    };
+    let told = || {
+        seen.0
+            .lock()
+            .expect("unpoisoned")
+            .clone()
+            .expect("asked")
+            .context
+    };
 
-    model
-        .complete(ModelRequest {
-            conversation: vec![heard(Role::Owner)],
-            tools: Vec::new(),
-            context: None,
-            time_zone: None,
-        })
-        .await
-        .expect("answered");
-
+    model.complete(ask()).await.expect("answered");
     assert!(turn.spoke().is_ok());
-    let request = seen.0.lock().expect("unpoisoned").clone().expect("asked");
-    assert_eq!(request.context, None);
+    assert_eq!(told(), None, "no instructions, nothing after the prompt");
+
+    instructions::add(&settings, "답은 짧게 해 줘").expect("added");
+    model.complete(ask()).await.expect("answered");
+    assert_eq!(
+        told(),
+        instructions::attached(&[String::from("답은 짧게 해 줘")])
+    );
     let _ = std::fs::remove_dir_all(folder);
 }

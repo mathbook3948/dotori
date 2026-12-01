@@ -1,7 +1,8 @@
-//! The main session's own tools: memory the owner asks for, routines, and linked sites. Only the
-//! main session has them, and what changes memory or routines runs only right after the owner
-//! spoke.
+//! The main session's own tools: memory the owner asks for, the owner's instructions, routines,
+//! and linked sites. Only the main session has them, and what changes memory, instructions or
+//! routines runs only right after the owner spoke.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -32,14 +33,20 @@ use serde_json::json;
 
 use crate::accounts::LinkedSites;
 use crate::confirm;
+use crate::instructions;
+use crate::instructions::Attach;
 use crate::routines;
 use crate::routines::Routines;
 
 const ADD_MEMORY: &str = "add_memory";
+const ADD_INSTRUCTION: &str = "add_instruction";
+const REMOVE_INSTRUCTION: &str = "remove_instruction";
 const READ_ROUTINES: &str = "read_routines";
 const READ_SITES: &str = "read_sites";
-const OWN_TOOLS: [&str; 5] = [
+const OWN_TOOLS: [&str; 7] = [
     ADD_MEMORY,
+    ADD_INSTRUCTION,
+    REMOVE_INSTRUCTION,
     READ_ROUTINES,
     READ_SITES,
     routines::ADD,
@@ -81,8 +88,9 @@ impl OwnerTurn {
             .clone()
             .ok_or_else(|| {
                 String::from(
-                    "only the owner can change memory and routines, right after they ask and \
-                     before any tool or sub-session result; ask the owner to say it again",
+                    "only the owner can change memory, instructions and routines, right after \
+                     they ask and before any tool or sub-session result; ask the owner to say it \
+                     again",
                 )
             })
     }
@@ -129,17 +137,19 @@ fn ms(at: SystemTime) -> i64 {
         .unwrap_or(0)
 }
 
-/// The main session's model, which notes whether the owner spoke last and reads routines in the
-/// owner's time zone.
+/// The main session's model, which notes whether the owner spoke last, gives the owner's
+/// instructions after the system prompt, and reads routines in the owner's time zone.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
+    pub(crate) instructions: Arc<Attach>,
     pub(crate) routines: Arc<Routines>,
 }
 
 impl Model for MainModel {
     fn complete(&self, mut request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.turn.heard(&request.conversation);
+        request.context = self.instructions.context();
         request.time_zone = self.routines.zone().iana_name().map(str::to_owned);
         self.model.complete(request)
     }
@@ -163,11 +173,13 @@ impl Model for MainModel {
     }
 }
 
-/// The main session's tools: memory, routines and linked sites, then the shared ones.
+/// The main session's tools: memory, the owner's instructions, routines and linked sites, then
+/// the shared ones.
 pub(crate) struct MainTools {
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) memory: Arc<Memory>,
     pub(crate) store: SqliteStore,
+    pub(crate) settings: PathBuf,
     pub(crate) routines: Arc<Routines>,
     pub(crate) sites: Option<Arc<LinkedSites>>,
     pub(crate) shared: Arc<dyn Toolbox>,
@@ -251,7 +263,8 @@ impl Toolbox for MainTools {
                     "Keeps a fact the owner just told you, such as a birthday, a preference, or \
                      who someone is. Use it right away when the owner asks you to remember \
                      something. Write the fact as one sentence that reads alone, and name who or \
-                     what it is about.",
+                     what it is about. A rule for how you should answer is an instruction, not a \
+                     fact.",
                 ),
                 input_schema: json!({
                     "type": "object",
@@ -269,6 +282,39 @@ impl Toolbox for MainTools {
                                 "required": ["kind", "name"]
                             }
                         }
+                    },
+                    "required": ["text"]
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: String::from(ADD_INSTRUCTION),
+                description: String::from(
+                    "Keeps a rule the owner wants you to follow in every reply from now on, such \
+                     as how to talk or what to call them. Use it right away when the owner asks \
+                     for a lasting change in how you answer. Write it as one short line in the \
+                     owner's words.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "text": { "type": "string", "maxLength": instructions::MAX_LENGTH }
+                    },
+                    "required": ["text"]
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: String::from(REMOVE_INSTRUCTION),
+                description: String::from(
+                    "Removes one of the owner's instructions when the owner asks to drop it. Give \
+                     its text exactly as the owner's instructions list it. To change a rule, \
+                     remove it and add the new one.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "text": { "type": "string", "maxLength": instructions::MAX_LENGTH }
                     },
                     "required": ["text"]
                 })
@@ -318,7 +364,14 @@ impl Toolbox for MainTools {
                 let turn = Arc::clone(&self.turn);
                 let routines = Arc::clone(&self.routines);
                 let sites = self.sites.clone();
+                let settings = self.settings.clone();
                 tokio::task::spawn_blocking(move || match call.name.as_str() {
+                    ADD_INSTRUCTION => turn
+                        .spoke()
+                        .and_then(|_| instructions::add_told(&settings, &input)),
+                    REMOVE_INSTRUCTION => turn
+                        .spoke()
+                        .and_then(|_| instructions::remove_told(&settings, &input)),
                     READ_ROUTINES => Ok(routines.listed()),
                     READ_SITES => Ok(sites.map_or_else(
                         || String::from("No sites are linked."),

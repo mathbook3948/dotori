@@ -31,7 +31,7 @@ fn note(name: &str, language: &str) -> String {
          in this thread, with two `say` calls. In the first, say \
          hello, give your name, {name}, as their personal assistant, and tell them to call on you \
          whenever they are curious about something or short of hands. In the second, ask what \
-         you should call them. When they answer, keep it with `add_memory`."
+         you should call them. When they answer, keep what to call them with `add_instruction`."
     )
 }
 
