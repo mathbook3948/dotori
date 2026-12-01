@@ -55,6 +55,10 @@ use crate::confirm::Waits;
 use crate::device;
 use crate::door;
 use crate::door::Door;
+use crate::extraction;
+use crate::extraction::Activity;
+use crate::extraction::Extraction;
+use crate::extraction::Timing;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
@@ -208,13 +212,20 @@ pub(crate) async fn serve(
     let turn = Arc::default();
     let routines = Routines::new(home.routines());
     let live_model = LiveModel::new(model);
+    let activity = Activity::new();
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(home.settings())),
         recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
         routines: Arc::clone(&routines),
+        activity: Arc::clone(&activity),
     });
+    let extraction = Extraction {
+        memory: Arc::clone(&memory),
+        model: Arc::clone(&live_model) as Arc<dyn Model>,
+        routines: Arc::clone(&routines),
+    };
     let owner: Arc<dyn Toolbox> = match &shared {
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),
@@ -358,6 +369,15 @@ pub(crate) async fn serve(
         token,
     };
     let (records, linked, heard) = link(peers, records, &app);
+    {
+        let linked = linked.clone();
+        tokio::spawn(extraction::follow(
+            extraction,
+            activity,
+            move || linked.as_ref().is_none_or(Linked::runs_main),
+            Timing::DEFAULT,
+        ));
+    }
     if let Some(linked) = &linked {
         browser.link(linked.clone());
         handoff.link(linked.clone(), Arc::clone(&records));

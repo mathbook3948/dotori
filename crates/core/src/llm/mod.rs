@@ -40,6 +40,18 @@ pub struct SummaryRequest {
     pub time_zone: Option<String>,
 }
 
+/// A one-off task apart from the conversation, such as reading part of it for facts. The model
+/// answers by calling the one tool the task offers.
+#[derive(Clone, Debug)]
+pub struct TaskRequest {
+    /// The whole system prompt of the task.
+    pub instructions: String,
+    /// What the task works on.
+    pub input: String,
+    /// The tool the model must call to answer.
+    pub tool: ToolSpec,
+}
+
 #[derive(Clone, Debug)]
 pub struct ModelReply {
     pub actions: Vec<Action>,
@@ -86,6 +98,17 @@ pub trait Model: Send + Sync + 'static {
         Box::pin(async {
             Err(ModelError {
                 detail: String::from("this model cannot summarize"),
+            })
+        })
+    }
+
+    /// The input of the one call the model made to the task's tool, as JSON. The request is
+    /// apart from the conversation and carries no tools but that one.
+    /// Dropping the returned future cancels the request.
+    fn task(&self, _: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        Box::pin(async {
+            Err(ModelError {
+                detail: String::from("this model cannot do a task apart from the conversation"),
             })
         })
     }

@@ -9,6 +9,7 @@ use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::llm::TaskRequest;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
@@ -121,6 +122,13 @@ impl OpenAi {
         parse_summary(&self.post(summary_body(&self.config, &request)).await?)
     }
 
+    async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
+        parse_task(
+            &self.post(task_body(&self.config, &request)?).await?,
+            &request.tool.name,
+        )
+    }
+
     async fn post(&self, body: String) -> Result<String, ModelError> {
         let url = format!(
             "{}/chat/completions",
@@ -148,6 +156,10 @@ impl Model for OpenAi {
 
     fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         Box::pin(self.summary(request))
+    }
+
+    fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        Box::pin(self.task_answer(request))
     }
 
     fn room(&self) -> Room {
@@ -220,6 +232,33 @@ fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> String {
         body["max_tokens"] = json!(max_tokens);
     }
     body.to_string()
+}
+
+fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, ModelError> {
+    let tool = &request.tool;
+    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
+        detail: format!("tool `{}` has an invalid input schema: {error}", tool.name),
+    })?;
+    let mut body = json!({
+        "model": config.model,
+        "messages": [
+            { "role": "system", "content": request.instructions },
+            { "role": "user", "content": request.input },
+        ],
+        "tools": [{
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": schema,
+            },
+        }],
+        "tool_choice": { "type": "function", "function": { "name": tool.name } },
+    });
+    if let Some(max_tokens) = config.max_tokens {
+        body["max_tokens"] = json!(max_tokens);
+    }
+    Ok(body.to_string())
 }
 
 #[derive(Deserialize)]
@@ -391,6 +430,23 @@ fn parse_summary(text: &str) -> Result<String, ModelError> {
         });
     }
     Ok(summary.to_owned())
+}
+
+fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
+    let message: Message = serde_json::from_str(choice(text)?.message.get()).map_err(unreadable)?;
+    message
+        .tool_calls
+        .unwrap_or_default()
+        .into_iter()
+        .find(|call| call.function.name == tool)
+        .map(|call| match call.function.arguments {
+            Some(Value::String(text)) => text,
+            Some(other) => other.to_string(),
+            None => String::from("{}"),
+        })
+        .ok_or_else(|| ModelError {
+            detail: format!("{PROVIDER} did not call `{tool}`"),
+        })
 }
 
 fn parse(text: &str) -> Result<ModelReply, ModelError> {

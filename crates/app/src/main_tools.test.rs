@@ -554,6 +554,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
             })
         }))),
         routines: Routines::new(folder.join("routines.sqlite3")),
+        activity: Activity::new(),
     };
     let ask = || ModelRequest {
         conversation: vec![heard(Role::Owner)],

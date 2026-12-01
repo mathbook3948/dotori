@@ -26,9 +26,10 @@ const CLEAR_BATCH: i64 = 500;
 const REWORD_BATCH: i64 = 500;
 const KEYWORD_INDEXES: [(&str, &str); 2] = [("record_words", "Record"), ("fact_words", "Fact")];
 const VECTOR_INDEXES: [(&str, &str); 2] = [("record_vectors", "Record"), ("fact_vectors", "Fact")];
-const PROPERTY_INDEXES: [(&str, &str, &str); 8] = [
+const PROPERTY_INDEXES: [(&str, &str, &str); 9] = [
     ("record_id", "Record", "id"),
     ("record_seq", "Record", "seq"),
+    ("record_extracted", "Record", "extracted"),
     ("record_vector_n", "Record", "vector_n"),
     ("fact_id", "Fact", "id"),
     ("entity_id", "Entity", "id"),
