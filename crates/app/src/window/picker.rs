@@ -671,6 +671,9 @@ impl SettingsView {
                     .min_w_0()
                     .truncate()
                     .cursor_text()
+                    .when(picker.chosen.is_empty(), |text| {
+                        text.text_color(theme.muted)
+                    })
                     .child(picker.shown.clone())
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         window.focus(&focus);

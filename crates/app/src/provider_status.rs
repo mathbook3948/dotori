@@ -251,27 +251,13 @@ fn version(
 }
 
 fn run(mut command: Command, limit: Duration) -> std::io::Result<Output> {
-    command.stdin(Stdio::null());
-    run_piped(command, None, limit)
-}
-
-fn run_with_input(mut command: Command, input: &[u8], limit: Duration) -> std::io::Result<Output> {
-    command.stdin(Stdio::piped());
-    run_piped(command, Some(input), limit)
-}
-
-fn run_piped(
-    mut command: Command,
-    input: Option<&[u8]>,
-    limit: Duration,
-) -> std::io::Result<Output> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     detach(&mut command);
     let mut child = command.spawn()?;
     let id = child.id();
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        let _ = stdin.write_all(input);
-    }
     let stdout = collect(child.stdout.take());
     let stderr = collect(child.stderr.take());
     let deadline = Instant::now() + limit;
@@ -573,36 +559,32 @@ fn claude_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) ->
         "--settings",
         "{\"disableAllHooks\":true}",
     ]);
-    let output = match run_with_input(command, LIST_MODELS.as_bytes(), MODELS) {
-        Ok(output) => output,
-        Err(error) => {
-            eprintln!("dotori: {} model list: {error}", program.display());
-            return Vec::new();
+    converse(command, |stdin, answers, deadline| {
+        stdin.write_all(LIST_MODELS.as_bytes()).ok()?;
+        loop {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            let answer = answers.recv_timeout(left).ok()?;
+            if let Some(models) = claude_answer(&answer) {
+                return Some(models);
+            }
         }
-    };
-    listed_models(&output.stdout)
+    })
 }
 
-fn listed_models(stdout: &[u8]) -> Vec<Model> {
-    for line in stdout.split(|byte| *byte == b'\n') {
-        let Ok(answer) = serde_json::from_slice::<serde_json::Value>(line) else {
-            continue;
-        };
-        if answer.get("type").and_then(serde_json::Value::as_str) != Some("control_response")
-            || answer
-                .pointer("/response/subtype")
-                .and_then(serde_json::Value::as_str)
-                != Some("success")
-        {
-            continue;
-        }
-        let Some(models) = answer
-            .pointer("/response/response/models")
-            .and_then(serde_json::Value::as_array)
-        else {
-            continue;
-        };
-        return models
+fn claude_answer(answer: &serde_json::Value) -> Option<Vec<Model>> {
+    if answer.get("type").and_then(serde_json::Value::as_str) != Some("control_response")
+        || answer
+            .pointer("/response/subtype")
+            .and_then(serde_json::Value::as_str)
+            != Some("success")
+    {
+        return None;
+    }
+    let models = answer
+        .pointer("/response/response/models")
+        .and_then(serde_json::Value::as_array)?;
+    Some(
+        models
             .iter()
             .filter_map(|model| {
                 let value = model.get("value")?.as_str()?.trim();
@@ -623,9 +605,8 @@ fn listed_models(stdout: &[u8]) -> Vec<Model> {
                     label: label.to_owned(),
                 })
             })
-            .collect();
-    }
-    Vec::new()
+            .collect(),
+    )
 }
 
 fn codex_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
@@ -637,36 +618,57 @@ fn codex_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> 
         "features.plugins=false",
         "app-server",
     ]);
+    converse(command, ask_codex)
+}
+
+fn converse(
+    mut command: Command,
+    talk: impl FnOnce(
+        &mut ChildStdin,
+        &mpsc::Receiver<serde_json::Value>,
+        Instant,
+    ) -> Option<Vec<Model>>,
+) -> Vec<Model> {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     detach(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return Vec::new();
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("dotori: model list: {error}");
+            return Vec::new();
+        }
     };
     let group = child.id();
-    let models = ask_codex(&mut child).unwrap_or_default();
+    let models = (|| {
+        let stdout = child.stdout.take()?;
+        let mut stdin = child.stdin.take()?;
+        let (sender, answers) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Ok(answer) = serde_json::from_str::<serde_json::Value>(&line)
+                    && sender.send(answer).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        talk(&mut stdin, &answers, Instant::now() + MODELS)
+    })()
+    .unwrap_or_default();
     signal_group(group, true);
     let _ = child.kill();
     let _ = child.wait();
     models
 }
 
-fn ask_codex(child: &mut Child) -> Option<Vec<Model>> {
-    let (sender, answers) = mpsc::channel();
-    let stdout = child.stdout.take()?;
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Ok(answer) = serde_json::from_str::<serde_json::Value>(&line)
-                && sender.send(answer).is_err()
-            {
-                break;
-            }
-        }
-    });
-    let mut stdin = child.stdin.take()?;
-    let deadline = Instant::now() + MODELS;
+fn ask_codex(
+    stdin: &mut ChildStdin,
+    answers: &mpsc::Receiver<serde_json::Value>,
+    deadline: Instant,
+) -> Option<Vec<Model>> {
     let mut next = 0;
     let mut ask = |stdin: &mut ChildStdin, method: &str, params: serde_json::Value| {
         next += 1;
@@ -682,7 +684,7 @@ fn ask_codex(child: &mut Child) -> Option<Vec<Model>> {
         }
     };
     ask(
-        &mut stdin,
+        stdin,
         "initialize",
         serde_json::json!({
             "clientInfo": {
@@ -700,7 +702,7 @@ fn ask_codex(child: &mut Child) -> Option<Vec<Model>> {
         if let Some(after) = &cursor {
             params["cursor"] = serde_json::Value::from(after.clone());
         }
-        let Some(result) = ask(&mut stdin, "model/list", params) else {
+        let Some(result) = ask(stdin, "model/list", params) else {
             break;
         };
         let (page, next) = listed_codex_models(&result);

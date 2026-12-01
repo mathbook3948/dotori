@@ -193,6 +193,44 @@ mod unix {
         assert_eq!(output.stdout, b"unset\n");
     }
 
+    #[test]
+    fn the_model_list_is_taken_as_soon_as_the_agent_answers() {
+        let root = std::env::temp_dir().join(format!("dotori-models-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("claude");
+        std::fs::write(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "read -r asked\n",
+                "echo '{\"type\":\"system\",\"subtype\":\"init\"}'\n",
+                "echo '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",",
+                "\"response\":{\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 5.5\"}]}}}'\n",
+                "sleep 30\n",
+            ),
+        )
+        .expect("written");
+        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&agent, permissions).expect("executable");
+
+        let started = Instant::now();
+        let models = claude_models(agent, None, &[]);
+        assert_eq!(
+            models,
+            vec![Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            }]
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an agent that stays up after answering is not waited for"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn login(script: &str) -> Login {
         let mut command = shell(script);
         command.stdin(Stdio::piped());
@@ -238,16 +276,16 @@ mod unix {
     }
 }
 
+fn answered(line: &str) -> Option<Vec<Model>> {
+    claude_answer(&serde_json::from_str(line).expect("a JSON line"))
+}
+
 #[test]
 fn the_agents_model_list_is_read_from_its_control_answer() {
-    let said = concat!(
-        r#"{"type":"system","subtype":"hook_started"}"#,
-        "\n",
+    let models = answered(
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"probe","response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)"},{"value":"opus","displayName":"Opus 5.5"},{"value":"sonnet","displayName":"Sonnet 5.5"},{"value":"cc-update-required-1","displayName":"Update","disabled":true},{"value":"claude-haiku-4-5-20251001"},{"value":" "},{"value":null}]}}}"#,
-        "\n",
-    );
-
-    let models = listed_models(said.as_bytes());
+    )
+    .expect("a model list");
     let listed: Vec<(&str, &str)> = models
         .iter()
         .map(|model| (model.value.as_str(), model.label.as_str()))
@@ -265,13 +303,12 @@ fn the_agents_model_list_is_read_from_its_control_answer() {
 
 #[test]
 fn an_answer_without_a_model_list_gives_none() {
-    assert!(listed_models(b"").is_empty());
-    assert!(listed_models(b"{\"type\":\"system\"}\n").is_empty());
+    assert!(answered(r#"{"type":"system","subtype":"hook_started"}"#).is_none());
     assert!(
-        listed_models(
-            br#"{"type":"control_response","response":{"subtype":"error","response":{"models":[]}}}"#
+        answered(
+            r#"{"type":"control_response","response":{"subtype":"error","response":{"models":[]}}}"#
         )
-        .is_empty()
+        .is_none()
     );
 }
 

@@ -2643,6 +2643,7 @@ impl SettingsView {
         };
         if selected {
             self.refresh_form_status(cx);
+            self.read_models(cx);
         }
         cx.notify();
     }
@@ -3201,7 +3202,9 @@ impl SettingsView {
                     ));
                 }
                 cx.notify();
-                if !matches!(status, ProviderStatus::Ready { .. }) {
+                if matches!(status, ProviderStatus::Ready { .. }) {
+                    view.read_models(cx);
+                } else {
                     view.refresh_form_status(cx);
                 }
             });
@@ -5222,7 +5225,7 @@ fn provider_placeholder(kind: RunnerKind) -> &'static str {
 fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
         RunnerKind::Llm => "",
-        RunnerKind::ClaudeCode => "claude-sonnet-5-5",
+        RunnerKind::ClaudeCode => "sonnet",
         RunnerKind::Codex => "gpt-6.2-sol",
     }
 }
