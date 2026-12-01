@@ -3,6 +3,11 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::fs::TryLockError;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
+use std::time::Instant;
+
+const RETRY: Duration = Duration::from_millis(10);
 
 /// Held for as long as the process that took it runs, so a second process cannot share what it
 /// guards.
@@ -23,6 +28,21 @@ impl Exclusive {
             Ok(()) => Ok(Some(Self { _file: file })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(format!("{}: {error}", path.display())),
+        }
+    }
+
+    /// Takes the lock like `try_take`, trying again until `within` passes. A check with `held`
+    /// holds the lock for a moment, so one refusal does not mean another process keeps it.
+    pub(crate) fn try_take_within(path: &Path, within: Duration) -> Result<Option<Self>, String> {
+        let until = Instant::now() + within;
+        loop {
+            if let Some(lock) = Self::try_take(path)? {
+                return Ok(Some(lock));
+            }
+            if Instant::now() >= until {
+                return Ok(None);
+            }
+            thread::sleep(RETRY);
         }
     }
 

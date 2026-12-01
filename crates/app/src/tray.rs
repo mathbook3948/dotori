@@ -32,6 +32,7 @@ use crate::home::Home;
 use crate::language;
 use crate::language::Language;
 use crate::lock::Exclusive;
+use crate::window::Which;
 use crate::window::app_icon;
 use crate::window::identity;
 use crate::words::words;
@@ -94,23 +95,17 @@ struct Items {
     settings: MenuItem,
     quit: MenuItem,
     home: Home,
-    chat_open: bool,
-    settings_open: bool,
     shown: (String, Language),
     pictured: Option<PathBuf>,
 }
 
 impl Items {
     fn follow(&mut self, tray: &TrayIcon) {
-        let chat_open = Exclusive::held(&self.home.window_lock("chat")).unwrap_or(false);
-        if chat_open != self.chat_open {
-            self.chat.set_enabled(!chat_open);
-            self.chat_open = chat_open;
-        }
-        let settings_open = Exclusive::held(&self.home.window_lock("settings")).unwrap_or(false);
-        if settings_open != self.settings_open {
-            self.settings.set_enabled(!settings_open);
-            self.settings_open = settings_open;
+        for (item, which) in [(&self.chat, Which::Chat), (&self.settings, Which::Settings)] {
+            let open = Exclusive::held(&self.home.window_lock(which.name())).unwrap_or(false);
+            if item.is_enabled() == open {
+                item.set_enabled(!open);
+            }
         }
         let picture = identity::icon();
         if picture != self.pictured {
@@ -216,8 +211,6 @@ fn tray(home: Home) -> Result<(TrayIcon, Items), String> {
         settings,
         quit,
         home,
-        chat_open: false,
-        settings_open: false,
         shown: (name, language::current()),
         pictured: identity::icon(),
     };
