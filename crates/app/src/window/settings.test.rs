@@ -442,6 +442,55 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn card_states(
+    view: &Entity<SettingsView>,
+    cx: &mut VisualTestContext,
+) -> Option<Vec<(Option<String>, ProviderStatus)>> {
+    view.read_with(cx, |view, _| {
+        view.provider_form
+            .as_ref()
+            .map(|form| form.card_status.clone())
+    })
+}
+
+#[gpui::test]
+fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-card-status", json!({}));
+    let account = home.account("claude-1");
+    std::fs::create_dir_all(&account).expect("an account folder");
+    std::fs::write(
+        account.join("dotori-account.json"),
+        r#"{"id":"claude-1","kind":"claude-code","email":"owner@example.com","plan":"pro"}"#,
+    )
+    .expect("a card");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    let checked = card_states(&view, cx);
+    assert_eq!(
+        checked,
+        Some(vec![(
+            Some(String::from("claude-1")),
+            ProviderStatus::Checking
+        )]),
+        "the account the owner is not working with is checked"
+    );
+
+    click(cx, "provider-account-claude-1");
+    let checked = card_states(&view, cx);
+    assert_eq!(
+        checked,
+        Some(vec![(None, ProviderStatus::Checking)]),
+        "the default login is checked once another account is picked"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[gpui::test]
 fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-cancel", json!({}));
@@ -3503,4 +3552,36 @@ fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext)
     };
     assert_eq!(context_window, None);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_card_names_its_plan_once() {
+    let ready = |account: Option<&str>, plan: Option<&str>| ProviderStatus::Ready {
+        version: String::from("2.1.332"),
+        account: account.map(String::from),
+        plan: plan.map(String::from),
+    };
+    assert_eq!(
+        plan_beside(Some("pro"), &ready(None, Some("plus"))),
+        None,
+        "the state already names the plan it read"
+    );
+    assert_eq!(
+        plan_beside(Some("pro"), &ready(Some("owner@example.com"), Some("max"))),
+        Some("max"),
+        "the plan just read wins over the kept one"
+    );
+    assert_eq!(
+        plan_beside(Some("pro"), &ready(Some("owner@example.com"), None)),
+        Some("pro")
+    );
+    assert_eq!(
+        plan_beside(
+            Some("pro"),
+            &ProviderStatus::SignedOut {
+                version: String::new()
+            }
+        ),
+        Some("pro")
+    );
 }

@@ -24,6 +24,7 @@ use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
 use gpui::PathPromptOptions;
+use gpui::Rgba;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Subscription;
@@ -150,6 +151,8 @@ pub(crate) struct SettingsView {
     provider_status_tasks: Vec<Task<()>>,
     provider_form_task: Option<Task<()>>,
     provider_login_task: Option<Task<()>>,
+    provider_card_tasks: Vec<Task<()>>,
+    provider_card_seq: usize,
     provider_status_seq: usize,
     provider_seq: usize,
     models_seq: usize,
@@ -478,6 +481,7 @@ struct ProviderForm {
     account: Option<String>,
     accounts: Vec<ProviderAccount>,
     status: ProviderStatus,
+    card_status: Vec<(Option<String>, ProviderStatus)>,
     seen: LoginSeen,
     login: Option<Login>,
     code: Option<Entity<TextInput>>,
@@ -494,6 +498,26 @@ struct Signing {
 }
 
 impl ProviderForm {
+    fn card_state(&self, account: Option<&str>) -> Option<&ProviderStatus> {
+        self.card_status
+            .iter()
+            .find(|(kept, _)| kept.as_deref() == account)
+            .map(|(_, status)| status)
+    }
+
+    fn choose(&mut self, account: Option<String>) {
+        let left = std::mem::replace(&mut self.account, account);
+        let status = std::mem::replace(&mut self.status, ProviderStatus::Checking);
+        self.card_status.retain(|(kept, _)| *kept != self.account);
+        self.card_status.push((left, status));
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.accounts.retain(|account| account.id != id);
+        self.card_status
+            .retain(|(account, _)| account.as_deref() != Some(id));
+    }
+
     fn give_up_login(&mut self, home: &Home) {
         let Some(signing) = self.signing.take() else {
             return;
@@ -501,10 +525,10 @@ impl ProviderForm {
         self.login = None;
         self.code = None;
         self.seen = LoginSeen::default();
+        self.choose(signing.previous);
         if provider_status::abandon(&home.account(&signing.id)) {
-            self.accounts.retain(|account| account.id != signing.id);
+            self.forget(&signing.id);
         }
-        self.account = signing.previous;
     }
 }
 
@@ -668,6 +692,8 @@ impl SettingsView {
             provider_status_tasks: Vec::new(),
             provider_form_task: None,
             provider_login_task: None,
+            provider_card_tasks: Vec::new(),
+            provider_card_seq: 0,
             provider_status_seq: 0,
             provider_seq: 0,
             models_seq: 0,
@@ -2229,33 +2255,12 @@ impl SettingsView {
         cx: &mut Context<Self>,
         form: &ProviderForm,
     ) -> Div {
-        let words = &words().settings;
         let mut cards: Vec<AnyElement> = Vec::new();
         let default_active = form.account.is_none();
-        let title = match (&form.status, default_active) {
-            (
-                ProviderStatus::Ready {
-                    account: Some(email),
-                    ..
-                },
-                true,
-            ) => email.clone(),
-            _ => words.account_default.to_owned(),
-        };
-        cards.push(self.account_card(theme, cx, form, None, title, default_active));
+        cards.push(self.account_card(theme, cx, form, None, default_active));
         for account in &form.accounts {
             let active = form.account.as_deref() == Some(account.id.as_str());
-            let title = account
-                .named()
-                .unwrap_or_else(|| words.account_unnamed.to_owned());
-            cards.push(self.account_card(
-                theme,
-                cx,
-                form,
-                Some((account.id.clone(), account.plan.clone())),
-                title,
-                active,
-            ));
+            cards.push(self.account_card(theme, cx, form, Some(account), active));
         }
         div().flex().flex_col().gap_2().children(cards)
     }
@@ -2265,33 +2270,45 @@ impl SettingsView {
         theme: &Theme,
         cx: &mut Context<Self>,
         form: &ProviderForm,
-        account: Option<(String, Option<String>)>,
-        title: String,
+        account: Option<&ProviderAccount>,
         active: bool,
     ) -> AnyElement {
         let words = &words().settings;
-        let id = account.as_ref().map(|(id, _)| id.clone());
+        let id = account.map(|account| account.id.clone());
+        let status = if active {
+            Some(&form.status)
+        } else {
+            form.card_state(id.as_deref())
+        };
+        let title = match account {
+            Some(account) => account
+                .named()
+                .unwrap_or_else(|| words.account_unnamed.to_owned()),
+            None => match status {
+                Some(ProviderStatus::Ready {
+                    account: Some(email),
+                    ..
+                }) => email.clone(),
+                _ => words.account_default.to_owned(),
+            },
+        };
         let removing = id.is_some() && form.removing == id;
         let selector = match &id {
             Some(id) => format!("provider-account-{id}"),
             None => String::from("provider-account-default"),
         };
-        let detail = if active {
-            provider_state_line(theme, &form.status)
-        } else {
-            match (&account, form.account.is_none()) {
-                (Some((_, Some(plan))), _) => div()
-                    .truncate()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(plan.clone()),
-                (None, _) => div()
-                    .truncate()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(words.account_default_detail),
-                _ => div().text_xs().text_color(theme.muted).child(""),
-            }
+        let plan = account.and_then(|account| account.plan.clone());
+        let detail = match status {
+            Some(status) => account_state_line(theme, &selector, plan.as_deref(), status),
+            None => div()
+                .truncate()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(match (&plan, &id) {
+                    (Some(plan), _) => plan.clone(),
+                    (None, None) => words.account_default_detail.to_owned(),
+                    (None, Some(_)) => String::new(),
+                }),
         };
         let icon = |name: String, icon: &'static str| {
             let debug = name.clone();
@@ -2616,11 +2633,13 @@ impl SettingsView {
             let Some(form) = self.provider_form.as_mut() else {
                 return;
             };
-            form.accounts.retain(|account| account.id != id);
             form.removing = None;
             let selected = form.account.as_deref() == Some(id.as_str());
             if selected {
-                form.account = None;
+                form.choose(None);
+            }
+            form.forget(&id);
+            if selected {
                 form.login = None;
                 form.code = None;
                 form.seen = LoginSeen::default();
@@ -2688,6 +2707,7 @@ impl SettingsView {
             account,
             accounts,
             status,
+            card_status: Vec::new(),
             seen: LoginSeen::default(),
             login: None,
             code: None,
@@ -2700,6 +2720,7 @@ impl SettingsView {
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
+        self.refresh_card_statuses(cx);
         self.read_models(cx);
         cx.notify();
     }
@@ -2969,6 +2990,70 @@ impl SettingsView {
         }));
     }
 
+    fn refresh_card_statuses(&mut self, cx: &mut Context<Self>) {
+        self.provider_card_seq = self.provider_card_seq.wrapping_add(1);
+        let seq = self.provider_card_seq;
+        let (kind, program, ids) = {
+            let Some(form) = &self.provider_form else {
+                return;
+            };
+            let typed = form.command.read(cx).text().trim().to_owned();
+            let ids: Vec<Option<String>> = std::iter::once(None)
+                .chain(form.accounts.iter().map(|account| Some(account.id.clone())))
+                .filter(|id| *id != form.account)
+                .collect();
+            (
+                form.kind,
+                (!typed.is_empty()).then(|| PathBuf::from(typed)),
+                ids,
+            )
+        };
+        if let Some(form) = self.provider_form.as_mut() {
+            form.card_status = ids
+                .iter()
+                .map(|id| (id.clone(), ProviderStatus::Checking))
+                .collect();
+        }
+        if cfg!(test) {
+            return;
+        }
+        let home = self.home.clone();
+        let hidden = self.earlier.secret_names();
+        self.provider_card_tasks = ids
+            .into_iter()
+            .map(|id| {
+                let home = home.clone();
+                let hidden = hidden.clone();
+                let program = program.clone();
+                cx.spawn(async move |view, cx| {
+                    let folder = id.as_deref().map(|id| home.account(id));
+                    let status = cx
+                        .background_spawn(async move {
+                            provider_status::read(
+                                kind,
+                                program.as_deref(),
+                                folder.as_deref(),
+                                &hidden,
+                            )
+                        })
+                        .await;
+                    let _ = view.update(cx, |view, cx| {
+                        if view.provider_card_seq == seq
+                            && let Some(form) = view.provider_form.as_mut()
+                            && let Some((_, slot)) = form
+                                .card_status
+                                .iter_mut()
+                                .find(|(account, _)| *account == id)
+                        {
+                            *slot = status;
+                            cx.notify();
+                        }
+                    });
+                })
+            })
+            .collect();
+    }
+
     fn set_account(&mut self, account: Option<String>, cx: &mut Context<Self>) {
         let changed = {
             let Some(form) = self.provider_form.as_mut() else {
@@ -2978,11 +3063,10 @@ impl SettingsView {
                 return;
             }
             form.give_up_login(&self.home);
-            form.account = account;
+            form.choose(account);
             form.login = None;
             form.code = None;
             form.seen = LoginSeen::default();
-            form.status = ProviderStatus::Checking;
             form.note = None;
             true
         };
@@ -3025,8 +3109,7 @@ impl SettingsView {
                         previous: form.account.clone(),
                         id: id.clone(),
                     });
-                    form.account = Some(id.clone());
-                    form.status = ProviderStatus::Checking;
+                    form.choose(Some(id.clone()));
                     form.seen = LoginSeen::default();
                     form.login = Some(login);
                     form.code = code;
@@ -3170,6 +3253,7 @@ impl SettingsView {
                 }
                 cx.notify();
                 if matches!(status, ProviderStatus::Ready { .. }) {
+                    view.refresh_provider_status(cx);
                     view.read_models(cx);
                 } else {
                     view.refresh_form_status(cx);
@@ -5354,15 +5438,44 @@ fn provider_state(theme: &Theme, status: &ProviderStatus, at: usize) -> Div {
     div().flex_none().text_xs().text_color(color).child(text)
 }
 
-fn provider_state_line(theme: &Theme, status: &ProviderStatus) -> Div {
+fn account_state_line(
+    theme: &Theme,
+    selector: &str,
+    plan: Option<&str>,
+    status: &ProviderStatus,
+) -> Div {
+    let Some((said, color)) = provider_state_text(theme, status) else {
+        return div().flex_none().child(Skeleton::row(
+            theme,
+            SharedString::from(format!("provider-account-skeleton-{selector}")),
+            [(36., 12.), (104., 12.)],
+        ));
+    };
+    let said = match plan_beside(plan, status) {
+        Some(plan) => format!("{plan}, {said}"),
+        None => said,
+    };
+    div().truncate().text_xs().text_color(color).child(said)
+}
+
+fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {
+    match status {
+        ProviderStatus::Ready {
+            plan: Some(_),
+            account: None,
+            ..
+        } => None,
+        ProviderStatus::Ready {
+            plan: Some(read), ..
+        } => Some(read),
+        _ => kept,
+    }
+}
+
+fn provider_state_text(theme: &Theme, status: &ProviderStatus) -> Option<(String, Rgba)> {
     let words = &words().settings;
-    let (text, color) = match status {
-        ProviderStatus::Checking => {
-            return div()
-                .flex_none()
-                .debug_selector(|| String::from("provider-checking-line"))
-                .child(spinner(theme, "provider-checking-line"));
-        }
+    Some(match status {
+        ProviderStatus::Checking => return None,
         ProviderStatus::Missing => (words.account_missing.to_owned(), theme.danger),
         ProviderStatus::SignedOut { version } => (
             if version.is_empty() {
@@ -5399,8 +5512,7 @@ fn provider_state_line(theme: &Theme, status: &ProviderStatus) -> Div {
             )
         }
         ProviderStatus::Failed => (words.account_failed.to_owned(), theme.warn),
-    };
-    div().truncate().text_xs().text_color(color).child(text)
+    })
 }
 
 fn account_slug(kind: RunnerKind) -> &'static str {
