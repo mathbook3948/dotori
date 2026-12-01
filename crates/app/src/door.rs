@@ -18,9 +18,7 @@ pub(crate) struct Door {
 impl Door {
     pub(crate) fn write(&self, path: &Path) -> Result<(), String> {
         let text = serde_json::to_string(self).map_err(|error| error.to_string())?;
-        let mut options = OpenOptions::new();
-        only_the_user(&mut options);
-        replace(path, text.as_bytes(), options)
+        keep_private(path, &text)
     }
 
     pub(crate) fn read(path: &Path) -> Result<Self, String> {
@@ -28,6 +26,13 @@ impl Door {
             .map_err(|error| format!("dotori is not running ({}: {error})", path.display()))?;
         serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
     }
+}
+
+/// Writes `text` to `path`, readable only by the owner.
+pub(crate) fn keep_private(path: &Path, text: &str) -> Result<(), String> {
+    let mut options = OpenOptions::new();
+    only_the_user(&mut options);
+    replace(path, text.as_bytes(), options)
 }
 
 #[cfg(unix)]

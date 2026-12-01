@@ -97,6 +97,11 @@ impl Home {
         self.root.join(format!("window-{name}.lock"))
     }
 
+    /// Where another launch reaches the window of `name` while it is open. The window writes it.
+    pub(crate) fn window_front(&self, name: &str) -> PathBuf {
+        self.root.join(format!("window-{name}.json"))
+    }
+
     /// The notes the owner asked dotori to keep in mind.
     pub(crate) fn notes(&self) -> PathBuf {
         self.root.join("notes.sqlite3")

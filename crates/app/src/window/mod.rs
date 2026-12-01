@@ -2,6 +2,7 @@ pub(crate) mod app_icon;
 mod browser;
 mod chat;
 mod chrome;
+mod front;
 pub(crate) mod identity;
 mod input;
 mod motion;
@@ -28,6 +29,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Application;
@@ -46,6 +48,7 @@ use gpui::actions;
 use gpui::point;
 use gpui::px;
 use gpui::size;
+use tokio::sync::mpsc;
 
 use crate::home::Home;
 use crate::language;
@@ -53,6 +56,7 @@ use crate::link;
 use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
+use crate::window::front::Front;
 use crate::window::identity::Identity;
 use crate::window::parts::Assets;
 use crate::window::parts::FONT_FILES;
@@ -91,10 +95,22 @@ impl Which {
 }
 
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
-    let Some(_window_lock) =
-        Exclusive::try_take_within(&home.window_lock(which.name()), WINDOW_LOCK_WAIT)?
-    else {
-        return Ok(());
+    let lock = home.window_lock(which.name());
+    let _window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+        Some(lock) => lock,
+        None if crate::window::front::raise(&home, which) => return Ok(()),
+        None => match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+            Some(lock) => lock,
+            None => return Ok(()),
+        },
+    };
+    let (raised, mut requests) = mpsc::unbounded_channel();
+    let _front = match Front::open(&home, which, raised) {
+        Ok(front) => Some(front),
+        Err(error) => {
+            eprintln!("dotori: another launch cannot bring this window forward: {error}");
+            None
+        }
     };
     let settings = match which {
         Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
@@ -125,6 +141,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 Which::Onboarding => (words().common.onboarding_title)(),
             };
             let (opens_at, smallest) = (WINDOW, WINDOW_MIN);
+            let front_path = home.window_front(which.name());
             let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
             let opens_as = size(px(opens_at.0), px(opens_at.1));
             let bounds = if unseen {
@@ -165,7 +182,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                         app_icon::show_on(window);
                         view
                     })
-                    .map(|_| ()),
+                    .map(AnyWindowHandle::from),
                 Some(settings) => cx
                     .open_window(options, |window, cx| {
                         let view = cx.new(|cx| {
@@ -182,13 +199,33 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                         app_icon::show_on(window);
                         view
                     })
-                    .map(|handle| close_with_dotori(home_lock.clone(), handle, cx)),
+                    .map(|handle| {
+                        close_with_dotori(home_lock.clone(), handle, cx);
+                        AnyWindowHandle::from(handle)
+                    }),
             };
-            if let Err(error) = opened {
-                *failed.borrow_mut() = Some(error.to_string());
-                cx.quit();
-                return;
-            }
+            let handle = match opened {
+                Ok(handle) => handle,
+                Err(error) => {
+                    *failed.borrow_mut() = Some(error.to_string());
+                    cx.quit();
+                    return;
+                }
+            };
+            cx.spawn(async move |cx| {
+                while requests.recv().await.is_some() {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        cx.activate(true);
+                    });
+                }
+            })
+            .detach();
+            cx.on_app_quit(move |_| {
+                let _ = std::fs::remove_file(&front_path);
+                async {}
+            })
+            .detach();
             follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
