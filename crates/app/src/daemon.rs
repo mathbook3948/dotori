@@ -39,9 +39,12 @@ use dotori_core::runtime::Ports;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolCallId;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::relay::RelaySet;
+use serde_json::json;
 
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
@@ -278,6 +281,52 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     ));
+    let _forget_requests = {
+        let mut asked = app.forgets();
+        let asking = Arc::clone(&asking);
+        let memory = Arc::clone(&memory);
+        tokio::spawn(async move {
+            while let Some(id) = asked.recv().await {
+                let wanted = id.clone();
+                let lookup = Arc::clone(&memory);
+                let found = tokio::task::spawn_blocking(move || {
+                    lookup.facts(std::slice::from_ref(&wanted))
+                })
+                .await;
+                let fact = match found {
+                    Ok(Ok(mut facts)) => facts.pop(),
+                    Ok(Err(error)) => {
+                        eprintln!("dotori: the memory screen cannot read {id}: {error}");
+                        continue;
+                    }
+                    Err(error) => {
+                        eprintln!("dotori: the memory screen cannot read {id}: {error}");
+                        continue;
+                    }
+                };
+                let Some(fact) = fact else {
+                    eprintln!("dotori: the memory screen asked to erase a fact that is not there");
+                    continue;
+                };
+                let input = json!({
+                    "facts": [id],
+                    "facts_shown": [fact.text.replace('\n', " ")],
+                })
+                .to_string();
+                let call = ToolCall {
+                    id: ToolCallId::new(format!("memory-screen-{id}")),
+                    name: String::from(crate::forget::FORGET),
+                    input,
+                };
+                if let Err(error) = asking.run_from_window(call).await {
+                    eprintln!(
+                        "dotori: a fact could not be offered to erase: {}",
+                        error.detail
+                    );
+                }
+            }
+        })
+    };
     if let Some(shared) = &shared {
         let shared = Arc::clone(shared);
         tokio::spawn(async move {

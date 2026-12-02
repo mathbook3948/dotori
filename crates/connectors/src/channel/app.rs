@@ -69,6 +69,11 @@ pub enum FromWindow {
         id: u64,
         ok: bool,
     },
+    /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
+    /// owner's words to the agent.
+    ForgetFact {
+        id: String,
+    },
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -143,6 +148,7 @@ struct Hub {
     browser: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
+    forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
 }
 
 /// One line every window shows, and the other PC whose window it came from, if it did.
@@ -170,6 +176,7 @@ impl AppChannel {
                 browser: watch::channel(None).0,
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
+                forgets: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -265,6 +272,17 @@ impl AppChannel {
         heard
     }
 
+    /// Facts windows ask to offer for erasing, from now on. Only the last caller hears.
+    pub fn forgets(&self) -> mpsc::UnboundedReceiver<String> {
+        let (forgets, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .forgets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(forgets);
+        heard
+    }
+
     /// Puts lines said before dotori started ahead of everything windows are shown, without
     /// sending them to the other PCs.
     pub fn show_earlier(&self, lines: &[ToWindow]) {
@@ -307,6 +325,17 @@ impl AppChannel {
 }
 
 impl Hub {
+    fn forget(&self, id: String) {
+        if let Some(forgets) = self
+            .forgets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = forgets.send(id);
+        }
+    }
+
     fn decide(&self, id: u64, ok: bool) {
         if let Some(decisions) = self
             .decisions
@@ -495,6 +524,10 @@ async fn serve(stream: TcpStream, token: String, hub: Arc<Hub>, inbox: Arc<dyn I
                 Ok(FromWindow::Say { text }) => text,
                 Ok(FromWindow::Decide { id, ok }) => {
                     hub.decide(id, ok);
+                    continue;
+                }
+                Ok(FromWindow::ForgetFact { id }) => {
+                    hub.forget(id);
                     continue;
                 }
                 Err(_) => continue,

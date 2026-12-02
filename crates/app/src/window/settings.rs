@@ -40,6 +40,7 @@ use gpui::radians;
 use gpui::relative;
 use gpui::svg;
 
+use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
 use crate::accounts;
@@ -90,6 +91,7 @@ use crate::window::Title;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
+use crate::window::memory::ForgetFact;
 use crate::window::memory::MemoryView;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
@@ -135,10 +137,12 @@ use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::SIDEBAR;
 use crate::words::words;
+use dotori_connectors::channel::app::FromWindow;
 
 /// The settings window. It changes the settings, which the daemon follows while it runs.
 pub(crate) struct SettingsView {
     home: Home,
+    say: Option<mpsc::UnboundedSender<FromWindow>>,
     memory: Option<Entity<MemoryView>>,
     title: Option<Title>,
     earlier: Settings,
@@ -540,7 +544,17 @@ impl ProviderForm {
 
 impl SettingsView {
     pub(crate) fn new(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
-        Self::opened(home, settings, None, cx)
+        Self::opened(home, settings, None, None, cx)
+    }
+
+    /// The settings that can ask the chat to offer a fact for erasing.
+    pub(crate) fn with_say(
+        home: Home,
+        settings: Settings,
+        say: mpsc::UnboundedSender<FromWindow>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::opened(home, settings, None, Some(say), cx)
     }
 
     /// The settings walked one step at a time, from the step the owner had not finished, or
@@ -550,10 +564,16 @@ impl SettingsView {
             FirstRun::At(step) => step,
             FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
         };
-        Self::opened(home, settings, Some(step), cx)
+        Self::opened(home, settings, Some(step), None, cx)
     }
 
-    fn opened(home: Home, settings: Settings, walk: Option<Step>, cx: &mut Context<Self>) -> Self {
+    fn opened(
+        home: Home,
+        settings: Settings,
+        walk: Option<Step>,
+        say: Option<mpsc::UnboundedSender<FromWindow>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let form = Form::of(&settings.model);
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
@@ -677,6 +697,7 @@ impl SettingsView {
             input
         });
         let mut view = Self {
+            say,
             memory: None,
             title: walk
                 .is_some()
@@ -1636,7 +1657,19 @@ impl SettingsView {
 
     fn open_memory(&mut self, cx: &mut Context<Self>) {
         if self.memory.is_none() {
-            self.memory = Some(cx.new(|cx| MemoryView::new(self.home.clone(), cx)));
+            let memory = cx.new(|cx| MemoryView::new(self.home.clone(), self.say.is_some(), cx));
+            cx.subscribe(&memory, |settings, _, event: &ForgetFact, cx| {
+                if let Some(say) = &settings.say {
+                    let _ = say.send(FromWindow::ForgetFact {
+                        id: event.0.clone(),
+                    });
+                    settings.memory = None;
+                    cx.emit(BackToChat);
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.memory = Some(memory);
         }
         cx.notify();
     }

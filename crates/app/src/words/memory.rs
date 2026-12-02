@@ -40,6 +40,9 @@ pub(crate) struct Memory {
     pub(crate) unread: &'static str,
     /// The note at the bottom that says the screen only reads.
     pub(crate) read_only: &'static str,
+    /// The button that asks the chat for the owner's OK to erase the chosen fact.
+    pub(crate) forget: &'static str,
+    pub(crate) forget_note: &'static str,
     /// The button that reads the graph again.
     pub(crate) refresh: &'static str,
 }
@@ -77,6 +80,8 @@ pub(crate) const KOREAN: Memory = Memory {
     records: "기록",
     unread: "읽을 기록",
     read_only: "고치거나 지우려면 채팅에서 말해 주세요.",
+    forget: "잊기",
+    forget_note: "한 번 더 물어본 뒤 사실만 지우고 근거는 남겨요.",
     refresh: "새로 고침",
 };
 
@@ -113,5 +118,7 @@ pub(crate) const ENGLISH: Memory = Memory {
     records: "Records",
     unread: "To read",
     read_only: "To change or forget it, ask in the chat.",
+    forget: "Forget",
+    forget_note: "You will confirm in the chat. The records stay.",
     refresh: "Refresh",
 };

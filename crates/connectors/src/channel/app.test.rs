@@ -348,3 +348,26 @@ async fn connections_past_the_limit_are_hung_up_on_and_the_owner_still_gets_in_l
         .expect("heard");
     assert_eq!(heard.content.as_str(), "now");
 }
+
+#[tokio::test]
+async fn a_window_asks_to_erase_a_fact_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut forgets = channel.forgets();
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::ForgetFact {
+        id: String::from("0193"),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    let id = time::timeout(WAIT, forgets.recv())
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(id, "0193");
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}

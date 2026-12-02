@@ -289,7 +289,7 @@ impl ChatView {
                     return;
                 }
             };
-            let view = cx.new(|cx| SettingsView::new(home, settings, cx));
+            let view = cx.new(|cx| SettingsView::with_say(home, settings, self.say.clone(), cx));
             cx.subscribe(&view, |chat, _, _: &BackToChat, cx| {
                 chat.keep_settings(cx);
                 chat.in_settings = false;

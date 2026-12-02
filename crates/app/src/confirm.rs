@@ -5,6 +5,7 @@
 //! only through this gate, reaches them; sub-sessions never see them.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
@@ -157,6 +158,7 @@ pub(crate) struct Asking {
     rooms: Arc<RoomCards>,
     waiting: Mutex<HashMap<u64, ToolCall>>,
     decided: Mutex<HashMap<u64, Option<bool>>>,
+    from_window: Mutex<HashSet<u64>>,
     next: AtomicU64,
 }
 
@@ -181,6 +183,7 @@ impl Asking {
             rooms,
             waiting: Mutex::new(HashMap::new()),
             decided: Mutex::new(HashMap::new()),
+            from_window: Mutex::new(HashSet::new()),
             next: AtomicU64::new(start),
         }
     }
@@ -202,6 +205,10 @@ impl Asking {
     /// card from before shows it can no longer be done.
     pub(crate) fn lapse_waiting(&self) {
         self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+        self.from_window
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
@@ -232,6 +239,11 @@ impl Asking {
     /// already, as by a second click, gives `None`. A call this dotori never asked about, as one
     /// from before it started again, is shown to have lapsed.
     pub(crate) async fn decide(&self, id: u64, ok: bool) -> Option<Outcome> {
+        let from_window = self
+            .from_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
         let call = {
             let mut waiting = self
                 .waiting
@@ -250,6 +262,9 @@ impl Asking {
         };
         let Some(call) = call else {
             self.app.lapsed(id);
+            if from_window {
+                return None;
+            }
             return Some(Outcome {
                 id,
                 call: None,
@@ -266,6 +281,9 @@ impl Asking {
         if !ok {
             let text = String::from(DECLINED);
             self.app.ran(id, text.clone());
+            if from_window {
+                return None;
+            }
             return Some(Outcome {
                 id,
                 call: asked,
@@ -285,11 +303,38 @@ impl Asking {
             Err(_) => String::from("The owner allowed this call, but it did not finish in time."),
         };
         self.app.ran(id, text.clone());
+        if from_window {
+            return None;
+        }
         Some(Outcome {
             id,
             call: asked,
             tool,
             text,
+        })
+    }
+
+    /// Shows the owner a card for a call a window asked for, such as erasing a fact on the memory
+    /// screen. The owner's answer runs it or drops it, and the main session is not told about a
+    /// call it did not make.
+    pub(crate) fn run_from_window(
+        &self,
+        call: ToolCall,
+    ) -> BoxFuture<'_, Result<String, ToolError>> {
+        let id = self.next_id();
+        self.from_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id);
+        let (tool, input) = (call.name.clone(), call.input.clone());
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, call);
+        Box::pin(async move {
+            self.rooms.ask(origin(), id, &tool, &input);
+            self.app.ask(id, tool, input);
+            Ok(String::from(WAITING))
         })
     }
 }

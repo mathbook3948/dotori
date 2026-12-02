@@ -40,10 +40,16 @@ const RAIL: f32 = 300.;
 const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 
+/// Asks the settings window to offer the chosen fact for erasing in the chat.
+pub(crate) struct ForgetFact(pub(crate) String);
+
+impl gpui::EventEmitter<ForgetFact> for MemoryView {}
+
 /// The memory screen. It reads the graph in the window, beside the daemon that writes it, and
 /// loads off the drawing thread.
 pub(crate) struct MemoryView {
     memory: Arc<Memory>,
+    can_forget: bool,
     overview: Option<MemoryOverview>,
     facts: Vec<FoundFact>,
     chosen: Option<String>,
@@ -59,7 +65,7 @@ pub(crate) struct MemoryView {
 }
 
 impl MemoryView {
-    pub(crate) fn new(home: Home, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
         let memory = Memory::read_only(MemoryConfig {
             record: home.record(),
             graph: home.graph(),
@@ -71,6 +77,7 @@ impl MemoryView {
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         let mut view = Self {
             memory,
+            can_forget,
             overview: None,
             facts: Vec::new(),
             chosen: None,
@@ -414,12 +421,39 @@ impl MemoryView {
         if let Some(next) = &detail.next {
             panel = panel.child(related_card(theme, said.next, next, cx));
         }
-        panel.child(
+        let mut footer = div().flex().flex_wrap().items_center().gap_3().child(
             div()
                 .text_xs()
                 .text_color(theme.muted)
-                .child(said.read_only),
-        )
+                .child(if self.can_forget {
+                    said.forget_note
+                } else {
+                    said.read_only
+                }),
+        );
+        if self.can_forget {
+            footer = footer.child(
+                div()
+                    .id("memory-forget")
+                    .debug_selector(|| String::from("memory-forget"))
+                    .ml_auto()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.danger_soft)
+                    .text_color(theme.danger)
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .child(said.forget)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(detail) = &view.detail {
+                            cx.emit(ForgetFact(detail.fact.id.clone()));
+                        }
+                    })),
+            );
+        }
+        panel.child(footer)
     }
 }
 

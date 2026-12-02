@@ -4,7 +4,9 @@ use dotori_memory::EntityName;
 use dotori_memory::FactSource;
 use dotori_memory::NewFact;
 use gpui::Focusable;
+use gpui::Modifiers;
 use gpui::TestAppContext;
+use gpui::VisualTestContext;
 use rusqlite::Connection;
 use rusqlite::params;
 
@@ -76,12 +78,31 @@ fn seeded(name: &str) -> (Home, String, PathBuf) {
     (home, id, root)
 }
 
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("facts");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
+
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &ForgetFact, _| {
+            *heard_at.borrow_mut() = Some(event.0.clone());
+        })
+        .detach();
+    });
+    click(cx, "memory-forget");
+    assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
 
     view.read_with(cx, |view, _| {
         assert!(!view.loading);
@@ -103,7 +124,7 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("search");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
 
