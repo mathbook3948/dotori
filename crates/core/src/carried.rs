@@ -165,10 +165,7 @@ pub(crate) fn plan(conversation: &[Entry], room: Room) -> Option<Plan> {
     (start < cut).then(|| Plan {
         previous: latest.map(|latest| latest.text.to_owned()),
         covered: start..cut,
-        kept: MessageRef {
-            channel: message.address.channel.clone(),
-            id: message.id.clone(),
-        },
+        kept: MessageRef::of(message),
         weight: total,
     })
 }

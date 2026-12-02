@@ -271,3 +271,35 @@ async fn a_lookup_that_takes_too_long_attaches_nothing() {
         "one wait for all"
     );
 }
+
+#[tokio::test]
+async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
+    let recall = Recall {
+        find: Arc::new(|query: String| {
+            if query.ends_with("느린 질문") {
+                Box::pin(std::future::pending())
+            } else {
+                Box::pin(async {
+                    Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")])
+                })
+            }
+        }),
+        wait: Duration::from_millis(50),
+        kept: Mutex::default(),
+    };
+
+    let attached = recall
+        .attach(
+            &[owner("m1", "느린 질문"), owner("m2", "아이스로")],
+            &TimeZone::UTC,
+        )
+        .await;
+
+    assert_eq!(
+        attached
+            .iter()
+            .map(|it| it.message.clone())
+            .collect::<Vec<_>>(),
+        [reference("m2")]
+    );
+}
