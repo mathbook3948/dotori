@@ -3667,7 +3667,7 @@ fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext)
             view.instructions
                 .refused
                 .as_ref()
-                .map(|refused| refused.words.to_string()),
+                .map(|refused| refused.to_string()),
             view.instructions.field.read(cx).text().to_owned(),
         )
     });
@@ -3748,6 +3748,14 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
             .to_owned()),
         "내가 적는 중",
         "what the owner is writing stays"
+    );
+
+    view.update(cx, |view, cx| view.save_instructions(cx));
+
+    assert_eq!(
+        instructions_of(&home),
+        "내가 적는 중\n다른 곳에서 더한 지침",
+        "leaving keeps what was added elsewhere too"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

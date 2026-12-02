@@ -18,6 +18,10 @@ fn settings_path() -> PathBuf {
     folder.join("settings.sqlite3")
 }
 
+fn save(path: &Path, text: &str) -> Result<String, Refused> {
+    save_from(path, &read(path).expect("read"), text)
+}
+
 fn kept(path: &Path) -> String {
     read(path).expect("read")
 }
@@ -62,6 +66,14 @@ fn a_part_is_changed_in_place_or_removed() {
 
     edit(&path, "두울\n", "").expect("removed");
     assert_eq!(kept(&path), "하나\n셋");
+    edit(&path, "셋", "").expect("removed with its line");
+    assert_eq!(kept(&path), "하나");
+    save(&path, "하나\n둘\n셋").expect("saved");
+    edit(&path, "둘", "").expect("removed with its line");
+    assert_eq!(kept(&path), "하나\n셋", "no empty line is left");
+    edit(&path, "하나", "하").expect("changed");
+    edit(&path, "하", "").expect("part removed");
+    assert_eq!(kept(&path), "셋", "a part alone on its line takes the line");
 }
 
 #[test]
@@ -208,4 +220,22 @@ fn instructions_kept_by_an_older_dotori_read_as_one_block_and_are_kept_as_one_no
         )
         .expect("read");
     assert_eq!(stored, "\"하나\\n둘\"", "kept as one block");
+}
+
+#[test]
+fn the_owners_writing_keeps_what_changed_elsewhere_since_it_started() {
+    let path = settings_path();
+    save(&path, "하나\n둘\n셋").expect("saved");
+    edit(&path, "", "넷").expect("added elsewhere");
+    edit(&path, "둘", "").expect("removed elsewhere");
+
+    let saved = save_from(&path, "하나\n둘\n셋", "하나!\n둘\n셋").expect("saved");
+
+    assert_eq!(saved, "하나!\n셋\n넷");
+    assert_eq!(kept(&path), saved);
+    assert_eq!(
+        save_from(&path, &saved, "그냥 덮어쓰기").expect("saved"),
+        "그냥 덮어쓰기",
+        "nothing changed elsewhere, so the writing is kept as it is"
+    );
 }

@@ -118,19 +118,41 @@ pub(crate) fn read(path: &Path) -> Result<String, String> {
     Settings::load(path).map(|settings| settings.instructions)
 }
 
-/// Keeps `text` as the instructions at `path`, in place of what was there, and returns what is
-/// kept.
-pub(crate) fn save(path: &Path, text: &str) -> Result<String, Refused> {
-    let block = checked(text)?;
+/// Keeps `text`, which the owner wrote from the instructions `base`, at `path`, and returns what
+/// is kept. When the instructions there changed since `base`, the lines added there are kept
+/// after `text`, and the lines removed there that the owner left as they were go.
+pub(crate) fn save_from(path: &Path, base: &str, text: &str) -> Result<String, Refused> {
+    checked(text)?;
     change(path, |kept| {
-        *kept = block;
-        Ok(())
-    })?;
-    read(path).map_err(Refused::Unsaved)
+        let block = checked(&merged(base, kept, text))?;
+        kept.clone_from(&block);
+        Ok(block)
+    })
+}
+
+fn merged(base: &str, now: &str, typed: &str) -> String {
+    if now == base {
+        return typed.to_owned();
+    }
+    let base: Vec<&str> = base.lines().collect();
+    let now: Vec<&str> = now.lines().collect();
+    let typed: Vec<&str> = typed.lines().collect();
+    let mut lines: Vec<&str> = typed
+        .iter()
+        .copied()
+        .filter(|line| line.trim().is_empty() || !base.contains(line) || now.contains(line))
+        .collect();
+    lines.extend(
+        now.iter().copied().filter(|line| {
+            !line.trim().is_empty() && !base.contains(line) && !typed.contains(line)
+        }),
+    );
+    lines.join("\n")
 }
 
 /// Changes the one part of the instructions at `path` that reads `from` into `to`. An empty
-/// `from` adds `to` after what is there, and an empty `to` removes the part.
+/// `from` adds `to` after what is there, and an empty `to` removes the part, with its line when
+/// the part was all the line held.
 pub(crate) fn edit(path: &Path, from: &str, to: &str) -> Result<(), Refused> {
     let append = from.trim().is_empty();
     let from = clean(from);
@@ -148,13 +170,27 @@ pub(crate) fn edit(path: &Path, from: &str, to: &str) -> Result<(), Refused> {
         } else {
             match kept.matches(&from).count() {
                 0 => return Err(Refused::NotFound),
-                1 => kept.replacen(&from, &to, 1),
+                1 => replaced(kept, &from, &to),
                 _ => return Err(Refused::Ambiguous),
             }
         };
         *kept = checked(&next)?;
         Ok(())
     })
+}
+
+fn replaced(kept: &str, from: &str, to: &str) -> String {
+    let alone = to.trim().is_empty()
+        && !from.contains('\n')
+        && kept.lines().any(|line| line.trim() == from.trim());
+    if alone {
+        return kept
+            .lines()
+            .filter(|line| !line.contains(from))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    kept.replacen(from, to, 1)
 }
 
 /// Changes the instructions a tool call asks for. Says what came of it, for the model. When the

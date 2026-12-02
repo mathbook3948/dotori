@@ -1,5 +1,5 @@
 //! The instructions card of the memory section: the rules the assistant keeps in every reply,
-//! one per line, which the owner writes in one field. It is part of the settings view and saves
+//! which the owner writes in one field. It is part of the settings view and saves
 //! the way its fields do, when the owner leaves the field or closes the window. The main session
 //! and other PCs change the instructions too, so the card reads them again whenever the settings
 //! change.
@@ -33,17 +33,14 @@ use crate::words::words;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// Why the last change did not go through.
-pub(super) struct Refusal {
-    pub(super) words: SharedString,
-}
-
 /// What the instructions card holds.
 pub(super) struct Instructions {
     pub(super) shown: String,
+    base: String,
     seen: Option<i64>,
     pub(super) field: Entity<TextInput>,
-    pub(super) refused: Option<Refusal>,
+    /// Why the last change did not go through.
+    pub(super) refused: Option<SharedString>,
     _reread: Task<()>,
 }
 
@@ -86,6 +83,7 @@ impl Instructions {
                         view.instructions.shown = block;
                         if typed == was {
                             let kept = view.instructions.shown.clone();
+                            view.instructions.base.clone_from(&kept);
                             view.instructions
                                 .field
                                 .update(cx, |field, cx| field.set_text(&kept, cx));
@@ -100,6 +98,7 @@ impl Instructions {
             }
         });
         Self {
+            base: shown.clone(),
             shown,
             seen: None,
             field,
@@ -119,17 +118,20 @@ fn refusal_words(refused: &Refused) -> SharedString {
 }
 
 impl SettingsView {
-    /// Keeps the instructions the field reads, or keeps the field and says why not.
+    /// Keeps the instructions the field reads, with what changed elsewhere meanwhile, or keeps
+    /// the field and says why not.
     pub(super) fn save_instructions(&mut self, cx: &mut Context<Self>) {
         let typed = self.instructions.field.read(cx).text().to_owned();
         if typed == self.instructions.shown {
+            self.instructions.base.clone_from(&typed);
             self.instructions.refused = None;
             return;
         }
         let path = self.home.settings();
-        match instructions::save(&path, &typed) {
+        match instructions::save_from(&path, &self.instructions.base, &typed) {
             Ok(kept) => {
                 self.instructions.shown = kept.clone();
+                self.instructions.base = kept.clone();
                 self.instructions.refused = None;
                 if typed != kept {
                     self.instructions
@@ -138,9 +140,7 @@ impl SettingsView {
                 }
             }
             Err(refused) => {
-                self.instructions.refused = Some(Refusal {
-                    words: refusal_words(&refused),
-                });
+                self.instructions.refused = Some(refusal_words(&refused));
             }
         }
         cx.notify();
@@ -198,7 +198,7 @@ impl SettingsView {
                 div()
                     .text_xs()
                     .text_color(theme.danger)
-                    .child(prose(&refused.words))
+                    .child(prose(refused))
             }))
     }
 }
