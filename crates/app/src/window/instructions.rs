@@ -35,6 +35,7 @@ use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::prose;
+use crate::window::pcs::icon_button;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -169,6 +170,9 @@ impl SettingsView {
 
     fn edit_instruction(&mut self, line: String, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_editing(cx);
+        if self.instructions.editing.is_some() {
+            return;
+        }
         let input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
             input.set_text(&line, cx);
@@ -221,19 +225,12 @@ impl SettingsView {
                 .is_some_and(|refused| refused.field == Some(field))
         };
         let action = |id: SharedString, icon: &'static str| {
-            let selector = id.to_string();
-            div()
-                .id(id)
-                .debug_selector(move || selector.clone())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|action| action.bg(theme.bubble))
-                .child(svg().path(icon).size(px(16.)).text_color(theme.muted))
+            icon_button(
+                theme,
+                id,
+                svg().path(icon).size(px(16.)).text_color(theme.muted),
+                false,
+            )
         };
         let row = |mark: Div| {
             div()
