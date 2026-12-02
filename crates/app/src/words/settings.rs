@@ -161,13 +161,10 @@ pub(crate) struct Settings {
     pub(crate) instructions_title: &'static str,
     /// The caption under the instructions card's title, which calls the assistant by its name.
     pub(crate) instructions_about: fn() -> String,
-    pub(crate) no_instructions: &'static str,
-    /// The placeholder of the field that adds an instruction.
+    /// The placeholder of the field that holds the instructions.
     pub(crate) instruction_example: &'static str,
-    /// The refusal of an instruction longer than the most characters it may take.
+    /// The refusal of instructions longer than the most characters they may take.
     pub(crate) instruction_too_long: fn(usize) -> String,
-    /// The refusal of one more instruction than may be kept.
-    pub(crate) instructions_full: fn(usize) -> String,
     /// What a channel turned on still needs, given the channel and the missing fields in order.
     pub(crate) channel_missing: fn(&str, &[&str]) -> String,
     pub(crate) missing_app_token: &'static str,
@@ -367,12 +364,8 @@ pub(crate) const KOREAN: Settings = Settings {
             identity::called(Particle::Subject)
         )
     },
-    no_instructions: "아직 지침이 없어요",
     instruction_example: "예: 답은 짧게 해 줘",
-    instruction_too_long: |most| format!("지침 한 줄은 {most}자까지 적을 수 있어요"),
-    instructions_full: |most| {
-        format!("지침은 {most}개까지 둘 수 있어요. 하나를 지우고 더해 주세요")
-    },
+    instruction_too_long: |most| format!("지침은 {most}자까지 적을 수 있어요"),
     channel_missing: |channel, missing| {
         let last = missing.last().copied().unwrap_or_default();
         format!(
@@ -568,12 +561,8 @@ pub(crate) const ENGLISH: Settings = Settings {
             identity::name()
         )
     },
-    no_instructions: "No instructions yet.",
     instruction_example: "e.g. Keep your answers short",
-    instruction_too_long: |most| format!("An instruction fits in {most} characters."),
-    instructions_full: |most| {
-        format!("You can keep up to {most} instructions. Remove one to add another.")
-    },
+    instruction_too_long: |most| format!("Your instructions fit in {most} characters."),
     channel_missing: |channel, missing| {
         let listed = match missing {
             [] => String::new(),

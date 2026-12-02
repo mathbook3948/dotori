@@ -24,6 +24,7 @@ use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
 use gpui::PathPromptOptions;
+use gpui::Pixels;
 use gpui::Rgba;
 use gpui::ScrollHandle;
 use gpui::SharedString;
@@ -992,8 +993,7 @@ impl SettingsView {
         for part in ALL_PARTS {
             self.save_part(part, true, cx);
         }
-        self.add_instruction(cx);
-        self.finish_editing(cx);
+        self.save_instructions(cx);
         self.drop_unused_keys();
     }
 
@@ -1037,8 +1037,8 @@ impl SettingsView {
             });
             self.watching.push(watched);
         }
-        let adding = self.instructions.adding.focus_handle(cx);
-        let watched = cx.on_blur(&adding, window, |view, _, cx| view.add_instruction(cx));
+        let field = self.instructions.field.focus_handle(cx);
+        let watched = cx.on_blur(&field, window, |view, _, cx| view.save_instructions(cx));
         self.watching.push(watched);
         let view = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
@@ -2577,7 +2577,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(inline_field(theme, window, cx, code, false).flex_1())
+                        .child(inline_field(theme, window, cx, code, false, None).flex_1())
                         .child(
                             div()
                                 .id("provider-code-enter")
@@ -5336,6 +5336,7 @@ fn inline_field(
     cx: &App,
     input: &Entity<TextInput>,
     alarm: bool,
+    min_height: Option<Pixels>,
 ) -> Div {
     let focus = input.focus_handle(cx);
     let ring = if alarm {
@@ -5352,6 +5353,7 @@ fn inline_field(
             .id(gpui::ElementId::View(input.entity_id()))
             .px_3()
             .py_1p5()
+            .when_some(min_height, |field, height| field.min_h(height))
             .rounded(px(FIELD_RADIUS - width))
             .bg(theme.canvas)
             .text_size(px(13.))

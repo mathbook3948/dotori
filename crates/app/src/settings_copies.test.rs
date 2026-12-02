@@ -465,9 +465,9 @@ fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_t
     let first = pc("instructions-first");
     let second = pc("instructions-second");
     save(&second, &Settings::default());
-    crate::instructions::add(&first.settings, "존댓말로 답해 줘").expect("added");
+    crate::instructions::edit(&first.settings, "", "존댓말로 답해 줘").expect("added");
     let sent = first.current().expect("read");
-    assert_eq!(sent.shared.instructions, ["존댓말로 답해 줘"]);
+    assert_eq!(sent.shared.instructions, "존댓말로 답해 줘");
 
     assert!(
         second
@@ -476,11 +476,11 @@ fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_t
     );
     assert_eq!(
         crate::instructions::read(&second.settings).expect("read"),
-        ["존댓말로 답해 줘"]
+        "존댓말로 답해 줘"
     );
 
     std::thread::sleep(std::time::Duration::from_millis(2));
-    crate::instructions::remove(&first.settings, "존댓말로 답해 줘").expect("removed");
+    crate::instructions::edit(&first.settings, "존댓말로 답해 줘", "").expect("removed");
     let emptied = first.current().expect("read");
     assert!(emptied.times.instructions > sent.times.instructions);
     let message: Shared =
@@ -498,7 +498,7 @@ fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_t
 #[test]
 fn settings_from_a_dotori_without_instructions_leave_them_alone() {
     let here = pc("instructions-older");
-    crate::instructions::add(&here.settings, "답은 짧게 해 줘").expect("added");
+    crate::instructions::edit(&here.settings, "", "답은 짧게 해 줘").expect("added");
     let older: Shared = serde_json::from_value(serde_json::json!({})).expect("shared");
     let times: Times = serde_json::from_value(serde_json::json!({ "model": 1 })).expect("times");
 
@@ -506,6 +506,6 @@ fn settings_from_a_dotori_without_instructions_leave_them_alone() {
 
     assert_eq!(
         crate::instructions::read(&here.settings).expect("read"),
-        ["답은 짧게 해 줘"]
+        "답은 짧게 해 줘"
     );
 }

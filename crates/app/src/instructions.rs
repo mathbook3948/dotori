@@ -1,13 +1,14 @@
-//! The owner's instructions: rules the assistant always keeps, such as how it talks and what it
-//! calls the owner. They are the `instructions` part of the settings, one rule per line, and go
-//! to the other PCs like the other shared parts. The main session gets them after its system
-//! prompt with every request. The owner changes them in the settings window, and the main session
-//! changes them only right after the owner spoke.
+//! The owner's instructions: what the assistant always keeps, such as how it talks and what it
+//! calls the owner. They are the `instructions` part of the settings, one block in the owner's
+//! own words, and go to the other PCs like the other shared parts. The main session gets them
+//! after its system prompt with every request. The owner changes the block in the settings
+//! window, and the main session changes one part of it only right after the owner spoke.
 
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::settings;
@@ -15,17 +16,16 @@ use crate::settings::Settings;
 
 /// The name of the settings part the instructions are kept in.
 pub(crate) const PART: &str = "instructions";
-/// The most instructions kept.
-pub(crate) const MAX_LINES: usize = 30;
-/// The most characters one instruction takes.
-pub(crate) const MAX_LENGTH: usize = 300;
+/// The most characters the instructions take.
+pub(crate) const MAX_LENGTH: usize = 2000;
 
 /// Why the instructions were not changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
     Empty,
     TooLong,
-    Full,
+    NotFound,
+    Ambiguous,
     /// The settings could not be read or written.
     Unsaved(String),
 }
@@ -33,14 +33,35 @@ pub(crate) enum Refused {
 impl Refused {
     fn told(&self) -> String {
         match self {
-            Self::Empty => String::from("`text` is required"),
-            Self::TooLong => format!("an instruction is at most {MAX_LENGTH} characters"),
-            Self::Full => format!(
-                "the owner keeps at most {MAX_LINES} instructions; ask the owner which to drop"
-            ),
+            Self::Empty => String::from("`to` is required"),
+            Self::TooLong => {
+                format!("the owner's instructions fit in {MAX_LENGTH} characters")
+            }
+            Self::NotFound => {
+                String::from("no part of the owner's instructions reads exactly that")
+            }
+            Self::Ambiguous => String::from("that part appears more than once"),
             Self::Unsaved(error) => error.clone(),
         }
     }
+}
+
+/// The instructions another dotori kept as one line each, read as one block.
+pub(crate) fn from_json<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        Block(String),
+        Lines(Vec<String>),
+    }
+    Ok(match Option::<Kept>::deserialize(deserializer)? {
+        Some(Kept::Block(block)) => block,
+        Some(Kept::Lines(lines)) => lines.join("\n"),
+        None => String::new(),
+    })
 }
 
 /// `text` as one line: line breaks and other control characters become spaces, and the ends
@@ -59,140 +80,161 @@ pub(crate) fn one_line(text: &str) -> String {
         .to_owned()
 }
 
+fn clean(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .collect()
+}
+
+fn tidy(text: &str) -> String {
+    clean(text).trim().to_owned()
+}
+
 fn checked(text: &str) -> Result<String, Refused> {
-    let line = one_line(text);
-    if line.is_empty() {
-        return Err(Refused::Empty);
-    }
-    if line.chars().count() > MAX_LENGTH {
+    let block = tidy(text);
+    if block.chars().count() > MAX_LENGTH {
         return Err(Refused::TooLong);
     }
-    Ok(line)
+    Ok(block)
 }
 
 fn change<T>(
     path: &Path,
-    work: impl FnOnce(&mut Vec<String>) -> Result<T, Refused>,
+    work: impl FnOnce(&mut String) -> Result<T, Refused>,
 ) -> Result<T, Refused> {
     Settings::change_part(path, PART, |settings| {
-        let mut lines = settings.instructions.clone();
-        let done = work(&mut lines)?;
-        settings.instructions = lines;
+        let mut kept = settings.instructions.clone();
+        let done = work(&mut kept)?;
+        settings.instructions = kept;
         Ok(done)
     })
     .map_err(Refused::Unsaved)?
 }
 
 /// The instructions kept in the settings at `path`.
-pub(crate) fn read(path: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn read(path: &Path) -> Result<String, String> {
     Settings::load(path).map(|settings| settings.instructions)
 }
 
-/// Adds `text` as the last instruction in the settings at `path`. An instruction already kept
-/// stays where it is.
-pub(crate) fn add(path: &Path, text: &str) -> Result<(), Refused> {
-    let line = checked(text)?;
-    change(path, |lines| {
-        if lines.contains(&line) {
-            return Ok(());
-        }
-        if lines.len() >= MAX_LINES {
-            return Err(Refused::Full);
-        }
-        lines.push(line);
-        Ok(())
+/// Keeps `text`, which the owner wrote from the instructions `base`, at `path`, and returns what
+/// is kept. When the instructions there changed since `base`, the lines added there are kept
+/// after `text`, and the lines removed there that the owner left as they were go.
+pub(crate) fn save_from(path: &Path, base: &str, text: &str) -> Result<String, Refused> {
+    checked(text)?;
+    change(path, |kept| {
+        let block = checked(&merged(base, kept, text))?;
+        kept.clone_from(&block);
+        Ok(block)
     })
 }
 
-/// Puts `text` in place of the instruction that reads `was`, or removes it when `text` is
-/// empty. When no instruction reads `was` any more, `text` is added instead.
-pub(crate) fn replace(path: &Path, was: &str, text: &str) -> Result<(), Refused> {
-    let line = match checked(text) {
-        Ok(line) => line,
-        Err(Refused::Empty) => return remove(path, was).map(|_| ()),
-        Err(refused) => return Err(refused),
-    };
-    change(path, |lines| {
-        let at = lines.iter().position(|kept| kept == was);
-        match at {
-            Some(at) if lines.contains(&line) && lines[at] != line => {
-                lines.remove(at);
+fn merged(base: &str, now: &str, typed: &str) -> String {
+    if now == base {
+        return typed.to_owned();
+    }
+    let base: Vec<&str> = base.lines().collect();
+    let now: Vec<&str> = now.lines().collect();
+    let typed: Vec<&str> = typed.lines().collect();
+    let mut lines: Vec<&str> = typed
+        .iter()
+        .copied()
+        .filter(|line| line.trim().is_empty() || !base.contains(line) || now.contains(line))
+        .collect();
+    lines.extend(
+        now.iter().copied().filter(|line| {
+            !line.trim().is_empty() && !base.contains(line) && !typed.contains(line)
+        }),
+    );
+    lines.join("\n")
+}
+
+/// Changes the one part of the instructions at `path` that reads `from` into `to`. An empty
+/// `from` adds `to` after what is there, and an empty `to` removes the part, with its line when
+/// the part was all the line held.
+pub(crate) fn edit(path: &Path, from: &str, to: &str) -> Result<(), Refused> {
+    let append = from.trim().is_empty();
+    let from = clean(from);
+    let to = clean(to);
+    if append && to.trim().is_empty() {
+        return Err(Refused::Empty);
+    }
+    change(path, |kept| {
+        let next = if append {
+            if kept.is_empty() {
+                to.clone()
+            } else {
+                format!("{kept}\n{to}")
             }
-            Some(at) => lines[at] = line,
-            None if lines.contains(&line) => {}
-            None if lines.len() >= MAX_LINES => return Err(Refused::Full),
-            None => lines.push(line),
-        }
+        } else {
+            match kept.matches(&from).count() {
+                0 => return Err(Refused::NotFound),
+                1 => replaced(kept, &from, &to),
+                _ => return Err(Refused::Ambiguous),
+            }
+        };
+        *kept = checked(&next)?;
         Ok(())
     })
 }
 
-/// Removes the instruction that reads `text` from the settings at `path`. Says whether one did.
-pub(crate) fn remove(path: &Path, text: &str) -> Result<bool, Refused> {
-    let line = one_line(text);
-    change(path, |lines| {
-        let before = lines.len();
-        lines.retain(|kept| *kept != line);
-        Ok(lines.len() < before)
-    })
+fn replaced(kept: &str, from: &str, to: &str) -> String {
+    let alone = to.trim().is_empty()
+        && !from.contains('\n')
+        && kept.lines().any(|line| line.trim() == from.trim());
+    if alone {
+        return kept
+            .lines()
+            .filter(|line| !line.contains(from))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    kept.replacen(from, to, 1)
 }
 
-/// Adds the instruction a tool call gives as `text`. Says what came of it, for the model.
-pub(crate) fn add_told(path: &Path, input: &Value) -> Result<String, String> {
-    let text = input
-        .get("text")
+/// Changes the instructions a tool call asks for. Says what came of it, for the model. When the
+/// part to change is not there or is there more than once, the refusal lists the instructions,
+/// for the model to try again.
+pub(crate) fn edit_told(path: &Path, input: &Value) -> Result<String, String> {
+    let from = input
+        .get("from")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    add(path, text).map_err(|refused| refused.told())?;
-    Ok(String::from("Kept as an instruction."))
-}
-
-/// Removes the instruction a tool call gives as `text`. When none reads so, the refusal lists
-/// the instructions there are, for the model to try again.
-pub(crate) fn remove_told(path: &Path, input: &Value) -> Result<String, String> {
-    let text = input
-        .get("text")
+    let to = input
+        .get("to")
         .and_then(Value::as_str)
-        .map(one_line)
-        .filter(|text| !text.is_empty())
-        .ok_or("`text` is required")?;
-    if remove(path, &text).map_err(|refused| refused.told())? {
-        return Ok(String::from("Removed the instruction."));
+        .ok_or("`to` is required")?;
+    match edit(path, from, to) {
+        Ok(()) => Ok(String::from("Kept as the owner's instructions.")),
+        Err(refused @ (Refused::NotFound | Refused::Ambiguous)) => {
+            let kept = read(path)?;
+            if kept.is_empty() {
+                return Err(String::from("The owner has no instructions."));
+            }
+            let said = match refused {
+                Refused::Ambiguous => {
+                    "That part appears more than once. Give more of the words around it, as they \
+                     are written:"
+                }
+                _ => "No part reads exactly that. Give one of its parts as it is written:",
+            };
+            Err(format!("{said}\n{kept}"))
+        }
+        Err(refused) => Err(refused.told()),
     }
-    let lines = read(path)?;
-    if lines.is_empty() {
-        return Err(String::from("The owner has no instructions."));
-    }
-    Err(format!(
-        "No instruction reads exactly that. Give one of these as it is written:\n{}",
-        listed(&lines)
-    ))
-}
-
-fn listed(lines: &[String]) -> String {
-    lines
-        .iter()
-        .map(|line| format!("- {}", one_line(line)))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// What the main session is told after its system prompt, or `None` while there are no
 /// instructions.
-pub(crate) fn attached(lines: &[String]) -> Option<String> {
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|line| one_line(line))
-        .filter(|line| !line.is_empty())
-        .collect();
-    if lines.is_empty() {
+pub(crate) fn attached(block: &str) -> Option<String> {
+    let block = tidy(block);
+    if block.is_empty() {
         return None;
     }
     Some(format!(
-        "The owner's instructions, one per line, in the owner's own words. Keep them in every \
-         reply. To change one, use `remove_instruction` and `add_instruction` when the owner \
-         asks.\n{}",
-        listed(&lines)
+        "The owner's instructions, in the owner's own words. Keep them in every reply. To change \
+         them, use `edit_instruction` when the owner asks.\n{block}"
     ))
 }
 
@@ -226,8 +268,8 @@ impl Attach {
             return context.clone();
         }
         match read(&self.settings) {
-            Ok(lines) => {
-                let context = attached(&lines);
+            Ok(block) => {
+                let context = attached(&block);
                 *shown = changes.map(|changes| (changes, context.clone()));
                 context
             }

@@ -48,8 +48,12 @@ pub(crate) struct Shared {
     pub(crate) discord: Option<DiscordSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) instructions: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::instructions::from_json",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub(crate) instructions: String,
     #[serde(
         default,
         deserialize_with = "crate::language::lenient",

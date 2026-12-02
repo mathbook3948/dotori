@@ -41,14 +41,12 @@ use crate::routines;
 use crate::routines::Routines;
 
 const ADD_MEMORY: &str = "add_memory";
-const ADD_INSTRUCTION: &str = "add_instruction";
-const REMOVE_INSTRUCTION: &str = "remove_instruction";
+const EDIT_INSTRUCTION: &str = "edit_instruction";
 const READ_ROUTINES: &str = "read_routines";
 const READ_SITES: &str = "read_sites";
-const OWN_TOOLS: [&str; 7] = [
+const OWN_TOOLS: [&str; 6] = [
     ADD_MEMORY,
-    ADD_INSTRUCTION,
-    REMOVE_INSTRUCTION,
+    EDIT_INSTRUCTION,
     READ_ROUTINES,
     READ_SITES,
     routines::ADD,
@@ -313,35 +311,21 @@ impl Toolbox for MainTools {
                 .to_string(),
             },
             ToolSpec {
-                name: String::from(ADD_INSTRUCTION),
+                name: String::from(EDIT_INSTRUCTION),
                 description: String::from(
-                    "Keeps a rule the owner wants you to follow in every reply from now on, such \
-                     as how to talk or what to call them. Use it right away when the owner asks \
-                     for a lasting change in how you answer. Write it as one short line in the \
-                     owner's words.",
+                    "Changes the owner's instructions when the owner asks for a lasting change in \
+                     how you answer, or to drop something they told you to keep. Give the exact \
+                     part to change as `from` and what it becomes as `to`, in the owner's words. \
+                     Leave `to` empty to remove that part, with its line break when a whole line \
+                     goes. Leave `from` empty to add `to` after what is already there.",
                 ),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
-                        "text": { "type": "string", "maxLength": instructions::MAX_LENGTH }
+                        "from": { "type": "string", "maxLength": instructions::MAX_LENGTH },
+                        "to": { "type": "string", "maxLength": instructions::MAX_LENGTH }
                     },
-                    "required": ["text"]
-                })
-                .to_string(),
-            },
-            ToolSpec {
-                name: String::from(REMOVE_INSTRUCTION),
-                description: String::from(
-                    "Removes one of the owner's instructions when the owner asks to drop it. Give \
-                     its text exactly as the owner's instructions list it. To change a rule, \
-                     remove it and add the new one.",
-                ),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "text": { "type": "string", "maxLength": instructions::MAX_LENGTH }
-                    },
-                    "required": ["text"]
+                    "required": ["to"]
                 })
                 .to_string(),
             },
@@ -391,12 +375,9 @@ impl Toolbox for MainTools {
                 let sites = self.sites.clone();
                 let settings = self.settings.clone();
                 tokio::task::spawn_blocking(move || match call.name.as_str() {
-                    ADD_INSTRUCTION => turn
+                    EDIT_INSTRUCTION => turn
                         .spoke()
-                        .and_then(|_| instructions::add_told(&settings, &input)),
-                    REMOVE_INSTRUCTION => turn
-                        .spoke()
-                        .and_then(|_| instructions::remove_told(&settings, &input)),
+                        .and_then(|_| instructions::edit_told(&settings, &input)),
                     READ_ROUTINES => Ok(routines.listed()),
                     READ_SITES => Ok(sites.map_or_else(
                         || String::from("No sites are linked."),

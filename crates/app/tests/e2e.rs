@@ -355,7 +355,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.reply(model::INSTRUCTED).await;
     assert_eq!(
         instructions(&home),
-        Some(serde_json::json!([model::INSTRUCTION]))
+        Some(serde_json::json!(model::INSTRUCTION))
     );
     window.say("안녕").await;
     window.reply(model::ADDRESSED).await;

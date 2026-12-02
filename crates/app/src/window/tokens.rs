@@ -27,6 +27,8 @@ pub(crate) const PICTURE: f32 = 56.;
 pub(crate) const TILE: f32 = 72.;
 /// `size.avatar`: the picture tile of the name and theme step.
 pub(crate) const AVATAR: f32 = 60.;
+/// `size.field-tall`: the least height of the field that holds the instructions.
+pub(crate) const FIELD_TALL: f32 = 96.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
 pub(crate) const COMPOSER_RADIUS: f32 = 18.;

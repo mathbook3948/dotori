@@ -282,8 +282,7 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_MEMORY,
-            ADD_INSTRUCTION,
-            REMOVE_INSTRUCTION,
+            EDIT_INSTRUCTION,
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
@@ -294,7 +293,7 @@ fn the_tools_come_before_the_shared_ones() {
     struct Clashing;
     impl Toolbox for Clashing {
         fn specs(&self) -> Vec<ToolSpec> {
-            ["add_memory", "add_instruction", "add_routine", "fetch_url"]
+            ["add_memory", "edit_instruction", "add_routine", "fetch_url"]
                 .map(|name| ToolSpec {
                     name: String::from(name),
                     description: String::new(),
@@ -316,8 +315,7 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_MEMORY,
-            ADD_INSTRUCTION,
-            REMOVE_INSTRUCTION,
+            EDIT_INSTRUCTION,
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
@@ -463,7 +461,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
     let folder = folder();
     std::fs::create_dir_all(&folder).expect("a folder");
     let tools = tools(&folder, Arc::new(Nothing));
-    let rule = json!({ "text": "나를 민수 님이라고 불러 줘" });
+    let add = json!({ "from": "", "to": "나를 민수 님이라고 불러 줘" });
 
     for conversation in [
         vec![heard(Role::Owner), said("x", Role::Other)],
@@ -471,17 +469,15 @@ async fn the_owner_asks_and_instructions_change_only_then() {
         Vec::new(),
     ] {
         tools.turn.heard(&conversation);
-        for name in [ADD_INSTRUCTION, REMOVE_INSTRUCTION] {
-            let refused = tools
-                .run(call(name, rule.clone()))
-                .await
-                .expect_err("refused");
-            assert!(
-                refused.detail.contains("only the owner"),
-                "{}",
-                refused.detail
-            );
-        }
+        let refused = tools
+            .run(call(EDIT_INSTRUCTION, add.clone()))
+            .await
+            .expect_err("refused");
+        assert!(
+            refused.detail.contains("only the owner"),
+            "{}",
+            refused.detail
+        );
     }
     assert!(
         instructions::read(&tools.settings)
@@ -491,31 +487,37 @@ async fn the_owner_asks_and_instructions_change_only_then() {
 
     tools.turn.heard(&[heard(Role::Owner)]);
     let added = tools
-        .run(call(ADD_INSTRUCTION, rule.clone()))
+        .run(call(EDIT_INSTRUCTION, add.clone()))
         .await
         .expect("kept");
-    assert_eq!(added, "Kept as an instruction.");
+    assert_eq!(added, "Kept as the owner's instructions.");
     assert_eq!(
         instructions::read(&tools.settings).expect("read"),
-        ["나를 민수 님이라고 불러 줘"]
+        "나를 민수 님이라고 불러 줘"
     );
 
     tools.turn.heard(&[
         heard(Role::Owner),
-        acted(ADD_INSTRUCTION, "a"),
+        acted(EDIT_INSTRUCTION, "a"),
         returned("a"),
     ]);
     let missed = tools
-        .run(call(REMOVE_INSTRUCTION, json!({ "text": "민수" })))
+        .run(call(
+            EDIT_INSTRUCTION,
+            json!({ "from": "철수", "to": "철수 님" }),
+        ))
         .await
-        .expect_err("no line reads so");
+        .expect_err("no part reads so");
     assert!(
-        missed.detail.contains("- 나를 민수 님이라고 불러 줘"),
+        missed.detail.contains("나를 민수 님이라고 불러 줘"),
         "{}",
         missed.detail
     );
     tools
-        .run(call(REMOVE_INSTRUCTION, rule))
+        .run(call(
+            EDIT_INSTRUCTION,
+            json!({ "from": "나를 민수 님이라고 불러 줘", "to": "" }),
+        ))
         .await
         .expect("removed after its own change");
     assert!(
@@ -606,11 +608,8 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         attached[0].text
     );
 
-    instructions::add(&settings, "답은 짧게 해 줘").expect("added");
+    instructions::edit(&settings, "", "답은 짧게 해 줘").expect("added");
     model.complete(ask()).await.expect("answered");
-    assert_eq!(
-        told(),
-        instructions::attached(&[String::from("답은 짧게 해 줘")])
-    );
+    assert_eq!(told(), instructions::attached("답은 짧게 해 줘"));
     let _ = std::fs::remove_dir_all(folder);
 }
