@@ -33,6 +33,16 @@ pub struct MessageRef {
     pub id: ExternalMessageId,
 }
 
+impl MessageRef {
+    /// The reference to `message`.
+    pub fn of(message: &Message) -> Self {
+        Self {
+            channel: message.address.channel.clone(),
+            id: message.id.clone(),
+        }
+    }
+}
+
 /// One line of the main session, in arrival order. The model reads this.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {

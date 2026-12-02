@@ -60,38 +60,47 @@ impl Recall {
         }
     }
 
-    /// What to attach to the messages of `conversation`. A lookup that fails or does not end
-    /// in time attaches nothing to its message.
+    /// What to attach to the messages of `conversation`. The lookups run together under one
+    /// wait, and a lookup that fails or does not end in time attaches nothing to its message.
     pub(crate) async fn attach(&self, conversation: &[Entry], zone: &TimeZone) -> Vec<Attached> {
-        let unseen = self.unseen(conversation);
         let deadline = time::Instant::now() + self.wait;
-        for (index, message) in unseen {
-            let found = time::timeout_at(deadline, (self.find)(query(conversation, index))).await;
-            let text = match found {
-                Ok(Ok(facts)) => block(&facts, zone),
-                Ok(Err(error)) => {
+        let lookups: Vec<_> = self
+            .unseen(conversation)
+            .into_iter()
+            .map(|(index, message)| {
+                let find = (self.find)(query(conversation, index));
+                (message, tokio::spawn(time::timeout_at(deadline, find)))
+            })
+            .collect();
+        for (message, lookup) in lookups {
+            let text = match lookup.await {
+                Ok(Ok(Ok(facts))) => block(&facts, zone),
+                Ok(Ok(Err(error))) => {
                     eprintln!("dotori: no memory is attached to a message: {error}");
                     None
                 }
-                Err(_) => {
+                Ok(Err(_)) => {
                     eprintln!("dotori: no memory is attached to a message: it took too long");
+                    None
+                }
+                Err(error) => {
+                    eprintln!("dotori: no memory is attached to a message: {error}");
                     None
                 }
             };
             self.kept().entry(message).or_insert(text);
         }
-        let mut kept = self.kept();
-        let present: HashSet<MessageRef> = conversation
+        let heard: Vec<MessageRef> = conversation
             .iter()
             .filter_map(heard)
-            .map(reference)
+            .map(MessageRef::of)
             .collect();
+        let present: HashSet<&MessageRef> = heard.iter().collect();
+        let mut kept = self.kept();
         kept.retain(|message, _| present.contains(message));
-        conversation
-            .iter()
-            .filter_map(heard)
+        heard
+            .into_iter()
             .filter_map(|message| {
-                let message = reference(message);
                 let text = kept.get(&message).cloned().flatten()?;
                 Some(Attached { message, text })
             })
@@ -112,7 +121,7 @@ impl Recall {
             .iter()
             .enumerate()
             .skip(unread)
-            .filter_map(|(index, entry)| Some((index, reference(heard(entry)?))))
+            .filter_map(|(index, entry)| Some((index, MessageRef::of(heard(entry)?))))
             .filter(|(_, message)| !kept.contains_key(message))
             .collect()
     }
@@ -132,13 +141,6 @@ fn heard(entry: &Entry) -> Option<&Message> {
             Some(message)
         }
         _ => None,
-    }
-}
-
-fn reference(message: &Message) -> MessageRef {
-    MessageRef {
-        channel: message.address.channel.clone(),
-        id: message.id.clone(),
     }
 }
 
