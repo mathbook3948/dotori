@@ -459,3 +459,53 @@ fn nothing_reads_or_writes_a_settings_stamp_file() {
         .collect();
     assert!(others.is_empty(), "{others:?}");
 }
+
+#[test]
+fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_too() {
+    let first = pc("instructions-first");
+    let second = pc("instructions-second");
+    save(&second, &Settings::default());
+    crate::instructions::add(&first.settings, "존댓말로 답해 줘").expect("added");
+    let sent = first.current().expect("read");
+    assert_eq!(sent.shared.instructions, ["존댓말로 답해 줘"]);
+
+    assert!(
+        second
+            .take(sent.times, sent.shared.clone(), false)
+            .expect("taken")
+    );
+    assert_eq!(
+        crate::instructions::read(&second.settings).expect("read"),
+        ["존댓말로 답해 줘"]
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    crate::instructions::remove(&first.settings, "존댓말로 답해 줘").expect("removed");
+    let emptied = first.current().expect("read");
+    assert!(emptied.times.instructions > sent.times.instructions);
+    let message: Shared =
+        serde_json::from_value(serde_json::to_value(&emptied.shared).expect("sent"))
+            .expect("read back");
+
+    assert!(second.take(emptied.times, message, false).expect("taken"));
+    assert!(
+        crate::instructions::read(&second.settings)
+            .expect("read")
+            .is_empty()
+    );
+}
+
+#[test]
+fn settings_from_a_dotori_without_instructions_leave_them_alone() {
+    let here = pc("instructions-older");
+    crate::instructions::add(&here.settings, "답은 짧게 해 줘").expect("added");
+    let older: Shared = serde_json::from_value(serde_json::json!({})).expect("shared");
+    let times: Times = serde_json::from_value(serde_json::json!({ "model": 1 })).expect("times");
+
+    here.take(times, older, false).expect("looked");
+
+    assert_eq!(
+        crate::instructions::read(&here.settings).expect("read"),
+        ["답은 짧게 해 줘"]
+    );
+}

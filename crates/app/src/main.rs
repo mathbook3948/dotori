@@ -16,6 +16,7 @@ mod history;
 mod home;
 mod icons;
 mod idle;
+mod instructions;
 mod language;
 mod link;
 mod live;

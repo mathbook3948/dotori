@@ -125,6 +125,18 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("settings.discord_about", (settings.discord_about)()),
         ("settings.search_about", (settings.search_about)()),
         (
+            "settings.instructions_about",
+            (settings.instructions_about)(),
+        ),
+        (
+            "settings.instruction_too_long",
+            (settings.instruction_too_long)(300),
+        ),
+        (
+            "settings.instructions_full",
+            (settings.instructions_full)(30),
+        ),
+        (
             "settings.capacity_range",
             (settings.capacity_range)(1_000_000),
         ),

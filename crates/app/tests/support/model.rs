@@ -36,6 +36,12 @@ pub const FACT: &str = "주인은 커피를 아이스로 마신다";
 pub const KEPT: &str = "기억할게요.";
 /// The reply after a search finds the fact.
 pub const RECALLED: &str = "커피는 아이스로 드시죠.";
+/// The instruction the owner gives.
+pub const INSTRUCTION: &str = "나를 민수 님이라고 불러 줘";
+/// The reply after the instruction is kept.
+pub const INSTRUCTED: &str = "앞으로 민수 님이라고 부를게요.";
+/// The reply to a hello once the request carries the instruction.
+pub const ADDRESSED: &str = "민수 님, 무엇을 도와 드릴까요?";
 /// The reply after the command ran.
 pub const RAN: &str = "실행했어요.";
 /// The reply after the owner declined the command.
@@ -162,6 +168,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 Some("add_routine") => to_owner(REMINDED),
                 Some("add_memory") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_memory") => to_owner(&result),
+                Some("add_instruction") if result.contains("Kept as an instruction") => {
+                    to_owner(INSTRUCTED)
+                }
+                Some("add_instruction") => to_owner(&result),
                 Some("search_memory") if result.contains("[fact ") && result.contains(FACT) => {
                     to_owner(RECALLED)
                 }
@@ -204,6 +214,15 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     "add_memory",
                     json!({ "text": FACT, "about": [{ "kind": "person", "name": "주인" }] }),
                 );
+            }
+            if said.text.contains("불러") {
+                return call("add_instruction", json!({ "text": INSTRUCTION }));
+            }
+            if said.text.contains("안녕") {
+                let instructed = messages.iter().any(|message| {
+                    message["role"] == "system" && text_of(message).contains(INSTRUCTION)
+                });
+                return to_owner(if instructed { ADDRESSED } else { OTHER });
             }
             if said.text.contains("커피") {
                 return call("search_memory", json!({ "query": "커피 아이스" }));

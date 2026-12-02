@@ -103,6 +103,7 @@ use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
+use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PI_ICON;
 use crate::window::parts::PLUG_ICON;
@@ -186,6 +187,7 @@ pub(crate) struct SettingsView {
     look_saving: Option<Task<()>>,
     pcs: Entity<PcsView>,
     routines: Entity<RoutinesView>,
+    instructions: instructions::Instructions,
     sandbox: Entity<SandboxView>,
     walk: Option<Step>,
     moves: usize,
@@ -294,18 +296,20 @@ enum Section {
     SubSessions,
     Elsewhere,
     Connectors,
+    Memory,
     Routines,
     Pcs,
     Safety,
 }
 
 impl Section {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::General,
         Self::Model,
         Self::SubSessions,
         Self::Elsewhere,
         Self::Connectors,
+        Self::Memory,
         Self::Routines,
         Self::Pcs,
         Self::Safety,
@@ -318,6 +322,7 @@ impl Section {
             Self::SubSessions => "sub-sessions",
             Self::Elsewhere => "elsewhere",
             Self::Connectors => "connectors",
+            Self::Memory => "memory",
             Self::Routines => "routines",
             Self::Pcs => "pcs",
             Self::Safety => "safety",
@@ -332,6 +337,7 @@ impl Section {
             Self::SubSessions => all.settings.sub_sessions,
             Self::Elsewhere => all.onboarding.elsewhere_step,
             Self::Connectors => all.settings.connectors_title,
+            Self::Memory => all.settings.memory,
             Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
             Self::Safety => all.settings.safety,
@@ -345,6 +351,7 @@ impl Section {
             Self::SubSessions => RUNNER_ICON,
             Self::Elsewhere => BUBBLE_ICON,
             Self::Connectors => PLUG_ICON,
+            Self::Memory => NOTEBOOK_ICON,
             Self::Routines => CLOCK_ICON,
             Self::Pcs => SCREEN_ICON,
             Self::Safety => SHIELD_ICON,
@@ -369,6 +376,7 @@ pub(crate) enum Part {
     Telegram,
     Discord,
     Connectors,
+    Instructions,
     Routines,
     Pcs,
     Sandbox,
@@ -376,7 +384,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Identity,
         Self::Look,
         Self::Language,
@@ -389,6 +397,7 @@ impl Part {
         Self::Telegram,
         Self::Discord,
         Self::Connectors,
+        Self::Instructions,
         Self::Routines,
         Self::Pcs,
         Self::Sandbox,
@@ -404,6 +413,7 @@ impl Part {
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Connectors => Section::Connectors,
+            Self::Instructions => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Sandbox | Self::Vault => Section::Safety,
@@ -424,6 +434,7 @@ impl Part {
             Self::Discord => "part-discord",
             Self::Connectors => "part-connectors",
             Self::Search => "part-search",
+            Self::Instructions => "part-instructions",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
             Self::Sandbox => "part-sandbox",
@@ -570,6 +581,7 @@ impl SettingsView {
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
+        let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
         let sandbox = {
             let home = home.clone();
             cx.new(|cx| SandboxView::new(home, cx))
@@ -663,6 +675,7 @@ impl SettingsView {
                 .then(|| Title::new(|| (words().common.onboarding_title)())),
             pcs,
             routines,
+            instructions,
             sandbox,
             home,
             earlier: settings,
@@ -979,6 +992,8 @@ impl SettingsView {
         for part in ALL_PARTS {
             self.save_part(part, true, cx);
         }
+        self.add_instruction(cx);
+        self.finish_editing(cx);
         self.drop_unused_keys();
     }
 
@@ -1022,6 +1037,9 @@ impl SettingsView {
             });
             self.watching.push(watched);
         }
+        let adding = self.instructions.adding.focus_handle(cx);
+        let watched = cx.on_blur(&adding, window, |view, _, cx| view.add_instruction(cx));
+        self.watching.push(watched);
         let view = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = view.update(cx, |view, cx| view.save_all(cx));
@@ -1480,6 +1498,9 @@ impl SettingsView {
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
+                    Part::Instructions => {
+                        self.instructions_card(theme, window, cx).into_any_element()
+                    }
                     Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Sandbox => self.sandbox.clone().into_any_element(),
@@ -2556,7 +2577,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(inline_field(theme, window, cx, code).flex_1())
+                        .child(inline_field(theme, window, cx, code, false).flex_1())
                         .child(
                             div()
                                 .id("provider-code-enter")
@@ -5309,10 +5330,19 @@ fn short_url(url: &str) -> String {
     short
 }
 
-fn inline_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInput>) -> Div {
+fn inline_field(
+    theme: &Theme,
+    window: &Window,
+    cx: &App,
+    input: &Entity<TextInput>,
+    alarm: bool,
+) -> Div {
     let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
+    let ring = if alarm {
+        Some(theme.danger.into())
+    } else {
+        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
+    };
     let width = hairline(window);
     framed(
         ring,
@@ -5533,6 +5563,9 @@ const FIELD_RADIUS: f32 = 14.;
 
 #[path = "onboarding.rs"]
 mod onboarding;
+
+#[path = "instructions.rs"]
+mod instructions;
 
 #[path = "picker.rs"]
 mod picker;

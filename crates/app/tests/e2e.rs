@@ -217,6 +217,18 @@ fn daemon(home: &Path) -> Child {
         .expect("the daemon starts")
 }
 
+fn instructions(home: &Path) -> Option<Value> {
+    let settings = rusqlite::Connection::open(home.join("settings.sqlite3")).expect("settings");
+    let kept: Option<String> = settings
+        .query_row(
+            "SELECT value FROM parts WHERE name = 'instructions'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    kept.map(|kept| serde_json::from_str(&kept).expect("json"))
+}
+
 fn routines_named(home: &Path, name: &str) -> i64 {
     let routines = rusqlite::Connection::open(home.join("routines.sqlite3")).expect("routines");
     routines
@@ -298,6 +310,15 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.reply(model::KEPT).await;
     window.say("내가 커피 어떻게 마시지?").await;
     window.reply(model::RECALLED).await;
+
+    window.say("앞으로 나를 민수 님이라고 불러 줘").await;
+    window.reply(model::INSTRUCTED).await;
+    assert_eq!(
+        instructions(&home),
+        Some(serde_json::json!([model::INSTRUCTION]))
+    );
+    window.say("안녕").await;
+    window.reply(model::ADDRESSED).await;
 
     window.say("확인 명령 실행해 줘").await;
     let allowed = window.asked_to_run(command).await;
