@@ -2,7 +2,8 @@
 //! writes the graph and tells the others when it moved. Every other PC asks it for the changes
 //! after its own place, one question at a time, or takes a whole copy in parts when its graph
 //! cannot follow. A PC that takes over the main session first takes what it can from the PC
-//! that ran it, then writes the graph itself.
+//! that ran it, then writes the graph itself. A PC that took a whole copy in place of a graph it
+//! wrote passes what it wrote there to the PC that writes the graph, which makes it again.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -21,6 +22,7 @@ use base64::engine::general_purpose::STANDARD;
 use dotori_connectors::peer::hub::Heard;
 use dotori_memory::Answer;
 use dotori_memory::Memory;
+use dotori_memory::Redo;
 use dotori_memory::lsn_of;
 use serde_json::Value;
 use serde_json::json;
@@ -36,6 +38,9 @@ const BEHIND: &str = "graph_behind";
 const COPY: &str = "graph_copy";
 const COPY_NEXT: &str = "graph_copy_next";
 const CHANGED: &str = "graph_changed";
+const REDO: &str = "graph_redo";
+const REDONE: &str = "graph_redone";
+const REDO_COUNT: usize = 200;
 const TICK: Duration = Duration::from_secs(1);
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
@@ -425,6 +430,16 @@ impl Replication {
                 }
                 true
             }
+            Some(REDO) => {
+                tokio::spawn(async move { replication.take_redo(heard).await });
+                true
+            }
+            Some(REDONE) => {
+                if from_source {
+                    tokio::spawn(async move { replication.redone(heard).await });
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -561,18 +576,76 @@ impl Replication {
             },
             _ => return,
         };
-        let ask_now = {
+        let (waiting, ask_now) = {
             let mut place = self.lock();
             place.waiting = answered == Answered::Copied && place.taking.is_some();
             place.last = Some(answered);
-            !place.waiting
+            let ask_now = !place.waiting
                 && (place.again
                     || answered == Answered::Copied
-                    || matches!(answered, Answered::Changes { more: true, .. }))
+                    || matches!(answered, Answered::Changes { more: true, .. }));
+            (place.waiting, ask_now)
         };
         self.answers.send_modify(|count| *count += 1);
+        if !waiting {
+            self.pass_redo(&heard.key).await;
+        }
         if ask_now {
             self.ask(true).await;
+        }
+    }
+
+    async fn pass_redo(&self, source: &str) {
+        let memory = Arc::clone(&self.memory);
+        match tokio::task::spawn_blocking(move || memory.redo_owed(REDO_COUNT)).await {
+            Ok(Ok(owed)) if !owed.is_empty() => {
+                self.linked
+                    .hub
+                    .send(source, json!({ "kind": REDO, "writes": owed }));
+            }
+            Ok(Err(error)) => {
+                eprintln!("dotori: what the memory graph lost here waits: {error}");
+            }
+            _ => {}
+        }
+    }
+
+    async fn take_redo(self: Arc<Self>, heard: Heard) {
+        let Some(writes) = heard
+            .message
+            .get("writes")
+            .cloned()
+            .and_then(|writes| serde_json::from_value::<Vec<Redo>>(writes).ok())
+        else {
+            return;
+        };
+        let memory = Arc::clone(&self.memory);
+        match tokio::task::spawn_blocking(move || memory.take_redo(writes)).await {
+            Ok(Ok(ids)) => {
+                self.linked
+                    .hub
+                    .send(&heard.key, json!({ "kind": REDONE, "ids": ids }));
+            }
+            Ok(Err(error)) => eprintln!(
+                "dotori: what the memory graph of {} lost was not kept: {error}",
+                heard.device
+            ),
+            Err(_) => {}
+        }
+    }
+
+    async fn redone(self: Arc<Self>, heard: Heard) {
+        let Some(ids) = heard
+            .message
+            .get("ids")
+            .cloned()
+            .and_then(|ids| serde_json::from_value::<Vec<String>>(ids).ok())
+        else {
+            return;
+        };
+        let memory = Arc::clone(&self.memory);
+        if let Ok(Err(error)) = tokio::task::spawn_blocking(move || memory.drop_redo(&ids)).await {
+            eprintln!("dotori: the memory graph still owes what another PC took: {error}");
         }
     }
 

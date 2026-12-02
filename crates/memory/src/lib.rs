@@ -12,6 +12,7 @@ mod facts;
 mod graph;
 mod local;
 mod raw;
+mod redo;
 mod replication;
 mod vectors;
 
@@ -46,6 +47,7 @@ use graph::Graph;
 use graph::Hit;
 pub use local::LocalModel;
 use raw::RawRecord;
+pub use redo::Redo;
 pub use replication::Answer;
 pub use replication::Mark;
 pub use replication::lsn_of;
@@ -318,6 +320,9 @@ impl Memory {
         let (records, facts, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
             let follows = state.part == Part::Follows;
+            if let Err(error) = memory.redo(&mut state) {
+                eprintln!("dotori: memory waits to write what another graph lost: {error}");
+            }
             let Some((graph, _)) = memory.caught_up(&mut state)? else {
                 return Ok((Vec::new(), Vec::new(), None));
             };

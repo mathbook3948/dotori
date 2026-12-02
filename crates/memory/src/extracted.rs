@@ -132,6 +132,7 @@ impl Memory {
                 let words = analyzer.terms(&fact.text).join(" ");
                 kept.push(facts::put_in(
                     &mut tx,
+                    &facts::new_id(),
                     old.as_deref(),
                     &fact,
                     &words,

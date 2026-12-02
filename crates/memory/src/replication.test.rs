@@ -7,6 +7,7 @@ use rusqlite::params;
 use super::super::FactSource;
 use super::super::MemoryConfig;
 use super::super::NewFact;
+use super::super::Redo;
 use super::super::graph;
 use super::super::tests::config;
 use super::super::tests::embedded;
@@ -363,4 +364,87 @@ async fn a_pc_that_runs_alone_writes_the_graph_it_followed() {
         .add_fact(fact("혼자 쓴 사실", "r2"))
         .await
         .expect("added");
+}
+
+#[tokio::test]
+async fn the_facts_a_losing_writer_was_told_and_erased_are_made_again_by_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let b_erases = a
+        .add_fact(fact("b가 지울 사실", "r1"))
+        .await
+        .expect("added");
+    let a_erases = a
+        .add_fact(fact("a가 지울 사실", "r1"))
+        .await
+        .expect("added");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+
+    b.lead("b").expect("b also leads while cut off");
+    assert!(b.erase_fact(&b_erases).expect("erased"));
+    said_as(&b_config, "rb", "b에서만 들은 말");
+    b.add_fact(fact("b가 들은 사실", "rb"))
+        .await
+        .expect("added");
+    assert!(a.erase_fact(&a_erases).expect("erased"));
+
+    b.follow(&[]).expect("b steps down");
+    assert!(sync(&a, &b, &b_config, "b"), "b takes a's whole graph");
+    let owed = b.redo_owed(10).expect("owed");
+    assert_eq!(
+        owed.len(),
+        2,
+        "b owes its fact and its erasure, not a's: {owed:?}"
+    );
+    let taken = a.take_redo(owed).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    assert!(b.redo_owed(10).expect("owed").is_empty());
+
+    filled(&a).await;
+    assert!(
+        ids(&a, "MATCH (f:Fact) RETURN f.text").is_empty(),
+        "b's erasure is made, and b's fact waits for its record"
+    );
+    assert!(!holds_bytes(&a_config, "b가 지울 사실"));
+    said_as(&a_config, "rb", "b에서만 들은 말");
+    filled(&a).await;
+    assert_eq!(ids(&a, "MATCH (f:Fact) RETURN f.text"), ["b가 들은 사실"]);
+
+    sync(&a, &b, &b_config, "b");
+    assert_eq!(ids(&b, "MATCH (f:Fact) RETURN f.text"), ["b가 들은 사실"]);
+    assert!(a.redo_owed(10).expect("owed").is_empty());
+}
+
+#[tokio::test]
+async fn an_owed_fact_whose_records_were_forgotten_is_dropped() {
+    let config = config();
+    said_as(&config, "r1", "곧 지울 말");
+    let memory = memory(config.clone());
+    memory.lead("a").expect("leads");
+    let mut told = fact("지운 말의 사실", "r1");
+    told.evidence.push(String::from("r2"));
+    memory
+        .take_redo(vec![Redo::Put {
+            id: String::from("f1"),
+            fact: told,
+            created_ms: 1_000,
+        }])
+        .expect("taken");
+    forget_in_record(&config, "r1");
+    filled(&memory).await;
+    assert_eq!(
+        memory.redo_owed(10).expect("owed").len(),
+        1,
+        "r2 may still come"
+    );
+
+    forget_in_record(&config, "r2");
+    filled(&memory).await;
+    assert!(memory.redo_owed(10).expect("owed").is_empty());
+    assert!(ids(&memory, "MATCH (f:Fact) RETURN f.text").is_empty());
 }

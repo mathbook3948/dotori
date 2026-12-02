@@ -216,7 +216,9 @@ impl Memory {
         Ok(true)
     }
 
-    /// Puts the whole copy of another PC's graph in `file` in place of this PC's graph.
+    /// Puts the whole copy of another PC's graph in `file` in place of this PC's graph. The facts
+    /// this PC's graph was told or erased that the copy lacks are owed to the PC that writes the
+    /// graph, as [`Memory::redo_owed`] gives them.
     pub fn install(&self, file: &Path) -> Result<(), String> {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
@@ -225,6 +227,17 @@ impl Memory {
         if state.part != Part::Follows {
             return Err(String::from("this PC writes the memory graph"));
         }
+        let written = self.open(&mut state).and_then(|()| {
+            state
+                .graph
+                .as_ref()
+                .ok_or_else(|| String::from("the memory graph is not open"))?
+                .written()
+        });
+        let written = written.unwrap_or_else(|error| {
+            eprintln!("dotori: the memory graph gives up what it wrote here: {error}");
+            Vec::new()
+        });
         state.graph = None;
         let input = File::open(file).map_err(|error| format!("{}: {error}", file.display()))?;
         discard(&self.config.graph)?;
@@ -233,7 +246,9 @@ impl Memory {
             .install_snapshot(&self.config.graph, input)
             .map_err(fail)?;
         drop(installed);
-        state.graph = Some(Graph::open(&self.config.graph, true)?);
+        let graph = Graph::open(&self.config.graph, true)?;
+        self.owe_lacking(written, &graph)?;
+        state.graph = Some(graph);
         drop(state);
         self.wake_fill.notify_one();
         Ok(())
