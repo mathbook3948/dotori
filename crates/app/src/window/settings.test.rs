@@ -3586,152 +3586,113 @@ fn a_card_names_its_plan_once() {
     );
 }
 
-fn instructions_of(home: &Home) -> Vec<String> {
+fn instructions_of(home: &Home) -> String {
     crate::instructions::read(&home.settings()).expect("read")
 }
 
-fn shown_instructions(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> Vec<String> {
+fn shown_instructions(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |view, _| view.instructions.shown.clone())
 }
 
 #[gpui::test]
-fn the_owner_adds_changes_and_removes_instructions_in_the_memory_section(cx: &mut TestAppContext) {
+fn the_owner_writes_the_instructions_in_one_field_in_the_memory_section(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "instructions",
         json!({"instructions": ["존댓말로 답해 줘"]}),
     );
     let settings = Settings::load(&home.settings()).expect("loaded");
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
     click(cx, "section-memory");
     assert!(cx.debug_bounds("part-instructions").is_some());
-    assert!(cx.debug_bounds("instruction-0").is_some());
+    assert!(cx.debug_bounds("instruction-field").is_some());
 
-    click(cx, "instruction-add");
-    cx.simulate_input("답은 짧게 해 줘");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(
-        instructions_of(&home),
-        ["존댓말로 답해 줘", "답은 짧게 해 줘"]
-    );
-    assert_eq!(
-        view.read_with(cx, |view, cx| view
-            .instructions
-            .adding
-            .read(cx)
-            .text()
-            .to_owned()),
-        "",
-        "the field empties for the next one"
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.instructions.field.clone(),
+        "존댓말로 답해 줘\n답은 짧게 해 줘",
     );
 
-    click(cx, "instruction-edit-0");
-    cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input("반말로 해 줘");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(instructions_of(&home), ["반말로 해 줘", "답은 짧게 해 줘"]);
-    assert!(view.read_with(cx, |view, _| view.instructions.editing.is_none()));
-
-    click(cx, "instruction-remove-1");
-    assert_eq!(instructions_of(&home), ["반말로 해 줘"]);
-    assert_eq!(shown_instructions(&view, cx), ["반말로 해 줘"]);
+    assert_eq!(instructions_of(&home), "존댓말로 답해 줘\n답은 짧게 해 줘");
+    assert_eq!(
+        shown_instructions(&view, cx),
+        "존댓말로 답해 줘\n답은 짧게 해 줘"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn an_instruction_too_long_is_refused_by_its_field_and_kept_typed(cx: &mut TestAppContext) {
+fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("instruction-enter", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-memory");
+
+    cx.update(|window, _| window.activate_window());
+    click(cx, "instruction-field");
+    cx.simulate_input("첫 줄");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("둘째 줄");
+
+    assert!(instructions_of(&home).is_empty(), "saved on leaving only");
+    cx.update(|window, _| {
+        window.blur();
+        window.refresh();
+    });
+    cx.run_until_parked();
+
+    assert_eq!(instructions_of(&home), "첫 줄\n둘째 줄");
+    assert_eq!(shown_instructions(&view, cx), "첫 줄\n둘째 줄");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("instruction-long", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
     click(cx, "section-memory");
     let long = "가".repeat(crate::instructions::MAX_LENGTH + 1);
 
-    click(cx, "instruction-add");
-    cx.simulate_input(&long);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    type_and_leave(&view, cx, |view, _| view.instructions.field.clone(), &long);
 
     assert!(instructions_of(&home).is_empty());
-    let (field, typed) = view.read_with(cx, |view, cx| {
+    let (refused, typed) = view.read_with(cx, |view, cx| {
         (
             view.instructions
                 .refused
                 .as_ref()
-                .and_then(|refused| refused.field),
-            view.instructions.adding.read(cx).text().to_owned(),
+                .map(|refused| refused.words.to_string()),
+            view.instructions.field.read(cx).text().to_owned(),
         )
     });
-    assert_eq!(field, Some(instructions::Field::Adding));
-    assert_eq!(typed, long);
+    assert!(refused.is_some(), "the card says why it was not kept");
+    assert_eq!(typed, long, "the owner's words stay to be fixed");
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn a_refused_edit_stays_open_when_another_line_is_picked(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
-        "instruction-refused-edit",
-        json!({"instructions": ["존댓말로 답해 줘", "답은 짧게 해 줘"]}),
-    );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-memory");
-
-    click(cx, "instruction-edit-0");
-    cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input(&"가".repeat(crate::instructions::MAX_LENGTH + 1));
-    click(cx, "instruction-edit-1");
-
-    assert_eq!(
-        instructions_of(&home),
-        ["존댓말로 답해 줘", "답은 짧게 해 줘"]
-    );
-    let editing = view.read_with(cx, |view, _| {
-        view.instructions
-            .editing
-            .as_ref()
-            .map(|editing| editing.was.clone())
-    });
-    assert_eq!(
-        editing.as_deref(),
-        Some("존댓말로 답해 줘"),
-        "the refused line stays open with its refusal"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn an_instruction_typed_but_not_entered_is_kept_when_the_owner_leaves(cx: &mut TestAppContext) {
+fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
+    cx: &mut TestAppContext,
+) {
     let (home, root) = onboarding_home("instruction-leave", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
     click(cx, "section-memory");
 
-    type_and_leave(
-        &view,
-        cx,
-        |view, _| view.instructions.adding.clone(),
-        "나를 민수 님이라고 불러 줘",
-    );
-    assert_eq!(instructions_of(&home), ["나를 민수 님이라고 불러 줘"]);
-
     view.update(cx, |view, cx| {
-        view.instructions
-            .adding
-            .update(cx, |input, cx| input.set_text("답은 짧게 해 줘", cx));
+        view.instructions.field.update(cx, |field, cx| {
+            field.set_text("나를 민수 님이라고 불러 줘", cx)
+        });
         view.save_all(cx);
     });
-    assert_eq!(
-        instructions_of(&home),
-        ["나를 민수 님이라고 불러 줘", "답은 짧게 해 줘"]
-    );
+    assert_eq!(instructions_of(&home), "나를 민수 님이라고 불러 줘");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -3742,11 +3703,51 @@ fn instructions_changed_elsewhere_show_in_the_open_settings(cx: &mut TestAppCont
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
-    crate::instructions::add(&home.settings(), "존댓말로 답해 줘").expect("added");
+    crate::instructions::edit(&home.settings(), "", "존댓말로 답해 줘").expect("added");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
 
-    assert_eq!(shown_instructions(&view, cx), ["존댓말로 답해 줘"]);
+    assert_eq!(shown_instructions(&view, cx), "존댓말로 답해 줘");
+    assert_eq!(
+        view.read_with(cx, |view, cx| view
+            .instructions
+            .field
+            .read(cx)
+            .text()
+            .to_owned()),
+        "존댓말로 답해 줘",
+        "the field shows what the main session or another PC kept"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("instructions-typing", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-memory");
+    cx.update(|window, _| window.activate_window());
+    click(cx, "instruction-field");
+    cx.simulate_input("내가 적는 중");
+
+    crate::instructions::edit(&home.settings(), "", "다른 곳에서 더한 지침").expect("added");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+
+    assert_eq!(shown_instructions(&view, cx), "다른 곳에서 더한 지침");
+    assert_eq!(
+        view.read_with(cx, |view, cx| view
+            .instructions
+            .field
+            .read(cx)
+            .text()
+            .to_owned()),
+        "내가 적는 중",
+        "what the owner is writing stays"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

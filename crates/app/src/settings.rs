@@ -154,9 +154,14 @@ pub(crate) struct Settings {
     pub(crate) window: Option<WindowSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
-    /// The rules the owner wants the assistant to always keep, one per line, shared by every PC.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) instructions: Vec<String>,
+    /// The rules the owner wants the assistant to always keep, in the owner's own words, shared
+    /// by every PC.
+    #[serde(
+        default,
+        deserialize_with = "crate::instructions::from_json",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub(crate) instructions: String,
 }
 
 /// What the owner calls the assistant and the picture it shows as. `icon` names an image the

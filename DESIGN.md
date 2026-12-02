@@ -253,6 +253,7 @@ size:
   picture: 56px
   tile: 72px
   avatar: 60px
+  field-tall: 96px
 motion:
   hover:
     duration: 120ms
@@ -447,7 +448,7 @@ This file is the design the windows are moving to. Until a window has moved, `do
 - **Card result**: one `surface` row with a lock and what was done, such as 쿠팡 로그인 정보를 넣었어요. A linked site adds a row with an `ok-soft` 연동됨 pill and a `caption` line under it. A pressed link or a card put off is one `caption` line on the right.
 - **Checkbox**: a small `rounded.sm` square, `bubble` when clear and the main button's colors with a check when ticked, so the check stands out in every theme.
 - **Vault card**: the settings card 금고, which lists linked site accounts only, with no group label. Each row has a lock, a title, a `muted` line under it and, on the right, a square ghost button with a `muted` bin that unlinks it. An account's title is the host with the site name `muted` in parentheses, and its line is the id. A trusted account alone carries a pill of `primary` text on `selection` with a bolt and 묻지 않고 로그인. No other badges.
-- **Instructions card**: the settings card 지침 in 기억, one row per rule: a `primary` bullet, the rule, and on the right a square ghost button with a `muted` pencil and one with a `muted` bin, like the vault card's. The pencil turns the row into a `canvas` field. Under the rows, a `muted` plus beside a `canvas` field whose placeholder is an example rule adds one. A rule too long, or one past the most there may be, rings its field in `danger` with one `danger` line under the rows.
+- **Instructions card**: the settings card 지침 in 기억, one `canvas` field at `rounded.field` holding the owner's instructions as they wrote them, `size.field-tall` tall at the least, with an example as its `muted` placeholder. Enter starts a new line. The card saves when the owner leaves the field or the window. Instructions past the most there may be keep the field as typed, ring it in `danger`, and show one `danger` line under it. A change from the main session or another PC replaces the field while the owner has not changed it.
 - **Radio button**: a small round control, `bubble` when clear and a `primary` ring when chosen.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working`, in the assistant's bubble, while it thinks before its first word. In the chat window the bubble stands alone; in the greeting's conversation it sits beside the assistant's tile like the answers there. It is one component: the chat window shows it while dotori works, the greeting's conversation shows it before each answer, and the onboarding's main button shows it in the button's colors while the key is checked. No label goes with it.
 - **Assistant picture**: always on its tile, the same component in every window: the owner's picture filling a rounded square, or the acorn on the `tile` fill, with the soft shadow of a card. On the splash, the empty chat, the greeting and the settings it is this tile, never the bare acorn; replies in the chat window carry no picture. The tray and, on Windows, each window's taskbar button show the same picture cut to the tile's rounded square, never a circle, and the program file shows the acorn.

@@ -224,6 +224,11 @@ impl TextInput {
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        self.line_break(window, cx);
+    }
+
+    /// Takes a line break at the cursor, as Enter does in a field that holds several lines.
+    pub(crate) fn line_break(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.multiline && self.marked_range.is_none() {
             self.replace_text_in_range(None, "\n", window, cx);
         }

@@ -133,10 +133,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.instruction_too_long)(300),
         ),
         (
-            "settings.instructions_full",
-            (settings.instructions_full)(30),
-        ),
-        (
             "settings.capacity_range",
             (settings.capacity_range)(1_000_000),
         ),

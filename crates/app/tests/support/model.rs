@@ -205,10 +205,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 Some("add_routine") => to_owner(REMINDED),
                 Some("add_memory") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_memory") => to_owner(&result),
-                Some("add_instruction") if result.contains("Kept as an instruction") => {
+                Some("edit_instruction") if result.contains("Kept as the owner's instructions") => {
                     to_owner(INSTRUCTED)
                 }
-                Some("add_instruction") => to_owner(&result),
+                Some("edit_instruction") => to_owner(&result),
                 Some("search_memory") if result.contains("[fact ") && result.contains(FACT) => {
                     to_owner(RECALLED)
                 }
@@ -253,7 +253,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("불러") {
-                return call("add_instruction", json!({ "text": INSTRUCTION }));
+                return call("edit_instruction", json!({ "from": "", "to": INSTRUCTION }));
             }
             if said.text.contains("안녕") {
                 let instructed = messages.iter().any(|message| {
