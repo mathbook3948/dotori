@@ -534,7 +534,7 @@ fn task_request() -> TaskRequest {
 }
 
 #[test]
-fn a_task_request_has_its_own_prompt_and_forces_its_one_tool_without_thinking() {
+fn a_task_request_has_its_own_prompt_and_offers_its_one_tool_without_forcing_it() {
     let body: Value = serde_json::from_str(
         &task_body(&AnthropicConfig::new("key"), &task_request()).expect("body"),
     )
@@ -549,10 +549,7 @@ fn a_task_request_has_its_own_prompt_and_forces_its_one_tool_without_thinking() 
     assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
     assert_eq!(body["tools"][0]["name"], "record_facts");
     assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
-    assert_eq!(
-        body["tool_choice"],
-        serde_json::json!({ "type": "tool", "name": "record_facts" })
-    );
+    assert_eq!(body["tool_choice"]["type"], "auto");
     assert!(body.get("thinking").is_none());
     assert!(!body.to_string().contains(DEFAULT_SYSTEM));
 }
