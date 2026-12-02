@@ -62,7 +62,6 @@ use crate::home::Home;
 use crate::link;
 use crate::link::Link;
 use crate::link::Update;
-use crate::notes::Notes;
 use crate::routines::Routines;
 use crate::screen_link::ScreenLink;
 use crate::settings::Settings;
@@ -190,7 +189,6 @@ pub(crate) struct ChatView {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Glance {
     routines: Vec<(String, String)>,
-    notes: Vec<String>,
 }
 
 impl Glance {
@@ -201,12 +199,6 @@ impl Glance {
                 .unwrap_or_default()
                 .into_iter()
                 .map(|routine| (routine.time, routine.name))
-                .collect(),
-            notes: Notes::new(home.notes())
-                .list()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(_, text)| text)
                 .collect(),
         }
     }
@@ -392,25 +384,6 @@ impl ChatView {
                             .child(time.clone()),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-            }))
-            .child(div().h_3())
-            .child(heading(
-                "side-notes",
-                all.settings.notes_title,
-                Part::Notes,
-                cx,
-            ))
-            .when(glance.notes.is_empty(), |side| {
-                side.child(quiet(all.chat.no_notes))
-            })
-            .children(glance.notes.iter().map(|text| {
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.surface)
-                    .text_xs()
-                    .child(prose(text))
             }))
     }
 

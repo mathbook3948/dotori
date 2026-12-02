@@ -171,7 +171,6 @@ impl AssetSource for Assets {
             SharedString::new_static(CODEX_ICON),
             SharedString::new_static(OPENCODE_ICON),
             SharedString::new_static(PI_ICON),
-            SharedString::new_static(NOTEBOOK_ICON),
             SharedString::new_static(SCREEN_ICON),
             SharedString::new_static(PLUG_ICON),
             SharedString::new_static(PLUS_ICON),
@@ -260,7 +259,6 @@ pub(crate) const OPENCODE_ICON: &str = "icons/opencode.svg";
 /// The Pi mark, from pi.dev, drawn in one color.
 pub(crate) const PI_ICON: &str = "icons/pi.svg";
 /// A notebook, for what the assistant keeps in mind.
-pub(crate) const NOTEBOOK_ICON: &str = "icons/notebook.svg";
 /// A screen, for the owner's PCs.
 pub(crate) const SCREEN_ICON: &str = "icons/screen.svg";
 /// A plug, for what brings another app's tools in.
@@ -299,7 +297,7 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 40] = [
+const ICONS: [(&str, &str); 39] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
@@ -383,10 +381,6 @@ const ICONS: [(&str, &str); 40] = [
     (
         PI_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><path fill="black" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="black" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="black" d="M517.36 400H634.72V634.72H517.36Z"/></svg>"#,
-    ),
-    (
-        NOTEBOOK_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M9 3.5v17M12 8h4M12 11.5h4"/></svg>"#,
     ),
     (
         SCREEN_ICON,

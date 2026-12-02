@@ -93,7 +93,6 @@ use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
-use crate::window::notes::NotesView;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
@@ -104,7 +103,6 @@ use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
-use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PI_ICON;
 use crate::window::parts::PLUG_ICON;
@@ -188,7 +186,6 @@ pub(crate) struct SettingsView {
     look_saving: Option<Task<()>>,
     pcs: Entity<PcsView>,
     routines: Entity<RoutinesView>,
-    notes: Entity<NotesView>,
     sandbox: Entity<SandboxView>,
     walk: Option<Step>,
     moves: usize,
@@ -297,20 +294,18 @@ enum Section {
     SubSessions,
     Elsewhere,
     Connectors,
-    Memory,
     Routines,
     Pcs,
     Safety,
 }
 
 impl Section {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 8] = [
         Self::General,
         Self::Model,
         Self::SubSessions,
         Self::Elsewhere,
         Self::Connectors,
-        Self::Memory,
         Self::Routines,
         Self::Pcs,
         Self::Safety,
@@ -323,7 +318,6 @@ impl Section {
             Self::SubSessions => "sub-sessions",
             Self::Elsewhere => "elsewhere",
             Self::Connectors => "connectors",
-            Self::Memory => "memory",
             Self::Routines => "routines",
             Self::Pcs => "pcs",
             Self::Safety => "safety",
@@ -338,7 +332,6 @@ impl Section {
             Self::SubSessions => all.settings.sub_sessions,
             Self::Elsewhere => all.onboarding.elsewhere_step,
             Self::Connectors => all.settings.connectors_title,
-            Self::Memory => all.settings.memory,
             Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
             Self::Safety => all.settings.safety,
@@ -352,7 +345,6 @@ impl Section {
             Self::SubSessions => RUNNER_ICON,
             Self::Elsewhere => BUBBLE_ICON,
             Self::Connectors => PLUG_ICON,
-            Self::Memory => NOTEBOOK_ICON,
             Self::Routines => CLOCK_ICON,
             Self::Pcs => SCREEN_ICON,
             Self::Safety => SHIELD_ICON,
@@ -377,7 +369,6 @@ pub(crate) enum Part {
     Telegram,
     Discord,
     Connectors,
-    Notes,
     Routines,
     Pcs,
     Sandbox,
@@ -385,7 +376,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 16] = [
         Self::Identity,
         Self::Look,
         Self::Language,
@@ -398,7 +389,6 @@ impl Part {
         Self::Telegram,
         Self::Discord,
         Self::Connectors,
-        Self::Notes,
         Self::Routines,
         Self::Pcs,
         Self::Sandbox,
@@ -414,7 +404,6 @@ impl Part {
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Connectors => Section::Connectors,
-            Self::Notes => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Sandbox | Self::Vault => Section::Safety,
@@ -435,7 +424,6 @@ impl Part {
             Self::Discord => "part-discord",
             Self::Connectors => "part-connectors",
             Self::Search => "part-search",
-            Self::Notes => "part-notes",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
             Self::Sandbox => "part-sandbox",
@@ -582,7 +570,6 @@ impl SettingsView {
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
-        let notes = cx.new(|cx| NotesView::new(&home, cx));
         let sandbox = {
             let home = home.clone();
             cx.new(|cx| SandboxView::new(home, cx))
@@ -676,7 +663,6 @@ impl SettingsView {
                 .then(|| Title::new(|| (words().common.onboarding_title)())),
             pcs,
             routines,
-            notes,
             sandbox,
             home,
             earlier: settings,
@@ -1494,7 +1480,6 @@ impl SettingsView {
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
-                    Part::Notes => self.notes.clone().into_any_element(),
                     Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Sandbox => self.sandbox.clone().into_any_element(),

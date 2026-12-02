@@ -85,11 +85,9 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::MainModel;
+use crate::main_tools::MainTools;
 use crate::memory_search;
-use crate::notes;
-use crate::notes::MainTools;
-use crate::notes::Noted;
-use crate::notes::Notes;
 use crate::peers;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
@@ -204,12 +202,12 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
     ));
     let records = open_record(&home).await?;
-    let notes = Notes::new(home.notes());
+    let turn = Arc::default();
     let routines = Routines::new(home.routines());
     let live_model = LiveModel::new(model);
-    let model: Arc<dyn Model> = Arc::new(Noted {
+    let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
-        notes: Arc::clone(&notes),
+        turn: Arc::clone(&turn),
         routines: Arc::clone(&routines),
     });
     let owner: Arc<dyn Toolbox> = match &shared {
@@ -248,7 +246,6 @@ pub(crate) async fn serve(
         store: records.clone(),
         memory: Arc::clone(&memory),
         copies: Arc::clone(&forget_copies),
-        notes: Arc::clone(&notes),
         agent: Arc::clone(&forget_agent),
     });
     let mut guarded_tools: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
@@ -331,7 +328,9 @@ pub(crate) async fn serve(
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
-        notes: Arc::clone(&notes),
+        turn,
+        memory: Arc::clone(&memory),
+        store: records.clone(),
         routines: Arc::clone(&routines),
         sites: Some(Arc::new(LinkedSites::new(Arc::clone(&vault)))),
         shared: Arc::new(Previewed {
@@ -341,7 +340,7 @@ pub(crate) async fn serve(
                 outcomes: outcomes.clone(),
             }),
             store: records.clone(),
-            notes: Arc::clone(&notes),
+            memory: Arc::clone(&memory),
         }),
     });
     match records.load().await {
@@ -449,7 +448,6 @@ pub(crate) async fn serve(
     if let (Some(linked), Some((mut heard, copies))) = (linked.clone(), heard) {
         let app = Arc::clone(&app);
         let route = Arc::clone(&route);
-        tokio::spawn(notes::share(Arc::clone(&notes), Arc::clone(&linked.hub)));
         tokio::spawn(routines::share(
             Arc::clone(&routines),
             Arc::clone(&linked.hub),
@@ -487,7 +485,6 @@ pub(crate) async fn serve(
         tokio::spawn(icons::share(home.icons(), home.settings(), linked.clone()));
         let (icon_folder, settings_path) = (home.icons(), home.settings());
         let vault = Arc::clone(&vault);
-        let notes = Arc::clone(&notes);
         let routines = Arc::clone(&routines);
         let handoff = Arc::clone(&handoff);
         tokio::spawn(async move {
@@ -514,9 +511,6 @@ pub(crate) async fn serve(
                     continue;
                 }
                 if logins::hear(&linked, &login_files, &heard) {
-                    continue;
-                }
-                if notes::hear(&notes, &linked.hub, &heard) {
                     continue;
                 }
                 if routines::hear(&routines, &linked.hub, &heard) {
@@ -596,7 +590,7 @@ pub(crate) async fn serve(
         let joined = linked
             .as_ref()
             .is_some_and(|linked| !linked.hub.approved().is_empty());
-        if greeting::is_new(records.as_ref(), &notes, joined).await {
+        if greeting::is_new(records.as_ref(), joined).await {
             let language = language::current().english_name();
             channels.push(Arc::new(Greeting::new(&identity::name(), language)) as Arc<dyn Channel>);
         }

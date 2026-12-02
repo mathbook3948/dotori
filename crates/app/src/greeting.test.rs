@@ -67,23 +67,11 @@ impl RecordStore for Earlier {
     }
 }
 
-fn notes(kept: bool) -> Arc<Notes> {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-greeting-{}-{kept}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let notes = Notes::new(folder.join("notes.sqlite3"));
-    if kept {
-        notes.keep("커피는 아이스").expect("kept");
-    }
-    notes
-}
-
 #[tokio::test]
-async fn only_an_owner_with_no_history_no_notes_and_no_other_pc_is_greeted() {
-    assert!(is_new(&Earlier(false), &notes(false), false).await);
-    assert!(!is_new(&Earlier(true), &notes(false), false).await);
-    assert!(!is_new(&Earlier(false), &notes(true), false).await);
-    assert!(!is_new(&Earlier(false), &notes(false), true).await);
+async fn only_an_owner_with_no_history_and_no_other_pc_is_greeted() {
+    assert!(is_new(&Earlier(false), false).await);
+    assert!(!is_new(&Earlier(true), false).await);
+    assert!(!is_new(&Earlier(false), true).await);
 }
 
 #[test]

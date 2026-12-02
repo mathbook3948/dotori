@@ -123,7 +123,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),
         ("settings.discord_about", (settings.discord_about)()),
-        ("settings.notes_about", (settings.notes_about)(3, 20)),
         ("settings.search_about", (settings.search_about)()),
         (
             "settings.capacity_range",

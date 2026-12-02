@@ -25,13 +25,13 @@ const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
 /// Opens memory, follows the embedding the settings choose, and answers searches on a channel of
 /// its own on 127.0.0.1, apart from the app channel. The MCP server is handed the channel. The
-/// search index from before the graph is deleted.
+/// search index from before the graph and the notes are deleted.
 pub(crate) async fn start(
     home: &Home,
     vault: &Arc<Vault>,
     settings: &Settings,
 ) -> Result<(Arc<Memory>, SearchChannel), String> {
-    delete_old_index(home);
+    delete_old_memory(home);
     language::choose(language::saved(&home.settings()));
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
@@ -50,8 +50,8 @@ pub(crate) async fn start(
     Ok((memory, channel))
 }
 
-fn delete_old_index(home: &Home) {
-    for old in home.old_search_index() {
+fn delete_old_memory(home: &Home) {
+    for old in home.old_memory() {
         if let Err(error) = std::fs::remove_file(&old)
             && error.kind() != std::io::ErrorKind::NotFound
         {

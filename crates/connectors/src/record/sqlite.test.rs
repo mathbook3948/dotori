@@ -894,3 +894,56 @@ async fn loaded_records_say_which_this_pc_made() {
 
     assert_eq!(marked, [false, true]);
 }
+
+fn said_on(channel: &str, id: &str) -> Record {
+    record(Entry::Heard {
+        thread: ThreadRef::new(1),
+        message: Message {
+            id: ExternalMessageId::new(id),
+            address: Address {
+                channel: ChannelId::parse(channel).expect("valid"),
+                place: Place::new("main"),
+            },
+            sender: Sender {
+                id: ExternalUserId::new("owner"),
+                name: String::from("유노"),
+                role: Role::Owner,
+            },
+            content: Content::parse("커피는 아이스").expect("non-empty"),
+            audience: None,
+            at: None,
+        },
+    })
+}
+
+#[tokio::test]
+async fn a_heard_message_is_found_by_its_channel_and_id() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    assert_eq!(store.heard("app", "m2").await.expect("looked"), None);
+    store
+        .append(vec![
+            said_on("app", "m1"),
+            said_on("slack", "m2"),
+            said_on("app", "m2"),
+        ])
+        .await
+        .expect("appended");
+
+    let ids: Vec<String> = store
+        .after("pc-1", "", 10, 1 << 20)
+        .await
+        .expect("listed")
+        .into_iter()
+        .map(|copied| copied.id)
+        .collect();
+
+    assert_eq!(
+        store.heard("app", "m2").await.expect("looked"),
+        Some(ids[2].clone())
+    );
+    assert_eq!(
+        store.heard("slack", "m2").await.expect("looked"),
+        Some(ids[1].clone())
+    );
+    assert_eq!(store.heard("app", "m3").await.expect("looked"), None);
+}

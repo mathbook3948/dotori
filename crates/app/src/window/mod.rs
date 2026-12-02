@@ -6,7 +6,6 @@ mod front;
 pub(crate) mod identity;
 mod input;
 mod motion;
-mod notes;
 pub(crate) mod parts;
 mod pcs;
 mod rich;

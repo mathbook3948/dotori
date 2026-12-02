@@ -102,11 +102,6 @@ impl Home {
         self.root.join(format!("window-{name}.json"))
     }
 
-    /// The notes the owner asked dotori to keep in mind.
-    pub(crate) fn notes(&self) -> PathBuf {
-        self.root.join("notes.sqlite3")
-    }
-
     /// The pictures the owner gave the assistant, each named by random letters.
     pub(crate) fn icons(&self) -> PathBuf {
         self.root.join("icons")
@@ -123,10 +118,18 @@ impl Home {
         self.root.join("graph.rhizodb")
     }
 
-    /// The search index that came before the graph, and its side files, which are deleted.
-    pub(crate) fn old_search_index(&self) -> [PathBuf; 3] {
-        ["search.sqlite3", "search.sqlite3-wal", "search.sqlite3-shm"]
-            .map(|name| self.root.join(name))
+    /// Files of earlier versions, deleted unread: the search index that came before the graph,
+    /// and the notes that facts in the graph replaced, each with its side files.
+    pub(crate) fn old_memory(&self) -> [PathBuf; 6] {
+        [
+            "search.sqlite3",
+            "search.sqlite3-wal",
+            "search.sqlite3-shm",
+            "notes.sqlite3",
+            "notes.sqlite3-wal",
+            "notes.sqlite3-shm",
+        ]
+        .map(|name| self.root.join(name))
     }
 
     /// The embedding models memory search runs on this PC, fetched on first use.

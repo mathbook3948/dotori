@@ -338,8 +338,9 @@ impl Memory {
             .ok_or_else(|| String::from("the memory graph is not open"))
     }
 
-    /// Finds the `limit` records that best match `query`, by its words and, once the vectors of
-    /// the embedding are ready, by its meaning, as one line per record.
+    /// Finds the `limit` facts and the `limit` records that best match `query`, by its words and,
+    /// once the vectors of the embedding are ready, by its meaning, as one line each, facts
+    /// first.
     pub async fn search(self: &Arc<Self>, query: String, limit: u64) -> Result<String, String> {
         let meaning = self.meaning_of(&query).await;
         let memory = Arc::clone(self);
@@ -402,24 +403,27 @@ impl Memory {
             by_words,
             by_meaning,
             note,
-        }) = self.ranked(&mut state, query, limit, meaning)?
+        }) = self.ranked(&mut state, query, limit, meaning.clone())?
         else {
             return Ok(String::from("Nothing is recorded yet."));
         };
+        let facts = self.ranked_facts(&mut state, query, limit, meaning)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         let count = usize::try_from(limit).unwrap_or(MAX_LIMIT as usize);
         let ids = match by_meaning {
             Some(by_meaning) => vectors::fuse(&[by_words, by_meaning], count),
             None => by_words,
         };
-        if ids.is_empty() {
+        let note = note.or(facts.note);
+        if ids.is_empty() && facts.facts.is_empty() {
             let mut nothing = String::from("Nothing in memory matches.");
             if let Some(note) = note {
                 nothing = format!("{nothing}\n{note}");
             }
             return Ok(nothing);
         }
-        let mut shown: Vec<String> = graph.hits(&ids)?.iter().map(Hit::line).collect();
+        let mut shown: Vec<String> = facts.facts.iter().map(FoundFact::line).collect();
+        shown.extend(graph.hits(&ids)?.iter().map(Hit::line));
         shown.extend(note);
         Ok(shown.join("\n"))
     }
@@ -505,6 +509,7 @@ async fn fill(memory: Weak<Memory>) {
     }
 }
 
+#[derive(Clone)]
 struct Meaning {
     model: String,
     wanted: Result<Vec<f32>, String>,

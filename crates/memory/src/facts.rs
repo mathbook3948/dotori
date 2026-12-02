@@ -8,8 +8,11 @@ use rhizodb::Value;
 use rhizodb::WriteTransaction;
 
 use super::CANDIDATES;
+use super::Meaning;
 use super::Memory;
 use super::NO_WORDS;
+use super::SHOWN;
+use super::State;
 use super::graph;
 use super::graph::Graph;
 use super::graph::fail;
@@ -17,6 +20,7 @@ use super::graph::int;
 use super::graph::text;
 use super::made;
 use super::vectors;
+use super::when;
 
 /// Where a fact came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +91,32 @@ pub struct FoundFacts {
     pub note: Option<String>,
 }
 
+impl FoundFact {
+    /// The fact as memory search shows it, with its number, the numbers of the records it
+    /// rests on, and when it ended if it did.
+    pub(crate) fn line(&self) -> String {
+        let text = self.text.replace('\n', " ");
+        let mut cut: String = text.chars().take(SHOWN).collect();
+        if cut.len() < text.len() {
+            cut.push('…');
+        }
+        let ended = self
+            .valid_to_ms
+            .map(|ended| format!(", ended {}", when(ended)))
+            .unwrap_or_default();
+        format!(
+            "[fact {}] since {}{ended}: {cut} (rests on record {})",
+            self.id,
+            when(self.valid_from_ms),
+            self.evidence.join(", record ")
+        )
+    }
+}
+
 impl Memory {
-    /// Puts `fact` in memory and gives its number. Its records must be in the raw record.
+    /// Puts `fact` in memory and gives its number. Its records must be in the raw record. A fact
+    /// with the same words as one that has not ended rests on these records too instead, and
+    /// keeps its number.
     pub async fn add_fact(self: &Arc<Self>, fact: NewFact) -> Result<String, String> {
         self.put_fact(None, fact).await
     }
@@ -172,31 +200,65 @@ impl Memory {
         let meaning = self.meaning_of(&query).await;
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            let mut state = memory.lock();
-            let Some((graph, analyzer)) = memory.caught_up(&mut state)? else {
-                return Ok(FoundFacts::default());
-            };
-            let terms = analyzer.terms(&query);
-            let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
-                meaning.nearest(|model, wanted| graph.facts_by_meaning(model, wanted, CANDIDATES))
-            });
-            if terms.is_empty() && by_meaning.is_none() {
-                return Err(String::from(NO_WORDS));
-            }
-            let by_words = if terms.is_empty() {
-                Vec::new()
-            } else {
-                graph.facts_by_words(&graph::any_of(&terms), CANDIDATES)?
-            };
-            let count = usize::try_from(limit).unwrap_or(usize::MAX);
-            let ids = vectors::fuse(&[by_words, by_meaning.unwrap_or_default()], count);
-            Ok(FoundFacts {
-                facts: graph.found_facts(&ids)?,
-                note,
-            })
+            memory.ranked_facts(&mut memory.lock(), &query, limit, meaning)
         })
         .await
         .map_err(|error| error.to_string())?
+    }
+
+    pub(crate) fn ranked_facts(
+        &self,
+        state: &mut State,
+        query: &str,
+        limit: u64,
+        meaning: Option<Meaning>,
+    ) -> Result<FoundFacts, String> {
+        let Some((graph, analyzer)) = self.caught_up(state)? else {
+            return Ok(FoundFacts::default());
+        };
+        let terms = analyzer.terms(query);
+        let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
+            meaning.nearest(|model, wanted| graph.facts_by_meaning(model, wanted, CANDIDATES))
+        });
+        if terms.is_empty() && by_meaning.is_none() {
+            return Err(String::from(NO_WORDS));
+        }
+        let by_words = if terms.is_empty() {
+            Vec::new()
+        } else {
+            graph.facts_by_words(&graph::any_of(&terms), CANDIDATES)?
+        };
+        let count = usize::try_from(limit).unwrap_or(usize::MAX);
+        let ids = vectors::fuse(&[by_words, by_meaning.unwrap_or_default()], count);
+        Ok(FoundFacts {
+            facts: graph.found_facts(&ids)?,
+            note,
+        })
+    }
+
+    /// The facts numbered `ids` that are in memory, in that order, such as to show the owner
+    /// before they are erased.
+    pub fn facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+        let mut state = self.lock();
+        let (graph, _) = self
+            .caught_up(&mut state)?
+            .ok_or("the memory graph is not made yet")?;
+        graph.found_facts(ids)
+    }
+
+    /// The facts that rest only on the records `ids`, which erasing those records takes along.
+    pub fn facts_resting_only_on(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+        let mut state = self.lock();
+        let Some((graph, _)) = self.caught_up(&mut state)? else {
+            return Ok(Vec::new());
+        };
+        let found = graph.execute(
+            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
+             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+             RETURN f.id",
+            &Parameters::from([("ids", graph::strings(ids))]),
+        )?;
+        graph.found_facts(&graph::ids(&found)?)
     }
 
     /// Erases the fact `id`. The records it rests on stay, and a fact it replaced stays ended.
@@ -255,6 +317,40 @@ impl Graph {
                 .is_empty()
         {
             return Err(format!("there is no fact {old}"));
+        }
+        if old.is_none()
+            && let Some(same) = graph::ids(
+                &tx.execute(
+                    "MATCH (f:Fact {text: $text}) WHERE f.valid_to_ms IS NULL RETURN f.id LIMIT 1",
+                    &Parameters::from([("text", fact.text.as_str())]),
+                )
+                .map_err(fail)?,
+            )?
+            .pop()
+        {
+            let rests_on = graph::ids(
+                &tx.execute(
+                    "MATCH (:Fact {id: $id})-[:EVIDENCE]->(r:Record) RETURN r.id",
+                    &Parameters::from([("id", same.as_str())]),
+                )
+                .map_err(fail)?,
+            )?;
+            let more: Vec<String> = fact
+                .evidence
+                .iter()
+                .filter(|id| !rests_on.contains(id))
+                .cloned()
+                .collect();
+            tx.execute(
+                "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
+                &Parameters::from([
+                    ("id", Value::from(same.as_str())),
+                    ("ids", graph::strings(&more)),
+                ]),
+            )
+            .map_err(fail)?;
+            tx.commit().map_err(fail)?;
+            return Ok(same);
         }
         let id = uuid::Uuid::now_v7().to_string();
         let (model, vector) = match vector {

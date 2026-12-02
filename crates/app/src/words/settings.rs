@@ -1,7 +1,7 @@
 use crate::window::identity;
 use crate::window::identity::Particle;
 
-/// Strings of the settings window, its notes card, and the checks it makes before saving.
+/// Strings of the settings window and the checks it makes before saving.
 #[derive(Debug)]
 pub(crate) struct Settings {
     pub(crate) key_needed: &'static str,
@@ -98,7 +98,6 @@ pub(crate) struct Settings {
     pub(crate) key_on_save: &'static str,
     pub(crate) key_kept: &'static str,
     pub(crate) key_missing: &'static str,
-    pub(crate) remove: &'static str,
     pub(crate) vault_mismatch_keep: &'static str,
     pub(crate) vault_failed_keep: &'static str,
     pub(crate) vault_mismatch_remove: &'static str,
@@ -143,8 +142,6 @@ pub(crate) struct Settings {
     pub(crate) discord_owner_hint: &'static str,
     pub(crate) discord_owner_shape: &'static str,
     pub(crate) openai_needs_address: &'static str,
-    /// The section of the notes.
-    pub(crate) memory: &'static str,
     pub(crate) search_title: &'static str,
     /// The caption under the search card's title, which calls the assistant by its name.
     pub(crate) search_about: fn() -> String,
@@ -159,11 +156,6 @@ pub(crate) struct Settings {
     pub(crate) dimensions_about: &'static str,
     /// The refusal of a vector size that is not a whole number of at least 1.
     pub(crate) whole_number: &'static str,
-    pub(crate) notes_title: &'static str,
-    /// The caption of the notes card, given how many notes there are and how many fit.
-    pub(crate) notes_about: fn(usize, i64) -> String,
-    pub(crate) no_notes: &'static str,
-    pub(crate) notes_example: &'static str,
     /// What a channel turned on still needs, given the channel and the missing fields in order.
     pub(crate) channel_missing: fn(&str, &[&str]) -> String,
     pub(crate) missing_app_token: &'static str,
@@ -288,7 +280,6 @@ pub(crate) const KOREAN: Settings = Settings {
     key_on_save: "붙여 넣으면 암호화되어 보관돼요",
     key_kept: "키가 암호화되어 보관돼 있어요",
     key_missing: "아직 넣지 않았어요",
-    remove: "지우기",
     vault_mismatch_keep: "이 PC의 금고 키가 금고와 맞지 않아서 키를 넣지 못했어요",
     vault_failed_keep: "키를 금고에 넣지 못했어요. 잠시 뒤에 다시 해 보세요",
     vault_mismatch_remove: "이 PC의 금고 키가 금고와 맞지 않아서 키를 지우지 못했어요",
@@ -342,7 +333,6 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
-    memory: "기억",
     search_title: "임베딩 모델",
     search_about: || {
         format!(
@@ -357,15 +347,6 @@ pub(crate) const KOREAN: Settings = Settings {
     dimensions: "벡터 길이",
     dimensions_about: "비워 두면 서버가 정한 길이를 써요.",
     whole_number: "1 이상의 정수를 적어 주세요.",
-    notes_title: "메모",
-    notes_about: |count, most| {
-        format!(
-            "{} 답할 때마다 기억하는 말이에요. 채팅창에서 부탁하면 더해지고, 여기서는 지울 수 있어요. ({count}/{most})",
-            identity::called(Particle::Subject)
-        )
-    },
-    no_notes: "아직 메모가 없어요",
-    notes_example: "채팅창에서 \"앞으로 존댓말 써 줘\"처럼 부탁해도 돼요",
     channel_missing: |channel, missing| {
         let last = missing.last().copied().unwrap_or_default();
         format!(
@@ -486,7 +467,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     key_on_save: "I'll encrypt and keep it once you paste it.",
     key_kept: "The key is kept encrypted.",
     key_missing: "You haven't added one yet.",
-    remove: "Remove",
     vault_mismatch_keep: "This PC's vault key doesn't match the vault, so I couldn't keep the key.",
     vault_failed_keep: "I couldn't put the key in the vault. Try again in a moment.",
     vault_mismatch_remove: "This PC's vault key doesn't match the vault, so I couldn't remove the key.",
@@ -540,7 +520,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". I only listen to this person.",
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
-    memory: "Memory",
     search_title: "Embedding model",
     search_about: || {
         format!(
@@ -555,15 +534,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     dimensions: "Vector size",
     dimensions_about: "Leave it empty to use the server's size.",
     whole_number: "Enter a whole number of at least 1.",
-    notes_title: "Notes",
-    notes_about: |count, most| {
-        format!(
-            "What {} keeps in mind for every reply. Ask in the chat to add one, or remove one here. ({count}/{most})",
-            identity::name()
-        )
-    },
-    no_notes: "No notes yet.",
-    notes_example: "Try asking something like \"Keep your answers short.\"",
     channel_missing: |channel, missing| {
         let listed = match missing {
             [] => String::new(),
