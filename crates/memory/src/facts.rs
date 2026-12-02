@@ -6,6 +6,8 @@ use std::sync::Arc;
 use rhizodb::Parameters;
 use rhizodb::Value;
 use rhizodb::WriteTransaction;
+use serde::Deserialize;
+use serde::Serialize;
 
 use super::CANDIDATES;
 use super::Meaning;
@@ -23,7 +25,8 @@ use super::vectors;
 use super::when;
 
 /// Where a fact came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FactSource {
     /// The owner asked to remember it.
     Told,
@@ -32,7 +35,7 @@ pub enum FactSource {
 }
 
 impl FactSource {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Told => "told",
             Self::Extracted => "extracted",
@@ -48,14 +51,14 @@ impl FactSource {
 
 /// A person, place, or thing, by its kind and name. A fact about a name already known, or
 /// already an alias, joins that entity.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntityName {
     pub kind: String,
     pub name: String,
 }
 
 /// A fact to put in memory.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewFact {
     pub text: String,
     /// When it became true.
@@ -291,24 +294,7 @@ impl Memory {
         let mut state = self.lock();
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
-        let erased = tx
-            .execute(
-                "MATCH (f:Fact {id: $id}) DETACH DELETE f RETURN count(*)",
-                &Parameters::from([("id", id)]),
-            )
-            .map_err(fail)?
-            .rows()
-            .first()
-            .and_then(|row| int(&row[0]))
-            .is_some_and(|erased| erased > 0);
-        graph::erase_orphans(&mut tx)?;
-        if erased {
-            tx.execute(
-                "MATCH (m:Meta) SET m.erased = coalesce(m.erased, 0) + 1",
-                &Parameters::new(),
-            )
-            .map_err(fail)?;
-        }
+        let erased = graph::erase_facts(&mut tx, &[id.to_owned()])?;
         tx.commit().map_err(fail)?;
         if erased {
             self.compacted(&mut state)?;
@@ -327,7 +313,7 @@ impl Graph {
         created_ms: i64,
     ) -> Result<String, String> {
         let mut tx = self.begin_write()?;
-        let id = put_in(&mut tx, old, fact, words, vector, created_ms)?;
+        let id = put_in(&mut tx, &new_id(), old, fact, words, vector, created_ms)?;
         tx.commit().map_err(fail)?;
         Ok(id)
     }
@@ -451,10 +437,17 @@ pub(crate) fn now_ms() -> i64 {
         })
 }
 
-/// Puts `fact` in memory within `tx`, ending `old` when it replaces it, and gives its number. A
-/// fact with the same words as one that has not ended rests on these records too instead.
+/// A number for a new fact or entity.
+pub(crate) fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+/// Puts `fact` in memory within `tx` under the number `id`, ending `old` when it replaces it, and
+/// gives its number. A fact with the same words as one that has not ended rests on these records
+/// too instead, and its number is given.
 pub(crate) fn put_in(
     tx: &mut WriteTransaction<'_>,
+    id: &str,
     old: Option<&str>,
     fact: &NewFact,
     words: &str,
@@ -517,7 +510,6 @@ pub(crate) fn put_in(
         link_entities(tx, &same, fact)?;
         return Ok(same);
     }
-    let id = uuid::Uuid::now_v7().to_string();
     let (model, vector) = match vector {
         Some((model, vector)) => (Value::from(model), graph::vector_value(&vector)),
         None => (Value::Null, Value::Null),
@@ -526,7 +518,7 @@ pub(crate) fn put_in(
         "INSERT (:Fact {id: $id, text: $text, words: $words, vector: $vector, model: $model, \
          valid_from_ms: $from, source: $source, created_ms: $created})",
         &Parameters::from([
-            ("id", Value::from(id.as_str())),
+            ("id", Value::from(id)),
             ("text", Value::from(fact.text.as_str())),
             ("words", Value::from(words)),
             ("vector", vector),
@@ -540,26 +532,26 @@ pub(crate) fn put_in(
     tx.execute(
         "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
         &Parameters::from([
-            ("id", Value::from(id.as_str())),
+            ("id", Value::from(id)),
             ("ids", graph::strings(&fact.evidence)),
         ]),
     )
     .map_err(fail)?;
-    link_entities(tx, &id, fact)?;
+    link_entities(tx, id, fact)?;
     if let Some(old) = old {
         tx.execute(
             "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
              INSERT (new)-[:SUPERSEDES]->(old) \
              SET old.valid_to_ms = coalesce(old.valid_to_ms, $from)",
             &Parameters::from([
-                ("id", Value::from(id.as_str())),
+                ("id", Value::from(id)),
                 ("old", Value::from(old)),
                 ("from", Value::from(fact.valid_from_ms)),
             ]),
         )
         .map_err(fail)?;
     }
-    Ok(id)
+    Ok(id.to_owned())
 }
 
 fn link_entities(tx: &mut WriteTransaction<'_>, id: &str, fact: &NewFact) -> Result<(), String> {
@@ -604,7 +596,7 @@ fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<Strin
             return Ok(id);
         }
     }
-    let id = uuid::Uuid::now_v7().to_string();
+    let id = new_id();
     tx.execute(
         "INSERT (:Entity {id: $id, kind: $kind, name: $name})",
         &Parameters::from([

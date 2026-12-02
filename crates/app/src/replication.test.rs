@@ -349,7 +349,7 @@ async fn the_next_main_pc_takes_the_graph_over_and_writes_on() {
 
 #[tokio::test]
 async fn two_main_pcs_cut_off_end_with_the_winners_graph_the_losers_facts_and_its_records_read_again()
-{
+ {
     let b = start("split-b", config("split-b", true)).await;
     let a_config = config("split-a", false);
     let a = start("split-a", a_config.clone()).await;

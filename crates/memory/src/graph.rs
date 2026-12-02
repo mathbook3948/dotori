@@ -30,12 +30,13 @@ const CLEAR_BATCH: i64 = 500;
 const REWORD_BATCH: i64 = 500;
 const KEYWORD_INDEXES: [(&str, &str); 2] = [("record_words", "Record"), ("fact_words", "Fact")];
 const VECTOR_INDEXES: [(&str, &str); 2] = [("record_vectors", "Record"), ("fact_vectors", "Fact")];
-const PROPERTY_INDEXES: [(&str, &str, &str); 8] = [
+const PROPERTY_INDEXES: [(&str, &str, &str); 9] = [
     ("record_id", "Record", "id"),
     ("record_seq", "Record", "seq"),
     ("record_extracted", "Record", "extracted"),
     ("record_vector_n", "Record", "vector_n"),
     ("fact_id", "Fact", "id"),
+    ("erased_fact_id", "ErasedFact", "id"),
     ("entity_id", "Entity", "id"),
     ("entity_name", "Entity", "name"),
     ("alias_name", "Alias", "name"),
@@ -710,6 +711,33 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
             .and_then(|row| int(&row[0]))
             .is_some_and(|counted| counted > 0)
     }))
+}
+
+/// Erases the facts `ids` and what only they held, and keeps their numbers, so a PC that wrote
+/// the graph while cut off does not put them back. Says whether any was there.
+pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<bool, String> {
+    let held = self::ids(
+        &tx.execute(
+            "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id",
+            &Parameters::from([("ids", strings(ids))]),
+        )
+        .map_err(fail)?,
+    )?;
+    if held.is_empty() {
+        return Ok(false);
+    }
+    let held = Parameters::from([("ids", strings(&held))]);
+    tx.execute("MATCH (f:Fact) WHERE f.id IN $ids DETACH DELETE f", &held)
+        .map_err(fail)?;
+    erase_orphans(tx)?;
+    tx.execute("UNWIND $ids AS id INSERT (:ErasedFact {id: id})", &held)
+        .map_err(fail)?;
+    tx.execute(
+        "MATCH (m:Meta) SET m.erased = coalesce(m.erased, 0) + 1",
+        &Parameters::new(),
+    )
+    .map_err(fail)?;
+    Ok(true)
 }
 
 /// Erases the entities no fact is about or mentions any more, with their aliases.

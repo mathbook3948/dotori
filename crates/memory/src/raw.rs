@@ -97,6 +97,18 @@ pub(crate) fn forgotten_after(year: &Connection, n: i64) -> rusqlite::Result<Vec
     }
 }
 
+/// Whether `year` forgot the record `id`.
+pub(crate) fn forgot(year: &Connection, id: &str) -> rusqlite::Result<bool> {
+    match year.query_row(
+        "SELECT EXISTS(SELECT 1 FROM forgotten WHERE id = ?1)",
+        [id],
+        |row| row.get(0),
+    ) {
+        Err(error) if no_table(&error) => Ok(false),
+        found => found,
+    }
+}
+
 fn no_table(error: &rusqlite::Error) -> bool {
     error.to_string().contains("no such table")
 }
