@@ -169,6 +169,12 @@ fn settings(home: &Path, model: std::net::SocketAddr) {
             "browser",
             serde_json::json!({ "path": "no-browser-in-e2e" }),
         ),
+        (
+            "memory",
+            serde_json::json!({
+                "embeddings": { "base_url": format!("http://{model}/v1"), "model": "fake" },
+            }),
+        ),
     ];
     let mut store = rusqlite::Connection::open(home.join("settings.sqlite3")).expect("settings");
     store.busy_timeout(WAIT).expect("waits");
@@ -227,6 +233,25 @@ fn instructions(home: &Path) -> Option<Value> {
         )
         .ok();
     kept.map(|kept| serde_json::from_str(&kept).expect("json"))
+}
+
+fn recorded(home: &Path) -> Vec<String> {
+    let mut texts = Vec::new();
+    for file in std::fs::read_dir(home.join("record")).expect("a record") {
+        let file = file.expect("a file").path();
+        if file.extension().and_then(|extension| extension.to_str()) != Some("sqlite3") {
+            continue;
+        }
+        let record = rusqlite::Connection::open(&file).expect("a record");
+        let mut lines = record.prepare("SELECT line FROM records").expect("lines");
+        texts.extend(
+            lines
+                .query_map([], |row| row.get::<_, String>(0))
+                .expect("read")
+                .map(|line| line.expect("a line")),
+        );
+    }
+    texts
 }
 
 fn routines_named(home: &Path, name: &str) -> i64 {
@@ -310,6 +335,21 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.reply(model::KEPT).await;
     window.say("내가 커피 어떻게 마시지?").await;
     window.reply(model::RECALLED).await;
+    let searched = results.lock().expect("results").clone();
+    assert_eq!(
+        searched
+            .iter()
+            .filter(|tool| *tool == "search_memory")
+            .count(),
+        1,
+        "the kept fact came attached to the question, so only the week was searched: {searched:?}"
+    );
+    assert!(
+        !recorded(&home)
+            .iter()
+            .any(|text| text.contains("Related memory")),
+        "the raw record keeps no attached memory"
+    );
 
     window.say("앞으로 나를 민수 님이라고 불러 줘").await;
     window.reply(model::INSTRUCTED).await;

@@ -90,6 +90,8 @@ use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
 use crate::peers;
+use crate::recall;
+use crate::recall::Recall;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
 use crate::routines;
@@ -210,6 +212,7 @@ pub(crate) async fn serve(
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(home.settings())),
+        recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
         routines: Arc::clone(&routines),
     });
     let owner: Arc<dyn Toolbox> = match &shared {

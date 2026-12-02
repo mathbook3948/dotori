@@ -35,6 +35,7 @@ use crate::accounts::LinkedSites;
 use crate::confirm;
 use crate::instructions;
 use crate::instructions::Attach;
+use crate::recall::Recall;
 use crate::routines;
 use crate::routines::Routines;
 
@@ -142,11 +143,13 @@ fn ms(at: SystemTime) -> i64 {
 }
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
-/// instructions after the system prompt, and reads routines in the owner's time zone.
+/// instructions after the system prompt, attaches related memory to each message, and reads
+/// routines in the owner's time zone.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) instructions: Arc<Attach>,
+    pub(crate) recall: Arc<Recall>,
     pub(crate) routines: Arc<Routines>,
 }
 
@@ -154,8 +157,12 @@ impl Model for MainModel {
     fn complete(&self, mut request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.turn.heard(&request.conversation);
         request.context = self.instructions.context();
-        request.time_zone = self.routines.zone().iana_name().map(str::to_owned);
-        self.model.complete(request)
+        let zone = self.routines.zone();
+        request.time_zone = zone.iana_name().map(str::to_owned);
+        Box::pin(async move {
+            request.attached = self.recall.attach(&request.conversation, &zone).await;
+            self.model.complete(request).await
+        })
     }
 
     fn summarize(&self, mut request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {

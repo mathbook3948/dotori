@@ -187,6 +187,7 @@ fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, Mode
     }
     let mut messages: Vec<Value> = transcript::build(
         &request.conversation,
+        &request.attached,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
         config.room(),

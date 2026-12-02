@@ -192,6 +192,7 @@ impl Shell {
                             conversation,
                             tools: toolbox.specs(),
                             context: None,
+                            attached: Vec::new(),
                             time_zone: None,
                         })
                     })

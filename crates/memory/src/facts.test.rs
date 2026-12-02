@@ -400,3 +400,86 @@ async fn facts_get_vectors_and_are_found_by_meaning() {
         .expect("searched");
     assert_eq!(found.facts[0].id, early);
 }
+
+#[tokio::test]
+async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
+            ("heard", Some("민지"), Some("미팅은 모레로 미뤄요")),
+        ],
+    );
+    let memory = embedded(config, embedding_api(false).await);
+    while memory.fill_once().await.expect("filled") {}
+    let lunch = memory
+        .add_fact(fact("점심은 김밥", 1, &["r0001"]))
+        .await
+        .expect("added");
+    let old = memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+    let moved = memory
+        .supersede_fact(old.clone(), fact("민지와 모레 미팅", 2, &["r0002"]))
+        .await
+        .expect("replaced");
+
+    let nearest: Vec<String> = memory
+        .nearest_facts(String::from("meeting"), 5)
+        .await
+        .expect("searched")
+        .into_iter()
+        .map(|fact| fact.id)
+        .collect();
+    assert_eq!(nearest, [moved.clone(), lunch]);
+    let one = memory
+        .nearest_facts(String::from("meeting"), 1)
+        .await
+        .expect("searched");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].id, moved);
+}
+
+#[tokio::test]
+async fn without_an_embedding_no_fact_is_near() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let memory = memory(config);
+    memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+
+    assert_eq!(
+        memory.nearest_facts(String::from("미팅"), 5).await,
+        Ok(Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn a_failing_embedding_fails_the_nearest_facts() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let working = embedding_api(false).await;
+    let memory = embedded(config, working);
+    while memory.fill_once().await.expect("filled") {}
+    memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+
+    assert!(
+        memory
+            .nearest_facts(String::from("거절 meeting"), 5)
+            .await
+            .is_err()
+    );
+}

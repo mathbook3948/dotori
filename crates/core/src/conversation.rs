@@ -27,10 +27,20 @@ impl ThreadRef {
 
 /// A heard message, named by what is the same on every PC. Conversation positions and record
 /// numbers are not.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MessageRef {
     pub channel: ChannelId,
     pub id: ExternalMessageId,
+}
+
+impl MessageRef {
+    /// The reference to `message`.
+    pub fn of(message: &Message) -> Self {
+        Self {
+            channel: message.address.channel.clone(),
+            id: message.id.clone(),
+        }
+    }
 }
 
 /// One line of the main session, in arrival order. The model reads this.
