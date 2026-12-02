@@ -291,6 +291,11 @@ struct Marks {
     current: Option<String>,
 }
 
+struct Marked {
+    touched: bool,
+    sealed: bool,
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.watcher.abort();
@@ -647,8 +652,8 @@ impl Browser {
         let running = self.page().await?;
         let page = Page { running: &running };
         let (frame, loader) = page.document().await?;
-        let (touched, sealed) = page.marked(&loader);
-        if touched || sealed {
+        let marked = page.marked(&loader);
+        if marked.touched || marked.sealed {
             self.close_others(&page).await?;
             return Err(String::from(TOUCHED));
         }
@@ -680,7 +685,7 @@ impl Browser {
             .filter_map(|check| Some((check.get("ref")?.as_u64()?, check.get("on")?.as_bool()?)))
             .collect();
         if self.close_others(&page).await? {
-            page.mark_touched().await?;
+            page.mark(page.document().await?.1);
             return Err(String::from(TOUCHED));
         }
         Ok(Checked {
@@ -764,7 +769,7 @@ impl Browser {
         if loader != card.loader {
             return Err(String::from(CHANGED));
         }
-        if page.marked(&loader).0 {
+        if page.marked(&loader).touched {
             return Err(String::from(TOUCHED));
         }
         let again = check_in_world(page, &frame, 0, &card.roles, &card.nodes)
@@ -2136,7 +2141,8 @@ impl BrowserTool {
                 match ran {
                     Ok(Ok(outcome)) => Ok(said(&outcome)),
                     Ok(Err(error)) => Err(error),
-                    Err(_) => page.mark_touched().await.and_then(|()| {
+                    Err(_) => page.document().await.and_then(|(_, loader)| {
+                        page.mark(loader);
                         Err(format!(
                             "the code did not finish within {} seconds",
                             RUN_WAIT.as_secs()
@@ -2335,42 +2341,35 @@ impl Page<'_> {
     /// code runs in it. A document dotori typed the owner's words into takes no model code at all.
     pub(crate) async fn touch(&self) -> Result<(), String> {
         let loader = self.unsealed().await?;
+        self.mark(loader);
+        Ok(())
+    }
+
+    fn mark(&self, loader: String) {
         self.running
             .marks
             .lock()
             .expect("unpoisoned")
             .touched
             .insert(loader);
-        Ok(())
     }
 
     /// Refuses the model's actions on a document dotori typed the owner's words into. Clicks,
     /// keys and reads leave no code behind, so they do not mark the document.
     pub(crate) async fn unsealed(&self) -> Result<String, String> {
         let (_, loader) = self.document().await?;
-        if self.marked(&loader).1 {
+        if self.marked(&loader).sealed {
             return Err(String::from(SEALED));
         }
         Ok(loader)
     }
 
-    async fn mark_touched(&self) -> Result<(), String> {
-        let (_, loader) = self.document().await?;
-        self.running
-            .marks
-            .lock()
-            .expect("unpoisoned")
-            .touched
-            .insert(loader);
-        Ok(())
-    }
-
-    fn marked(&self, loader: &str) -> (bool, bool) {
+    fn marked(&self, loader: &str) -> Marked {
         let marks = self.running.marks.lock().expect("unpoisoned");
-        (
-            marks.touched.contains(loader),
-            marks.sealed.contains(loader),
-        )
+        Marked {
+            touched: marks.touched.contains(loader),
+            sealed: marks.sealed.contains(loader),
+        }
     }
 
     async fn resolve(&self, node: i64, context: i64) -> Result<String, String> {
