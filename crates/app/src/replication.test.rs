@@ -348,7 +348,8 @@ async fn the_next_main_pc_takes_the_graph_over_and_writes_on() {
 }
 
 #[tokio::test]
-async fn two_main_pcs_cut_off_end_with_the_winners_graph_and_the_losers_records_read_again() {
+async fn two_main_pcs_cut_off_end_with_the_winners_graph_the_losers_facts_and_its_records_read_again()
+{
     let b = start("split-b", config("split-b", true)).await;
     let a_config = config("split-a", false);
     let a = start("split-a", a_config.clone()).await;
@@ -375,10 +376,15 @@ async fn two_main_pcs_cut_off_end_with_the_winners_graph_and_the_losers_records_
             (&b, &a, &from_b, &from_a, "b의 사실", "a의 사실")
         };
     eventually("the loser takes the winner's whole graph", || async {
-        !loser.memory.leads()
-            && finds(loser, "사실", winners_fact).await
-            && !finds(loser, "사실", losers_fact).await
+        !loser.memory.leads() && finds(loser, "사실", winners_fact).await
     })
+    .await;
+    eventually(
+        "the winner makes the loser's fact again and the loser finds it",
+        || async {
+            finds(winner, "사실", losers_fact).await && finds(loser, "사실", losers_fact).await
+        },
+    )
     .await;
     eventually(
         "the loser's record becomes a record node to read again",
@@ -399,6 +405,5 @@ async fn two_main_pcs_cut_off_end_with_the_winners_graph_and_the_losers_records_
 
     assert!(winner.memory.leads());
     assert!(finds(winner, "사실", winners_fact).await);
-    assert!(!finds(winner, "사실", losers_fact).await);
     assert!(finds(loser, "말", winners_record).await);
 }
