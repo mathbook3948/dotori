@@ -609,3 +609,29 @@ async fn a_read_only_memory_opens_the_graph_another_writer_made() {
         Some("나 부산으로 이사했어")
     );
 }
+
+#[tokio::test]
+async fn a_reader_without_an_embedding_finds_facts_by_words() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("나 부산으로 이사했어"))],
+    );
+    let writer = memory(config.clone());
+    let id = writer
+        .add_fact(fact("민지는 부산에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+    drop(writer);
+
+    let reader = Memory::read_only(config);
+    let found = reader.search_facts_by_words("부산", 10).expect("searched");
+    assert_eq!(found.note, None);
+    assert_eq!(found.facts.len(), 1);
+    assert_eq!(found.facts[0].id, id);
+    assert!(
+        reader
+            .search_facts_by_words("!!", 10)
+            .is_err_and(|error| error.contains("no words")),
+    );
+}

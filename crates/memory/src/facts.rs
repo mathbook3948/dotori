@@ -326,6 +326,13 @@ impl Memory {
         graph.found_facts(&graph::ids(&found)?)
     }
 
+    /// Finds the `limit` facts that best match the words of `query`, for a reader that has no
+    /// embedding of its own. Facts that ended are found too.
+    pub fn search_facts_by_words(&self, query: &str, limit: u64) -> Result<FoundFacts, String> {
+        let mut state = self.lock();
+        self.ranked_facts(&mut state, query, limit, None)
+    }
+
     /// The facts learned most recently, newest first.
     pub fn latest_facts(&self, limit: u64) -> Result<Vec<FoundFact>, String> {
         if limit == 0 {

@@ -90,6 +90,7 @@ use crate::window::Title;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
+use crate::window::memory::MemoryView;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
@@ -98,6 +99,7 @@ use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
+use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
@@ -137,6 +139,7 @@ use crate::words::words;
 /// The settings window. It changes the settings, which the daemon follows while it runs.
 pub(crate) struct SettingsView {
     home: Home,
+    memory: Option<Entity<MemoryView>>,
     title: Option<Title>,
     earlier: Settings,
     openai_compatible: bool,
@@ -377,6 +380,7 @@ pub(crate) enum Part {
     Telegram,
     Discord,
     Connectors,
+    Browse,
     Instructions,
     Routines,
     Pcs,
@@ -385,7 +389,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Identity,
         Self::Look,
         Self::Language,
@@ -398,6 +402,7 @@ impl Part {
         Self::Telegram,
         Self::Discord,
         Self::Connectors,
+        Self::Browse,
         Self::Instructions,
         Self::Routines,
         Self::Pcs,
@@ -414,7 +419,7 @@ impl Part {
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Connectors => Section::Connectors,
-            Self::Instructions => Section::Memory,
+            Self::Browse | Self::Instructions => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Sandbox | Self::Vault => Section::Safety,
@@ -435,6 +440,7 @@ impl Part {
             Self::Discord => "part-discord",
             Self::Connectors => "part-connectors",
             Self::Search => "part-search",
+            Self::Browse => "part-browse",
             Self::Instructions => "part-instructions",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
@@ -671,6 +677,7 @@ impl SettingsView {
             input
         });
         let mut view = Self {
+            memory: None,
             title: walk
                 .is_some()
                 .then(|| Title::new(|| (words().common.onboarding_title)())),
@@ -763,6 +770,14 @@ impl SettingsView {
             .iter()
             .map(|part| (*part, view.shown_part(part, cx)))
             .collect();
+        #[cfg(debug_assertions)]
+        if let Some(asked) = std::env::var_os("DOTORI_OPEN_MEMORY") {
+            if asked.to_string_lossy() == "settings" {
+                view.open_section(Section::Memory, cx);
+            } else {
+                view.open_memory(cx);
+            }
+        }
         view
     }
 
@@ -1379,6 +1394,9 @@ impl Render for SettingsView {
             title.keep(window);
         }
         let theme = Theme::of(window);
+        if let Some(memory) = &self.memory {
+            return self.memory_screen(memory.clone(), &theme, cx);
+        }
         if let Some(step) = self.walk {
             self.watch_fields(window, cx);
             return self
@@ -1498,6 +1516,7 @@ impl SettingsView {
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
+                    Part::Browse => self.browse_card(theme, cx).into_any_element(),
                     Part::Instructions => {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }
@@ -1556,6 +1575,122 @@ impl SettingsView {
         if !moving {
             self.glide = None;
         }
+    }
+
+    fn browse_card(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let said = &words().memory;
+        div()
+            .id("memory-browse")
+            .debug_selector(|| String::from("memory-browse"))
+            .card(theme)
+            .rounded_xl()
+            .p_4()
+            .flex()
+            .items_center()
+            .gap_3()
+            .cursor_pointer()
+            .hover(|card| card.bg(theme.bubble))
+            .child(
+                div()
+                    .size(px(34.))
+                    .rounded_lg()
+                    .bg(theme.bubble)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        svg()
+                            .path(NOTEBOOK_ICON)
+                            .size(px(17.))
+                            .text_color(theme.muted),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(said.browse_title),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(said.browse_about),
+                    ),
+            )
+            .child(
+                svg()
+                    .path(CHEVRON_RIGHT_ICON)
+                    .size(px(14.))
+                    .text_color(theme.muted),
+            )
+            .on_click(cx.listener(|view, _, _, cx| view.open_memory(cx)))
+    }
+
+    fn open_memory(&mut self, cx: &mut Context<Self>) {
+        if self.memory.is_none() {
+            self.memory = Some(cx.new(|cx| MemoryView::new(self.home.clone(), cx)));
+        }
+        cx.notify();
+    }
+
+    fn memory_screen(
+        &self,
+        memory: Entity<MemoryView>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+            .flex()
+            .flex_col()
+            .size_full()
+            .font(typeface())
+            .bg(theme.canvas)
+            .text_color(theme.text)
+            .text_sm()
+            .line_height(px(21.))
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(34.))
+                    .px_4()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .id("memory-back")
+                            .debug_selector(|| String::from("memory-back"))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|back| back.bg(theme.bubble))
+                            .child(svg().path(BACK_ICON).size(px(15.)).text_color(theme.muted))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(words().memory.back),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.memory = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(div().flex_1().min_h_0().child(memory))
+            .into_any_element()
     }
 
     fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -5330,7 +5465,7 @@ fn short_url(url: &str) -> String {
     short
 }
 
-fn inline_field(
+pub(super) fn inline_field(
     theme: &Theme,
     window: &Window,
     cx: &App,
