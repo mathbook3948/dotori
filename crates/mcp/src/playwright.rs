@@ -671,11 +671,14 @@ impl Host for Driver<'_> {
                     "locator" => matches!(method, "first" | "last" | "nth" | "filter"),
                     _ => false,
                 };
-            if !quiet {
+            let runs_code = RUNS_CODE.contains(&method);
+            if runs_code {
                 self.page.touch().await?;
+            } else if !quiet {
+                self.page.unsealed().await?;
             }
             let done = self.dispatch(this, method, args).await;
-            if RUNS_CODE.contains(&method) {
+            if runs_code {
                 self.page.touch().await?;
             }
             done

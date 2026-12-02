@@ -85,7 +85,7 @@ const PRESS_PAUSE: Duration = Duration::from_millis(150);
 const SEAL_WAIT: Duration = Duration::from_secs(2);
 const TOUCHED: &str = "code ran on this page since it loaded, so dotori shows no card and fills \
                        nothing on it. Load it again with read_page and its `url`, then call this again \
-                       without running code on it first.";
+                       without running evaluate on it first.";
 const CHANGED: &str = "the page changed since the card was shown, so dotori stopped; read the page \
                        and show the owner a new card";
 const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
@@ -288,8 +288,12 @@ struct Marks {
     touched: HashSet<String>,
     sealed: HashSet<String>,
     typed: HashMap<String, Vec<i64>>,
-    scripting: bool,
     current: Option<String>,
+}
+
+struct Marked {
+    touched: bool,
+    sealed: bool,
 }
 
 impl Drop for Running {
@@ -648,8 +652,8 @@ impl Browser {
         let running = self.page().await?;
         let page = Page { running: &running };
         let (frame, loader) = page.document().await?;
-        let (touched, sealed) = page.marked(&loader);
-        if touched || sealed {
+        let marked = page.marked(&loader);
+        if marked.touched || marked.sealed {
             self.close_others(&page).await?;
             return Err(String::from(TOUCHED));
         }
@@ -681,7 +685,7 @@ impl Browser {
             .filter_map(|check| Some((check.get("ref")?.as_u64()?, check.get("on")?.as_bool()?)))
             .collect();
         if self.close_others(&page).await? {
-            page.mark_touched().await?;
+            page.mark(page.document().await?.1);
             return Err(String::from(TOUCHED));
         }
         Ok(Checked {
@@ -765,7 +769,7 @@ impl Browser {
         if loader != card.loader {
             return Err(String::from(CHANGED));
         }
-        if page.marked(&loader).0 {
+        if page.marked(&loader).touched {
             return Err(String::from(TOUCHED));
         }
         let again = check_in_world(page, &frame, 0, &card.roles, &card.nodes)
@@ -1727,11 +1731,7 @@ async fn watch(
                 if session == Some(main_session.as_str())
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
-                    let mut marks = marks.lock().expect("unpoisoned");
-                    if marks.scripting {
-                        marks.touched.insert(loader.to_owned());
-                    }
-                    marks.current = Some(loader.to_owned());
+                    marks.lock().expect("unpoisoned").current = Some(loader.to_owned());
                 }
                 if let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
                     screen.update(json!({ "url": url }));
@@ -2137,17 +2137,17 @@ impl BrowserTool {
                     kind: "page",
                     data: Value::Null,
                 };
-                running.marks.lock().expect("unpoisoned").scripting = true;
                 let ran = time::timeout(RUN_WAIT, script::run::run(body, &driver, home)).await;
-                running.marks.lock().expect("unpoisoned").scripting = false;
-                let touched = page.mark_touched().await;
-                match (ran, touched) {
-                    (Ok(Ok(outcome)), Ok(())) => Ok(said(&outcome)),
-                    (Ok(Err(error)), _) | (Ok(Ok(_)), Err(error)) => Err(error),
-                    (Err(_), _) => Err(format!(
-                        "the code did not finish within {} seconds",
-                        RUN_WAIT.as_secs()
-                    )),
+                match ran {
+                    Ok(Ok(outcome)) => Ok(said(&outcome)),
+                    Ok(Err(error)) => Err(error),
+                    Err(_) => page.document().await.and_then(|(_, loader)| {
+                        page.mark(loader);
+                        Err(format!(
+                            "the code did not finish within {} seconds",
+                            RUN_WAIT.as_secs()
+                        ))
+                    }),
                 }
             }
         };
@@ -2337,35 +2337,39 @@ impl Page<'_> {
         Ok((text("id")?, text("loaderId")?))
     }
 
-    /// Marks the document shown now as one the model's code ran in, before the model's code
-    /// acts on it. A document dotori typed the owner's words into takes no model code at all.
+    /// Marks the document shown now as one the model's code ran in, before and after the model's
+    /// code runs in it. A document dotori typed the owner's words into takes no model code at all.
     pub(crate) async fn touch(&self) -> Result<(), String> {
-        let (_, loader) = self.document().await?;
-        let mut marks = self.running.marks.lock().expect("unpoisoned");
-        if marks.sealed.contains(&loader) {
-            return Err(String::from(SEALED));
-        }
-        marks.touched.insert(loader);
+        let loader = self.unsealed().await?;
+        self.mark(loader);
         Ok(())
     }
 
-    async fn mark_touched(&self) -> Result<(), String> {
-        let (_, loader) = self.document().await?;
+    fn mark(&self, loader: String) {
         self.running
             .marks
             .lock()
             .expect("unpoisoned")
             .touched
             .insert(loader);
-        Ok(())
     }
 
-    fn marked(&self, loader: &str) -> (bool, bool) {
+    /// Refuses the model's actions on a document dotori typed the owner's words into. Clicks,
+    /// keys and reads leave no code behind, so they do not mark the document.
+    pub(crate) async fn unsealed(&self) -> Result<String, String> {
+        let (_, loader) = self.document().await?;
+        if self.marked(&loader).sealed {
+            return Err(String::from(SEALED));
+        }
+        Ok(loader)
+    }
+
+    fn marked(&self, loader: &str) -> Marked {
         let marks = self.running.marks.lock().expect("unpoisoned");
-        (
-            marks.touched.contains(loader),
-            marks.sealed.contains(loader),
-        )
+        Marked {
+            touched: marks.touched.contains(loader),
+            sealed: marks.sealed.contains(loader),
+        }
     }
 
     async fn resolve(&self, node: i64, context: i64) -> Result<String, String> {
@@ -2473,9 +2477,7 @@ impl Tool for BrowserTool {
             Action::Read => {
                 "Returns the page now open in your browser, with interactive elements as [n]. With \
                  `url`, opens that address first. Use it for a page that needs a login or clicks; \
-                 for a public page, fetch_url is quicker. Open a page this way before \
-                 ask_owner_to_fill or fill_login, since a page opened by run_in_browser counts as one \
-                 your code ran on."
+                 for a public page, fetch_url is quicker."
             }
             Action::Ask => {
                 "Asks the owner, through a card in the chat window, to take the browser over and do \
@@ -2486,8 +2488,8 @@ impl Tool for BrowserTool {
             Action::Fill => {
                 "Shows the owner a card in the chat window to fill fields of the page open in your \
                  browser, such as a login, a one-time code or a password reset, and to press its \
-                 button or one of its links. Only on an https page that no code of yours ran on since \
-                 it loaded: open it with read_page and its `url` first. Name its elements by their \
+                 button or one of its links. Only on an https page that no evaluate of yours ran on since \
+                 it loaded; clicks and typing are fine. Name its elements by their \
                  [n]; a secret field must be a password field. You cannot put values in the card, \
                  and what the owner types goes to the page, never to you. With `keep` and `site`, \
                  the account (one password field and at most one id field) is sealed in the vault \
