@@ -500,7 +500,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
             assert!(
                 !recorded(&home)
                     .iter()
-                    .any(|text| text.contains("record_facts")),
+                    .any(|text| text.contains("add_facts")),
                 "the raw record keeps nothing of extraction"
             );
             return;
