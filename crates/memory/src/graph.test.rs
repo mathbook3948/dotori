@@ -42,7 +42,9 @@ fn records_go_in_once_and_the_cursor_of_each_year_moves() {
     assert_eq!(cursor(&meta.arrived, "2024"), 5);
     assert_eq!(cursor(&meta.arrived, "2025"), 0);
     assert_eq!(
-        graph.records_by_words("\"회의\"", 10).expect("found"),
+        graph
+            .by_words("record_words", "\"회의\"", 10)
+            .expect("found"),
         ["r1"]
     );
     let hits = graph.hits(&[String::from("r1")]).expect("hits");
@@ -74,7 +76,7 @@ fn a_keyword_query_is_never_query_syntax() {
         .expect("added");
 
     let found = graph
-        .records_by_words(&any_of(&[String::from("graph*")]), 10)
+        .by_words("record_words", &any_of(&[String::from("graph*")]), 10)
         .expect("searched");
 
     assert_eq!(found, ["r2"]);
@@ -103,11 +105,15 @@ fn vectors_are_kept_only_for_the_current_model_and_length() {
     assert!(longer.expect_err("another length").contains("length"));
     assert_eq!(
         graph
-            .records_by_meaning("a", &[0.9, 0.1], 5)
+            .nearest_in("record_vectors", "a", &[0.9, 0.1], 5)
             .expect("nearest"),
         ["r1"]
     );
-    assert!(graph.records_by_meaning("a", &[1.0, 0.0, 0.0], 5).is_err());
+    assert!(
+        graph
+            .nearest_in("record_vectors", "a", &[1.0, 0.0, 0.0], 5)
+            .is_err()
+    );
     assert!(
         graph
             .waiting_for_vectors("a", 10)
@@ -129,7 +135,7 @@ fn vectors_are_kept_only_for_the_current_model_and_length() {
         .expect("a new length for a new model");
     assert_eq!(
         graph
-            .records_by_meaning("b", &[1.0, 0.0, 0.0], 5)
+            .nearest_in("record_vectors", "b", &[1.0, 0.0, 0.0], 5)
             .expect("nearest"),
         ["r1"]
     );

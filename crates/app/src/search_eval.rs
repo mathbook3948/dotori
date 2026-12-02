@@ -41,7 +41,7 @@ pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> 
         graph: home.graph(),
         dictionaries: home.dictionaries(),
         embedding: Some(embedding),
-        jobs: Some(home.jobs()),
+        follows: false,
         read_only: true,
     });
     let report = memory.evaluate(cases).await?;

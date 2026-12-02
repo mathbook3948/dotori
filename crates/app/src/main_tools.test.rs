@@ -52,7 +52,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
             graph: folder.join("graph.rhizodb"),
             dictionaries: folder.join("dictionaries"),
             embedding: None,
-            jobs: None,
+            follows: false,
             read_only: false,
         }),
         store: SqliteStore::new(folder.join("record"), "here"),

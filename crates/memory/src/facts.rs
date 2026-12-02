@@ -139,6 +139,9 @@ impl Memory {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
+        if !self.leads() {
+            return Err(String::from(super::NOT_WRITER));
+        }
         if fact.text.trim().is_empty() {
             return Err(String::from("a fact needs words"));
         }
@@ -167,9 +170,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let (graph, analyzer) = memory
-                .caught_up(&mut state)?
-                .ok_or("the memory graph is not open")?;
+            let (graph, analyzer) = memory.writer(&mut state)?;
             let words = analyzer.terms(&fact.text).join(" ");
             let created_ms = now_ms();
             let vector = vector
@@ -239,7 +240,9 @@ impl Memory {
         };
         let terms = analyzer.terms(query);
         let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
-            meaning.nearest(|model, wanted| graph.facts_by_meaning(model, wanted, CANDIDATES))
+            meaning.nearest(|model, wanted| {
+                graph.nearest_in("fact_vectors", model, wanted, CANDIDATES)
+            })
         });
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
@@ -247,7 +250,7 @@ impl Memory {
         let by_words = if terms.is_empty() {
             Vec::new()
         } else {
-            graph.facts_by_words(&graph::any_of(&terms), CANDIDATES)?
+            graph.by_words("fact_words", &graph::any_of(&terms), CANDIDATES)?
         };
         let count = usize::try_from(limit).unwrap_or(usize::MAX);
         let ids = vectors::fuse(&[by_words, by_meaning.unwrap_or_default()], count);
@@ -299,9 +302,16 @@ impl Memory {
             .and_then(|row| int(&row[0]))
             .is_some_and(|erased| erased > 0);
         graph::erase_orphans(&mut tx)?;
+        if erased {
+            tx.execute(
+                "MATCH (m:Meta) SET m.erased = coalesce(m.erased, 0) + 1",
+                &Parameters::new(),
+            )
+            .map_err(fail)?;
+        }
         tx.commit().map_err(fail)?;
         if erased {
-            graph.compact()?;
+            self.compacted(&mut state)?;
         }
         Ok(erased)
     }
@@ -381,32 +391,6 @@ impl Graph {
         )
         .map_err(fail)?;
         tx.commit().map_err(fail)
-    }
-
-    fn facts_by_words(&self, query: &str, count: u64) -> Result<Vec<String>, String> {
-        graph::ids(&self.execute(
-            "CALL db.index.keyword.queryNodes('fact_words', $query, $count) YIELD node \
-             RETURN node.id",
-            &Parameters::from([
-                ("query", Value::from(query)),
-                ("count", graph::count_value(count)),
-            ]),
-        )?)
-    }
-
-    fn facts_by_meaning(
-        &self,
-        model: &str,
-        wanted: &[f32],
-        count: u64,
-    ) -> Result<Vec<String>, String> {
-        self.by_meaning(
-            "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node \
-             WHERE node.model = $model RETURN node.id",
-            model,
-            wanted,
-            count,
-        )
     }
 
     fn live_facts_by_meaning(&self, model: &str, wanted: &[f32]) -> Result<Vec<String>, String> {
@@ -530,6 +514,7 @@ pub(crate) fn put_in(
             ]),
         )
         .map_err(fail)?;
+        link_entities(tx, &same, fact)?;
         return Ok(same);
     }
     let id = uuid::Uuid::now_v7().to_string();
@@ -560,33 +545,7 @@ pub(crate) fn put_in(
         ]),
     )
     .map_err(fail)?;
-    for (link, entities) in [
-        (
-            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:ABOUT]->(e)",
-            &fact.about,
-        ),
-        (
-            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:MENTIONS]->(e)",
-            &fact.mentions,
-        ),
-    ] {
-        let mut linked = Vec::new();
-        for entity in entities {
-            let entity = entity_id(tx, entity)?;
-            if linked.contains(&entity) {
-                continue;
-            }
-            tx.execute(
-                link,
-                &Parameters::from([
-                    ("id", Value::from(id.as_str())),
-                    ("entity", Value::from(entity.as_str())),
-                ]),
-            )
-            .map_err(fail)?;
-            linked.push(entity);
-        }
-    }
+    link_entities(tx, &id, fact)?;
     if let Some(old) = old {
         tx.execute(
             "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
@@ -601,6 +560,34 @@ pub(crate) fn put_in(
         .map_err(fail)?;
     }
     Ok(id)
+}
+
+fn link_entities(tx: &mut WriteTransaction<'_>, id: &str, fact: &NewFact) -> Result<(), String> {
+    for (link, entities) in [
+        (
+            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) \
+             WHERE NOT EXISTS { MATCH (f)-[:ABOUT]->(e) } INSERT (f)-[:ABOUT]->(e)",
+            &fact.about,
+        ),
+        (
+            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) \
+             WHERE NOT EXISTS { MATCH (f)-[:MENTIONS]->(e) } INSERT (f)-[:MENTIONS]->(e)",
+            &fact.mentions,
+        ),
+    ] {
+        for entity in entities {
+            let entity = entity_id(tx, entity)?;
+            tx.execute(
+                link,
+                &Parameters::from([
+                    ("id", Value::from(id)),
+                    ("entity", Value::from(entity.as_str())),
+                ]),
+            )
+            .map_err(fail)?;
+        }
+    }
+    Ok(())
 }
 
 fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<String, String> {

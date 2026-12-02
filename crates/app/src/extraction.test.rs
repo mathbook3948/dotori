@@ -103,7 +103,7 @@ impl Setup {
                 graph: folder.join("graph.rhizodb"),
                 dictionaries: folder.join("dictionaries"),
                 embedding: None,
-                jobs: None,
+                follows: false,
                 read_only: false,
             }),
             routines,

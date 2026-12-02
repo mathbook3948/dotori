@@ -85,9 +85,7 @@ impl Memory {
         let memory = Arc::clone(self);
         let kept = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let (graph, analyzer) = memory
-                .caught_up(&mut state)?
-                .ok_or("the memory graph is not open")?;
+            let (graph, analyzer) = memory.writer(&mut state)?;
             let created_ms = facts::now_ms();
             let evidence: Vec<String> = found
                 .iter()

@@ -1,7 +1,7 @@
 //! Erasing memory at the owner's request: facts and records, which the model finds with memory
 //! search and names by number. The owner sees what they hold on a card and allows it. A fact
-//! leaves the memory graph, and its records stay. Records leave the raw record, the memory graph
-//! with the facts that rest on them alone, and the owner's other PCs.
+//! leaves the memory graph on every PC, and its records stay. Records leave the raw record, the
+//! memory graph with the facts that rest on them alone, and the owner's other PCs.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -50,11 +50,12 @@ impl Tool for Forget {
     fn description(&self) -> &str {
         "Erases memory for good, only when the owner asked you to forget or delete something. \
          Give `facts` and `records` by the numbers search_memory shows. A fact leaves memory \
-         on this PC, and the records it rests on stay. Records leave the record, memory search \
-         and the owner's other PCs, and so does every record that carries their numbers, such \
-         as a search result. A fact that rests only on erased records leaves memory with them. Your own replies that repeated what \
-         they said carry no number: search for those too and give their numbers. The owner sees \
-         what goes and decides in the chat window."
+         on every PC of the owner's, and the records it rests on stay. Records leave the \
+         record, memory search and the owner's other PCs, and so does every record that \
+         carries their numbers, such as a search result. A fact that rests only on erased \
+         records leaves memory with them. Your own replies that repeated what they said carry \
+         no number: search for those too and give their numbers. The owner sees what goes and \
+         decides in the chat window."
     }
 
     fn input_schema(&self) -> Value {
@@ -115,7 +116,7 @@ impl Forget {
         .map_err(|error| error.to_string())?;
         if erased > 0 || failed.is_none() {
             said.push(format!(
-                "Erased {erased} fact(s) from memory on this PC. The records they rested on stay."
+                "Erased {erased} fact(s) from memory on every PC. The records they rested on stay."
             ));
         }
         failed.map_or(Ok(()), Err)

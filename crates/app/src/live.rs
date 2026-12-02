@@ -25,6 +25,7 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
 use dotori_core::sub_session::SubSessionRunner;
+use dotori_memory::Memory;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
@@ -32,6 +33,7 @@ use crate::confirm;
 use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
+use crate::memory_search;
 use crate::settings::Asked;
 use crate::settings::DISCORD_KEY;
 use crate::settings::SLACK_APP_KEY;
@@ -129,6 +131,7 @@ pub(crate) struct Followed {
     pub(crate) slots: Arc<ChannelSlots>,
     pub(crate) relayed_at: Option<Looked>,
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
+    pub(crate) memory: Option<Arc<Memory>>,
 }
 
 /// Applies the settings and the vault at once, then looks at them every second and applies
@@ -185,6 +188,13 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     followed
         .sub_sessions
         .swap((followed.build_sub_sessions)(settings));
+    if let Some(memory) = &followed.memory {
+        memory.use_embedding(memory_search::search_embedding(
+            settings,
+            &followed.vault,
+            &followed.home,
+        ));
+    }
     if let Some(reload_servers) = &followed.reload
         && reload
     {

@@ -235,6 +235,15 @@ impl Hub {
             .collect()
     }
 
+    /// The keys of every PC the owner took away.
+    pub fn removed(&self) -> Vec<String> {
+        self.book()
+            .removed
+            .into_iter()
+            .map(|removed| removed.key)
+            .collect()
+    }
+
     /// Where this PC listens for the others, if it does.
     pub fn listening(&self) -> Option<SocketAddr> {
         self.listening

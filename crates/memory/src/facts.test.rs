@@ -244,7 +244,10 @@ async fn the_same_fact_again_rests_on_the_new_record_and_keeps_its_number() {
         .expect("added");
 
     let again = memory
-        .add_fact(fact("민지는 서울에 산다", 2_000, &["r0001", "r0002"]))
+        .add_fact(NewFact {
+            about: vec![entity("person", "민지"), entity("person", "지수")],
+            ..fact("민지는 서울에 산다", 2_000, &["r0001", "r0002"])
+        })
         .await
         .expect("added again");
 
@@ -254,6 +257,11 @@ async fn the_same_fact_again_rests_on_the_new_record_and_keeps_its_number() {
         .expect("looked up");
     assert_eq!(shown[0].evidence, ["r0001", "r0002"]);
     assert_eq!(shown[0].valid_from_ms, 1_000);
+    assert_eq!(
+        shown[0].about,
+        ["민지", "지수"],
+        "the new names join, once each"
+    );
     assert_eq!(
         names(&memory, "MATCH (f:Fact) RETURN f.id"),
         std::slice::from_ref(&first)

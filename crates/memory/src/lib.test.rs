@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 
 use rusqlite::Connection;
 use rusqlite::params;
+use serde_json::Value;
 use serde_json::json;
 
 use super::*;
@@ -19,7 +20,7 @@ pub(super) fn config() -> MemoryConfig {
         graph: folder.join("graph.rhizodb"),
         dictionaries: folder.join("dictionaries"),
         embedding: None,
-        jobs: None,
+        follows: false,
         read_only: false,
     }
 }
@@ -597,23 +598,6 @@ fn a_record_copied_in_later_with_a_smaller_number_is_still_found() {
     assert!(found.contains("[record a0001]"), "{found}");
 }
 
-#[test]
-fn only_the_pc_holding_the_job_makes_vectors() {
-    let folder = std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
-    let jobs = folder.join("jobs.json");
-
-    assert!(makes_vectors(None));
-    assert!(
-        makes_vectors(Some(&jobs)),
-        "no file yet means this PC alone"
-    );
-    std::fs::write(&jobs, r#"{"vectors":false}"#).expect("written");
-    assert!(!makes_vectors(Some(&jobs)));
-    std::fs::write(&jobs, r#"{"vectors":true}"#).expect("written");
-    assert!(makes_vectors(Some(&jobs)));
-}
-
 pub(super) fn forget_in_record(config: &MemoryConfig, id: &str) {
     let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
     record
@@ -634,7 +618,7 @@ pub(super) fn forget_in_record(config: &MemoryConfig, id: &str) {
 }
 
 #[test]
-fn a_forgotten_record_leaves_the_search_index() {
+fn a_forgotten_record_leaves_the_graph_and_its_search() {
     let config = config();
     record(
         &config,

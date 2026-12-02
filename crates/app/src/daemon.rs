@@ -46,6 +46,7 @@ use dotori_mcp::relay::RelaySet;
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
 use crate::browser_route::BrowserRoute;
+use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
 use crate::confirm::Asking;
@@ -96,6 +97,7 @@ use crate::memory_search;
 use crate::peers;
 use crate::recall;
 use crate::recall::Recall;
+use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
 use crate::routines;
@@ -108,9 +110,6 @@ use crate::settings_copies::SettingsCopies;
 use crate::tools;
 use crate::vault;
 use crate::vault::Vault;
-use crate::vector_copies;
-use crate::vector_copies::VECTORS_JOB;
-use crate::vector_copies::VectorCopies;
 use crate::window::identity;
 use crate::window::identity::Identity;
 
@@ -184,7 +183,7 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
-    let (memory, search) = memory_search::start(&home, &vault, &settings).await?;
+    let (memory, search) = memory_search::start(&home, &vault, &settings, peers.is_some()).await?;
     let shared = match tools::SharedTools::start(search).await {
         Ok(tools) => Some(Arc::new(tools)),
         Err(error) => {
@@ -340,6 +339,7 @@ pub(crate) async fn serve(
         slots: Arc::clone(&slots),
         relayed_at,
         reload: Some(reload),
+        memory: Some(Arc::clone(&memory)),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -371,10 +371,11 @@ pub(crate) async fn serve(
     let (records, linked, heard) = link(peers, records, &app);
     {
         let linked = linked.clone();
+        let memory = Arc::clone(&memory);
         tokio::spawn(extraction::follow(
             extraction,
             activity,
-            move || linked.as_ref().is_none_or(Linked::runs_main),
+            move || linked.as_ref().is_none_or(Linked::runs_main) && memory.leads(),
             Timing::DEFAULT,
         ));
     }
@@ -382,10 +383,8 @@ pub(crate) async fn serve(
         browser.link(linked.clone());
         handoff.link(linked.clone(), Arc::clone(&records));
     }
-    for job in [VECTORS_JOB, BROWSER_JOB] {
-        vector_copies::write_job(&home.jobs(), job, linked.is_none());
-    }
-    vector_copies::write_job(&home.jobs(), "linked", linked.is_some());
+    write_job(&home.jobs(), BROWSER_JOB, linked.is_none());
+    write_job(&home.jobs(), "linked", linked.is_some());
     let login_files = LoginFiles {
         out: home.logins_out(),
         into: home.logins_in(),
@@ -399,33 +398,16 @@ pub(crate) async fn serve(
             };
             loop {
                 let holds = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
-                vector_copies::write_job(&jobs, BROWSER_JOB, holds);
+                write_job(&jobs, BROWSER_JOB, holds);
                 if holder.changed().await.is_err() {
                     return;
                 }
             }
         });
     }
-    let vectors = linked
+    let replication = linked
         .clone()
-        .map(|linked| VectorCopies::new(linked, Arc::clone(&memory)));
-    if let (Some(linked), Some(vectors)) = (linked.clone(), vectors.clone()) {
-        let jobs = home.jobs();
-        tokio::spawn(Arc::clone(&vectors).keep_asking());
-        tokio::spawn(vectors.on_maker_change());
-        tokio::spawn(async move {
-            let Some(mut holder) = linked.keeper.watch(VECTORS_JOB) else {
-                return;
-            };
-            loop {
-                let makes = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
-                vector_copies::write_job(&jobs, VECTORS_JOB, makes);
-                if holder.changed().await.is_err() {
-                    return;
-                }
-            }
-        });
-    }
+        .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
     let route = Route::new(linked.clone());
     let (decide_tx, mut decisions) = mpsc::unbounded_channel::<((u64, bool), bool)>();
     {
@@ -530,7 +512,10 @@ pub(crate) async fn serve(
                 if icons::hear(&icon_folder, &settings_path, &linked, &heard) {
                     continue;
                 }
-                if vectors.as_ref().is_some_and(|vectors| vectors.hear(&heard)) {
+                if replication
+                    .as_ref()
+                    .is_some_and(|replication| replication.hear(&heard))
+                {
                     continue;
                 }
                 if browser.hear(&heard) {
@@ -876,11 +861,7 @@ fn link(
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start(
-        Arc::clone(&hub),
-        own.clone(),
-        &[MAIN_JOB, VECTORS_JOB, BROWSER_JOB],
-    );
+    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[MAIN_JOB, BROWSER_JOB]);
     let linked = Linked {
         hub,
         keeper: Arc::clone(&keeper),

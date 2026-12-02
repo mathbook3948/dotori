@@ -1,6 +1,5 @@
 //! Reading the raw record, one SQLite file per year, which memory never writes.
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -96,24 +95,6 @@ pub(crate) fn forgotten_after(year: &Connection, n: i64) -> rusqlite::Result<Vec
         Err(error) if no_table(&error) => Ok(Vec::new()),
         Err(error) => Err(error),
     }
-}
-
-/// Which of `ids` the raw record has forgotten, in any year.
-pub(crate) fn forgotten(folder: &Path, ids: &[String]) -> rusqlite::Result<HashSet<String>> {
-    let mut found = HashSet::new();
-    for (_, year) in years(folder)? {
-        let mut asked = match year.prepare("SELECT 1 FROM forgotten WHERE id = ?1") {
-            Ok(asked) => asked,
-            Err(error) if no_table(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        for id in ids {
-            if asked.exists([id])? {
-                found.insert(id.clone());
-            }
-        }
-    }
-    Ok(found)
 }
 
 fn no_table(error: &rusqlite::Error) -> bool {
