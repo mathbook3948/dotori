@@ -883,6 +883,8 @@ const LOGIN: &str = "<html><head><title>Log in</title></head><body>\
 <button>Log in</button></form>\
 <a href=\"/forgot\" onclick=\"event.preventDefault();document.getElementById('said').textContent='forgot'\">Forgot</a></body></html>";
 
+const START: &str = "<html><body><a href=\"/login\">Log in</a></body></html>";
+
 const ELSEWHERE: &str = "<html><body><form action=\"https://other.test/collect\">\
 <input type=email aria-label=Email><input type=password aria-label=Password>\
 <button>Log in</button></form></body></html>";
@@ -1417,26 +1419,39 @@ async fn a_page_the_model_ran_code_on_gets_no_card_until_it_loads_again() {
         .await
         .expect("joined")
         .expect("moved");
-    let still = window
-        .call(FILL, login_card(false))
-        .await
-        .expect("joined")
-        .expect_err("refused");
-    window
-        .call(READ, json!({ "url": "https://shop.test/login" }))
-        .await
-        .expect("joined")
-        .expect("loaded again");
     let shown = window.call(FILL, login_card(false));
     let mut window = window;
     let card = window.card().await;
 
     assert!(refused.contains("code ran on this page"), "{refused}");
     assert!(moved.contains("[4] button: Log in"), "{moved}");
-    assert!(
-        still.contains("code ran on this page"),
-        "a page the model's code opened is touched too: {still}"
-    );
+    assert_eq!(card["kind"], "fill", "a page loaded again is clean");
+    window
+        .answer(json!({ "kind": "fill", "id": card["id"], "later": true }))
+        .await;
+    shown.await.expect("joined").expect("closed");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn clicks_and_keys_of_the_model_leave_a_page_clean_for_a_card() {
+    let window = watched(&[("/start", START), ("/login", LOGIN)], None).await;
+    window.open("https://shop.test/start").await;
+    window.read().await;
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('link', { name: 'Log in' }).click(); await page.waitForURL('**/login'); await page.getByLabel('Email').fill('me@example.com'); await page.getByRole('button', { name: 'Log in' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    window.read().await;
+
+    let shown = window.call(FILL, login_card(false));
+    let mut window = window;
+    let card = window.card().await;
+
     assert_eq!(card["kind"], "fill");
     window
         .answer(json!({ "kind": "fill", "id": card["id"], "later": true }))
