@@ -94,10 +94,48 @@ pub struct FoundFacts {
     pub note: Option<String>,
 }
 
+/// What the memory graph holds, for the owner looking at it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryOverview {
+    pub facts: u64,
+    pub live_facts: u64,
+    pub records: u64,
+    /// Records extraction has not read yet.
+    pub unread_records: u64,
+    pub entities: u64,
+    pub latest_record_at_ms: Option<i64>,
+    /// The model whose vectors the graph holds, if it has any.
+    pub model: Option<String>,
+}
+
+/// One record a fact rests on, as the owner reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub record: String,
+    pub at_ms: i64,
+    pub kind: String,
+    pub channel: Option<String>,
+    pub place: Option<String>,
+    pub sender: Option<String>,
+    pub role: Option<String>,
+    pub text: Option<String>,
+}
+
+/// One fact with the records it rests on and the facts around it in time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FactDetail {
+    pub fact: FoundFact,
+    pub records: Vec<Evidence>,
+    /// The fact this one replaced, if it replaced one.
+    pub previous: Option<FoundFact>,
+    /// The fact that replaced this one, if it ended.
+    pub next: Option<FoundFact>,
+}
+
 impl FoundFact {
     /// The fact as memory search shows it, with its number, the numbers of the records it
     /// rests on, and when it ended if it did.
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         let text = self.text.replace('\n', " ");
         let mut cut: String = text.chars().take(SHOWN).collect();
         if cut.len() < text.len() {
@@ -288,6 +326,92 @@ impl Memory {
         graph.found_facts(&graph::ids(&found)?)
     }
 
+    /// The facts learned most recently, newest first.
+    pub fn latest_facts(&self, limit: u64) -> Result<Vec<FoundFact>, String> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut state = self.lock();
+        let Some((graph, _)) = self.caught_up(&mut state)? else {
+            return Ok(Vec::new());
+        };
+        let found = graph.execute(
+            "MATCH (f:Fact) RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            &Parameters::from([("count", graph::count_value(limit))]),
+        )?;
+        graph.found_facts(&graph::ids(&found)?)
+    }
+
+    /// The fact `id` with the records it rests on and the facts it replaced or was replaced by.
+    pub fn fact_detail(&self, id: &str) -> Result<Option<FactDetail>, String> {
+        let mut state = self.lock();
+        let Some((graph, _)) = self.caught_up(&mut state)? else {
+            return Ok(None);
+        };
+        let Some(fact) = graph.found_facts(&[id.to_owned()])?.into_iter().next() else {
+            return Ok(None);
+        };
+        let records = graph
+            .hits(&fact.evidence)?
+            .into_iter()
+            .map(|hit| Evidence {
+                record: hit.record,
+                at_ms: hit.at_ms,
+                kind: hit.kind,
+                channel: hit.channel,
+                place: hit.place,
+                sender: hit.sender,
+                role: hit.role,
+                text: hit.text,
+            })
+            .collect();
+        let previous = related(
+            graph,
+            "MATCH (f:Fact {id: $id})-[:SUPERSEDES]->(p:Fact) RETURN p.id",
+            id,
+        )?;
+        let next = related(
+            graph,
+            "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
+            id,
+        )?;
+        Ok(Some(FactDetail {
+            fact,
+            records,
+            previous,
+            next,
+        }))
+    }
+
+    /// What the graph holds now.
+    pub fn overview(&self) -> Result<MemoryOverview, String> {
+        let mut state = self.lock();
+        let Some((graph, _)) = self.caught_up(&mut state)? else {
+            return Ok(MemoryOverview::default());
+        };
+        let count = |query: &str| -> Result<u64, String> {
+            let found = graph.execute(query, &Parameters::new())?;
+            Ok(found
+                .rows()
+                .first()
+                .and_then(|row| graph::int(&row[0]))
+                .and_then(|count| u64::try_from(count).ok())
+                .unwrap_or(0))
+        };
+        let latest = graph.execute("MATCH (r:Record) RETURN max(r.at_ms)", &Parameters::new())?;
+        Ok(MemoryOverview {
+            facts: count("MATCH (f:Fact) RETURN count(*)")?,
+            live_facts: count("MATCH (f:Fact) WHERE f.valid_to_ms IS NULL RETURN count(*)")?,
+            records: count("MATCH (r:Record) RETURN count(*)")?,
+            unread_records: count(
+                "MATCH (r:Record) WHERE coalesce(r.extracted, false) = false RETURN count(*)",
+            )?,
+            entities: count("MATCH (e:Entity) RETURN count(*)")?,
+            latest_record_at_ms: latest.rows().first().and_then(|row| graph::int(&row[0])),
+            model: graph.meta()?.model,
+        })
+    }
+
     /// Erases the fact `id`. The records it rests on stay, and a fact it replaced stays ended.
     /// Says whether there was such a fact.
     pub fn erase_fact(&self, id: &str) -> Result<bool, String> {
@@ -301,6 +425,11 @@ impl Memory {
         }
         Ok(erased)
     }
+}
+
+fn related(graph: &Graph, query: &str, id: &str) -> Result<Option<FoundFact>, String> {
+    let found = graph.execute(query, &Parameters::from([("id", Value::from(id))]))?;
+    Ok(graph.found_facts(&graph::ids(&found)?)?.into_iter().next())
 }
 
 impl Graph {

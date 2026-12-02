@@ -491,3 +491,121 @@ async fn a_failing_embedding_fails_the_nearest_facts() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn the_viewer_lists_newest_facts_with_evidence_and_neighbors() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("민지는 서울에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let new = memory
+        .supersede_fact(old.clone(), fact("민지는 부산에 산다", 2_000, &["r0002"]))
+        .await
+        .expect("replaced");
+
+    let latest = memory.latest_facts(10).expect("listed");
+    assert_eq!(
+        latest
+            .iter()
+            .map(|found| found.id.as_str())
+            .collect::<Vec<_>>(),
+        [new.as_str(), old.as_str()]
+    );
+    assert!(memory.latest_facts(0).expect("listed none").is_empty());
+
+    let detail = memory
+        .fact_detail(&new)
+        .expect("read")
+        .expect("the new fact");
+    assert_eq!(detail.fact.id, new);
+    assert_eq!(detail.records.len(), 1);
+    assert_eq!(detail.records[0].record, "r0002");
+    assert_eq!(detail.records[0].channel.as_deref(), Some("slack"));
+    assert_eq!(
+        detail.previous.as_ref().map(|found| found.id.as_str()),
+        Some(old.as_str())
+    );
+    assert!(detail.next.is_none());
+
+    let older = memory
+        .fact_detail(&old)
+        .expect("read")
+        .expect("the old fact");
+    assert!(older.previous.is_none());
+    assert_eq!(
+        older.next.as_ref().map(|found| found.id.as_str()),
+        Some(new.as_str())
+    );
+    assert_eq!(memory.fact_detail("none").expect("read"), None);
+}
+
+#[tokio::test]
+async fn the_overview_counts_what_the_graph_holds() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("민지는 서울에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+    memory
+        .supersede_fact(old, fact("민지는 부산에 산다", 2_000, &["r0002"]))
+        .await
+        .expect("replaced");
+
+    let overview = memory.overview().expect("read");
+    assert_eq!(overview.facts, 2);
+    assert_eq!(overview.live_facts, 1);
+    assert_eq!(overview.records, 2);
+    assert_eq!(overview.unread_records, 2);
+    assert_eq!(overview.entities, 2);
+    assert_eq!(overview.latest_record_at_ms, Some(1_700_000_000_123));
+    assert_eq!(overview.model, None);
+}
+
+#[tokio::test]
+async fn a_read_only_memory_opens_the_graph_another_writer_made() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("나 부산으로 이사했어"))],
+    );
+    let writer = memory(config.clone());
+    let id = writer
+        .add_fact(fact("민지는 부산에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+    drop(writer);
+
+    let reader = Memory::read_only(config);
+    let latest = reader.latest_facts(10).expect("listed");
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0].id, id);
+    let overview = reader.overview().expect("read");
+    assert_eq!(overview.facts, 1);
+    assert_eq!(overview.live_facts, 1);
+    assert_eq!(overview.records, 1);
+    let detail = reader.fact_detail(&id).expect("read").expect("the fact");
+    assert_eq!(detail.records.len(), 1);
+    assert_eq!(detail.records[0].record, "r0001");
+    assert_eq!(
+        detail.records[0].text.as_deref(),
+        Some("나 부산으로 이사했어")
+    );
+}
