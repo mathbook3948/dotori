@@ -430,7 +430,7 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_long_conversation_is_summarized_and_the_next_request_carries_the_summary() {
+async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extracted() {
     let model = model::start(Script {
         command: String::from("echo e2e"),
         purpose: String::new(),
@@ -462,15 +462,18 @@ async fn a_long_conversation_is_summarized_and_the_next_request_carries_the_summ
         })
         .await;
 
+    window.say("나 커피는 아이스로 마셔").await;
+    window.reply(model::LISTED).await;
     for n in 0..3 {
         window.say(&format!("{n}{}", "a".repeat(90_000))).await;
         window.reply(model::OTHER).await;
     }
 
-    let carried = format!("{}{}", model::CARRIED, model::summary(3));
+    let carried = format!("{}{}", model::CARRIED, model::summary(4));
+    let mut carrying = false;
     for _ in 0..20 {
         window.say("앞의 대화를 요약한 것이 있어?").await;
-        let carrying = window
+        carrying = window
             .until("a reply to the question", |event| match event {
                 ToWindow::Reply { text, .. } if text == model::OTHER => Some(false),
                 ToWindow::Reply { text, .. } if *text == carried => Some(true),
@@ -478,9 +481,31 @@ async fn a_long_conversation_is_summarized_and_the_next_request_carries_the_summ
             })
             .await;
         if carrying {
+            break;
+        }
+        time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(carrying, "no request carried the summary");
+
+    for _ in 0..20 {
+        window.say("내가 커피 어떻게 마시지?").await;
+        let recalled = window
+            .until("a reply about coffee", |event| match event {
+                ToWindow::Reply { text, .. } if text == model::LISTED => Some(false),
+                ToWindow::Reply { text, .. } if text == model::RECALLED => Some(true),
+                _ => None,
+            })
+            .await;
+        if recalled {
+            assert!(
+                !recorded(&home)
+                    .iter()
+                    .any(|text| text.contains("record_facts")),
+                "the raw record keeps nothing of extraction"
+            );
             return;
         }
         time::sleep(Duration::from_millis(500)).await;
     }
-    panic!("no request carried the summary");
+    panic!("the summary did not lead extraction to keep what the owner said about coffee");
 }

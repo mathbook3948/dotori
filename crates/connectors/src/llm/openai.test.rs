@@ -385,6 +385,65 @@ async fn summarize_posts_the_summary_request_to_chat_completions() {
     );
 }
 
+fn task_request() -> TaskRequest {
+    TaskRequest {
+        instructions: String::from("Find the facts."),
+        input: String::from("<conversation>hi</conversation>"),
+        tool: ToolSpec {
+            name: String::from("record_facts"),
+            description: String::from("Records facts."),
+            input_schema: String::from(
+                r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
+            ),
+        },
+    }
+}
+
+#[test]
+fn a_task_request_has_its_own_prompt_and_forces_its_one_tool() {
+    let body: Value =
+        serde_json::from_str(&task_body(&config(), &task_request()).expect("body")).expect("json");
+
+    let messages = body["messages"].as_array().expect("messages");
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["content"], "Find the facts.");
+    assert_eq!(messages[1]["content"], "<conversation>hi</conversation>");
+    assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
+    assert_eq!(body["tools"][0]["function"]["name"], "record_facts");
+    assert_eq!(
+        body["tool_choice"],
+        serde_json::json!({ "type": "function", "function": { "name": "record_facts" } })
+    );
+}
+
+#[tokio::test]
+async fn a_task_answers_with_the_arguments_of_its_tool_call() {
+    let reply = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"record_facts","arguments":"{\"facts\":[]}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let none =
+        r#"{"choices":[{"message":{"role":"assistant","content":"no"},"finish_reason":"stop"}]}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, reply), (200, none)]).await;
+    let mut connector =
+        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "gpt")).expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    let answer = connector.task(task_request()).await.expect("answer");
+    let missing = connector.task(task_request()).await.expect_err("no call");
+
+    assert_eq!(answer, r#"{"facts":[]}"#);
+    assert!(missing.detail.contains("did not call `record_facts`"));
+    let captured = requests.recv().await.expect("request");
+    assert!(
+        captured
+            .head
+            .to_ascii_lowercase()
+            .starts_with("post /v1/chat/completions http/1.1")
+    );
+}
+
 fn twelve_long_messages() -> Vec<Entry> {
     (0..12)
         .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))

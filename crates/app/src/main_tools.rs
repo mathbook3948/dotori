@@ -33,6 +33,7 @@ use serde_json::json;
 
 use crate::accounts::LinkedSites;
 use crate::confirm;
+use crate::extraction::Activity;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
@@ -53,10 +54,10 @@ const OWN_TOOLS: [&str; 7] = [
     routines::ADD,
     routines::REMOVE,
 ];
-const MAX_LENGTH: usize = 500;
-const MAX_NAME: usize = 100;
-const MAX_ABOUT: usize = 5;
-const KINDS: [&str; 3] = ["person", "place", "thing"];
+pub(crate) const MAX_LENGTH: usize = 500;
+pub(crate) const MAX_NAME: usize = 100;
+pub(crate) const MAX_ABOUT: usize = 5;
+pub(crate) const KINDS: [&str; 3] = ["person", "place", "thing"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Spoke {
@@ -143,25 +144,29 @@ fn ms(at: SystemTime) -> i64 {
 }
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
-/// instructions after the system prompt, attaches related memory to each message, and reads
-/// routines in the owner's time zone.
+/// instructions after the system prompt, attaches related memory to each message, reads
+/// routines in the owner's time zone, and tells extraction when it works and summarizes.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) instructions: Arc<Attach>,
     pub(crate) recall: Arc<Recall>,
     pub(crate) routines: Arc<Routines>,
+    pub(crate) activity: Arc<Activity>,
 }
 
 impl Model for MainModel {
     fn complete(&self, mut request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        self.activity.moved();
         self.turn.heard(&request.conversation);
         request.context = self.instructions.context();
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
         Box::pin(async move {
             request.attached = self.recall.attach(&request.conversation, &zone).await;
-            self.model.complete(request).await
+            let reply = self.model.complete(request).await;
+            self.activity.moved();
+            reply
         })
     }
 
@@ -169,11 +174,12 @@ impl Model for MainModel {
         request.time_zone = self.routines.zone().iana_name().map(str::to_owned);
         Box::pin(async move {
             let summary = self.model.summarize(request).await;
-            if let Err(error) = &summary {
-                eprintln!(
+            match &summary {
+                Ok(_) => self.activity.summarized(),
+                Err(error) => eprintln!(
                     "dotori: the conversation could not be summarized: {}",
                     error.detail
-                );
+                ),
             }
             summary
         })

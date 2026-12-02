@@ -1,0 +1,757 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::UNIX_EPOCH;
+
+use dotori_connectors::record::sqlite::SqliteStore;
+use dotori_core::BoxFuture;
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::conversation::ThreadRef;
+use dotori_core::id::ChannelId;
+use dotori_core::id::ExternalMessageId;
+use dotori_core::id::ExternalUserId;
+use dotori_core::llm::ModelError;
+use dotori_core::llm::ModelReply;
+use dotori_core::llm::ModelRequest;
+use dotori_core::message::Address;
+use dotori_core::message::Content;
+use dotori_core::message::Message;
+use dotori_core::message::Place;
+use dotori_core::message::Role;
+use dotori_core::message::Sender;
+use dotori_core::record::Record;
+use dotori_core::record::RecordStore;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
+use dotori_memory::MemoryConfig;
+
+use super::*;
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+const AT_MS: u64 = 1_767_225_600_000;
+
+type Answer = Box<dyn Fn(&TaskRequest) -> Result<String, ModelError> + Send + Sync>;
+
+struct Scripted {
+    answer: Answer,
+    asked: Mutex<Vec<TaskRequest>>,
+    before_answer: Mutex<Option<BoxFuture<'static, ()>>>,
+}
+
+impl Scripted {
+    fn new(
+        answer: impl Fn(&TaskRequest) -> Result<String, ModelError> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            answer: Box::new(answer),
+            asked: Mutex::default(),
+            before_answer: Mutex::default(),
+        })
+    }
+
+    fn answering(facts: Value) -> Arc<Self> {
+        Self::new(move |_| Ok(json!({ "facts": facts }).to_string()))
+    }
+
+    fn asked(&self) -> Vec<TaskRequest> {
+        self.asked.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl Model for Scripted {
+    fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        Box::pin(async { panic!("extraction never talks in the conversation") })
+    }
+
+    fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        let before = self.before_answer.lock().expect("unpoisoned").take();
+        Box::pin(async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            let answer = (self.answer)(&request);
+            self.asked.lock().expect("unpoisoned").push(request);
+            answer
+        })
+    }
+}
+
+struct Setup {
+    folder: PathBuf,
+    store: SqliteStore,
+    memory: Arc<Memory>,
+    routines: Arc<Routines>,
+    said: usize,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let folder =
+            std::env::temp_dir().join(format!("dotori-extraction-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let routines = Routines::new(folder.join("routines.sqlite3"));
+        routines.set_zone(Some("UTC"), 0).expect("a zone");
+        Self {
+            store: SqliteStore::new(folder.join("record"), "here"),
+            memory: Memory::new(MemoryConfig {
+                record: folder.join("record"),
+                graph: folder.join("graph.rhizodb"),
+                dictionaries: folder.join("dictionaries"),
+                embedding: None,
+                jobs: None,
+                read_only: false,
+            }),
+            routines,
+            folder,
+            said: 0,
+        }
+    }
+
+    fn extraction(&self, model: &Arc<Scripted>) -> Extraction {
+        Extraction::new(
+            Arc::clone(&self.memory),
+            Arc::clone(model) as Arc<dyn Model>,
+            Arc::clone(&self.routines),
+        )
+    }
+
+    async fn keep(&mut self, entry: Entry) {
+        self.said += 1;
+        self.store
+            .append(vec![Record {
+                at: UNIX_EPOCH + Duration::from_millis(AT_MS + self.said as u64 * 60_000),
+                entry,
+            }])
+            .await
+            .expect("recorded");
+    }
+
+    async fn owner(&mut self, text: &str) -> String {
+        self.heard("app", text).await
+    }
+
+    async fn heard(&mut self, channel: &str, text: &str) -> String {
+        let id = format!("msg{}", self.said);
+        let entry = Entry::Heard {
+            thread: ThreadRef::new(0),
+            message: Message {
+                id: ExternalMessageId::new(id.as_str()),
+                address: Address {
+                    channel: ChannelId::parse(channel).expect("valid"),
+                    place: Place::new("main"),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new("u"),
+                    name: String::from("유노"),
+                    role: Role::Owner,
+                },
+                content: Content::parse(text).expect("non-empty"),
+                audience: None,
+                at: None,
+            },
+        };
+        self.keep(entry).await;
+        self.store
+            .heard(channel, &id)
+            .await
+            .expect("read")
+            .expect("kept")
+    }
+
+    async fn dotori(&mut self, text: &str) {
+        self.keep(Entry::Acted {
+            actions: vec![Action::Say {
+                thread: ThreadRef::new(0),
+                text: String::from(text),
+                privately: false,
+            }],
+            answered: 0,
+            trace: None,
+        })
+        .await;
+    }
+
+    async fn result(&mut self, text: &str) {
+        self.keep(Entry::SubSessionReturned {
+            spec: SubSessionSpec {
+                title: String::from("검색"),
+                brief: String::from("찾아 줘"),
+                folder: None,
+                provider: None,
+            },
+            outcome: SubSessionOutcome::Finished(String::from(text)),
+        })
+        .await;
+    }
+
+    async fn unread(&self) -> usize {
+        self.memory.unextracted(100).await.expect("read").len()
+    }
+
+    async fn facts(&self, query: &str) -> Vec<FoundFact> {
+        self.memory
+            .search_facts(String::from(query), 10)
+            .await
+            .expect("searched")
+            .facts
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[tokio::test]
+async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
+    let mut setup = Setup::new();
+    let said = setup.owner("우리 엄마 생일은 5월 3일이야").await;
+    setup.dotori("5월 3일로 기억해 둘게요").await;
+    let model = Scripted::answering(json!([{
+        "text": "주인의 엄마 생일은 5월 3일이다",
+        "evidence": ["m1"],
+        "about": [{ "kind": "person", "name": "엄마" }, { "kind": "planet", "name": "화성" }]
+    }]));
+    let recorded = setup.store.load().await.expect("loaded").len();
+
+    assert!(setup.extraction(&model).batch().await.expect("read"));
+
+    let facts = setup.facts("엄마 생일").await;
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].text, "주인의 엄마 생일은 5월 3일이다");
+    assert_eq!(facts[0].evidence, [said]);
+    assert_eq!(facts[0].source, FactSource::Extracted);
+    assert_eq!(facts[0].about, ["엄마"]);
+    assert_eq!(facts[0].valid_from_ms, (AT_MS + 60_000) as i64);
+    assert_eq!(setup.unread().await, 0);
+    assert_eq!(
+        setup.store.load().await.expect("loaded").len(),
+        recorded,
+        "the raw record keeps nothing of extraction"
+    );
+    let asked = &model.asked()[0];
+    assert_eq!(asked.tool.name, TOOL);
+    assert!(asked.instructions.contains("Never record what only dotori"));
+    assert!(
+        asked.input.contains(
+            "<owner id=\"m1\" time=\"2026-01-01 00:01\">\n우리 엄마 생일은 5월 3일이야\n</owner>"
+        ),
+        "{}",
+        asked.input
+    );
+    assert!(asked.input.contains("<dotori time="));
+    assert!(
+        !setup.extraction(&model).batch().await.expect("read"),
+        "nothing left"
+    );
+}
+
+#[tokio::test]
+async fn what_only_dotori_or_a_result_said_is_never_kept() {
+    let mut setup = Setup::new();
+    setup.owner("엄마한테 뭐 선물하지").await;
+    setup.dotori("엄마는 커피를 좋아하세요").await;
+    setup.result("어머니 선물 순위: 1위 커피").await;
+    let model = Scripted::answering(json!([
+        { "text": "엄마는 커피를 좋아한다", "evidence": ["m2"] },
+        { "text": "엄마 선물 1위는 커피다", "evidence": [] },
+        { "text": "엄마는 차를 좋아한다", "evidence": ["r1"] }
+    ]));
+
+    assert!(setup.extraction(&model).batch().await.expect("read"));
+
+    assert!(setup.facts("엄마 커피 차 선물").await.is_empty());
+    assert_eq!(setup.unread().await, 0);
+    let input = &model.asked()[0].input;
+    assert!(input.contains("<result time="), "{input}");
+    assert_eq!(input.matches("<owner ").count(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_fact_replaces_the_known_one() {
+    let mut setup = Setup::new();
+    setup.owner("엄마는 서울에 사셔").await;
+    let model = Scripted::new(|request| {
+        let facts = if request.input.contains("<fact id=\"f1\"") {
+            json!([{ "text": "엄마는 부산에 산다", "evidence": ["m1"], "replaces": "f1", "valid_from": "2026-01-01" }])
+        } else {
+            json!([{ "text": "엄마는 서울에 산다", "evidence": ["m1"] }])
+        };
+        Ok(json!({ "facts": facts }).to_string())
+    });
+    setup.extraction(&model).batch().await.expect("read");
+    setup.owner("엄마 부산으로 이사 가셨어").await;
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let input = &model.asked()[1].input;
+    assert!(input.contains("엄마는 서울에 산다</fact>"), "{input}");
+    let facts = setup.facts("엄마 서울 부산").await;
+    let seoul = facts
+        .iter()
+        .find(|fact| fact.text.contains("서울"))
+        .expect("seoul");
+    let busan = facts
+        .iter()
+        .find(|fact| fact.text.contains("부산"))
+        .expect("busan");
+    assert_eq!(busan.valid_to_ms, None);
+    assert_eq!(seoul.valid_to_ms, Some(busan.valid_from_ms));
+    assert_eq!(busan.valid_from_ms, 1_767_225_600_000);
+}
+
+#[tokio::test]
+async fn a_fact_already_known_rests_on_the_new_message_too() {
+    let mut setup = Setup::new();
+    let first = setup.owner("나 커피는 아이스로 마셔").await;
+    let model = Scripted::answering(
+        json!([{ "text": "주인은 커피를 아이스로 마신다", "evidence": ["m1"] }]),
+    );
+    setup.extraction(&model).batch().await.expect("read");
+    let second = setup.owner("커피는 늘 아이스야").await;
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let facts = setup.facts("커피 아이스").await;
+    assert_eq!(facts.len(), 1);
+    let mut evidence = vec![first, second];
+    evidence.sort();
+    assert_eq!(facts[0].evidence, evidence);
+}
+
+#[tokio::test]
+async fn a_batch_without_the_owners_words_is_read_without_the_model() {
+    let mut setup = Setup::new();
+    setup.dotori("좋은 아침이에요").await;
+    setup.heard(ROUTINE, "매일 아침 날씨 알려 주기").await;
+    setup.heard(GREETING, "인사해 줘").await;
+    let model = Scripted::answering(json!([]));
+
+    assert!(setup.extraction(&model).batch().await.expect("read"));
+
+    assert!(model.asked().is_empty());
+    assert_eq!(setup.unread().await, 0);
+}
+
+#[tokio::test]
+async fn a_batch_that_fails_stays_unread() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let refused = Scripted::new(|_| {
+        Err(ModelError {
+            detail: String::from("overloaded"),
+        })
+    });
+    let garbled = Scripted::new(|_| Ok(String::from("not json")));
+
+    assert!(setup.extraction(&refused).batch().await.is_err());
+    assert!(setup.extraction(&garbled).batch().await.is_err());
+
+    assert_eq!(setup.unread().await, 1);
+}
+
+#[tokio::test]
+async fn evidence_erased_while_the_model_thinks_is_not_kept() {
+    let mut setup = Setup::new();
+    let erased = setup.owner("엄마 생일은 5월 3일이야").await;
+    let kept = setup.owner("아빠 생일은 9월 9일이야").await;
+    let model = Scripted::answering(json!([
+        { "text": "엄마 생일은 5월 3일이다", "evidence": ["m1"] },
+        { "text": "아빠 생일은 9월 9일이다", "evidence": ["m2", "m1"] }
+    ]));
+    let store = setup.store.clone();
+    *model.before_answer.lock().expect("unpoisoned") = Some(Box::pin(async move {
+        store
+            .forget(vec![erased], Vec::new())
+            .await
+            .expect("forgot");
+    }));
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let facts = setup.facts("엄마 아빠 생일").await;
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].text, "아빠 생일은 9월 9일이다");
+    assert_eq!(facts[0].evidence, [kept]);
+}
+
+fn known(n: usize) -> Vec<FoundFact> {
+    (1..=n)
+        .map(|n| FoundFact {
+            id: format!("fact-{n}"),
+            text: format!("사실 {n}"),
+            valid_from_ms: 0,
+            valid_to_ms: None,
+            source: FactSource::Told,
+            created_ms: 0,
+            about: Vec::new(),
+            evidence: Vec::new(),
+        })
+        .collect()
+}
+
+fn batch_of_one() -> Batch {
+    Batch {
+        read: vec![String::from("r1")],
+        owners: vec![(String::from("r1"), 1_000)],
+        lines: Vec::new(),
+    }
+}
+
+#[test]
+fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
+    assert!(!ends_too_many(1, 1), "one change always goes through");
+    assert!(!ends_too_many(2, 4));
+    assert!(ends_too_many(2, 3));
+    assert!(!ends_too_many(3, 6));
+    assert!(ends_too_many(3, 5));
+    assert!(ends_too_many(4, 30));
+}
+
+#[test]
+fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
+    let known = known(10);
+    let answer = json!({ "facts": [
+        { "text": "새 사실 1", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 3", "evidence": ["m1"], "replaces": "f3" },
+        { "text": "새 사실 4", "evidence": ["m1"], "replaces": "f4" },
+        { "text": "따로 된 사실", "evidence": ["m1"] }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &known, &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].fact.text, "따로 된 사실");
+    let three = json!({ "facts": [
+        { "text": "새 사실 1", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 3", "evidence": ["m1"], "replaces": "f3" }
+    ]})
+    .to_string();
+    let replaced: Vec<Option<String>> = decide(&three, &batch_of_one(), &known, &TimeZone::UTC)
+        .expect("read")
+        .into_iter()
+        .map(|found| found.replaces)
+        .collect();
+    assert_eq!(
+        replaced,
+        ["fact-1", "fact-2", "fact-2", "fact-3"].map(|id| Some(String::from(id)))
+    );
+}
+
+#[test]
+fn a_replacement_of_a_fact_never_shown_is_dropped_and_the_fact_kept() {
+    let answer = json!({ "facts": [
+        { "text": "새 사실", "evidence": ["m1"], "replaces": "f3" },
+        { "text": "다른 사실", "evidence": ["m1"], "replaces": "fact-1" }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &known(2), &TimeZone::UTC).expect("read");
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|found| (found.fact.text.as_str(), found.replaces.clone()))
+            .collect::<Vec<_>>(),
+        [("새 사실", None), ("다른 사실", None)]
+    );
+}
+
+#[test]
+fn a_failure_waits_twice_as_long_each_time_up_to_the_longest() {
+    let timing = Timing::DEFAULT;
+    assert_eq!(timing.after(1), Duration::from_secs(15 * 60));
+    assert_eq!(timing.after(2), Duration::from_secs(30 * 60));
+    assert_eq!(timing.after(40), Duration::from_secs(8 * 60 * 60));
+}
+
+const LONG: Duration = Duration::from_secs(3600);
+
+async fn asked_within(model: &Scripted, count: usize, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
+    while Instant::now() < until {
+        if model.asked().len() >= count {
+            return true;
+        }
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    model.asked().len() >= count
+}
+
+#[tokio::test]
+async fn extraction_runs_once_the_main_session_is_quiet() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    let timing = Timing {
+        quiet: Duration::from_millis(400),
+        ..Timing::DEFAULT
+    };
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        Arc::clone(&activity),
+        || true,
+        timing,
+    ));
+
+    for _ in 0..6 {
+        activity.moved();
+        time::sleep(Duration::from_millis(150)).await;
+    }
+    assert!(model.asked().is_empty(), "talking keeps it waiting");
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    assert_eq!(setup.unread().await, 0);
+    follow.abort();
+}
+
+#[tokio::test]
+async fn extraction_runs_when_the_main_session_writes_a_summary() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    let timing = Timing {
+        quiet: LONG,
+        ..Timing::DEFAULT
+    };
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        Arc::clone(&activity),
+        || true,
+        timing,
+    ));
+    activity.moved();
+    time::sleep(Duration::from_millis(200)).await;
+    assert!(model.asked().is_empty());
+
+    activity.summarized();
+
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    follow.abort();
+}
+
+#[tokio::test]
+async fn only_the_pc_running_the_main_session_extracts() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    let main = Arc::new(AtomicBool::new(false));
+    let timing = Timing {
+        quiet: LONG,
+        ..Timing::DEFAULT
+    };
+    let follow = {
+        let main = Arc::clone(&main);
+        tokio::spawn(follow(
+            setup.extraction(&model),
+            Arc::clone(&activity),
+            move || main.load(Ordering::SeqCst),
+            timing,
+        ))
+    };
+
+    activity.summarized();
+    assert!(!asked_within(&model, 1, Duration::from_millis(500)).await);
+    assert_eq!(setup.unread().await, 1);
+    main.store(true, Ordering::SeqCst);
+    activity.summarized();
+
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    follow.abort();
+}
+
+#[tokio::test]
+async fn after_a_failure_extraction_waits_and_then_tries_again_on_its_own() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let failing = Arc::new(AtomicBool::new(true));
+    let model = {
+        let failing = Arc::clone(&failing);
+        Scripted::new(move |_| {
+            if failing.load(Ordering::SeqCst) {
+                Err(ModelError {
+                    detail: String::from("overloaded"),
+                })
+            } else {
+                Ok(String::from(r#"{"facts":[]}"#))
+            }
+        })
+    };
+    let activity = Activity::new();
+    let timing = Timing {
+        quiet: Duration::from_millis(300),
+        first_wait: Duration::from_millis(1500),
+        last_wait: LONG,
+    };
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        Arc::clone(&activity),
+        || true,
+        timing,
+    ));
+
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    failing.store(false, Ordering::SeqCst);
+    activity.summarized();
+    assert!(
+        !asked_within(&model, 2, Duration::from_millis(900)).await,
+        "neither a summary nor a quiet time right after a failure tries again"
+    );
+    assert_eq!(setup.unread().await, 1);
+
+    assert!(asked_within(&model, 2, Duration::from_secs(5)).await);
+    let until = Instant::now() + Duration::from_secs(5);
+    while setup.unread().await > 0 && Instant::now() < until {
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(setup.unread().await, 0);
+    follow.abort();
+}
+
+fn unread(n: usize, role: &str, length: usize) -> Unread {
+    Unread {
+        id: format!("r{n}"),
+        at_ms: n as i64,
+        kind: String::from(if role == "assistant" {
+            "acted"
+        } else {
+            "heard"
+        }),
+        channel: (role == "owner").then(|| String::from("app")),
+        role: Some(String::from(role)),
+        text: Some("가".repeat(length)),
+    }
+}
+
+#[test]
+fn a_narrowed_batch_holds_no_more_records_than_it_may() {
+    let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 10)).collect();
+    assert_eq!(Batch::of(&records, 3).read, ["r1", "r2", "r3"]);
+}
+
+#[tokio::test]
+async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone() {
+    let mut setup = Setup::new();
+    let first = setup.owner("늘 거절되는 말").await;
+    for n in 0..3 {
+        setup.owner(&format!("엄마 생일은 5월 {n}일이야")).await;
+    }
+    let model = Scripted::new(|request: &TaskRequest| {
+        if request.input.contains("늘 거절되는 말") {
+            Err(ModelError {
+                detail: String::from("refused"),
+            })
+        } else {
+            Ok(json!({ "facts": [] }).to_string())
+        }
+    });
+    let extraction = setup.extraction(&model);
+
+    let mut sizes = Vec::new();
+    while extraction.batch().await.is_err() {
+        let asked = model.asked();
+        sizes.push(
+            asked
+                .last()
+                .expect("asked")
+                .input
+                .matches("<owner ")
+                .count(),
+        );
+        assert!(sizes.len() < 10, "the batch narrows to its first record");
+    }
+
+    assert_eq!(sizes, [4, 2, 1, 1]);
+    assert_eq!(
+        setup.unread().await,
+        3,
+        "only {first} is read without its facts"
+    );
+    assert!(extraction.batch().await.expect("read"));
+    assert_eq!(setup.unread().await, 0);
+}
+
+#[tokio::test]
+async fn a_run_reads_no_more_than_its_most_batches() {
+    let mut setup = Setup::new();
+    for n in 0..=MOST_BATCHES {
+        setup
+            .owner(&format!("{n}{}", "가".repeat(BATCH_CHARS - 1)))
+            .await;
+    }
+    let model = Scripted::answering(json!([]));
+    let (_still, moved) = watch::channel(0);
+
+    setup
+        .extraction(&model)
+        .run(&moved, &|| true)
+        .await
+        .expect("ran");
+
+    assert_eq!(model.asked().len(), MOST_BATCHES);
+    assert_eq!(setup.unread().await, 1);
+}
+
+#[test]
+fn a_batch_holds_as_many_records_as_fit_in_its_characters() {
+    let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 2_000)).collect();
+    let batch = Batch::of(&records, usize::MAX);
+    assert_eq!(batch.read.len(), 6);
+    assert_eq!(batch.owners.len(), 6);
+
+    let long = [unread(1, "owner", 50_000), unread(2, "owner", 10)];
+    let batch = Batch::of(&long, usize::MAX);
+    assert_eq!(batch.read, ["r1"], "a long message is cut to a whole batch");
+    assert_eq!(batch.lines[0].text.chars().count(), OWNER_LENGTH + 1);
+
+    let replies: Vec<Unread> = (1..=30).map(|n| unread(n, "assistant", 500)).collect();
+    let batch = Batch::of(&replies, usize::MAX);
+    assert_eq!(batch.read.len(), 24);
+    assert!(batch.owners.is_empty());
+}
+
+#[tokio::test]
+async fn a_run_gives_way_when_the_main_session_moves() {
+    let mut setup = Setup::new();
+    for n in 0..8 {
+        setup.owner(&format!("{n}{}", "가".repeat(1_999))).await;
+    }
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    {
+        let activity = Arc::clone(&activity);
+        *model.before_answer.lock().expect("unpoisoned") =
+            Some(Box::pin(async move { activity.moved() }));
+    }
+    let timing = Timing {
+        quiet: LONG,
+        ..Timing::DEFAULT
+    };
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        Arc::clone(&activity),
+        || true,
+        timing,
+    ));
+
+    activity.summarized();
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    assert!(!asked_within(&model, 2, Duration::from_millis(500)).await);
+    assert_eq!(setup.unread().await, 2);
+    activity.summarized();
+
+    assert!(asked_within(&model, 2, Duration::from_secs(5)).await);
+    follow.abort();
+}

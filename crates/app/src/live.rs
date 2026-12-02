@@ -23,6 +23,7 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::llm::TaskRequest;
 use dotori_core::sub_session::SubSessionRunner;
 use tokio::time;
 
@@ -75,6 +76,11 @@ impl Model for LiveModel {
     fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         let model = self.now();
         Box::pin(async move { model.summarize(request).await })
+    }
+
+    fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        let model = self.now();
+        Box::pin(async move { model.task(request).await })
     }
 
     fn room(&self) -> Room {

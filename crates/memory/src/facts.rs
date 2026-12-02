@@ -171,11 +171,7 @@ impl Memory {
                 .caught_up(&mut state)?
                 .ok_or("the memory graph is not open")?;
             let words = analyzer.terms(&fact.text).join(" ");
-            let created_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |since| {
-                    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-                });
+            let created_ms = now_ms();
             let vector = vector
                 .filter(|(model, vector)| graph.ready_for_vectors(model, vector.len()).is_ok());
             let id = graph.insert_fact(old.as_deref(), &fact, &words, vector, created_ms)?;
@@ -321,130 +317,7 @@ impl Graph {
         created_ms: i64,
     ) -> Result<String, String> {
         let mut tx = self.begin_write()?;
-        let held = graph::ids(
-            &tx.execute(
-                "MATCH (r:Record) WHERE r.id IN $ids RETURN r.id",
-                &Parameters::from([("ids", graph::strings(&fact.evidence))]),
-            )
-            .map_err(fail)?,
-        )?;
-        if let Some(missing) = fact.evidence.iter().find(|id| !held.contains(id)) {
-            return Err(format!("record {missing} is not in memory"));
-        }
-        if let Some(old) = old
-            && tx
-                .execute(
-                    "MATCH (f:Fact {id: $id}) RETURN f.id",
-                    &Parameters::from([("id", old)]),
-                )
-                .map_err(fail)?
-                .rows()
-                .is_empty()
-        {
-            return Err(format!("there is no fact {old}"));
-        }
-        if old.is_none()
-            && let Some(same) = graph::ids(
-                &tx.execute(
-                    "MATCH (f:Fact {text: $text}) WHERE f.valid_to_ms IS NULL RETURN f.id LIMIT 1",
-                    &Parameters::from([("text", fact.text.as_str())]),
-                )
-                .map_err(fail)?,
-            )?
-            .pop()
-        {
-            let rests_on = graph::ids(
-                &tx.execute(
-                    "MATCH (:Fact {id: $id})-[:EVIDENCE]->(r:Record) RETURN r.id",
-                    &Parameters::from([("id", same.as_str())]),
-                )
-                .map_err(fail)?,
-            )?;
-            let more: Vec<String> = fact
-                .evidence
-                .iter()
-                .filter(|id| !rests_on.contains(id))
-                .cloned()
-                .collect();
-            tx.execute(
-                "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
-                &Parameters::from([
-                    ("id", Value::from(same.as_str())),
-                    ("ids", graph::strings(&more)),
-                ]),
-            )
-            .map_err(fail)?;
-            tx.commit().map_err(fail)?;
-            return Ok(same);
-        }
-        let id = uuid::Uuid::now_v7().to_string();
-        let (model, vector) = match vector {
-            Some((model, vector)) => (Value::from(model), graph::vector_value(&vector)),
-            None => (Value::Null, Value::Null),
-        };
-        tx.execute(
-            "INSERT (:Fact {id: $id, text: $text, words: $words, vector: $vector, model: $model, \
-             valid_from_ms: $from, source: $source, created_ms: $created})",
-            &Parameters::from([
-                ("id", Value::from(id.as_str())),
-                ("text", Value::from(fact.text.as_str())),
-                ("words", Value::from(words)),
-                ("vector", vector),
-                ("model", model),
-                ("from", Value::from(fact.valid_from_ms)),
-                ("source", Value::from(fact.source.name())),
-                ("created", Value::from(created_ms)),
-            ]),
-        )
-        .map_err(fail)?;
-        tx.execute(
-            "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
-            &Parameters::from([
-                ("id", Value::from(id.as_str())),
-                ("ids", graph::strings(&fact.evidence)),
-            ]),
-        )
-        .map_err(fail)?;
-        for (link, entities) in [
-            (
-                "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:ABOUT]->(e)",
-                &fact.about,
-            ),
-            (
-                "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:MENTIONS]->(e)",
-                &fact.mentions,
-            ),
-        ] {
-            let mut linked = Vec::new();
-            for entity in entities {
-                let entity = entity_id(&mut tx, entity)?;
-                if linked.contains(&entity) {
-                    continue;
-                }
-                tx.execute(
-                    link,
-                    &Parameters::from([
-                        ("id", Value::from(id.as_str())),
-                        ("entity", Value::from(entity.as_str())),
-                    ]),
-                )
-                .map_err(fail)?;
-                linked.push(entity);
-            }
-        }
-        if let Some(old) = old {
-            tx.execute(
-                "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
-                 INSERT (new)-[:SUPERSEDES]->(old) \
-                 SET old.valid_to_ms = coalesce(old.valid_to_ms, $from)",
-                &Parameters::from([
-                    ("id", Value::from(id.as_str())),
-                    ("old", Value::from(old)),
-                    ("from", Value::from(fact.valid_from_ms)),
-                ]),
-            )
-            .map_err(fail)?;
-        }
+        let id = put_in(&mut tx, old, fact, words, vector, created_ms)?;
         tx.commit().map_err(fail)?;
         Ok(id)
     }
@@ -584,6 +457,150 @@ impl Graph {
             .filter_map(|id| facts.iter().find(|fact| &fact.id == id).cloned())
             .collect())
     }
+}
+
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Puts `fact` in memory within `tx`, ending `old` when it replaces it, and gives its number. A
+/// fact with the same words as one that has not ended rests on these records too instead.
+pub(crate) fn put_in(
+    tx: &mut WriteTransaction<'_>,
+    old: Option<&str>,
+    fact: &NewFact,
+    words: &str,
+    vector: Option<(String, Vec<f32>)>,
+    created_ms: i64,
+) -> Result<String, String> {
+    let held = graph::ids(
+        &tx.execute(
+            "MATCH (r:Record) WHERE r.id IN $ids RETURN r.id",
+            &Parameters::from([("ids", graph::strings(&fact.evidence))]),
+        )
+        .map_err(fail)?,
+    )?;
+    if let Some(missing) = fact.evidence.iter().find(|id| !held.contains(id)) {
+        return Err(format!("record {missing} is not in memory"));
+    }
+    if let Some(old) = old
+        && tx
+            .execute(
+                "MATCH (f:Fact {id: $id}) RETURN f.id",
+                &Parameters::from([("id", old)]),
+            )
+            .map_err(fail)?
+            .rows()
+            .is_empty()
+    {
+        return Err(format!("there is no fact {old}"));
+    }
+    if old.is_none()
+        && let Some(same) = graph::ids(
+            &tx.execute(
+                "MATCH (f:Fact {text: $text}) WHERE f.valid_to_ms IS NULL RETURN f.id LIMIT 1",
+                &Parameters::from([("text", fact.text.as_str())]),
+            )
+            .map_err(fail)?,
+        )?
+        .pop()
+    {
+        let rests_on = graph::ids(
+            &tx.execute(
+                "MATCH (:Fact {id: $id})-[:EVIDENCE]->(r:Record) RETURN r.id",
+                &Parameters::from([("id", same.as_str())]),
+            )
+            .map_err(fail)?,
+        )?;
+        let more: Vec<String> = fact
+            .evidence
+            .iter()
+            .filter(|id| !rests_on.contains(id))
+            .cloned()
+            .collect();
+        tx.execute(
+            "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
+            &Parameters::from([
+                ("id", Value::from(same.as_str())),
+                ("ids", graph::strings(&more)),
+            ]),
+        )
+        .map_err(fail)?;
+        return Ok(same);
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    let (model, vector) = match vector {
+        Some((model, vector)) => (Value::from(model), graph::vector_value(&vector)),
+        None => (Value::Null, Value::Null),
+    };
+    tx.execute(
+        "INSERT (:Fact {id: $id, text: $text, words: $words, vector: $vector, model: $model, \
+         valid_from_ms: $from, source: $source, created_ms: $created})",
+        &Parameters::from([
+            ("id", Value::from(id.as_str())),
+            ("text", Value::from(fact.text.as_str())),
+            ("words", Value::from(words)),
+            ("vector", vector),
+            ("model", model),
+            ("from", Value::from(fact.valid_from_ms)),
+            ("source", Value::from(fact.source.name())),
+            ("created", Value::from(created_ms)),
+        ]),
+    )
+    .map_err(fail)?;
+    tx.execute(
+        "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
+        &Parameters::from([
+            ("id", Value::from(id.as_str())),
+            ("ids", graph::strings(&fact.evidence)),
+        ]),
+    )
+    .map_err(fail)?;
+    for (link, entities) in [
+        (
+            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:ABOUT]->(e)",
+            &fact.about,
+        ),
+        (
+            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:MENTIONS]->(e)",
+            &fact.mentions,
+        ),
+    ] {
+        let mut linked = Vec::new();
+        for entity in entities {
+            let entity = entity_id(tx, entity)?;
+            if linked.contains(&entity) {
+                continue;
+            }
+            tx.execute(
+                link,
+                &Parameters::from([
+                    ("id", Value::from(id.as_str())),
+                    ("entity", Value::from(entity.as_str())),
+                ]),
+            )
+            .map_err(fail)?;
+            linked.push(entity);
+        }
+    }
+    if let Some(old) = old {
+        tx.execute(
+            "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
+             INSERT (new)-[:SUPERSEDES]->(old) \
+             SET old.valid_to_ms = coalesce(old.valid_to_ms, $from)",
+            &Parameters::from([
+                ("id", Value::from(id.as_str())),
+                ("old", Value::from(old)),
+                ("from", Value::from(fact.valid_from_ms)),
+            ]),
+        )
+        .map_err(fail)?;
+    }
+    Ok(id)
 }
 
 fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<String, String> {

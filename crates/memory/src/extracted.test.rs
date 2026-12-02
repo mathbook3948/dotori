@@ -1,0 +1,265 @@
+use rusqlite::Connection;
+use rusqlite::params;
+
+use super::super::EntityName;
+use super::super::FactSource;
+use super::super::MemoryConfig;
+use super::super::tests::config;
+use super::super::tests::forget_in_record;
+use super::super::tests::memory;
+use super::*;
+
+fn said(config: &MemoryConfig, rows: &[(&str, i64, &str, &str)]) {
+    std::fs::create_dir_all(&config.record).expect("made");
+    let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
+    record
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, device TEXT NOT NULL, \
+             at_ms INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT, place TEXT, sender_id TEXT, \
+             sender_name TEXT, role TEXT, text TEXT, line TEXT NOT NULL) WITHOUT ROWID; \
+             CREATE TABLE IF NOT EXISTS arrived (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE)",
+        )
+        .expect("made");
+    for (id, at_ms, role, text) in rows {
+        let kind = if *role == "assistant" {
+            "acted"
+        } else {
+            "heard"
+        };
+        record
+            .execute(
+                "INSERT INTO records (id, device, at_ms, kind, channel, place, role, text, line) \
+                 VALUES (?1, 'pc', ?2, ?3, 'app', 'main', ?4, ?5, '{}')",
+                params![id, at_ms, kind, role, text],
+            )
+            .expect("inserted");
+        record
+            .execute("INSERT INTO arrived (id) VALUES (?1)", [id])
+            .expect("arrived");
+    }
+}
+
+fn found(text: &str, evidence: &[&str], replaces: Option<&str>) -> Extracted {
+    Extracted {
+        replaces: replaces.map(str::to_owned),
+        fact: NewFact {
+            text: text.to_owned(),
+            valid_from_ms: 5_000,
+            source: FactSource::Extracted,
+            about: vec![EntityName {
+                kind: String::from("person"),
+                name: String::from("엄마"),
+            }],
+            mentions: Vec::new(),
+            evidence: evidence.iter().map(|id| (*id).to_owned()).collect(),
+        },
+    }
+}
+
+fn ids(unread: &[Unread]) -> Vec<&str> {
+    unread.iter().map(|record| record.id.as_str()).collect()
+}
+
+fn all(ids: &[&str]) -> Vec<String> {
+    ids.iter().map(|id| (*id).to_owned()).collect()
+}
+
+#[tokio::test]
+async fn unread_records_come_oldest_first_until_they_are_marked_read() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("b", 2_000, "assistant", "네"),
+            ("a", 1_000, "owner", "엄마 생일은 5월 3일이야"),
+            ("c", 3_000, "owner", "고마워"),
+        ],
+    );
+    let memory = memory(config);
+
+    let first = memory.unextracted(2).await.expect("read");
+    assert_eq!(ids(&first), ["a", "b"]);
+    assert_eq!(first[0].role.as_deref(), Some("owner"));
+    assert_eq!(first[0].kind, "heard");
+    assert_eq!(first[1].text.as_deref(), Some("네"));
+
+    let kept = memory
+        .keep_extracted(all(&["a", "b"]), Vec::new())
+        .await
+        .expect("kept");
+
+    assert!(kept.is_empty());
+    assert_eq!(ids(&memory.unextracted(10).await.expect("read")), ["c"]);
+}
+
+#[tokio::test]
+async fn a_fact_rests_only_on_the_owners_words_that_are_still_in_memory() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마 생일은 5월 3일이야"),
+            ("a1", 2_000, "assistant", "엄마는 커피를 좋아하세요"),
+            ("o2", 3_000, "owner", "엄마는 부산에 사셔"),
+        ],
+    );
+    let memory = memory(config.clone());
+    memory.unextracted(10).await.expect("caught up");
+    forget_in_record(&config, "o2");
+
+    let kept = memory
+        .keep_extracted(
+            all(&["o1", "a1", "o2"]),
+            vec![
+                found("엄마 생일은 5월 3일이다", &["o1", "a1"], None),
+                found("엄마는 커피를 좋아한다", &["a1"], None),
+                found("엄마는 부산에 산다", &["o2"], None),
+                found("엄마는 서울에 산다", &["missing"], None),
+            ],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(kept.len(), 1);
+    let facts = memory.facts(&kept).expect("facts");
+    assert_eq!(facts[0].text, "엄마 생일은 5월 3일이다");
+    assert_eq!(facts[0].evidence, ["o1"]);
+    assert_eq!(facts[0].source, FactSource::Extracted);
+    assert_eq!(facts[0].about, ["엄마"]);
+    assert!(memory.unextracted(10).await.expect("read").is_empty());
+}
+
+#[tokio::test]
+async fn a_fact_replaces_one_in_force_and_never_one_that_ended() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 9_000, "owner", "엄마 부산으로 이사 가셨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+
+    let busan = memory
+        .keep_extracted(
+            all(&["o2"]),
+            vec![found("엄마는 부산에 산다", &["o2"], Some(&seoul))],
+        )
+        .await
+        .expect("kept");
+    let again = memory
+        .keep_extracted(
+            Vec::new(),
+            vec![found("엄마는 대구에 산다", &["o2"], Some(&seoul))],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(busan.len(), 1);
+    assert!(again.is_empty(), "an ended fact is not replaced twice");
+    let ended = memory.facts(std::slice::from_ref(&seoul)).expect("facts");
+    assert_eq!(ended[0].valid_to_ms, Some(5_000));
+    assert_eq!(memory.facts(&busan).expect("facts")[0].valid_to_ms, None);
+}
+
+#[tokio::test]
+async fn one_write_replaces_a_fact_only_once() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 9_000, "owner", "엄마 부산으로 이사 가셨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+
+    let kept = memory
+        .keep_extracted(
+            all(&["o2"]),
+            vec![
+                found("엄마는 부산에 산다", &["o2"], Some(&seoul)),
+                found("엄마는 부산 해운대에 산다", &["o2"], Some(&seoul)),
+            ],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        memory.facts(&kept).expect("facts")[0].text,
+        "엄마는 부산에 산다"
+    );
+}
+
+#[tokio::test]
+async fn the_same_words_join_the_fact_in_force_instead_of_a_second_one() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 2_000, "owner", "엄마 아직 서울에 사셔"),
+            ("o3", 3_000, "owner", "엄마 서울 사셔"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+
+    let joined = memory
+        .keep_extracted(
+            all(&["o2", "o3"]),
+            vec![
+                found("엄마는 서울에 산다", &["o2"], None),
+                found("엄마는 서울에 산다", &["o3"], Some(&seoul)),
+            ],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(joined, [seoul.clone(), seoul.clone()]);
+    let fact = memory.facts(&[seoul]).expect("facts").remove(0);
+    assert_eq!(fact.valid_to_ms, None);
+    assert_eq!(fact.evidence, ["o1", "o2", "o3"]);
+}
+
+#[tokio::test]
+async fn memory_that_only_reads_keeps_nothing() {
+    let config = MemoryConfig {
+        read_only: true,
+        ..config()
+    };
+    assert!(
+        memory(config)
+            .keep_extracted(Vec::new(), Vec::new())
+            .await
+            .is_err()
+    );
+}

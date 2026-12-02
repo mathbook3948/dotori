@@ -9,6 +9,7 @@ use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::llm::TaskRequest;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
@@ -131,6 +132,13 @@ impl Anthropic {
         parse_summary(&self.post(summary_body(&self.config, &request)).await?)
     }
 
+    async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
+        parse_task(
+            &self.post(task_body(&self.config, &request)?).await?,
+            &request.tool.name,
+        )
+    }
+
     async fn post(&self, body: String) -> Result<String, ModelError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
         http::send(PROVIDER, self.retry, || {
@@ -153,6 +161,10 @@ impl Model for Anthropic {
 
     fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         Box::pin(self.summary(request))
+    }
+
+    fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        Box::pin(self.task_answer(request))
     }
 
     fn room(&self) -> Room {
@@ -233,6 +245,27 @@ fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> String {
         "fallbacks": "default",
     })
     .to_string()
+}
+
+fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, ModelError> {
+    let tool = &request.tool;
+    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
+        detail: format!("tool `{}` has an invalid input schema: {error}", tool.name),
+    })?;
+    Ok(json!({
+        "model": config.model,
+        "max_tokens": config.max_tokens,
+        "system": [{ "type": "text", "text": request.instructions }],
+        "messages": [{ "role": "user", "content": request.input }],
+        "tools": [{
+            "name": tool.name,
+            "description": tool.description,
+            "input_schema": schema,
+        }],
+        "tool_choice": { "type": "tool", "name": tool.name },
+        "fallbacks": "default",
+    })
+    .to_string())
 }
 
 fn mark_for_cache(messages: &mut [Value]) {
@@ -399,6 +432,17 @@ fn parse_summary(text: &str) -> Result<String, ModelError> {
         });
     }
     Ok(summary.to_owned())
+}
+
+fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
+    blocks(&read(text)?)?
+        .into_iter()
+        .find(|block| block.kind == "tool_use" && block.name.as_deref() == Some(tool))
+        .and_then(|block| block.input)
+        .map(|input| input.get().to_owned())
+        .ok_or_else(|| ModelError {
+            detail: format!("{PROVIDER} did not call `{tool}`"),
+        })
 }
 
 fn blocks(response: &Response) -> Result<Vec<Block>, ModelError> {

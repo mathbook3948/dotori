@@ -176,6 +176,12 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     let Some(last) = messages.last() else {
         return done();
     };
+    if asked["tool_choice"]["function"]["name"] == "record_facts" {
+        return call(
+            "record_facts",
+            json!({ "facts": extracted(&text_of(last)) }),
+        );
+    }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
         return json!({ "role": "assistant", "content": summary(count) });
@@ -274,6 +280,26 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         }
         _ => done(),
     }
+}
+
+/// What extraction finds in `input`: the fact the owner asks to keep, from each of their
+/// messages about coffee.
+fn extracted(input: &str) -> Vec<Value> {
+    input
+        .split("<owner id=\"")
+        .skip(1)
+        .filter_map(|owner| {
+            let (id, rest) = owner.split_once('"')?;
+            let said = rest.split("</owner>").next()?;
+            said.contains("커피").then(|| {
+                json!({
+                    "text": FACT,
+                    "evidence": [id],
+                    "about": [{ "kind": "person", "name": "주인" }]
+                })
+            })
+        })
+        .collect()
 }
 
 /// The last line of the summary a request carries before the conversation.
