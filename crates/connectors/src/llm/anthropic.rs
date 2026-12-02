@@ -247,8 +247,6 @@ fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> String {
     .to_string()
 }
 
-/// The task's instructions name its tool. Current models refuse a forced `tool_choice`, so the
-/// call is left to the model.
 fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, ModelError> {
     let tool = &request.tool;
     let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
