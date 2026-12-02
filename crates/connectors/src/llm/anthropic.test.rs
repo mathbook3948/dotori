@@ -524,7 +524,7 @@ fn task_request() -> TaskRequest {
         instructions: String::from("Find the facts."),
         input: String::from("<conversation>hi</conversation>"),
         tool: ToolSpec {
-            name: String::from("record_facts"),
+            name: String::from("add_facts"),
             description: String::from("Records facts."),
             input_schema: String::from(
                 r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
@@ -534,7 +534,7 @@ fn task_request() -> TaskRequest {
 }
 
 #[test]
-fn a_task_request_has_its_own_prompt_and_forces_its_one_tool_without_thinking() {
+fn a_task_request_has_its_own_prompt_and_offers_its_one_tool_without_forcing_it() {
     let body: Value = serde_json::from_str(
         &task_body(&AnthropicConfig::new("key"), &task_request()).expect("body"),
     )
@@ -547,19 +547,16 @@ fn a_task_request_has_its_own_prompt_and_forces_its_one_tool_without_thinking() 
         "<conversation>hi</conversation>"
     );
     assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
-    assert_eq!(body["tools"][0]["name"], "record_facts");
+    assert_eq!(body["tools"][0]["name"], "add_facts");
     assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
-    assert_eq!(
-        body["tool_choice"],
-        serde_json::json!({ "type": "tool", "name": "record_facts" })
-    );
+    assert_eq!(body["tool_choice"]["type"], "auto");
     assert!(body.get("thinking").is_none());
     assert!(!body.to_string().contains(DEFAULT_SYSTEM));
 }
 
 #[tokio::test]
 async fn a_task_answers_with_the_input_of_its_tool_call() {
-    let reply = r#"{"content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t","name":"record_facts","input":{"facts":[]}}],"stop_reason":"tool_use"}"#;
+    let reply = r#"{"content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t","name":"add_facts","input":{"facts":[]}}],"stop_reason":"tool_use"}"#;
     let other = r#"{"content":[{"type":"tool_use","id":"t","name":"say","input":{}}],"stop_reason":"tool_use"}"#;
     let (base_url, mut requests) = mock::serve(vec![(200, reply), (200, other)]).await;
     let connector = connector(base_url);
@@ -568,7 +565,7 @@ async fn a_task_answers_with_the_input_of_its_tool_call() {
     let missing = connector.task(task_request()).await.expect_err("no call");
 
     assert_eq!(answer, r#"{"facts":[]}"#);
-    assert!(missing.detail.contains("did not call `record_facts`"));
+    assert!(missing.detail.contains("did not call `add_facts`"));
     let captured = requests.recv().await.expect("request");
     assert!(
         captured

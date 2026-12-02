@@ -24,6 +24,7 @@ missing_debug_implementations = "warn"
 # Set `debug = true` for one package here to step through its locals.
 [profile.dev.package."*"]
 debug = "line-tables-only"
+opt-level = 3
 
 [patch.crates-io]
 xattr = { path = "vendor/xattr" }

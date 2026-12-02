@@ -38,7 +38,7 @@ use crate::main_tools::MAX_NAME;
 use crate::routines::ROUTINE;
 use crate::routines::Routines;
 
-pub(crate) const TOOL: &str = "record_facts";
+pub(crate) const TOOL: &str = "add_facts";
 const READ_AT_ONCE: u64 = 200;
 const BATCH_CHARS: usize = 12_000;
 const OWNER_LENGTH: usize = BATCH_CHARS;
@@ -53,7 +53,7 @@ const MOST_BATCHES: usize = 10;
 const TRIES_ALONE: u32 = 3;
 const NOT_SAID: [&str; 3] = [ROUTINE, DECISION, GREETING];
 
-const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `record_facts` once.
+const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.
 
 Input
 - <today> is today's date in the owner's time zone.
@@ -77,7 +77,7 @@ How to write
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said it. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move. Write the new fact in full. Replace only a fact the owner's words contradict.
 - `about`: the people, places or things the fact is about. `mentions`: others it names. Each has a kind and the name the owner uses.
-- When nothing is worth keeping, call `record_facts` with an empty list.";
+- When nothing is worth keeping, call `add_facts` with an empty list.";
 
 /// What the main session does that extraction follows: every request to its model and every
 /// summary it writes.

@@ -390,7 +390,7 @@ fn task_request() -> TaskRequest {
         instructions: String::from("Find the facts."),
         input: String::from("<conversation>hi</conversation>"),
         tool: ToolSpec {
-            name: String::from("record_facts"),
+            name: String::from("add_facts"),
             description: String::from("Records facts."),
             input_schema: String::from(
                 r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
@@ -409,16 +409,16 @@ fn a_task_request_has_its_own_prompt_and_forces_its_one_tool() {
     assert_eq!(messages[0]["content"], "Find the facts.");
     assert_eq!(messages[1]["content"], "<conversation>hi</conversation>");
     assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
-    assert_eq!(body["tools"][0]["function"]["name"], "record_facts");
+    assert_eq!(body["tools"][0]["function"]["name"], "add_facts");
     assert_eq!(
         body["tool_choice"],
-        serde_json::json!({ "type": "function", "function": { "name": "record_facts" } })
+        serde_json::json!({ "type": "function", "function": { "name": "add_facts" } })
     );
 }
 
 #[tokio::test]
 async fn a_task_answers_with_the_arguments_of_its_tool_call() {
-    let reply = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"record_facts","arguments":"{\"facts\":[]}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let reply = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"add_facts","arguments":"{\"facts\":[]}"}}]},"finish_reason":"tool_calls"}]}"#;
     let none =
         r#"{"choices":[{"message":{"role":"assistant","content":"no"},"finish_reason":"stop"}]}"#;
     let (base_url, mut requests) = mock::serve(vec![(200, reply), (200, none)]).await;
@@ -434,7 +434,7 @@ async fn a_task_answers_with_the_arguments_of_its_tool_call() {
     let missing = connector.task(task_request()).await.expect_err("no call");
 
     assert_eq!(answer, r#"{"facts":[]}"#);
-    assert!(missing.detail.contains("did not call `record_facts`"));
+    assert!(missing.detail.contains("did not call `add_facts`"));
     let captured = requests.recv().await.expect("request");
     assert!(
         captured

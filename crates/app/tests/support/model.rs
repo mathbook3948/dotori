@@ -176,11 +176,8 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     let Some(last) = messages.last() else {
         return done();
     };
-    if asked["tool_choice"]["function"]["name"] == "record_facts" {
-        return call(
-            "record_facts",
-            json!({ "facts": extracted(&text_of(last)) }),
-        );
+    if asked["tool_choice"]["function"]["name"] == "add_facts" {
+        return call("add_facts", json!({ "facts": extracted(&text_of(last)) }));
     }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();

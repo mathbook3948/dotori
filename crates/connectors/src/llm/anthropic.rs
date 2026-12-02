@@ -262,7 +262,7 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
             "description": tool.description,
             "input_schema": schema,
         }],
-        "tool_choice": { "type": "tool", "name": tool.name },
+        "tool_choice": { "type": "auto" },
         "fallbacks": "default",
     })
     .to_string())
