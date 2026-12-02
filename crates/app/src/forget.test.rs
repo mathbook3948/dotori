@@ -153,9 +153,8 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
         jobs: None,
     };
     let search = Memory::new(memory.clone());
-    let tools = search.tools();
-    let before = tools[0]
-        .call(json!({ "query": "카드 번호" }))
+    let before = search
+        .search(String::from("카드 번호"), 10)
         .await
         .expect("searched");
     assert!(before.contains("1234"), "{before}");

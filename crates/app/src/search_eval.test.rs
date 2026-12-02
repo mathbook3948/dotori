@@ -1,4 +1,4 @@
-use dotori_mcp::memory::Score;
+use dotori_memory::Score;
 
 use super::*;
 

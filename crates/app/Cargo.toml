@@ -15,6 +15,7 @@ publish = false
 dotori-connectors = { path = "../connectors" }
 dotori-core = { path = "../core" }
 dotori-mcp = { path = "../mcp" }
+dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
 chacha20poly1305 = "0.10.1"
 getrandom = "0.4"

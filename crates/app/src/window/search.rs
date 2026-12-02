@@ -2,7 +2,7 @@
 //! between the model on this PC and an embedding API. It is part of the settings view and saves
 //! the way the model card does.
 
-use dotori_mcp::memory::LocalModel;
+use dotori_memory::LocalModel;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
