@@ -1,0 +1,285 @@
+use std::sync::atomic::Ordering;
+
+use super::super::tests::config;
+use super::super::tests::embedded;
+use super::super::tests::embedding_api;
+use super::super::tests::forget_in_record;
+use super::super::tests::memory;
+use super::super::tests::record;
+use super::super::tests::rows;
+use super::*;
+
+fn entity(kind: &str, name: &str) -> EntityName {
+    EntityName {
+        kind: kind.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn fact(text: &str, from: i64, evidence: &[&str]) -> NewFact {
+    NewFact {
+        text: text.to_owned(),
+        valid_from_ms: from,
+        source: FactSource::Told,
+        about: vec![entity("person", "민지")],
+        mentions: vec![entity("place", "부산")],
+        evidence: evidence.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+fn names(memory: &Memory, query: &str) -> Vec<String> {
+    let mut names: Vec<String> = rows(memory, query)
+        .iter()
+        .filter_map(|row| text(&row[0]))
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn a_fact_rests_on_the_owners_records_and_is_found_by_its_words() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("나 다음 달에 부산으로 이사 가"))],
+    );
+    let memory = memory(config);
+
+    let id = memory
+        .add_fact(fact("민지는 다음 달 부산으로 이사한다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+    let found = memory
+        .search_facts(String::from("부산 이사"), 10)
+        .await
+        .expect("searched");
+
+    assert_eq!(found.note, None);
+    assert_eq!(found.facts.len(), 1);
+    let found = &found.facts[0];
+    assert_eq!(found.id, id);
+    assert_eq!(found.text, "민지는 다음 달 부산으로 이사한다");
+    assert_eq!(found.valid_from_ms, 1_000);
+    assert_eq!(found.valid_to_ms, None);
+    assert_eq!(found.source, FactSource::Told);
+    assert!(found.created_ms > 0);
+    assert_eq!(found.about, ["민지"]);
+    assert_eq!(found.evidence, ["r0001"]);
+    assert_eq!(
+        names(
+            &memory,
+            "MATCH (:Fact)-[:MENTIONS]->(e:Entity) RETURN e.name"
+        ),
+        ["부산"]
+    );
+    assert_eq!(
+        uuid::Uuid::parse_str(&id)
+            .expect("a uuid")
+            .get_version_num(),
+        7
+    );
+}
+
+#[tokio::test]
+async fn a_fact_needs_records_that_are_in_memory() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("부산으로 이사 가"))],
+    );
+    let memory = memory(config);
+
+    let none = memory.add_fact(fact("민지는 이사한다", 1, &[])).await;
+    let unknown = memory
+        .add_fact(fact("민지는 이사한다", 1, &["r0001", "r9999"]))
+        .await;
+
+    assert!(none.is_err());
+    assert!(
+        unknown.as_ref().is_err_and(|error| error.contains("r9999")),
+        "{unknown:?}"
+    );
+    assert!(rows(&memory, "MATCH (f:Fact) RETURN f.id").is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_fact_ends_the_old_one_and_both_are_found() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("민지는 서울에 산다", 1_000, &["r0001"]))
+        .await
+        .expect("added");
+
+    let new = memory
+        .supersede_fact(old.clone(), fact("민지는 부산에 산다", 2_000, &["r0002"]))
+        .await
+        .expect("replaced");
+    let missing = memory
+        .supersede_fact(
+            String::from("none"),
+            fact("민지는 대구에 산다", 3_000, &["r0002"]),
+        )
+        .await;
+
+    assert!(missing.is_err());
+    let found = memory
+        .search_facts(String::from("민지 산다"), 10)
+        .await
+        .expect("searched");
+    let ended: Vec<(&str, Option<i64>)> = found
+        .facts
+        .iter()
+        .map(|fact| (fact.id.as_str(), fact.valid_to_ms))
+        .collect();
+    assert_eq!(ended.len(), 2, "{ended:?}");
+    assert!(ended.contains(&(old.as_str(), Some(2_000))), "{ended:?}");
+    assert!(ended.contains(&(new.as_str(), None)), "{ended:?}");
+    assert_eq!(
+        names(
+            &memory,
+            "MATCH (n:Fact)-[:SUPERSEDES]->(o:Fact) RETURN n.id + ' ' + o.id"
+        ),
+        [format!("{new} {old}")]
+    );
+    assert_eq!(
+        names(&memory, "MATCH (e:Entity) RETURN e.name"),
+        ["민지", "부산"]
+    );
+}
+
+#[tokio::test]
+async fn erasing_a_fact_keeps_its_records_and_the_fact_it_ended() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("나 서울 살아")),
+            ("heard", Some("민지"), Some("나 부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(NewFact {
+            mentions: vec![entity("place", "서울")],
+            ..fact("민지는 서울에 산다", 1_000, &["r0001"])
+        })
+        .await
+        .expect("added");
+    let new = memory
+        .supersede_fact(old.clone(), fact("민지는 부산에 산다", 2_000, &["r0002"]))
+        .await
+        .expect("replaced");
+
+    assert!(memory.erase_fact(&new).expect("erased"));
+    assert!(!memory.erase_fact(&new).expect("gone already"));
+
+    let found = memory
+        .search_facts(String::from("민지 산다"), 10)
+        .await
+        .expect("searched");
+    assert_eq!(found.facts.len(), 1);
+    assert_eq!(found.facts[0].id, old);
+    assert_eq!(found.facts[0].valid_to_ms, Some(2_000));
+    assert_eq!(
+        names(&memory, "MATCH (r:Record) RETURN r.id"),
+        ["r0001", "r0002"]
+    );
+    assert_eq!(
+        names(&memory, "MATCH (e:Entity) RETURN e.name"),
+        ["민지", "서울"]
+    );
+}
+
+#[tokio::test]
+async fn erasing_records_erases_the_facts_that_rest_on_them_alone() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("민지"), Some("내 카드 번호는 1234야")),
+            ("heard", Some("민지"), Some("카드는 신한이야")),
+        ],
+    );
+    let memory = memory(config.clone());
+    let alone = memory
+        .add_fact(NewFact {
+            about: vec![entity("thing", "카드 번호")],
+            mentions: Vec::new(),
+            ..fact("민지의 카드 번호는 1234다", 1, &["r0001"])
+        })
+        .await
+        .expect("added");
+    let shared = memory
+        .add_fact(NewFact {
+            mentions: Vec::new(),
+            ..fact("민지의 카드는 신한이다", 1, &["r0001", "r0002"])
+        })
+        .await
+        .expect("added");
+
+    forget_in_record(&config, "r0001");
+    memory.drop_forgotten().expect("dropped");
+
+    let left = names(&memory, "MATCH (f:Fact) RETURN f.id");
+    assert_eq!(left, [shared]);
+    assert!(!left.contains(&alone));
+    assert_eq!(
+        names(&memory, "MATCH (:Fact)-[:EVIDENCE]->(r:Record) RETURN r.id"),
+        ["r0002"]
+    );
+    assert_eq!(names(&memory, "MATCH (e:Entity) RETURN e.name"), ["민지"]);
+    assert_eq!(names(&memory, "MATCH (r:Record) RETURN r.id"), ["r0002"]);
+}
+
+#[tokio::test]
+async fn facts_get_vectors_and_are_found_by_meaning() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let memory = embedded(config, embedding_api(false).await);
+    let early = memory
+        .add_fact(NewFact {
+            about: Vec::new(),
+            mentions: Vec::new(),
+            ..fact("민지와 내일 미팅", 1, &["r0001"])
+        })
+        .await
+        .expect("added before the vectors");
+    while memory.fill_once().await.expect("filled") {}
+    let late = memory
+        .add_fact(NewFact {
+            about: Vec::new(),
+            mentions: Vec::new(),
+            ..fact("점심은 김밥", 1, &["r0001"])
+        })
+        .await
+        .expect("added after");
+
+    assert!(memory.meaning_ready.load(Ordering::SeqCst));
+    assert_eq!(
+        names(
+            &memory,
+            "MATCH (f:Fact) WHERE f.vector IS NOT NULL RETURN f.id"
+        ),
+        {
+            let mut both = vec![early.clone(), late];
+            both.sort();
+            both
+        }
+    );
+    let found = memory
+        .search_facts(String::from("meeting"), 1)
+        .await
+        .expect("searched");
+    assert_eq!(found.facts[0].id, early);
+}

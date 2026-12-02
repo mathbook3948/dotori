@@ -12,10 +12,11 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
     let _ = std::fs::remove_dir_all(&folder);
     let memory = Memory::new(MemoryConfig {
         record: folder.join("record"),
-        index: folder.join("search.sqlite3"),
+        graph: folder.join("graph.rhizodb"),
         dictionaries: folder.join("dictionaries"),
         embedding: None,
         jobs: None,
+        read_only: false,
     });
     let direct = memory
         .search(String::from("회의"), DEFAULT_LIMIT)
@@ -49,4 +50,30 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
 #[test]
 fn the_search_evaluation_scores_as_many_hits_as_search_memory_shows() {
     assert_eq!(HITS, DEFAULT_LIMIT as usize);
+}
+
+#[test]
+fn the_search_index_from_before_the_graph_is_deleted() {
+    let folder = std::env::temp_dir().join(format!("dotori-old-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("folder");
+    let home = Home {
+        root: folder.clone(),
+    };
+    for old in ["search.sqlite3", "search.sqlite3-wal"] {
+        std::fs::write(folder.join(old), "old").expect("written");
+    }
+    std::fs::write(home.graph(), "kept").expect("written");
+
+    delete_old_index(&home);
+    delete_old_index(&home);
+
+    let mut left: Vec<String> = std::fs::read_dir(&folder)
+        .expect("listed")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["graph.rhizodb"]);
+    let _ = std::fs::remove_dir_all(folder);
 }

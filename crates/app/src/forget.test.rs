@@ -30,6 +30,17 @@ fn folder() -> std::path::PathBuf {
     folder
 }
 
+fn memory(folder: &std::path::Path) -> Arc<Memory> {
+    Memory::new(dotori_memory::MemoryConfig {
+        record: folder.join("record"),
+        graph: folder.join("graph.rhizodb"),
+        dictionaries: folder.join("dictionaries"),
+        embedding: None,
+        jobs: None,
+        read_only: false,
+    })
+}
+
 fn said(text: &str, ms: u64) -> Record {
     Record {
         at: UNIX_EPOCH + Duration::from_millis(ms),
@@ -145,14 +156,7 @@ async fn the_card_shows_what_would_be_forgotten_and_an_unknown_number_never_reac
 async fn forgetting_removes_the_record_and_its_place_in_search() {
     let folder = folder();
     let (store, ids) = store(&folder).await;
-    let memory = MemoryConfig {
-        record: folder.join("record"),
-        index: folder.join("search.sqlite3"),
-        dictionaries: folder.join("dictionaries"),
-        embedding: None,
-        jobs: None,
-    };
-    let search = Memory::new(memory.clone());
+    let search = memory(&folder);
     let before = search
         .search(String::from("카드 번호"), 10)
         .await
@@ -160,7 +164,7 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
     assert!(before.contains("1234"), "{before}");
     let forget = Forget {
         store: store.clone(),
-        memory,
+        memory: Arc::clone(&search),
         copies: Arc::default(),
         notes: Notes::new(folder.join("notes.sqlite3")),
         agent: Arc::default(),
@@ -174,13 +178,11 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
     assert!(said.starts_with("Erased 1 record"), "{said}");
     let left = store.load().await.expect("loaded");
     assert_eq!(left.len(), 1);
-    let index = rusqlite::Connection::open(folder.join("search.sqlite3")).expect("opened");
-    let texts: String = index
-        .query_row("SELECT group_concat(text, ' ') FROM docs", [], |row| {
-            row.get(0)
-        })
-        .expect("read");
-    assert!(!texts.contains("1234"), "{texts}");
+    let after = search
+        .search(String::from("카드 번호"), 10)
+        .await
+        .expect("searched");
+    assert_eq!(after, "Nothing in memory matches.");
     assert!(forget.call(json!({ "records": [] })).await.is_err());
     assert!(forget.call(json!({ "records": [ids[0]] })).await.is_err());
     let _ = std::fs::remove_dir_all(folder);
@@ -234,13 +236,7 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
         .expect("appended later");
     let forget = Forget {
         store: store.clone(),
-        memory: MemoryConfig {
-            record: folder.join("record"),
-            index: folder.join("search.sqlite3"),
-            dictionaries: folder.join("dictionaries"),
-            embedding: None,
-            jobs: None,
-        },
+        memory: memory(&folder),
         copies: Arc::default(),
         notes: Notes::new(folder.join("notes.sqlite3")),
         agent: Arc::default(),
@@ -286,13 +282,7 @@ async fn a_note_is_shown_on_the_card_and_erased_with_the_owners_ok() {
     assert_eq!(shown[NOTES_SHOWN], "[1] 커피는 아이스");
     let forget = Forget {
         store,
-        memory: MemoryConfig {
-            record: folder.join("record"),
-            index: folder.join("search.sqlite3"),
-            dictionaries: folder.join("dictionaries"),
-            embedding: None,
-            jobs: None,
-        },
+        memory: memory(&folder),
         copies: Arc::default(),
         notes: Arc::clone(&notes),
         agent: Arc::default(),

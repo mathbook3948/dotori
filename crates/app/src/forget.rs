@@ -1,7 +1,7 @@
 //! Erasing memory at the owner's request: what the owner asked dotori to keep in mind, by its
 //! number, and records, which the model finds with memory search and names by number. The owner
-//! sees what they hold on a card and allows it; then they leave the raw record, the search index
-//! and its vectors, the kept notes, and the owner's other PCs.
+//! sees what they hold on a card and allows it; then they leave the raw record, the memory graph
+//! with the facts that rest on them alone, the kept notes, and the owner's other PCs.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -19,7 +19,6 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
 use dotori_memory::Memory;
-use dotori_memory::MemoryConfig;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
@@ -39,7 +38,7 @@ const SHOWN: usize = 300;
 /// Erases memory for good.
 pub(crate) struct Forget {
     pub(crate) store: SqliteStore,
-    pub(crate) memory: MemoryConfig,
+    pub(crate) memory: Arc<Memory>,
     pub(crate) copies: Arc<OnceLock<Arc<Copies>>>,
     pub(crate) notes: Arc<Notes>,
     /// The agent running the main session here, if any, which drops what was erased.
@@ -117,8 +116,8 @@ impl Tool for Forget {
             if let Some(agent) = running {
                 agent.forget(forgotten.entries).await;
             }
-            let memory = self.memory.clone();
-            let dropped = tokio::task::spawn_blocking(move || Memory::drop_forgotten(&memory))
+            let memory = Arc::clone(&self.memory);
+            let dropped = tokio::task::spawn_blocking(move || memory.drop_forgotten())
                 .await
                 .map_err(|error| error.to_string())
                 .and_then(|dropped| dropped);
@@ -133,7 +132,7 @@ impl Tool for Forget {
             ));
             if let Err(error) = dropped {
                 said.push(format!(
-                    "The search index lets go of them on the next search: {error}"
+                    "Memory lets go of them on the next search: {error}"
                 ));
             }
             Ok(said.join(" "))

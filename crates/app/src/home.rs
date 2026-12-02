@@ -117,9 +117,16 @@ impl Home {
         self.root.join("routines.sqlite3")
     }
 
-    /// The keyword index over the raw record. It can always be made again from the record.
-    pub(crate) fn search_index(&self) -> PathBuf {
-        self.root.join("search.sqlite3")
+    /// The memory graph: record nodes, which can always be made again from the record, and
+    /// facts.
+    pub(crate) fn graph(&self) -> PathBuf {
+        self.root.join("graph.rhizodb")
+    }
+
+    /// The search index that came before the graph, and its side files, which are deleted.
+    pub(crate) fn old_search_index(&self) -> [PathBuf; 3] {
+        ["search.sqlite3", "search.sqlite3-wal", "search.sqlite3-shm"]
+            .map(|name| self.root.join(name))
     }
 
     /// The embedding models memory search runs on this PC, fetched on first use.

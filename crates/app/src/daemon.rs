@@ -42,8 +42,6 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::relay::RelaySet;
-use dotori_memory::Memory;
-use dotori_memory::MemoryConfig;
 
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
@@ -181,7 +179,7 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
-    let search = memory_search::start(&home, &vault, &settings).await?;
+    let (memory, search) = memory_search::start(&home, &vault, &settings).await?;
     let shared = match tools::SharedTools::start(search).await {
         Ok(tools) => Some(Arc::new(tools)),
         Err(error) => {
@@ -246,16 +244,9 @@ pub(crate) async fn serve(
     let asked = live::asked(&relay_settings);
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
-    let forgetting = MemoryConfig {
-        record: home.record(),
-        index: home.search_index(),
-        dictionaries: home.dictionaries(),
-        embedding: None,
-        jobs: None,
-    };
     let forget: Arc<dyn Tool> = Arc::new(Forget {
         store: records.clone(),
-        memory: forgetting.clone(),
+        memory: Arc::clone(&memory),
         copies: Arc::clone(&forget_copies),
         notes: Arc::clone(&notes),
         agent: Arc::clone(&forget_agent),
@@ -392,7 +383,7 @@ pub(crate) async fn serve(
     }
     let vectors = linked
         .clone()
-        .map(|linked| VectorCopies::new(linked, home.search_index()));
+        .map(|linked| VectorCopies::new(linked, Arc::clone(&memory)));
     if let (Some(linked), Some(vectors)) = (linked.clone(), vectors.clone()) {
         let jobs = home.jobs();
         tokio::spawn(Arc::clone(&vectors).keep_asking());
@@ -444,11 +435,11 @@ pub(crate) async fn serve(
         tokio::spawn(async move {
             loop {
                 copies.forgotten_elsewhere().await;
-                let memory = forgetting.clone();
-                match tokio::task::spawn_blocking(move || Memory::drop_forgotten(&memory)).await {
+                let memory = Arc::clone(&memory);
+                match tokio::task::spawn_blocking(move || memory.drop_forgotten()).await {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => eprintln!(
-                        "dotori: the search index keeps what another PC forgot until the next search: {error}"
+                        "dotori: memory keeps what another PC forgot until the next search: {error}"
                     ),
                     Err(error) => eprintln!("dotori: {error}"),
                 }

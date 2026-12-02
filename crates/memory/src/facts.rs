@@ -1,0 +1,487 @@
+//! Facts in the memory graph: what the owner said is true, since when and until when, what it is
+//! about, and the records of the owner's words it rests on.
+
+use std::sync::Arc;
+
+use rhizodb::Parameters;
+use rhizodb::Value;
+use rhizodb::WriteTransaction;
+
+use super::CANDIDATES;
+use super::Memory;
+use super::NO_WORDS;
+use super::graph;
+use super::graph::Graph;
+use super::graph::fail;
+use super::graph::int;
+use super::graph::text;
+use super::made;
+use super::vectors;
+
+/// Where a fact came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactSource {
+    /// The owner asked to remember it.
+    Told,
+    /// Extraction found it in what the owner said.
+    Extracted,
+}
+
+impl FactSource {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Told => "told",
+            Self::Extracted => "extracted",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        [Self::Told, Self::Extracted]
+            .into_iter()
+            .find(|source| source.name() == name)
+    }
+}
+
+/// A person, place, or thing, by its kind and name. A fact about a name already known, or
+/// already an alias, joins that entity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntityName {
+    pub kind: String,
+    pub name: String,
+}
+
+/// A fact to put in memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewFact {
+    pub text: String,
+    /// When it became true.
+    pub valid_from_ms: i64,
+    pub source: FactSource,
+    pub about: Vec<EntityName>,
+    pub mentions: Vec<EntityName>,
+    /// The numbers of the raw records of the owner's words it rests on, at least one.
+    pub evidence: Vec<String>,
+}
+
+/// A fact a search found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundFact {
+    pub id: String,
+    pub text: String,
+    pub valid_from_ms: i64,
+    /// When it stopped being true, once a newer fact replaced it.
+    pub valid_to_ms: Option<i64>,
+    pub source: FactSource,
+    pub created_ms: i64,
+    /// The names of what it is about.
+    pub about: Vec<String>,
+    /// The numbers of the raw records it rests on.
+    pub evidence: Vec<String>,
+}
+
+/// The facts a search found, best first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FoundFacts {
+    pub facts: Vec<FoundFact>,
+    /// Why only words were matched, when search by meaning failed.
+    pub note: Option<String>,
+}
+
+impl Memory {
+    /// Puts `fact` in memory and gives its number. Its records must be in the raw record.
+    pub async fn add_fact(self: &Arc<Self>, fact: NewFact) -> Result<String, String> {
+        self.put_fact(None, fact).await
+    }
+
+    /// Ends the fact `old` when `fact` becomes true, unless it ended before, and puts `fact` in
+    /// memory as the one that replaces it. Gives the new fact's number.
+    pub async fn supersede_fact(
+        self: &Arc<Self>,
+        old: String,
+        fact: NewFact,
+    ) -> Result<String, String> {
+        self.put_fact(Some(old), fact).await
+    }
+
+    async fn put_fact(
+        self: &Arc<Self>,
+        old: Option<String>,
+        fact: NewFact,
+    ) -> Result<String, String> {
+        if self.config.read_only {
+            return Err(String::from("memory is only read here"));
+        }
+        if fact.text.trim().is_empty() {
+            return Err(String::from("a fact needs words"));
+        }
+        if fact.evidence.is_empty() {
+            return Err(String::from(
+                "a fact rests on at least one record of the owner's words",
+            ));
+        }
+        let vector = match self.embedder() {
+            Some(embedder) => {
+                let wording = fact.text.chars().take(vectors::LONGEST).collect();
+                let embedded = match embedder.prepare().await {
+                    Ok(()) => made(&embedder, vec![(String::new(), wording)]).await,
+                    Err(error) => Err(error),
+                };
+                match embedded {
+                    Ok(mut made) => made.pop().map(|(_, vector)| (embedder.name(), vector)),
+                    Err(error) => {
+                        eprintln!("dotori: a fact waits for its vector: {error}");
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let (graph, analyzer) = memory
+                .caught_up(&mut state)?
+                .ok_or("the memory graph is not open")?;
+            let words = analyzer.terms(&fact.text).join(" ");
+            let created_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| {
+                    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+                });
+            let vector = vector
+                .filter(|(model, vector)| graph.ready_for_vectors(model, vector.len()).is_ok());
+            let id = graph.insert_fact(old.as_deref(), &fact, &words, vector, created_ms)?;
+            if let Some(model) = memory.embedder().map(|embedder| embedder.name())
+                && graph.any_vector(&model)?
+            {
+                memory.ready_for(&model);
+            }
+            Ok(id)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// Finds the `limit` facts that best match `query`, by its words and, once vectors are
+    /// ready, by its meaning. Facts that ended are found too.
+    pub async fn search_facts(
+        self: &Arc<Self>,
+        query: String,
+        limit: u64,
+    ) -> Result<FoundFacts, String> {
+        let meaning = self.meaning_of(&query).await;
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some((graph, analyzer)) = memory.caught_up(&mut state)? else {
+                return Ok(FoundFacts::default());
+            };
+            let terms = analyzer.terms(&query);
+            let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
+                meaning.nearest(|model, wanted| graph.facts_by_meaning(model, wanted, CANDIDATES))
+            });
+            if terms.is_empty() && by_meaning.is_none() {
+                return Err(String::from(NO_WORDS));
+            }
+            let by_words = if terms.is_empty() {
+                Vec::new()
+            } else {
+                graph.facts_by_words(&graph::any_of(&terms), CANDIDATES)?
+            };
+            let count = usize::try_from(limit).unwrap_or(usize::MAX);
+            let ids = vectors::fuse(&[by_words, by_meaning.unwrap_or_default()], count);
+            Ok(FoundFacts {
+                facts: graph.found_facts(&ids)?,
+                note,
+            })
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// Erases the fact `id`. The records it rests on stay, and a fact it replaced stays ended.
+    /// Says whether there was such a fact.
+    pub fn erase_fact(&self, id: &str) -> Result<bool, String> {
+        let mut state = self.lock();
+        let graph = self.writable(&mut state)?;
+        let mut tx = graph.begin_write()?;
+        let erased = tx
+            .execute(
+                "MATCH (f:Fact {id: $id}) DETACH DELETE f RETURN count(*)",
+                &Parameters::from([("id", id)]),
+            )
+            .map_err(fail)?
+            .rows()
+            .first()
+            .and_then(|row| int(&row[0]))
+            .is_some_and(|erased| erased > 0);
+        graph::erase_orphans(&mut tx)?;
+        tx.commit().map_err(fail)?;
+        if erased {
+            graph.compact()?;
+        }
+        Ok(erased)
+    }
+}
+
+impl Graph {
+    fn insert_fact(
+        &self,
+        old: Option<&str>,
+        fact: &NewFact,
+        words: &str,
+        vector: Option<(String, Vec<f32>)>,
+        created_ms: i64,
+    ) -> Result<String, String> {
+        let mut tx = self.begin_write()?;
+        let held = graph::ids(
+            &tx.execute(
+                "MATCH (r:Record) WHERE r.id IN $ids RETURN r.id",
+                &Parameters::from([("ids", graph::strings(&fact.evidence))]),
+            )
+            .map_err(fail)?,
+        )?;
+        if let Some(missing) = fact.evidence.iter().find(|id| !held.contains(id)) {
+            return Err(format!("record {missing} is not in memory"));
+        }
+        if let Some(old) = old
+            && tx
+                .execute(
+                    "MATCH (f:Fact {id: $id}) RETURN f.id",
+                    &Parameters::from([("id", old)]),
+                )
+                .map_err(fail)?
+                .rows()
+                .is_empty()
+        {
+            return Err(format!("there is no fact {old}"));
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        let (model, vector) = match vector {
+            Some((model, vector)) => (Value::from(model), graph::vector_value(&vector)),
+            None => (Value::Null, Value::Null),
+        };
+        tx.execute(
+            "INSERT (:Fact {id: $id, text: $text, words: $words, vector: $vector, model: $model, \
+             valid_from_ms: $from, source: $source, created_ms: $created})",
+            &Parameters::from([
+                ("id", Value::from(id.as_str())),
+                ("text", Value::from(fact.text.as_str())),
+                ("words", Value::from(words)),
+                ("vector", vector),
+                ("model", model),
+                ("from", Value::from(fact.valid_from_ms)),
+                ("source", Value::from(fact.source.name())),
+                ("created", Value::from(created_ms)),
+            ]),
+        )
+        .map_err(fail)?;
+        tx.execute(
+            "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
+            &Parameters::from([
+                ("id", Value::from(id.as_str())),
+                ("ids", graph::strings(&fact.evidence)),
+            ]),
+        )
+        .map_err(fail)?;
+        for (link, entities) in [
+            (
+                "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:ABOUT]->(e)",
+                &fact.about,
+            ),
+            (
+                "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) INSERT (f)-[:MENTIONS]->(e)",
+                &fact.mentions,
+            ),
+        ] {
+            let mut linked = Vec::new();
+            for entity in entities {
+                let entity = entity_id(&mut tx, entity)?;
+                if linked.contains(&entity) {
+                    continue;
+                }
+                tx.execute(
+                    link,
+                    &Parameters::from([
+                        ("id", Value::from(id.as_str())),
+                        ("entity", Value::from(entity.as_str())),
+                    ]),
+                )
+                .map_err(fail)?;
+                linked.push(entity);
+            }
+        }
+        if let Some(old) = old {
+            tx.execute(
+                "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
+                 INSERT (new)-[:SUPERSEDES]->(old) \
+                 SET old.valid_to_ms = coalesce(old.valid_to_ms, $from)",
+                &Parameters::from([
+                    ("id", Value::from(id.as_str())),
+                    ("old", Value::from(old)),
+                    ("from", Value::from(fact.valid_from_ms)),
+                ]),
+            )
+            .map_err(fail)?;
+        }
+        tx.commit().map_err(fail)?;
+        Ok(id)
+    }
+
+    /// Texts of the next facts waiting for a vector of `model`.
+    pub(crate) fn facts_waiting_for_vectors(
+        &self,
+        model: &str,
+        count: i64,
+    ) -> Result<Vec<(String, String)>, String> {
+        let found = self.execute(
+            "MATCH (f:Fact) WHERE f.model IS NULL OR f.model <> $model \
+             RETURN f.id, f.text ORDER BY f.id LIMIT $count",
+            &Parameters::from([("model", Value::from(model)), ("count", Value::from(count))]),
+        )?;
+        Ok(found
+            .rows()
+            .iter()
+            .filter_map(|row| {
+                let said: String = text(&row[1])?.chars().take(vectors::LONGEST).collect();
+                Some((text(&row[0])?, said))
+            })
+            .collect())
+    }
+
+    /// Keeps the vectors `model` made for facts. The facts in `tried` it made none for are
+    /// passed over until the model changes.
+    pub(crate) fn store_fact_vectors(
+        &self,
+        model: &str,
+        made: &[(String, Vec<f32>)],
+        tried: &[String],
+    ) -> Result<(), String> {
+        if tried.is_empty() {
+            return Ok(());
+        }
+        if let Some((_, first)) = made.first() {
+            self.ready_for_vectors(model, first.len())?;
+        }
+        let rows: Vec<Value> = made
+            .iter()
+            .map(|(id, vector)| {
+                graph::map([
+                    ("id", Value::from(id.as_str())),
+                    ("vector", graph::vector_value(vector)),
+                ])
+            })
+            .collect();
+        let mut tx = self.begin_write()?;
+        tx.execute(
+            "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.model = $model",
+            &Parameters::from([
+                ("ids", graph::strings(tried)),
+                ("model", Value::from(model)),
+            ]),
+        )
+        .map_err(fail)?;
+        tx.execute(
+            "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) SET f.vector = row.vector",
+            &Parameters::from([("rows", Value::List(rows))]),
+        )
+        .map_err(fail)?;
+        tx.commit().map_err(fail)
+    }
+
+    fn facts_by_words(&self, query: &str, count: u64) -> Result<Vec<String>, String> {
+        graph::ids(&self.execute(
+            "CALL db.index.keyword.queryNodes('fact_words', $query, $count) YIELD node \
+             RETURN node.id",
+            &Parameters::from([
+                ("query", Value::from(query)),
+                ("count", graph::count_value(count)),
+            ]),
+        )?)
+    }
+
+    fn facts_by_meaning(
+        &self,
+        model: &str,
+        wanted: &[f32],
+        count: u64,
+    ) -> Result<Vec<String>, String> {
+        self.by_meaning(
+            "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node \
+             WHERE node.model = $model RETURN node.id",
+            model,
+            wanted,
+            count,
+        )
+    }
+
+    fn found_facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+        let found = self.execute(
+            "MATCH (f:Fact) WHERE f.id IN $ids \
+             OPTIONAL MATCH (f)-[:ABOUT]->(e:Entity) \
+             OPTIONAL MATCH (f)-[:EVIDENCE]->(r:Record) \
+             RETURN f.id, f.text, f.valid_from_ms, f.valid_to_ms, f.source, f.created_ms, \
+             collect(DISTINCT e.name), collect(DISTINCT r.id)",
+            &Parameters::from([("ids", graph::strings(ids))]),
+        )?;
+        let listed = |value: &Value| -> Vec<String> {
+            let mut listed: Vec<String> = match value {
+                Value::List(items) => items.iter().filter_map(text).collect(),
+                _ => Vec::new(),
+            };
+            listed.sort();
+            listed
+        };
+        let facts: Vec<FoundFact> = found
+            .rows()
+            .iter()
+            .filter_map(|row| {
+                Some(FoundFact {
+                    id: text(&row[0])?,
+                    text: text(&row[1])?,
+                    valid_from_ms: int(&row[2])?,
+                    valid_to_ms: int(&row[3]),
+                    source: FactSource::named(&text(&row[4])?)?,
+                    created_ms: int(&row[5])?,
+                    about: listed(&row[6]),
+                    evidence: listed(&row[7]),
+                })
+            })
+            .collect();
+        Ok(ids
+            .iter()
+            .filter_map(|id| facts.iter().find(|fact| &fact.id == id).cloned())
+            .collect())
+    }
+}
+
+fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<String, String> {
+    let named = Parameters::from([
+        ("kind", entity.kind.as_str()),
+        ("name", entity.name.as_str()),
+    ]);
+    for query in [
+        "MATCH (e:Entity {kind: $kind, name: $name}) RETURN e.id LIMIT 1",
+        "MATCH (:Alias {name: $name})-[:ALIAS_OF]->(e:Entity {kind: $kind}) RETURN e.id LIMIT 1",
+    ] {
+        let found = tx.execute(query, &named).map_err(fail)?;
+        if let Some(id) = found.rows().first().and_then(|row| text(&row[0])) {
+            return Ok(id);
+        }
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    tx.execute(
+        "INSERT (:Entity {id: $id, kind: $kind, name: $name})",
+        &Parameters::from([
+            ("id", id.as_str()),
+            ("kind", entity.kind.as_str()),
+            ("name", entity.name.as_str()),
+        ]),
+    )
+    .map_err(fail)?;
+    Ok(id)
+}
+
+#[cfg(test)]
+#[path = "facts.test.rs"]
+mod tests;

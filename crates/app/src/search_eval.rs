@@ -19,8 +19,9 @@ use crate::vault::Vault;
 const USAGE: &str =
     "usage: dotori search-eval <file>, one {\"question\": ..., \"expect\": [...]} per line";
 
-/// Reads the evaluation set at `file`, searches the raw record for each question by words, by
-/// meaning and by both, and prints how often each found what the owner expected.
+/// Reads the evaluation set at `file`, searches the memory graph for each question by words, by
+/// meaning and by both, and prints how often each found what the owner expected. The graph is
+/// only read, beside a daemon that may be writing it.
 pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> {
     let file = file.ok_or(USAGE)?;
     let text = std::fs::read_to_string(&file).map_err(|error| format!("{file}: {error}"))?;
@@ -37,10 +38,11 @@ pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> 
     )?;
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
-        index: home.search_index(),
+        graph: home.graph(),
         dictionaries: home.dictionaries(),
         embedding: Some(embedding),
         jobs: Some(home.jobs()),
+        read_only: true,
     });
     let report = memory.evaluate(cases).await?;
     print!("{}", shown(&report));
