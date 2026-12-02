@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_core::llm::Model;
@@ -40,7 +41,7 @@ use crate::routines::Routines;
 pub(crate) const TOOL: &str = "record_facts";
 const READ_AT_ONCE: u64 = 200;
 const BATCH_CHARS: usize = 12_000;
-const OWNER_LENGTH: usize = 2_000;
+const OWNER_LENGTH: usize = BATCH_CHARS;
 const REPLY_LENGTH: usize = 600;
 const RESULT_LENGTH: usize = 300;
 const QUERY_LENGTH: usize = 500;
@@ -48,6 +49,8 @@ const RELATED_EACH: u64 = 5;
 const RELATED: usize = 30;
 const MOST_FACTS: usize = 20;
 const MOST_ENDED: usize = 3;
+const MOST_BATCHES: usize = 10;
+const TRIES_ALONE: u32 = 3;
 const NOT_SAID: [&str; 3] = [ROUTINE, DECISION, GREETING];
 
 const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `record_facts` once.
@@ -130,14 +133,22 @@ impl Timing {
 /// What extraction reads with and writes to: memory, the main session's model as the settings
 /// choose it now, and the owner's time zone.
 pub(crate) struct Extraction {
-    pub(crate) memory: Arc<Memory>,
-    pub(crate) model: Arc<dyn Model>,
-    pub(crate) routines: Arc<Routines>,
+    memory: Arc<Memory>,
+    model: Arc<dyn Model>,
+    routines: Arc<Routines>,
+    narrowed: Mutex<Option<Narrowed>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Narrowed {
+    first: String,
+    most: usize,
+    failed_alone: u32,
 }
 
 /// Runs extraction after each summary and after each quiet time, one run at a time, while
-/// `runs_main` says this PC runs the main session. A run reads batches until none are left, the
-/// main session moves, or a batch fails. After a failure, runs wait longer and longer until one
+/// `runs_main` says this PC runs the main session. A run reads at most `MOST_BATCHES` batches,
+/// and stops sooner when none are left, the main session moves, or a batch fails. After a failure, runs wait longer and longer until one
 /// succeeds.
 pub(crate) async fn follow(
     extraction: Extraction,
@@ -195,28 +206,69 @@ pub(crate) async fn follow(
 }
 
 impl Extraction {
+    pub(crate) fn new(memory: Arc<Memory>, model: Arc<dyn Model>, routines: Arc<Routines>) -> Self {
+        Self {
+            memory,
+            model,
+            routines,
+            narrowed: Mutex::default(),
+        }
+    }
+
     async fn run(
         &self,
         moved: &watch::Receiver<u64>,
         runs_main: &impl Fn() -> bool,
     ) -> Result<(), String> {
-        while runs_main() && !moved.has_changed().unwrap_or(true) && self.batch().await? {}
+        for _ in 0..MOST_BATCHES {
+            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.batch().await? {
+                break;
+            }
+        }
         Ok(())
     }
 
     /// Reads the next batch of records and keeps what the owner stated in it. Says whether
-    /// there was one.
+    /// there was one. After a batch fails, the next one from the same record holds half as
+    /// many records, and a record that still fails alone is read without its facts.
     pub(crate) async fn batch(&self) -> Result<bool, String> {
         let unread = self.memory.unextracted(READ_AT_ONCE).await?;
-        if unread.is_empty() {
+        let Some(first) = unread.first().map(|record| record.id.clone()) else {
             return Ok(false);
-        }
-        let batch = Batch::of(&unread);
+        };
+        let narrowed = self
+            .narrowed()
+            .clone()
+            .filter(|narrowed| narrowed.first == first);
+        let batch = Batch::of(&unread, narrowed.as_ref().map_or(usize::MAX, |it| it.most));
         if batch.owners.is_empty() {
             self.memory.keep_extracted(batch.read, Vec::new()).await?;
             return Ok(true);
         }
-        let known = self.related(&batch).await;
+        let found = match self.read(&batch).await {
+            Ok(found) => found,
+            Err(error) => {
+                let failed_alone =
+                    narrowed.map_or(0, |it| it.failed_alone) + u32::from(batch.read.len() == 1);
+                if failed_alone < TRIES_ALONE {
+                    *self.narrowed() = Some(Narrowed {
+                        first,
+                        most: (batch.read.len() / 2).max(1),
+                        failed_alone,
+                    });
+                    return Err(error);
+                }
+                eprintln!("dotori: memory extraction reads a record without its facts: {error}");
+                Vec::new()
+            }
+        };
+        self.memory.keep_extracted(batch.read, found).await?;
+        *self.narrowed() = None;
+        Ok(true)
+    }
+
+    async fn read(&self, batch: &Batch) -> Result<Vec<Extracted>, String> {
+        let known = self.related(batch).await;
         let zone = self.routines.zone();
         let answer = self
             .model
@@ -227,9 +279,13 @@ impl Extraction {
             })
             .await
             .map_err(|error| error.detail)?;
-        let found = decide(&answer, &batch, &known, &zone)?;
-        self.memory.keep_extracted(batch.read, found).await?;
-        Ok(true)
+        decide(&answer, batch, &known, &zone)
+    }
+
+    fn narrowed(&self) -> std::sync::MutexGuard<'_, Option<Narrowed>> {
+        self.narrowed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
@@ -239,8 +295,14 @@ impl Extraction {
                 continue;
             }
             let query = line.text.chars().take(QUERY_LENGTH).collect();
-            let Ok(found) = self.memory.search_facts(query, RELATED_EACH).await else {
-                continue;
+            let found = match self.memory.search_facts(query, RELATED_EACH).await {
+                Ok(found) => found,
+                Err(error) => {
+                    eprintln!(
+                        "dotori: memory extraction finds no known facts for a message: {error}"
+                    );
+                    continue;
+                }
             };
             for fact in found.facts {
                 if fact.valid_to_ms.is_none() && !known.iter().any(|held| held.id == fact.id) {
@@ -275,10 +337,10 @@ struct Batch {
 }
 
 impl Batch {
-    fn of(unread: &[Unread]) -> Self {
+    fn of(unread: &[Unread], most: usize) -> Self {
         let mut batch = Self::default();
         let mut used = 0;
-        for record in unread {
+        for record in unread.iter().take(most) {
             let shown = shown(record);
             let length = shown.as_ref().map_or(0, |(_, text)| text.chars().count());
             if !batch.read.is_empty() && used + length > BATCH_CHARS {
@@ -491,15 +553,12 @@ fn fact(item: Item, batch: &Batch, known: &[FoundFact], zone: &TimeZone) -> Opti
     let earliest = evidence.iter().map(|(_, at_ms)| *at_ms).min()?;
     let replaces = match item.replaces.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(handle) => Some(
-            handle
-                .strip_prefix('f')
-                .and_then(|n| n.parse::<usize>().ok())
-                .and_then(|n| n.checked_sub(1))
-                .and_then(|index| known.get(index))?
-                .id
-                .clone(),
-        ),
+        Some(handle) => handle
+            .strip_prefix('f')
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|index| known.get(index))
+            .map(|fact| fact.id.clone()),
     };
     let valid_from_ms = item
         .valid_from

@@ -221,11 +221,11 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
     });
-    let extraction = Extraction {
-        memory: Arc::clone(&memory),
-        model: Arc::clone(&live_model) as Arc<dyn Model>,
-        routines: Arc::clone(&routines),
-    };
+    let extraction = Extraction::new(
+        Arc::clone(&memory),
+        Arc::clone(&live_model) as Arc<dyn Model>,
+        Arc::clone(&routines),
+    );
     let owner: Arc<dyn Toolbox> = match &shared {
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),

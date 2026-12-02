@@ -173,6 +173,45 @@ async fn a_fact_replaces_one_in_force_and_never_one_that_ended() {
 }
 
 #[tokio::test]
+async fn one_write_replaces_a_fact_only_once() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 9_000, "owner", "엄마 부산으로 이사 가셨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+
+    let kept = memory
+        .keep_extracted(
+            all(&["o2"]),
+            vec![
+                found("엄마는 부산에 산다", &["o2"], Some(&seoul)),
+                found("엄마는 부산 해운대에 산다", &["o2"], Some(&seoul)),
+            ],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        memory.facts(&kept).expect("facts")[0].text,
+        "엄마는 부산에 산다"
+    );
+}
+
+#[tokio::test]
 async fn the_same_words_join_the_fact_in_force_instead_of_a_second_one() {
     let config = config();
     said(
