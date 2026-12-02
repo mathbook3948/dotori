@@ -40,11 +40,6 @@ const PROPERTY_INDEXES: [(&str, &str, &str); 8] = [
     ("entity_name", "Entity", "name"),
     ("alias_name", "Alias", "name"),
 ];
-const COPIES_GONE: [&str; 2] = [
-    "MATCH (c:CopiedVector) DETACH DELETE c",
-    "MATCH (s:VectorSource) DETACH DELETE s",
-];
-
 /// The graph file, opened once per process.
 pub(crate) struct Graph {
     db: Database,
@@ -181,11 +176,7 @@ impl Graph {
                 .map_err(fail)?;
             }
         }
-        for gone in COPIES_GONE {
-            tx.execute(gone, &Parameters::new()).map_err(fail)?;
-        }
         tx.commit().map_err(fail)?;
-        self.db.drop_index("copied_record").map_err(fail)?;
         for (name, label) in KEYWORD_INDEXES {
             self.db
                 .create_keyword_index(name, IndexTarget::Label(label), &["words"])
@@ -563,25 +554,36 @@ impl Graph {
         Ok(false)
     }
 
-    /// The records whose words best match `query`, best first.
-    pub(crate) fn records_by_words(&self, query: &str, count: u64) -> Result<Vec<String>, String> {
+    /// The nodes of the keyword index `index` whose words best match `query`, best first.
+    pub(crate) fn by_words(
+        &self,
+        index: &'static str,
+        query: &str,
+        count: u64,
+    ) -> Result<Vec<String>, String> {
         ids(&self.execute(
-            "CALL db.index.keyword.queryNodes('record_words', $query, $count) YIELD node \
-             RETURN node.id",
+            &format!(
+                "CALL db.index.keyword.queryNodes('{index}', $query, $count) YIELD node \
+                 RETURN node.id"
+            ),
             &Parameters::from([("query", Value::from(query)), ("count", count_value(count))]),
         )?)
     }
 
-    /// The records whose vectors of `model` are closest to `wanted`, closest first.
-    pub(crate) fn records_by_meaning(
+    /// The nodes of the vector index `index` whose vectors of `model` are closest to `wanted`,
+    /// closest first.
+    pub(crate) fn nearest_in(
         &self,
+        index: &'static str,
         model: &str,
         wanted: &[f32],
         count: u64,
     ) -> Result<Vec<String>, String> {
         self.by_meaning(
-            "CALL db.index.vector.queryNodes('record_vectors', $wanted, $count) YIELD node \
-             WHERE node.model = $model RETURN node.id",
+            &format!(
+                "CALL db.index.vector.queryNodes('{index}', $wanted, $count) YIELD node \
+                 WHERE node.model = $model RETURN node.id"
+            ),
             model,
             wanted,
             count,

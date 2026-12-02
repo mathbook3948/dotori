@@ -443,7 +443,9 @@ impl Memory {
         }
         let terms = analyzer.terms(query);
         let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
-            meaning.nearest(|model, wanted| graph.records_by_meaning(model, wanted, CANDIDATES))
+            meaning.nearest(|model, wanted| {
+                graph.nearest_in("record_vectors", model, wanted, CANDIDATES)
+            })
         });
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
@@ -456,7 +458,7 @@ impl Memory {
             } else {
                 limit
             };
-            graph.records_by_words(&graph::any_of(&terms), wanted)?
+            graph.by_words("record_words", &graph::any_of(&terms), wanted)?
         };
         Ok(Some(Ranked {
             by_words,

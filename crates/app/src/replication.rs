@@ -114,6 +114,12 @@ impl Replication {
         replication
     }
 
+    fn known(&self) -> Vec<String> {
+        let mut known = self.linked.hub.approved();
+        known.extend(self.linked.hub.removed());
+        known
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Place> {
         self.place.lock().expect("unpoisoned")
     }
@@ -150,6 +156,9 @@ impl Replication {
         let mut previous: Option<String> = None;
         let mut told: Option<Vec<u8>> = None;
         let mut erased: Option<i64> = None;
+        if !self.memory.leads() {
+            self.step_down().await;
+        }
         loop {
             tokio::select! {
                 changed = holder.changed() => {
@@ -186,7 +195,7 @@ impl Replication {
 
     async fn step_down(&self) {
         let memory = Arc::clone(&self.memory);
-        let peers = self.linked.hub.approved();
+        let peers = self.known();
         if let Ok(Err(error)) = tokio::task::spawn_blocking(move || memory.follow(&peers)).await {
             eprintln!("dotori: the memory graph did not step down: {error}");
         }
@@ -356,6 +365,7 @@ impl Replication {
                 .approved()
                 .into_iter()
                 .filter(|key| !linked.contains(key) || behind(key))
+                .chain(self.linked.hub.removed())
                 .collect();
             place.scrub = None;
             for key in &forget {

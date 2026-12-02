@@ -618,7 +618,7 @@ pub(super) fn forget_in_record(config: &MemoryConfig, id: &str) {
 }
 
 #[test]
-fn a_forgotten_record_leaves_the_search_index() {
+fn a_forgotten_record_leaves_the_graph_and_its_search() {
     let config = config();
     record(
         &config,

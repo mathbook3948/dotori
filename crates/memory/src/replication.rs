@@ -77,7 +77,6 @@ impl Memory {
         self.open(&mut state)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         graph.lead(writer)?;
-        graph.settle()?;
         state.part = Part::Writes(writer.to_owned());
         self.leading.store(true, Ordering::SeqCst);
         drop(state);
@@ -300,17 +299,19 @@ impl Graph {
             Part::Follows if role == Role::Replica => Ok(()),
             Part::Follows => self.db().demote(STEP_DOWN_WAIT).map(drop).map_err(fail),
             Part::Writes(_) if role == Role::Writer => Ok(()),
-            Part::Writes(writer) => {
-                self.lead(if writer.is_empty() { ALONE } else { writer })?;
-                self.settle()
-            }
+            Part::Writes(writer) => self.lead(if writer.is_empty() { ALONE } else { writer }),
         }
     }
 
-    /// Makes this graph the writer under `writer`. A graph that wrote under that name before it
-    /// was opened again goes on in the same term, and any other takes a term past every one it
-    /// has seen.
+    /// Makes this graph the writer under `writer` and settles it. A graph that wrote under that
+    /// name before it was opened again goes on in the same term, and any other takes a term past
+    /// every one it has seen.
     pub(crate) fn lead(&self, writer: &str) -> Result<(), String> {
+        self.promote(writer)?;
+        self.settle()
+    }
+
+    fn promote(&self, writer: &str) -> Result<(), String> {
         let db = self.db();
         let history = db.history();
         let newest = history.entries().last();

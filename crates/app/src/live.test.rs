@@ -193,6 +193,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         reload: Some(Arc::new(move |_| {
             reloads.fetch_add(1, Ordering::SeqCst);
         })),
+        memory: None,
     }
 }
 

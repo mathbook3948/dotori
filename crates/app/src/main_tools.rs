@@ -72,15 +72,23 @@ pub(crate) struct OwnerTurn(Mutex<Option<Spoke>>);
 
 impl OwnerTurn {
     fn heard(&self, conversation: &[Entry]) {
-        *self
+        let mut held = self
             .0
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            owner_asked(conversation).map(|message| Spoke {
-                channel: message.address.channel.as_str().to_owned(),
-                message: message.id.as_str().to_owned(),
-                at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
-            });
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let before = held.take();
+        *held = owner_asked(conversation).map(|message| {
+            let channel = message.address.channel.as_str().to_owned();
+            let id = message.id.as_str().to_owned();
+            match before {
+                Some(same) if same.channel == channel && same.message == id => same,
+                _ => Spoke {
+                    channel,
+                    message: id,
+                    at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
+                },
+            }
+        });
     }
 
     fn spoke(&self) -> Result<Spoke, String> {

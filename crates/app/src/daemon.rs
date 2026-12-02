@@ -339,6 +339,7 @@ pub(crate) async fn serve(
         slots: Arc::clone(&slots),
         relayed_at,
         reload: Some(reload),
+        memory: Some(Arc::clone(&memory)),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
