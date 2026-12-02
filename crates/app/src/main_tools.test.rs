@@ -387,6 +387,16 @@ fn what_came_of_a_call_the_owner_allowed_does_not_open_memory() {
     assert!(!asked(&[heard(Role::Owner), from_decision]));
 }
 
+#[test]
+fn a_routine_that_runs_does_not_open_memory() {
+    let mut from_routine = heard(Role::Owner);
+    if let Entry::Heard { message, .. } = &mut from_routine {
+        message.address.channel = ChannelId::parse(routines::ROUTINE).expect("valid");
+    }
+
+    assert!(!asked(&[from_routine]));
+}
+
 #[tokio::test]
 async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     let folder = folder();

@@ -71,8 +71,9 @@ impl Memory {
     /// Puts the facts extraction found and marks the records `read` as read, in one write, and
     /// gives the numbers of the facts put or joined. Evidence that is no longer a record of the
     /// owner's words in memory is dropped, and a fact left with none is not put. A fact that
-    /// replaces one that ended or is gone is not put either. A fact with the same words as the
-    /// one it replaces rests on its records too instead.
+    /// replaces one that ended, is gone, or was already replaced in this write is not put
+    /// either. A fact with the same words as the one it replaces rests on its records too
+    /// instead.
     pub async fn keep_extracted(
         self: &Arc<Self>,
         read: Vec<String>,
@@ -103,7 +104,7 @@ impl Memory {
                 )
                 .map_err(fail)?,
             )?;
-            let live: HashMap<String, String> = tx
+            let mut live: HashMap<String, String> = tx
                 .execute(
                     "MATCH (f:Fact) WHERE f.id IN $ids AND f.valid_to_ms IS NULL \
                      RETURN f.id, f.text",
@@ -122,9 +123,9 @@ impl Memory {
                 }
                 let old = match replaces {
                     None => None,
-                    Some(old) => match live.get(&old) {
+                    Some(old) => match live.remove(&old) {
                         None => continue,
-                        Some(same) if *same == fact.text => None,
+                        Some(same) if same == fact.text => None,
                         Some(_) => Some(old),
                     },
                 };

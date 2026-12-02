@@ -113,11 +113,11 @@ impl Setup {
     }
 
     fn extraction(&self, model: &Arc<Scripted>) -> Extraction {
-        Extraction {
-            memory: Arc::clone(&self.memory),
-            model: Arc::clone(model) as Arc<dyn Model>,
-            routines: Arc::clone(&self.routines),
-        }
+        Extraction::new(
+            Arc::clone(&self.memory),
+            Arc::clone(model) as Arc<dyn Model>,
+            Arc::clone(&self.routines),
+        )
     }
 
     async fn keep(&mut self, entry: Entry) {
@@ -449,17 +449,21 @@ fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
 }
 
 #[test]
-fn a_replacement_of_a_fact_never_shown_is_dropped() {
+fn a_replacement_of_a_fact_never_shown_is_dropped_and_the_fact_kept() {
     let answer = json!({ "facts": [
         { "text": "새 사실", "evidence": ["m1"], "replaces": "f3" },
         { "text": "다른 사실", "evidence": ["m1"], "replaces": "fact-1" }
     ]})
     .to_string();
 
-    assert!(
-        decide(&answer, &batch_of_one(), &known(2), &TimeZone::UTC)
-            .expect("read")
-            .is_empty()
+    let found = decide(&answer, &batch_of_one(), &known(2), &TimeZone::UTC).expect("read");
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|found| (found.fact.text.as_str(), found.replaces.clone()))
+            .collect::<Vec<_>>(),
+        [("새 사실", None), ("다른 사실", None)]
     );
 }
 
@@ -632,19 +636,88 @@ fn unread(n: usize, role: &str, length: usize) -> Unread {
 }
 
 #[test]
+fn a_narrowed_batch_holds_no_more_records_than_it_may() {
+    let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 10)).collect();
+    assert_eq!(Batch::of(&records, 3).read, ["r1", "r2", "r3"]);
+}
+
+#[tokio::test]
+async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone() {
+    let mut setup = Setup::new();
+    let first = setup.owner("늘 거절되는 말").await;
+    for n in 0..3 {
+        setup.owner(&format!("엄마 생일은 5월 {n}일이야")).await;
+    }
+    let model = Scripted::new(|request: &TaskRequest| {
+        if request.input.contains("늘 거절되는 말") {
+            Err(ModelError {
+                detail: String::from("refused"),
+            })
+        } else {
+            Ok(json!({ "facts": [] }).to_string())
+        }
+    });
+    let extraction = setup.extraction(&model);
+
+    let mut sizes = Vec::new();
+    while extraction.batch().await.is_err() {
+        let asked = model.asked();
+        sizes.push(
+            asked
+                .last()
+                .expect("asked")
+                .input
+                .matches("<owner ")
+                .count(),
+        );
+        assert!(sizes.len() < 10, "the batch narrows to its first record");
+    }
+
+    assert_eq!(sizes, [4, 2, 1, 1]);
+    assert_eq!(
+        setup.unread().await,
+        3,
+        "only {first} is read without its facts"
+    );
+    assert!(extraction.batch().await.expect("read"));
+    assert_eq!(setup.unread().await, 0);
+}
+
+#[tokio::test]
+async fn a_run_reads_no_more_than_its_most_batches() {
+    let mut setup = Setup::new();
+    for n in 0..=MOST_BATCHES {
+        setup
+            .owner(&format!("{n}{}", "가".repeat(BATCH_CHARS - 1)))
+            .await;
+    }
+    let model = Scripted::answering(json!([]));
+    let (_still, moved) = watch::channel(0);
+
+    setup
+        .extraction(&model)
+        .run(&moved, &|| true)
+        .await
+        .expect("ran");
+
+    assert_eq!(model.asked().len(), MOST_BATCHES);
+    assert_eq!(setup.unread().await, 1);
+}
+
+#[test]
 fn a_batch_holds_as_many_records_as_fit_in_its_characters() {
     let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 2_000)).collect();
-    let batch = Batch::of(&records);
+    let batch = Batch::of(&records, usize::MAX);
     assert_eq!(batch.read.len(), 6);
     assert_eq!(batch.owners.len(), 6);
 
     let long = [unread(1, "owner", 50_000), unread(2, "owner", 10)];
-    let batch = Batch::of(&long);
-    assert_eq!(batch.read, ["r1", "r2"], "a long message counts as cut");
+    let batch = Batch::of(&long, usize::MAX);
+    assert_eq!(batch.read, ["r1"], "a long message is cut to a whole batch");
     assert_eq!(batch.lines[0].text.chars().count(), OWNER_LENGTH + 1);
 
     let replies: Vec<Unread> = (1..=30).map(|n| unread(n, "assistant", 500)).collect();
-    let batch = Batch::of(&replies);
+    let batch = Batch::of(&replies, usize::MAX);
     assert_eq!(batch.read.len(), 24);
     assert!(batch.owners.is_empty());
 }

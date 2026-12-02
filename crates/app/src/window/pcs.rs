@@ -664,7 +664,7 @@ fn radio(theme: &Theme, on: bool) -> gpui::Div {
         .when(!on, |radio| radio.bg(theme.bubble))
 }
 
-fn icon_button(
+pub(super) fn icon_button(
     theme: &Theme,
     id: SharedString,
     mark: gpui::Svg,

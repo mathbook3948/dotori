@@ -268,6 +268,21 @@ impl Memory {
         graph.found_facts(ids)
     }
 
+    /// The facts that rest only on the records `ids`, which erasing those records takes along.
+    pub fn facts_resting_only_on(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+        let mut state = self.lock();
+        let Some((graph, _)) = self.caught_up(&mut state)? else {
+            return Ok(Vec::new());
+        };
+        let found = graph.execute(
+            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
+             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+             RETURN f.id",
+            &Parameters::from([("ids", graph::strings(ids))]),
+        )?;
+        graph.found_facts(&graph::ids(&found)?)
+    }
+
     /// Erases the fact `id`. The records it rests on stay, and a fact it replaced stays ended.
     /// Says whether there was such a fact.
     pub fn erase_fact(&self, id: &str) -> Result<bool, String> {

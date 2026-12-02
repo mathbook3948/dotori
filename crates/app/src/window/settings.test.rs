@@ -3672,6 +3672,41 @@ fn an_instruction_too_long_is_refused_by_its_field_and_kept_typed(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_refused_edit_stays_open_when_another_line_is_picked(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "instruction-refused-edit",
+        json!({"instructions": ["존댓말로 답해 줘", "답은 짧게 해 줘"]}),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-memory");
+
+    click(cx, "instruction-edit-0");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input(&"가".repeat(crate::instructions::MAX_LENGTH + 1));
+    click(cx, "instruction-edit-1");
+
+    assert_eq!(
+        instructions_of(&home),
+        ["존댓말로 답해 줘", "답은 짧게 해 줘"]
+    );
+    let editing = view.read_with(cx, |view, _| {
+        view.instructions
+            .editing
+            .as_ref()
+            .map(|editing| editing.was.clone())
+    });
+    assert_eq!(
+        editing.as_deref(),
+        Some("존댓말로 답해 줘"),
+        "the refused line stays open with its refusal"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn an_instruction_typed_but_not_entered_is_kept_when_the_owner_leaves(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("instruction-leave", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

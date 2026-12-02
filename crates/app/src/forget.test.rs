@@ -343,6 +343,24 @@ async fn erasing_a_record_takes_the_facts_that_rest_on_it_alone() {
         .add_fact(fact("카드는 회의 때 쓴다", &[&ids[0], &ids[1]]))
         .await
         .expect("added");
+    let kept = Arc::new(Kept::default());
+    let previewed = Previewed {
+        inner: Arc::clone(&kept) as Arc<dyn Toolbox>,
+        store: store.clone(),
+        memory: Arc::clone(&memory),
+    };
+    previewed
+        .run(call(FORGET, json!({ "records": [ids[0]] })))
+        .await
+        .expect("asked");
+    let shown: Value = {
+        let calls = kept.0.lock().expect("unpoisoned");
+        serde_json::from_str(&calls[0].input).expect("json")
+    };
+    assert_eq!(
+        shown[FACTS_SHOWN], "카드 번호는 1234다",
+        "the card shows the fact that goes with the record"
+    );
     let forget = Forget {
         store,
         memory: Arc::clone(&memory),
@@ -350,10 +368,7 @@ async fn erasing_a_record_takes_the_facts_that_rest_on_it_alone() {
         agent: Arc::default(),
     };
 
-    forget
-        .call(json!({ "records": [ids[0]] }))
-        .await
-        .expect("forgot");
+    forget.call(shown).await.expect("forgot");
 
     let left = memory
         .search_facts(String::from("카드"), 10)

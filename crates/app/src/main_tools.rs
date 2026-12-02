@@ -105,7 +105,11 @@ fn owner_asked(conversation: &[Entry]) -> Option<&Message> {
     let Entry::Heard { message, .. } = &conversation[last] else {
         return None;
     };
-    if message.sender.role != Role::Owner || message.address.channel.as_str() == confirm::DECISION {
+    let channel = message.address.channel.as_str();
+    if message.sender.role != Role::Owner
+        || channel == confirm::DECISION
+        || channel == routines::ROUTINE
+    {
         return None;
     }
     let since = &conversation[last + 1..];
