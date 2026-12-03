@@ -35,6 +35,7 @@ use gpui::Rgba;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::StyleRefinement;
 use gpui::Task;
 use gpui::Transformation;
@@ -1363,7 +1364,7 @@ impl ChatView {
                 .flex_none()
                 .px_4()
                 .py_1p5()
-                .rounded_lg()
+                .rounded_md()
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(primary, |button| {
@@ -1761,22 +1762,13 @@ impl ChatView {
                                             }),
                                     )
                                     .child(
-                                        div()
-                                            .id("card-submit")
-                                            .debug_selector(|| String::from("card-submit"))
-                                            .px_4()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .main_button(theme)
-                                            .hover(|button| button.opacity(0.9))
-                                            .child(SharedString::from(submit.1))
-                                            .on_click(move |_, _, cx| {
+                                        card_button(theme, "card-submit", submit.1, true).on_click(
+                                            move |_, _, cx| {
                                                 press.update(cx, |screen, cx| {
                                                     screen.press_card(submit_at, cx);
                                                 });
-                                            }),
+                                            },
+                                        ),
                                     ),
                             ),
                     )
@@ -1820,31 +1812,6 @@ impl ChatView {
                     self.screen.clone(),
                     self.screen.clone(),
                 );
-                let button = |id: &'static str, label: &'static str, primary: bool| {
-                    div()
-                        .id(id)
-                        .debug_selector(move || id.to_owned())
-                        .flex_none()
-                        .px_4()
-                        .py_1p5()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .when(primary, |button| {
-                            button
-                                .main_button(theme)
-                                .hover(|button| button.opacity(0.9))
-                        })
-                        .when(!primary, |button| {
-                            button
-                                .bg(theme.surface)
-                                .border_t_1()
-                                .border_color(theme.rim)
-                                .text_color(theme.text)
-                                .hover(|button| button.bg(theme.bubble))
-                        })
-                        .child(label)
-                };
                 div()
                     .flex()
                     .flex_col()
@@ -1933,18 +1900,18 @@ impl ChatView {
                                     }),
                             )
                             .child(
-                                button("card-decline", words().chat.decline, false).on_click(
-                                    move |_, _, cx| {
+                                card_button(theme, "card-decline", words().chat.decline, false)
+                                    .on_click(move |_, _, cx| {
                                         decline
                                             .update(cx, |screen, cx| screen.allow_card(false, cx));
-                                    },
-                                ),
+                                    }),
                             )
-                            .child(button("card-allow", words().chat.log_in, true).on_click(
-                                move |_, _, cx| {
-                                    allow.update(cx, |screen, cx| screen.allow_card(true, cx));
-                                },
-                            )),
+                            .child(
+                                card_button(theme, "card-allow", words().chat.log_in, true)
+                                    .on_click(move |_, _, cx| {
+                                        allow.update(cx, |screen, cx| screen.allow_card(true, cx));
+                                    }),
+                            ),
                     )
                     .into_any_element()
             }
@@ -2366,6 +2333,37 @@ impl Render for ChatView {
             .child(body)
             .into_any_element()
     }
+}
+
+fn card_button(
+    theme: &Theme,
+    id: &'static str,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex_none()
+        .px_4()
+        .py_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .font_weight(FontWeight::SEMIBOLD)
+        .when(primary, |button| {
+            button
+                .main_button(theme)
+                .hover(|button| button.opacity(0.9))
+        })
+        .when(!primary, |button| {
+            button
+                .bg(theme.surface)
+                .border_t_1()
+                .border_color(theme.rim)
+                .text_color(theme.text)
+                .hover(|button| button.bg(theme.bubble))
+        })
+        .child(label.into())
 }
 
 fn tick(theme: &Theme, on: bool) -> Div {
