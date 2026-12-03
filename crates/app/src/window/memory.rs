@@ -694,7 +694,7 @@ fn relation_map(theme: &Theme, related: &[RelatedEntity]) -> Div {
                     let end = point(bounds.left() + px(x), bounds.top() + px(MAP_H - 20.));
                     let mut builder = PathBuilder::stroke(px(1.));
                     builder.move_to(start);
-                    builder.curve_to(end, point(start.x, end.y));
+                    builder.line_to(end);
                     if let Ok(path) = builder.build() {
                         window.paint_path(path, line);
                     }
