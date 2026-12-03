@@ -322,44 +322,17 @@ impl MemoryView {
         }
         let mut content = div().flex().flex_col().gap_4().px_3().pb_4().child(header);
         if !fact.about.is_empty() {
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(said.about_entity),
-                    )
-                    .children(fact.about.iter().map(|name| {
-                        div()
-                            .px_2()
-                            .py_0p5()
-                            .rounded_full()
-                            .bg(theme.canvas)
-                            .text_xs()
-                            .child(SharedString::from(name.clone()))
-                    })),
-            );
-        }
-        content = content.child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text)
-                .child(said.evidence),
-        );
-        if detail.records.is_empty() {
-            content = content.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(said.no_evidence),
-            );
+            content = content.child(div().flex().flex_wrap().items_center().gap_1().children(
+                fact.about.iter().map(|name| {
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(theme.canvas)
+                        .text_xs()
+                        .child(SharedString::from(name.clone()))
+                }),
+            ));
         }
         for record in &detail.records {
             content = content.child(evidence_block(theme, record));
@@ -521,21 +494,25 @@ fn range(fact: &FoundFact) -> String {
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
-    let said = &words().memory;
-    let mut meta = div().flex().gap_x(px(8.)).text_xs().text_color(theme.muted);
-    match record.channel.as_deref() {
-        Some("app") => meta = meta.child(said.here),
-        Some(channel) => meta = meta.child(SharedString::from(channel.to_owned())),
-        None => {}
+    let mut meta = div()
+        .flex()
+        .gap_x(px(8.))
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .text_color(theme.text);
+    if let Some(channel) = record
+        .channel
+        .as_deref()
+        .filter(|channel| *channel != "app")
+    {
+        meta = meta.child(SharedString::from(channel.to_owned()));
     }
     meta = meta.child(stamp(record.at_ms));
     div()
-        .rounded_lg()
-        .bg(theme.canvas)
-        .p_3()
         .flex()
         .flex_col()
         .gap_1()
+        .py_2()
         .child(
             div()
                 .text_sm()

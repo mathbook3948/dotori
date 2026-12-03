@@ -6,8 +6,6 @@ pub(crate) struct Memory {
     pub(crate) title: &'static str,
     pub(crate) about: &'static str,
     pub(crate) search: &'static str,
-    /// The app channel, where the owner talks in the window, as the heard words name it.
-    pub(crate) here: &'static str,
     pub(crate) recent: &'static str,
     pub(crate) results: &'static str,
     pub(crate) empty: &'static str,
@@ -19,14 +17,10 @@ pub(crate) struct Memory {
     pub(crate) ended_at: &'static str,
     pub(crate) source_told: &'static str,
     pub(crate) source_extracted: &'static str,
-    /// The label over the words the fact was heard in.
-    pub(crate) evidence: &'static str,
-    pub(crate) no_evidence: &'static str,
     /// The fact this one replaced.
     pub(crate) previous: &'static str,
     /// The fact that replaced this one.
     pub(crate) next: &'static str,
-    pub(crate) about_entity: &'static str,
     /// What the memory part says it holds, given its records, facts, and unread records.
     pub(crate) overview: fn(u64, u64, u64) -> String,
 }
@@ -35,7 +29,6 @@ pub(crate) const KOREAN: Memory = Memory {
     title: "기억",
     about: "대화에서 뽑은 사실과 그 말이에요.",
     search: "기억 검색",
-    here: "채팅",
     recent: "최근 사실",
     results: "찾은 사실",
     empty: "아직 기억이 없어요.",
@@ -47,11 +40,8 @@ pub(crate) const KOREAN: Memory = Memory {
     ended_at: "끝",
     source_told: "직접 말했어요",
     source_extracted: "대화에서 알게 됐어요",
-    evidence: "들은 말",
-    no_evidence: "들은 말이 없어요.",
     previous: "바뀐 사실",
     next: "대신한 사실",
-    about_entity: "관련",
     overview: |records, facts, unread| {
         let mut said = if records == 0 {
             String::from("아직 읽은 기록이 없어요.")
@@ -81,7 +71,6 @@ pub(crate) const ENGLISH: Memory = Memory {
     title: "Memory",
     about: "Facts from the conversation, and the words they came from.",
     search: "Search memory",
-    here: "Chat",
     recent: "Recent facts",
     results: "Found facts",
     empty: "Nothing is remembered yet.",
@@ -93,11 +82,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     ended_at: "Until",
     source_told: "You said it",
     source_extracted: "Heard in conversation",
-    evidence: "What I heard",
-    no_evidence: "No words were heard.",
     previous: "Replaced",
     next: "Replaced by",
-    about_entity: "About",
     overview: |records, facts, unread| {
         let mut said = if records == 0 {
             String::from("Nothing is read yet.")
