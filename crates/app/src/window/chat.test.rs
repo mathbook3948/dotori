@@ -1465,34 +1465,6 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
 }
 
 #[gpui::test]
-fn a_card_that_waits_behind_the_settings_marks_the_way_back(cx: &mut TestAppContext) {
-    let AtHome {
-        view: _view,
-        cx,
-        root,
-        updates,
-        said: _said,
-    } = wired_at_home(cx, "waits");
-    click(cx, "settings");
-    assert!(cx.debug_bounds("chat-waits").is_none());
-
-    updates
-        .send(Update::Event(ToWindow::Ask {
-            id: 7,
-            tool: String::from("run_shell"),
-            input: String::from(r#"{"command":"ls"}"#),
-            at: 0,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-
-    assert!(cx.debug_bounds("chat-waits").is_some());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
 fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "reread");
 

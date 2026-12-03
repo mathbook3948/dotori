@@ -2177,16 +2177,6 @@ impl Render for ChatView {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
         }
-        if let Some(settings) = &self.settings {
-            let waits = self.waits_on_the_owner() || self.card.kind.is_some();
-            let was = settings.read(cx).chat_waits;
-            if was != waits {
-                settings.update(cx, |settings, cx| {
-                    settings.chat_waits = waits;
-                    cx.notify();
-                });
-            }
-        }
         let theme = Theme::of(window);
         self.input
             .update(cx, |input, cx| input.set_placeholder(say_to(), cx));
