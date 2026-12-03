@@ -25,6 +25,7 @@ mod lock;
 mod logins;
 mod main_session;
 mod main_tools;
+mod memory_cli;
 mod memory_search;
 mod peers;
 mod provider_status;
@@ -53,8 +54,8 @@ use crate::home::Home;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const USAGE: &str =
-    "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install]";
+const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install]\n\
+       dotori memory [list [n] | show <id> | search <words> | status]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -84,6 +85,7 @@ async fn main() -> ExitCode {
             daemon::keep_to_itself();
             window::run(home, window::Which::Onboarding)
         }
+        Some("memory") => memory_cli::run(home, env::args().skip(2).collect()).await,
         Some("search-eval") => search_eval::run(home, env::args().nth(2)).await,
         Some(_) => return fail(USAGE),
     };

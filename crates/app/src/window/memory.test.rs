@@ -1,0 +1,234 @@
+use std::path::PathBuf;
+
+use dotori_memory::EntityName;
+use dotori_memory::FactSource;
+use dotori_memory::NewFact;
+use gpui::Focusable;
+use gpui::Modifiers;
+use gpui::TestAppContext;
+use gpui::VisualTestContext;
+use rusqlite::Connection;
+use rusqlite::params;
+
+use super::*;
+
+fn seeded(name: &str) -> (Home, String, PathBuf) {
+    let root =
+        std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("record")).expect("a record folder");
+    let home = Home { root: root.clone() };
+    let record = Connection::open(home.record().join("2023.sqlite3")).expect("opened");
+    record
+        .execute_batch(
+            "CREATE TABLE records (id TEXT PRIMARY KEY, device TEXT NOT NULL, \
+             at_ms INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT, place TEXT, \
+             sender_id TEXT, sender_name TEXT, role TEXT, text TEXT, line TEXT NOT NULL) \
+             WITHOUT ROWID; \
+             CREATE TABLE arrived (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE)",
+        )
+        .expect("made");
+    record
+        .execute(
+            "INSERT INTO records (id, device, at_ms, kind, channel, place, sender_name, role, text, line) \
+             VALUES ('r0001', 'pc', 1700000000123, 'heard', 'telegram', 'C1', '민수', 'other', \
+             '나 부산으로 이사했어', '{}')",
+            params![],
+        )
+        .expect("inserted");
+    record
+        .execute("INSERT INTO arrived (id) VALUES ('r0001')", params![])
+        .expect("arrived");
+    std::fs::create_dir_all(home.dictionaries().join("lindera-ko-dic")).expect("a dictionary");
+    std::fs::write(
+        home.dictionaries().join("lindera-ko-dic/metadata.json"),
+        "{}",
+    )
+    .expect("a dictionary mark");
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let id = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        writer
+            .add_fact(NewFact {
+                text: String::from("민수는 부산에 살아요"),
+                valid_from_ms: 1_000,
+                source: FactSource::Told,
+                about: vec![EntityName {
+                    kind: String::from("person"),
+                    name: String::from("민수"),
+                }],
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+            })
+            .await
+            .expect("added")
+    });
+    drop(runtime);
+    (home, id, root)
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("facts");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &ForgetFact, _| {
+            *heard_at.borrow_mut() = Some(event.0.clone());
+        })
+        .detach();
+    });
+    view.read_with(cx, |view, _| {
+        assert!(!view.loading);
+        assert_eq!(view.facts.len(), 1);
+        assert!(view.chosen.is_none());
+        assert!(view.detail.is_none());
+    });
+
+    let forget = format!("memory-forget-{id}").leak();
+    click(cx, forget);
+    assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
+    view.read_with(cx, |view, _| {
+        assert!(view.chosen.is_none(), "the trash does not open the fact");
+    });
+
+    let row = format!("memory-fact-{id}").leak();
+    assert!(cx.debug_bounds(row).is_some());
+    let head = format!("memory-fact-head-{id}").leak();
+    click(cx, head);
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
+        let detail = view.detail.as_ref().expect("the open fact");
+        assert_eq!(detail.fact.id, id);
+        assert_eq!(detail.records.len(), 1);
+        assert_eq!(
+            detail.records[0].text.as_deref(),
+            Some("나 부산으로 이사했어")
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("search");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    cx.update(|_, cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|window, cx| {
+        window.activate_window();
+        let query = view.read(cx).query.clone();
+        window.focus(&query.focus_handle(cx));
+    });
+    cx.simulate_input("부산");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.searching);
+        assert_eq!(view.facts.len(), 1);
+        assert_eq!(view.facts[0].id, id);
+    });
+
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("없는말", cx));
+        view.search(cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.searching);
+        assert!(view.facts.is_empty());
+        assert!(view.detail.is_none());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_long_fact_ends_with_an_ellipsis() {
+    assert!(one_line("가나다라마바사", 100.).ends_with('…'));
+    assert_eq!(one_line("가나", 100.), "가나");
+    assert_eq!(one_line("가\n나", 100.), "가 나");
+    assert!(one_line("abcdefghijklmnopqrstuvwxyz", 40.).ends_with('…'));
+}
+
+#[gpui::test]
+fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("motion");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let head = format!("memory-fact-head-{id}").leak();
+    let _ = crate::window::motion::seen::take();
+
+    click(cx, head);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let opened = crate::window::motion::seen::take();
+    assert!(opened.contains(&"message-enter"), "{opened:?}");
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
+    });
+
+    click(cx, head);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let closed = crate::window::motion::seen::take();
+    assert!(closed.contains(&"message-enter"), "{closed:?}");
+    cx.executor()
+        .advance_clock(crate::window::motion::MESSAGE_ENTER.duration);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.chosen.is_none());
+        assert!(view.detail.is_none());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContext) {
+    let (home, _id, root) = seeded("refresh");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let before = view.read_with(cx, |view, _| view.load_seq);
+
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+    let after = view.read_with(cx, |view, _| view.load_seq);
+    assert!(after > before, "the screen reads the graph again");
+
+    view.update(cx, |view, cx| view.set_shown(false, cx));
+    let hidden = view.read_with(cx, |view, _| view.load_seq);
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+    let still = view.read_with(cx, |view, _| view.load_seq);
+    assert_eq!(still, hidden, "a hidden screen does not read");
+    let _ = std::fs::remove_dir_all(&root);
+}

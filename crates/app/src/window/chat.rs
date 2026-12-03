@@ -291,9 +291,12 @@ impl ChatView {
                     return;
                 }
             };
-            let view = cx.new(|cx| SettingsView::new(home, settings, cx));
+            let view = cx.new(|cx| SettingsView::with_say(home, settings, self.say.clone(), cx));
             cx.subscribe(&view, |chat, _, _: &BackToChat, cx| {
                 chat.keep_settings(cx);
+                if let Some(settings) = &chat.settings {
+                    settings.update(cx, |settings, cx| settings.set_visible(false, cx));
+                }
                 chat.in_settings = false;
                 chat.focus_composer = true;
                 cx.notify();
@@ -305,6 +308,9 @@ impl ChatView {
             settings.update(cx, |settings, cx| settings.go_to(part, cx));
         }
         self.in_settings = true;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_visible(true, cx));
+        }
         cx.notify();
     }
 
@@ -2173,7 +2179,8 @@ impl Render for ChatView {
         }
         if let Some(settings) = &self.settings {
             let waits = self.waits_on_the_owner() || self.card.kind.is_some();
-            if settings.read(cx).chat_waits != waits {
+            let was = settings.read(cx).chat_waits;
+            if was != waits {
                 settings.update(cx, |settings, cx| {
                     settings.chat_waits = waits;
                     cx.notify();

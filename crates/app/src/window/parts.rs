@@ -176,6 +176,7 @@ impl AssetSource for Assets {
             SharedString::new_static(PLUG_ICON),
             SharedString::new_static(PLUS_ICON),
             SharedString::new_static(CHEVRON_ICON),
+            SharedString::new_static(CHEVRON_RIGHT_ICON),
             SharedString::new_static(CHEVRON_UP_ICON),
             SharedString::new_static(REFRESH_ICON),
             SharedString::new_static(SEARCH_ICON),
@@ -275,6 +276,8 @@ pub(crate) const FIRECRAWL_ICON: &str = "icons/firecrawl.svg";
 pub(crate) const CONTEXT7_ICON: &str = "icons/context7.svg";
 /// A chevron pointing down, on a field that opens a list of choices.
 pub(crate) const CHEVRON_ICON: &str = "icons/chevron.svg";
+/// A chevron pointing right, on a row that opens another screen.
+pub(crate) const CHEVRON_RIGHT_ICON: &str = "icons/chevron-right.svg";
 /// A chevron pointing up, on a row that folds away.
 pub(crate) const CHEVRON_UP_ICON: &str = "icons/chevron-up.svg";
 /// A circular arrow, for signing in to an account again.
@@ -299,7 +302,7 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
 pub(crate) const ERROR_ICON: &str = "icons/error.svg";
-const ICONS: [(&str, &str); 40] = [
+const ICONS: [(&str, &str); 41] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
@@ -343,6 +346,10 @@ const ICONS: [(&str, &str); 40] = [
     (
         CHEVRON_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>"#,
+    ),
+    (
+        CHEVRON_RIGHT_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>"#,
     ),
     (
         CHEVRON_UP_ICON,

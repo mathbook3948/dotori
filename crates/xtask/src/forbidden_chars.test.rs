@@ -27,3 +27,16 @@ fn reports_line_and_name_of_each_forbidden_char() {
 fn allows_ascii_punctuation() {
     assert!(forbidden_chars_in("a - b <T> . * | ~").is_empty());
 }
+
+#[test]
+fn a_bullet_between_spaces_is_a_separator() {
+    let text = "plain\na \u{2022} b\nc\u{2022} d\n\u{2022} e";
+
+    assert_eq!(
+        forbidden_chars_in(text),
+        vec![ForbiddenChar {
+            line: 2,
+            name: "spaced bullet"
+        }]
+    );
+}

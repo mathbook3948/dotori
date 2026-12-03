@@ -39,9 +39,12 @@ pub use eval::Score;
 pub use extracted::Extracted;
 pub use extracted::Unread;
 pub use facts::EntityName;
+pub use facts::Evidence;
+pub use facts::FactDetail;
 pub use facts::FactSource;
 pub use facts::FoundFact;
 pub use facts::FoundFacts;
+pub use facts::MemoryOverview;
 pub use facts::NewFact;
 use graph::Graph;
 use graph::Hit;
@@ -162,6 +165,15 @@ impl Memory {
             }
         }
         memory
+    }
+
+    /// Opens memory only to read it, with no background work. A graph that was never made is
+    /// empty. Search matches words only until an embedding is given with
+    /// [`Memory::use_embedding`].
+    pub fn read_only(mut config: MemoryConfig) -> Arc<Self> {
+        config.read_only = true;
+        config.embedding = None;
+        Self::make(config, None)
     }
 
     fn make(config: MemoryConfig, embedding: Option<Embedding>) -> Arc<Self> {

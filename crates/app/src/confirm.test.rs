@@ -345,3 +345,31 @@ async fn a_tool_named_after_start_waits_without_starting_again() {
     asking.run(call("notes__read")).await.expect("asked");
     assert_eq!(counting.0.load(Ordering::SeqCst), 0, "it did not run");
 }
+
+#[tokio::test]
+async fn a_call_a_window_asked_for_shows_a_card_but_does_not_tell_the_agent() {
+    let (asking, counting, app) = asking();
+    let mut published = app.published();
+
+    assert_eq!(
+        asking
+            .run_from_window(call("mail__send"))
+            .await
+            .expect("shows"),
+        WAITING
+    );
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+
+    assert_eq!(asking.decide(id, true).await, None);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        shown(&published.recv().await.expect("decided").line),
+        ToWindow::Decided { id, ok: true }
+    );
+    assert!(matches!(
+        shown(&published.recv().await.expect("ran").line),
+        ToWindow::Ran { id: ran, .. } if ran == id
+    ));
+}
