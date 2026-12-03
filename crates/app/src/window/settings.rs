@@ -5638,7 +5638,7 @@ fn theme_label(name: &str) -> &'static str {
     (words().common.theme)(name)
 }
 
-const FIELD_RADIUS: f32 = 14.;
+pub(super) const FIELD_RADIUS: f32 = 14.;
 
 #[path = "onboarding.rs"]
 mod onboarding;

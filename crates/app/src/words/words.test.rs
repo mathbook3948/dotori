@@ -114,7 +114,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
-        ("memory.overview", (memory.overview)(87, 4, 2)),
+        ("memory.overview", (memory.overview)(87, 4)),
         ("settings.model_about", (settings.model_about)()),
         (
             "settings.account_signed_in_with",

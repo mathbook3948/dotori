@@ -121,11 +121,21 @@ pub struct Evidence {
     pub text: Option<String>,
 }
 
+/// An entity a fact is about, and how many facts are about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelatedEntity {
+    pub name: String,
+    pub kind: String,
+    pub facts: u64,
+}
+
 /// One fact with the records it rests on and the facts around it in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FactDetail {
     pub fact: FoundFact,
     pub records: Vec<Evidence>,
+    /// The entities the fact is about, with how many facts are about each.
+    pub related: Vec<RelatedEntity>,
     /// The fact this one replaced, if it replaced one.
     pub previous: Option<FoundFact>,
     /// The fact that replaced this one, if it ended.
@@ -382,9 +392,11 @@ impl Memory {
             "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
             id,
         )?;
+        let related = related_entities(graph, id)?;
         Ok(Some(FactDetail {
             fact,
             records,
+            related,
             previous,
             next,
         }))
@@ -432,6 +444,33 @@ impl Memory {
         }
         Ok(erased)
     }
+}
+
+fn related_entities(graph: &Graph, id: &str) -> Result<Vec<RelatedEntity>, String> {
+    let found = graph.execute(
+        "MATCH (f:Fact {id: $id})-[:ABOUT]->(e:Entity) \
+         OPTIONAL MATCH (o:Fact)-[:ABOUT]->(e) \
+         RETURN e.name, e.kind, count(DISTINCT o)",
+        &Parameters::from([("id", Value::from(id))]),
+    )?;
+    let mut related: Vec<RelatedEntity> = found
+        .rows()
+        .iter()
+        .filter_map(|row| {
+            Some(RelatedEntity {
+                name: text(&row[0])?,
+                kind: text(&row[1])?,
+                facts: u64::try_from(int(&row[2])?).ok()?,
+            })
+        })
+        .collect();
+    related.sort_by(|left, right| {
+        right
+            .facts
+            .cmp(&left.facts)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    Ok(related)
 }
 
 fn related(graph: &Graph, query: &str, id: &str) -> Result<Option<FoundFact>, String> {

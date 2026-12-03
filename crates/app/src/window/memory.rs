@@ -15,10 +15,13 @@ use dotori_memory::MemoryConfig;
 use dotori_memory::MemoryOverview;
 use gpui::AnimationExt;
 use gpui::AnyElement;
+use gpui::App;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
+use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
@@ -39,7 +42,9 @@ use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::prose;
-use crate::window::settings::inline_field;
+use crate::window::settings::FIELD_RADIUS;
+use crate::window::surface::framed;
+use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -73,6 +78,7 @@ pub(crate) struct MemoryView {
     closing: Option<String>,
     close_task: Option<Task<()>>,
     shown: bool,
+    expand_first: bool,
     _refresh: Task<()>,
 }
 
@@ -87,6 +93,11 @@ impl MemoryView {
             read_only: true,
         });
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
+        #[cfg(debug_assertions)]
+        let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
+            .is_some_and(|asked| asked.to_string_lossy() == "first");
+        #[cfg(not(debug_assertions))]
+        let expand_first = false;
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
@@ -118,6 +129,7 @@ impl MemoryView {
             closing: None,
             close_task: None,
             shown: true,
+            expand_first,
             _refresh: refresh,
         };
         view.reload(cx);
@@ -161,6 +173,12 @@ impl MemoryView {
                         let kept = chosen.filter(|id| facts.iter().any(|fact| &fact.id == id));
                         view.chosen = kept;
                         view.facts = facts;
+                        if view.expand_first {
+                            view.expand_first = false;
+                            if view.chosen.is_none() {
+                                view.chosen = view.facts.first().map(|fact| fact.id.clone());
+                            }
+                        }
                         if view.chosen.is_none() {
                             view.detail = None;
                         }
@@ -381,6 +399,42 @@ impl MemoryView {
         for record in &detail.records {
             content = content.child(evidence_block(theme, record));
         }
+        if !detail.related.is_empty() {
+            content =
+                content.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(said.related),
+                        )
+                        .child(div().flex().flex_wrap().gap_1().children(
+                            detail.related.iter().map(|entity| {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(theme.canvas)
+                                    .text_xs()
+                                    .child(SharedString::from(entity.name.clone()))
+                                    .child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .text_color(theme.muted)
+                                            .child(entity.facts.to_string()),
+                                    )
+                            }),
+                        )),
+                );
+        }
         if let Some(previous) = &detail.previous {
             content = content.child(related_row(theme, said.previous, previous, cx));
         }
@@ -455,21 +509,9 @@ impl Render for MemoryView {
                 ),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        svg()
-                            .path(SEARCH_ICON)
-                            .size(px(15.))
-                            .text_color(theme.muted),
-                    )
-                    .child(
-                        inline_field(&theme, window, cx, &self.query, false, None)
-                            .flex_1()
-                            .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
-                    ),
+                search_field(&theme, window, cx, &self.query)
+                    .flex_1()
+                    .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
             );
         if let Some(overview) = &self.overview
             && overview.records > 0
@@ -478,24 +520,9 @@ impl Render for MemoryView {
                 div()
                     .text_xs()
                     .text_color(theme.muted)
-                    .child((said.overview)(
-                        overview.records,
-                        overview.facts,
-                        overview.unread_records,
-                    )),
+                    .child((said.overview)(overview.records, overview.facts)),
             );
         }
-        part = part.child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted)
-                .child(if self.searching {
-                    said.results
-                } else {
-                    said.recent
-                }),
-        );
         if self.loading && self.facts.is_empty() {
             part = part.child(
                 div()
@@ -628,6 +655,39 @@ fn related_row(
                 .child(SharedString::from(when)),
         )
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
+}
+
+fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInput>) -> Div {
+    let focus = input.focus_handle(cx);
+    let ring =
+        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
+    let width = hairline(window);
+    framed(
+        ring,
+        FIELD_RADIUS - width,
+        width,
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .rounded(px(FIELD_RADIUS - width))
+            .bg(theme.canvas)
+            .text_size(px(13.))
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus);
+                cx.stop_propagation();
+            })
+            .child(
+                svg()
+                    .path(SEARCH_ICON)
+                    .size(px(15.))
+                    .text_color(theme.muted),
+            )
+            .child(div().flex_1().min_w_0().child(input.clone())),
+    )
 }
 
 fn one_line_budget(window: &Window) -> f32 {

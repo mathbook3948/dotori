@@ -531,6 +531,12 @@ async fn the_viewer_lists_newest_facts_with_evidence_and_neighbors() {
     assert_eq!(detail.records.len(), 1);
     assert_eq!(detail.records[0].record, "r0002");
     assert_eq!(detail.records[0].channel.as_deref(), Some("slack"));
+    assert!(
+        detail
+            .related
+            .iter()
+            .any(|entity| entity.name == "민지" && entity.facts >= 2)
+    );
     assert_eq!(
         detail.previous.as_ref().map(|found| found.id.as_str()),
         Some(old.as_str())

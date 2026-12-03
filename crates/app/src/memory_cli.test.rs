@@ -53,6 +53,7 @@ fn one_fact_shows_its_evidence_and_the_facts_around_it() {
         }],
         previous: Some(fact("0192", "민수는 가끔 농구를 해요", Some(1))),
         next: None,
+        related: Vec::new(),
     };
 
     assert_eq!(
