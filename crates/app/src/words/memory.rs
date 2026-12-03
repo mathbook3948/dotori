@@ -17,9 +17,6 @@ pub(crate) struct Memory {
     pub(crate) next: &'static str,
     /// What the memory part says it holds, given its records and facts.
     pub(crate) overview: fn(u64, u64) -> String,
-    pub(crate) person: &'static str,
-    pub(crate) place: &'static str,
-    pub(crate) thing: &'static str,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
@@ -49,9 +46,6 @@ pub(crate) const KOREAN: Memory = Memory {
             )
         }
     },
-    person: "사람",
-    place: "장소",
-    thing: "것",
 };
 
 pub(crate) const ENGLISH: Memory = Memory {
@@ -87,9 +81,6 @@ pub(crate) const ENGLISH: Memory = Memory {
             )
         }
     },
-    person: "Person",
-    place: "Place",
-    thing: "Thing",
 };
 
 fn count(count: u64) -> String {

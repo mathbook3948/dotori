@@ -23,14 +23,11 @@ use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
-use gpui::PathBuilder;
-use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
@@ -47,7 +44,6 @@ use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::prose;
 use crate::window::settings::FIELD_RADIUS;
-use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -405,13 +401,7 @@ impl MemoryView {
             content = content.child(evidence_block(theme, record));
         }
         if !detail.related.is_empty() {
-            content = content.child(
-                div()
-                    .flex()
-                    .w_full()
-                    .justify_center()
-                    .child(relation_star(theme, &detail.related)),
-            );
+            content = content.child(related_line(theme, &detail.related));
         }
         if let Some(previous) = &detail.previous {
             content = content.child(related_row(theme, said.previous, previous, cx));
@@ -668,115 +658,31 @@ fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInp
     )
 }
 
-const CARD_W: f32 = 132.;
-const CARD_H: f32 = 36.;
-const STAR_H: f32 = 144.;
-
-fn relation_star(theme: &Theme, related: &[RelatedEntity]) -> Div {
-    let Some(center) = related
-        .iter()
-        .find(|entity| entity.about)
-        .or_else(|| related.first())
-    else {
-        return div();
-    };
-    let leaves: Vec<&RelatedEntity> = related
-        .iter()
-        .filter(|entity| entity.name != center.name)
-        .take(3)
-        .collect();
-    let count = leaves.len();
-    let line = Rgba {
-        a: 0.45,
-        ..theme.muted
-    };
-    let mut star = div().relative().w_full().h(px(STAR_H));
-    star = star.child(
-        canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let width = f32::from(bounds.size.width);
-                let start = point(bounds.left() + px(width / 2.), bounds.top() + px(CARD_H));
-                for x in leaf_centers(width, count) {
-                    let end = point(bounds.left() + px(x), bounds.top() + px(STAR_H - CARD_H));
-                    let mut builder = PathBuilder::stroke(px(1.2));
-                    builder.move_to(start);
-                    builder.line_to(end);
-                    if let Ok(path) = builder.build() {
-                        window.paint_path(path, line);
-                    }
-                }
-            },
-        )
-        .absolute()
-        .inset_0(),
-    );
-    star = star.child(
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(entity_card(theme, center)),
-    );
-    let mut row = div().absolute().bottom_0().left_0().right_0().flex();
-    row = if count == 1 {
-        row.justify_center()
-    } else {
-        row.justify_between()
-    };
-    row = row.children(leaves.into_iter().map(|entity| entity_card(theme, entity)));
-    star.child(row)
-}
-
-fn leaf_centers(width: f32, count: usize) -> Vec<f32> {
-    match count {
-        0 => Vec::new(),
-        1 => vec![width / 2.],
-        2 => vec![CARD_W / 2., width - CARD_W / 2.],
-        _ => vec![CARD_W / 2., width / 2., width - CARD_W / 2.],
-    }
-}
-
-fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
-    let said = &words().memory;
-    let kind = match entity.kind.as_str() {
-        "person" => said.person,
-        "place" => said.place,
-        _ => said.thing,
-    };
+fn related_line(theme: &Theme, related: &[RelatedEntity]) -> Div {
+    let last = related.len().saturating_sub(1);
     div()
-        .w(px(CARD_W))
-        .h(px(CARD_H))
-        .flex_none()
-        .rounded_lg()
-        .bg(theme.raised)
-        .lifted(theme)
         .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_3()
-        .child(
+        .flex_wrap()
+        .items_baseline()
+        .gap_x_1()
+        .gap_y_1()
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .children(related.iter().enumerate().map(|(at, entity)| {
+            let name = if at == last {
+                entity.name.clone()
+            } else {
+                format!("{},", entity.name)
+            };
             div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(12.))
-                .line_height(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(SharedString::from(entity.name.clone())),
-        )
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(10.))
-                .line_height(px(12.))
-                .text_color(theme.muted)
-                .child(SharedString::from(kind)),
-        )
+                .when(entity.about, |name| name.font_weight(FontWeight::SEMIBOLD))
+                .text_color(if entity.about {
+                    theme.text
+                } else {
+                    theme.muted
+                })
+                .child(SharedString::from(name))
+        }))
 }
 
 fn one_line_budget(window: &Window) -> f32 {
