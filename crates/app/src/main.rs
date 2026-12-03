@@ -58,6 +58,7 @@ const USAGE: &str =
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    dotori_connectors::channel::app::build();
     let command = env::args().nth(1);
     if command.as_deref() == Some("sandbox") {
         return sandbox::run(env::args().nth(2).as_deref());

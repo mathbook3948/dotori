@@ -30,6 +30,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.closed", (chat.closed)()),
         ("chat.unreachable", (chat.unreachable)()),
         ("chat.not_connected", (chat.not_connected)()),
+        ("chat.other_build", (chat.other_build)()),
         ("chat.input_card_on_pc", (chat.input_card_on_pc)()),
         ("chat.rest_on_pc", (chat.rest_on_pc)()),
         ("chat.log_in_to", (chat.log_in_to)("example.com")),

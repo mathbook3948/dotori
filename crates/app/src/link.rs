@@ -3,7 +3,10 @@ use std::time::Duration;
 
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::Hello;
+use dotori_connectors::channel::app::STILL;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_connectors::channel::app::Welcome;
+use dotori_connectors::channel::app::build;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
@@ -16,8 +19,13 @@ use crate::home::Home;
 use crate::lock::Exclusive;
 
 const RETRY: Duration = Duration::from_secs(2);
-const SETTLE: Duration = Duration::from_millis(500);
+const WELCOME_WAIT: Duration = Duration::from_secs(5);
+const QUIET: Duration = STILL.saturating_mul(3);
 const NOT_RUNNING: &str = "dotori is not running";
+const SILENT: &str = "dotori is not reachable: it stopped answering";
+/// Why the link is down when the daemon runs another build than the window, as when dotori was
+/// rebuilt or updated while it ran.
+pub(crate) const OTHER_BUILD: &str = "dotori runs another build";
 /// Why the link is down while the daemon it started is not up yet.
 pub(crate) const STARTING: &str = "dotori is starting";
 /// Why the link is down when the daemon it started never came up.
@@ -27,8 +35,8 @@ const START_RETRIES: u32 = 7;
 /// What a window learns from its link to the daemon, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Update {
-    /// The daemon kept the link open past the hello, so it took the token. The backlog follows,
-    /// so a window drops what it showed before.
+    /// The daemon welcomed the window, so it took the token and runs the same build. The backlog
+    /// follows, so a window drops what it showed before.
     Connected,
     Down(String),
     Event(ToWindow),
@@ -72,7 +80,8 @@ fn step(daemon: Daemon, free: bool) -> (Step, Daemon) {
 }
 
 /// A window's link to the daemon. It reconnects after a hang-up while dotori keeps running, as
-/// when the window fell behind, so that only shows as `Down` followed by `Connected`. When dotori
+/// when the window fell behind, and after hearing nothing for a while, so that only shows as
+/// `Down` followed by `Connected`. When dotori
 /// itself stops the window closes instead. A window does not send on `say` after `Down` until
 /// the next `Connected`, since that would go out late and unseen.
 #[derive(Debug)]
@@ -90,7 +99,7 @@ pub(crate) fn open(home: Home) -> Link {
             .enable_all()
             .build();
         match runtime {
-            Ok(runtime) => runtime.block_on(keep(home, updates_tx, said)),
+            Ok(runtime) => runtime.block_on(keep(home, build(), updates_tx, said)),
             Err(error) => {
                 let _ = updates_tx.send(Update::Down(error.to_string()));
             }
@@ -101,13 +110,14 @@ pub(crate) fn open(home: Home) -> Link {
 
 async fn keep(
     home: Home,
+    build: &str,
     updates: mpsc::UnboundedSender<Update>,
     mut said: mpsc::UnboundedReceiver<FromWindow>,
 ) {
     let mut daemon = Daemon::Unseen;
     let mut logged = String::new();
     loop {
-        let reason = match session(&home, &updates, &mut said, &mut daemon).await {
+        let reason = match session(&home, build, &updates, &mut said, &mut daemon).await {
             Ok(Ended::WindowClosed) => return,
             Ok(Ended::HungUp) => String::from("dotori closed the connection"),
             Err(error) => error,
@@ -145,6 +155,7 @@ enum Ended {
 
 async fn session(
     home: &Home,
+    build: &str,
     updates: &mpsc::UnboundedSender<Update>,
     said: &mut mpsc::UnboundedReceiver<FromWindow>,
     daemon: &mut Daemon,
@@ -166,25 +177,29 @@ async fn session(
         .await
         .map_err(|error| format!("dotori is not reachable: {error}"))?;
     let (read, mut write) = stream.into_split();
-    let hello =
-        serde_json::to_string(&Hello { token: door.token }).map_err(|error| error.to_string())?;
+    let hello = Hello {
+        token: door.token,
+        build: Some(String::from(build)),
+    };
+    let hello = serde_json::to_string(&hello).map_err(|error| error.to_string())?;
     line(&mut write, &hello).await?;
     let mut events = BufReader::new(read).lines();
-    let first = match time::timeout(SETTLE, events.next_line()).await {
-        Err(_) => None,
-        Ok(Ok(Some(text))) => Some(text),
+    let first = match time::timeout(WELCOME_WAIT, events.next_line()).await {
+        Err(_) => return Err(String::from(SILENT)),
+        Ok(Ok(Some(text))) => text,
         Ok(Ok(None)) => return Ok(Ended::HungUp),
         Ok(Err(error)) => return Err(format!("dotori is not reachable: {error}")),
     };
+    match serde_json::from_str::<Welcome>(&first) {
+        Ok(welcome) if welcome.build == build => {}
+        _ => return Err(String::from(OTHER_BUILD)),
+    }
     *daemon = Daemon::Reached;
     if updates.send(Update::Connected).is_err() {
         return Ok(Ended::WindowClosed);
     }
-    if let Some(text) = first
-        && !forward(updates, &text)
-    {
-        return Ok(Ended::WindowClosed);
-    }
+    let quiet = time::sleep(QUIET);
+    tokio::pin!(quiet);
     loop {
         tokio::select! {
             event = events.next_line() => match event {
@@ -192,10 +207,12 @@ async fn session(
                     if !forward(updates, &text) {
                         return Ok(Ended::WindowClosed);
                     }
+                    quiet.as_mut().reset(time::Instant::now() + QUIET);
                 }
                 Ok(None) => return Ok(Ended::HungUp),
                 Err(error) => return Err(format!("dotori is not reachable: {error}")),
             },
+            () = &mut quiet => return Err(String::from(SILENT)),
             message = said.recv() => match message {
                 Some(message) => {
                     let said = serde_json::to_string(&message).map_err(|error| error.to_string())?;
@@ -210,7 +227,10 @@ async fn session(
 fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> bool {
     match serde_json::from_str::<ToWindow>(text) {
         Ok(event) => updates.send(Update::Event(event)).is_ok(),
-        Err(_) => true,
+        Err(error) => {
+            eprintln!("dotori: link: passed over a line from dotori it cannot read: {error}");
+            true
+        }
     }
 }
 
