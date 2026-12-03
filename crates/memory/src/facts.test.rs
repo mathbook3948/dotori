@@ -535,7 +535,13 @@ async fn the_viewer_lists_newest_facts_with_evidence_and_neighbors() {
         detail
             .related
             .iter()
-            .any(|entity| entity.name == "민지" && entity.facts >= 2)
+            .any(|entity| entity.name == "민지" && entity.about && entity.facts >= 2)
+    );
+    assert!(
+        detail
+            .related
+            .iter()
+            .any(|entity| entity.name == "부산" && !entity.about)
     );
     assert_eq!(
         detail.previous.as_ref().map(|found| found.id.as_str()),

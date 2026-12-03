@@ -22,6 +22,8 @@ pub(crate) struct Memory {
     pub(crate) person: &'static str,
     pub(crate) place: &'static str,
     pub(crate) thing: &'static str,
+    pub(crate) about_label: &'static str,
+    pub(crate) mentioned_label: &'static str,
     /// How many memories are about one of those entities.
     pub(crate) related_facts: fn(u64) -> String,
 }
@@ -57,6 +59,8 @@ pub(crate) const KOREAN: Memory = Memory {
     person: "사람",
     place: "장소",
     thing: "것",
+    about_label: "대상",
+    mentioned_label: "함께 나온",
     related_facts: |count| format!("기억 {count}개"),
 };
 
@@ -97,6 +101,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     person: "Person",
     place: "Place",
     thing: "Thing",
+    about_label: "Subject",
+    mentioned_label: "Also named",
     related_facts: |count| {
         format!(
             "{} {}",
