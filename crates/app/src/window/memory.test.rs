@@ -101,15 +101,26 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
         })
         .detach();
     });
-    let forget = format!("memory-forget-{id}").leak();
-    click(cx, forget);
-    assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
-
     view.read_with(cx, |view, _| {
         assert!(!view.loading);
         assert_eq!(view.facts.len(), 1);
+        assert!(view.chosen.is_none());
+        assert!(view.detail.is_none());
+    });
+
+    let forget = format!("memory-forget-{id}").leak();
+    click(cx, forget);
+    assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
+    view.read_with(cx, |view, _| {
+        assert!(view.chosen.is_none(), "the trash does not open the fact");
+    });
+
+    let row = format!("memory-fact-{id}").leak();
+    assert!(cx.debug_bounds(row).is_some());
+    click(cx, row);
+    view.read_with(cx, |view, _| {
         assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
-        let detail = view.detail.as_ref().expect("the chosen fact");
+        let detail = view.detail.as_ref().expect("the open fact");
         assert_eq!(detail.fact.id, id);
         assert_eq!(detail.records.len(), 1);
         assert_eq!(
@@ -117,8 +128,6 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
             Some("나 부산으로 이사했어")
         );
     });
-    let row = format!("memory-fact-{id}").leak();
-    assert!(cx.debug_bounds(row).is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
 

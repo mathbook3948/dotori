@@ -123,7 +123,7 @@ impl MemoryView {
                     (Ok(overview), Ok(facts)) => {
                         view.overview = Some(overview);
                         let kept = chosen.filter(|id| facts.iter().any(|fact| &fact.id == id));
-                        view.chosen = kept.or_else(|| facts.first().map(|fact| fact.id.clone()));
+                        view.chosen = kept;
                         view.facts = facts;
                         view.detail = None;
                         if let Some(id) = view.chosen.clone() {
@@ -221,17 +221,11 @@ impl MemoryView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .line_height(px(24.))
-                            .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
-                            .child(prose(&fact.text)),
-                    )
-                    .child(fact_meta(theme, fact, chosen)),
+                    .text_size(px(15.))
+                    .line_height(px(24.))
+                    .truncate()
+                    .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
+                    .child(SharedString::from(fact.text.replace('\n', " "))),
             )
             .child(
                 div()
@@ -387,18 +381,32 @@ impl Render for MemoryView {
                             .flex_1()
                             .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
                     ),
-            )
-            .child(
+            );
+        if let Some(overview) = &self.overview
+            && overview.records > 0
+        {
+            part = part.child(
                 div()
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted)
-                    .child(if self.searching {
-                        said.results
-                    } else {
-                        said.recent
-                    }),
+                    .child((said.overview)(
+                        overview.records,
+                        overview.facts,
+                        overview.unread_records,
+                    )),
             );
+        }
+        part = part.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted)
+                .child(if self.searching {
+                    said.results
+                } else {
+                    said.recent
+                }),
+        );
         if self.loading && self.facts.is_empty() {
             part = part.child(
                 div()
@@ -437,36 +445,7 @@ impl Render for MemoryView {
         for fact in &self.facts {
             part = part.child(self.fact_row(&theme, fact, cx));
         }
-        if let Some(overview) = &self.overview
-            && overview.records > 0
-        {
-            part = part.child(div().pt_1().text_xs().text_color(theme.muted).child(
-                (said.overview)(overview.records, overview.facts, overview.unread_records),
-            ));
-        }
         part
-    }
-}
-
-fn fact_meta(theme: &Theme, fact: &FoundFact, chosen: bool) -> impl IntoElement {
-    let mut meta = div()
-        .flex()
-        .flex_wrap()
-        .gap_x(px(6.))
-        .text_xs()
-        .text_color(if chosen { theme.text } else { theme.muted });
-    if !fact.about.is_empty() {
-        meta = meta.child(SharedString::from(fact.about.join(", ")));
-    }
-    meta = meta.child(SharedString::from(range(fact)));
-    meta
-}
-
-fn range(fact: &FoundFact) -> String {
-    let start = date(fact.valid_from_ms);
-    match fact.valid_to_ms {
-        Some(end) => format!("{start} ~ {}", date(end)),
-        None => start,
     }
 }
 
