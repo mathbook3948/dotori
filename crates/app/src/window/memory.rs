@@ -753,7 +753,9 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
         .lifted(theme)
         .flex()
         .flex_col()
+        .items_center()
         .justify_center()
+        .text_center()
         .px_2()
         .py_1p5()
         .child(
