@@ -744,11 +744,6 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
         "place" => said.place,
         _ => said.thing,
     };
-    let relation = if entity.about {
-        said.about_label
-    } else {
-        said.mentioned_label
-    };
     div()
         .w(px(132.))
         .h(px(52.))
@@ -775,14 +770,7 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
                 .line_height(px(12.))
                 .text_color(theme.muted)
                 .truncate()
-                .child(SharedString::from(format!("{kind}, {relation}"))),
-        )
-        .child(
-            div()
-                .text_size(px(10.))
-                .line_height(px(12.))
-                .text_color(theme.muted)
-                .child(SharedString::from((said.related_facts)(entity.facts))),
+                .child(SharedString::from(kind)),
         )
 }
 
