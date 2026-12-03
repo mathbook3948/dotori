@@ -4,6 +4,8 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -50,11 +52,43 @@ const MAX_LINE: u64 = 256 * 1024;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 const WINDOWS: usize = 32;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
+/// How often the daemon tells each window again whether it is working, so a window that hears
+/// nothing for a few of these knows the link is dead even while the connection stays open.
+pub const STILL: Duration = Duration::from_secs(15);
 
-/// The first line a window sends. Without the right token the daemon hangs up.
+/// The first line a window sends. Without the right token the daemon hangs up. A window that
+/// names its `build` is answered with a [`Welcome`] before anything else, and hung up on after
+/// it when the daemon runs another build.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+}
+
+/// The daemon's first line to a window that named its build: the build the daemon runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub build: String,
+}
+
+/// The build of dotori this process runs: the size and change time its program file had when
+/// this was first asked, so a program rebuilt since then reads as another build. Ask it as the
+/// process starts.
+pub fn build() -> &'static str {
+    static BUILD: OnceLock<String> = OnceLock::new();
+    BUILD.get_or_init(|| {
+        let file = std::env::current_exe().and_then(std::fs::metadata);
+        let Ok(file) = file else {
+            return String::new();
+        };
+        let changed = file
+            .modified()
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_nanos());
+        format!("{}-{changed}", file.len())
+    })
 }
 
 /// What a window sends after its hello, one JSON object per line.
@@ -122,7 +156,8 @@ pub enum ToWindow {
     /// each window, so it can let new lines move in without moving the history.
     Live,
     /// Whether dotori is at work now, thinking or running tools. Sent to a window when it
-    /// connects and whenever it changes, and never kept in the conversation.
+    /// connects, whenever it changes, and again every [`STILL`], and never kept in the
+    /// conversation.
     Working { busy: bool },
 }
 
@@ -131,6 +166,8 @@ pub enum ToWindow {
 pub struct AppChannel {
     id: ChannelId,
     token: String,
+    build: String,
+    still: Duration,
     listener: Mutex<Option<std::net::TcpListener>>,
     hub: Arc<Hub>,
 }
@@ -143,6 +180,7 @@ struct Hub {
     browser: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
+    turned_away: AtomicBool,
 }
 
 /// One line every window shows, and the other PC whose window it came from, if it did.
@@ -162,6 +200,8 @@ impl AppChannel {
         let channel = Self {
             id: ChannelId::parse(APP).map_err(|error| io::Error::other(error.to_string()))?,
             token: token.into(),
+            build: build().to_owned(),
+            still: STILL,
             listener: Mutex::new(Some(listener)),
             hub: Arc::new(Hub {
                 backlog: Mutex::new(VecDeque::new()),
@@ -170,6 +210,7 @@ impl AppChannel {
                 browser: watch::channel(None).0,
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
+                turned_away: AtomicBool::new(false),
             }),
         };
         Ok((channel, address))
@@ -395,7 +436,11 @@ impl Channel for AppChannel {
                 }
                 windows.spawn(serve(
                     stream,
-                    self.token.clone(),
+                    Gate {
+                        token: self.token.clone(),
+                        build: self.build.clone(),
+                        still: self.still,
+                    },
                     Arc::clone(&self.hub),
                     Arc::clone(&inbox),
                 ));
@@ -430,7 +475,13 @@ impl AppWindow for AppChannel {
     }
 }
 
-async fn serve(stream: TcpStream, token: String, hub: Arc<Hub>, inbox: Arc<dyn Inbox>) {
+struct Gate {
+    token: String,
+    build: String,
+    still: Duration,
+}
+
+async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbox>) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut line = Vec::new();
@@ -439,10 +490,31 @@ async fn serve(stream: TcpStream, token: String, hub: Arc<Hub>, inbox: Arc<dyn I
         Ok(Ok(true)) => serde_json::from_slice::<Hello>(&line).ok(),
         _ => None,
     };
-    if hello.is_none_or(|hello| hello.token != token) {
+    let Some(hello) = hello.filter(|hello| hello.token == gate.token) else {
         return;
+    };
+    if let Some(theirs) = hello.build {
+        let Ok(welcome) = serde_json::to_string(&Welcome {
+            build: gate.build.clone(),
+        }) else {
+            return;
+        };
+        if send(&mut write, &welcome).await.is_err() {
+            return;
+        }
+        if theirs != gate.build {
+            if !hub.turned_away.swap(true, Ordering::Relaxed) {
+                eprintln!(
+                    "dotori: a window from another build of dotori connected, so it is turned \
+                     away; quit dotori and start it again"
+                );
+            }
+            return;
+        }
     }
     let (backlog, mut live) = hub.join();
+    let mut still = time::interval_at(time::Instant::now() + gate.still, gate.still);
+    still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
     let mut working = hub.working.subscribe();
     let sending = async move {
@@ -481,6 +553,12 @@ async fn serve(stream: TcpStream, token: String, hub: Arc<Hub>, inbox: Arc<dyn I
                     if changed.is_err() {
                         return Ok(());
                     }
+                    let busy = *working.borrow_and_update();
+                    if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
+                        send(&mut write, &line).await?;
+                    }
+                }
+                _ = still.tick() => {
                     let busy = *working.borrow_and_update();
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
                         send(&mut write, &line).await?;

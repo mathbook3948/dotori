@@ -11,31 +11,52 @@ const BUSY: Duration = Duration::from_secs(5);
 
 /// Opens the SQLite file at `path`, makes its tables with `schema`, and marks the file with
 /// `version` in `PRAGMA user_version`. A file a newer dotori wrote is refused. A file from before
-/// formats were marked holds the first format. Raising a version needs its upgrade here first.
-/// While another process writes, the connection waits a few seconds rather than failing.
+/// formats were marked holds the first format. While another process writes, the connection
+/// waits a few seconds rather than failing.
 pub(crate) fn open(path: &Path, schema: &str, version: i64) -> Result<Connection, String> {
+    upgrading(path, schema, version, |_, _| Ok(()))
+}
+
+/// Opens the SQLite file at `path` as [`open`] does, and brings a file in an older format to
+/// `version` with `upgrade`, which gets the format the file had: 0 for a new file or one from
+/// before formats were marked. Raising a version needs its upgrade first. A file already in
+/// `version` is only read, so opening it never waits on another process's write.
+pub(crate) fn upgrading(
+    path: &Path,
+    schema: &str,
+    version: i64,
+    upgrade: impl FnOnce(&Connection, i64) -> rusqlite::Result<()>,
+) -> Result<Connection, String> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
-    let found: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
+    let mut found = kept_version(&connection).map_err(fail)?;
+    if found < version {
+        found = immediate(&connection, |connection| {
+            let found = kept_version(connection)?;
+            if found < version {
+                connection.execute_batch(schema)?;
+                upgrade(connection, found)?;
+                connection.pragma_update(None, "user_version", version)?;
+            }
+            Ok(found)
+        })
         .map_err(fail)?;
+    }
     if found > version {
         return Err(format!(
             "{} is from a newer dotori (format {found})",
             path.display()
         ));
     }
-    connection.execute_batch(schema).map_err(fail)?;
-    if found != version {
-        connection
-            .pragma_update(None, "user_version", version)
-            .map_err(fail)?;
-    }
     Ok(connection)
+}
+
+fn kept_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
 /// Runs `work` in a transaction that keeps every other writer out from its start, and undoes
