@@ -247,6 +247,7 @@ size:
   window-min: 720x480
   column: 720px
   walk: 560px
+  form: 420px
   greet-text: 380px
   sidebar: 220px
   tooltip: 320px

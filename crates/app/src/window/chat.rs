@@ -35,6 +35,7 @@ use gpui::Rgba;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::StyleRefinement;
 use gpui::Task;
 use gpui::Transformation;
@@ -113,6 +114,7 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
+use crate::window::tokens::FORM;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::SIDEBAR;
 use crate::window::when::Mark;
@@ -1362,7 +1364,7 @@ impl ChatView {
                 .flex_none()
                 .px_4()
                 .py_1p5()
-                .rounded_lg()
+                .rounded_md()
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(primary, |button| {
@@ -1685,7 +1687,6 @@ impl ChatView {
                 let later = self.screen.clone();
                 div()
                     .flex()
-                    .justify_center()
                     .mb(px(TURN_SPACE))
                     .child(
                         div()
@@ -1694,7 +1695,7 @@ impl ChatView {
                             .flex_col()
                             .gap_3()
                             .w_full()
-                            .max_w(relative(0.8))
+                            .max_w(px(FORM))
                             .p_5()
                             .rounded_xl()
                             .bg(theme.surface)
@@ -1705,8 +1706,6 @@ impl ChatView {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .items_center()
-                                    .text_center()
                                     .child(
                                         div()
                                             .text_base()
@@ -1726,36 +1725,10 @@ impl ChatView {
                             )
                             .children(rows)
                             .children(checks)
-                            .child(
-                                div()
-                                    .id("card-submit")
-                                    .debug_selector(|| String::from("card-submit"))
-                                    .py_2()
-                                    .rounded_md()
-                                    .text_center()
-                                    .cursor_pointer()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .main_button(theme)
-                                    .hover(|button| button.opacity(0.9))
-                                    .child(SharedString::from(submit.1))
-                                    .on_click(move |_, _, cx| {
-                                        press.update(cx, |screen, cx| {
-                                            screen.press_card(submit_at, cx);
-                                        });
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .justify_center()
-                                    .gap_x_3()
-                                    .children(links),
-                            )
+                            .child(div().flex().flex_wrap().gap_x_3().children(links))
                             .children(note.map(|note| {
                                 div()
                                     .flex()
-                                    .justify_center()
                                     .items_center()
                                     .gap_1p5()
                                     .text_xs()
@@ -1764,23 +1737,39 @@ impl ChatView {
                                     .child(SharedString::from(note))
                             }))
                             .child(
-                                div().flex().justify_center().child(
-                                    div()
-                                        .id("card-later")
-                                        .debug_selector(|| String::from("card-later"))
-                                        .px_2()
-                                        .rounded_md()
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .cursor_pointer()
-                                        .hover(|later| {
-                                            later.bg(theme.bubble).text_color(theme.text)
-                                        })
-                                        .child("나중에 할게요")
-                                        .on_click(move |_, _, cx| {
-                                            later.update(cx, |screen, cx| screen.card_later(cx));
-                                        }),
-                                ),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_end()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id("card-later")
+                                            .debug_selector(|| String::from("card-later"))
+                                            .px_3()
+                                            .py_1p5()
+                                            .rounded_md()
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .cursor_pointer()
+                                            .hover(|later| {
+                                                later.bg(theme.bubble).text_color(theme.text)
+                                            })
+                                            .child(words().chat.later)
+                                            .on_click(move |_, _, cx| {
+                                                later
+                                                    .update(cx, |screen, cx| screen.card_later(cx));
+                                            }),
+                                    )
+                                    .child(
+                                        card_button(theme, "card-submit", submit.1, true).on_click(
+                                            move |_, _, cx| {
+                                                press.update(cx, |screen, cx| {
+                                                    screen.press_card(submit_at, cx);
+                                                });
+                                            },
+                                        ),
+                                    ),
                             ),
                     )
                     .into_any_element()
@@ -1823,31 +1812,6 @@ impl ChatView {
                     self.screen.clone(),
                     self.screen.clone(),
                 );
-                let button = |id: &'static str, label: &'static str, primary: bool| {
-                    div()
-                        .id(id)
-                        .debug_selector(move || id.to_owned())
-                        .flex_none()
-                        .px_4()
-                        .py_1p5()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .when(primary, |button| {
-                            button
-                                .main_button(theme)
-                                .hover(|button| button.opacity(0.9))
-                        })
-                        .when(!primary, |button| {
-                            button
-                                .bg(theme.surface)
-                                .border_t_1()
-                                .border_color(theme.rim)
-                                .text_color(theme.text)
-                                .hover(|button| button.bg(theme.bubble))
-                        })
-                        .child(label)
-                };
                 div()
                     .flex()
                     .flex_col()
@@ -1936,18 +1900,18 @@ impl ChatView {
                                     }),
                             )
                             .child(
-                                button("card-decline", words().chat.decline, false).on_click(
-                                    move |_, _, cx| {
+                                card_button(theme, "card-decline", words().chat.decline, false)
+                                    .on_click(move |_, _, cx| {
                                         decline
                                             .update(cx, |screen, cx| screen.allow_card(false, cx));
-                                    },
-                                ),
+                                    }),
                             )
-                            .child(button("card-allow", words().chat.log_in, true).on_click(
-                                move |_, _, cx| {
-                                    allow.update(cx, |screen, cx| screen.allow_card(true, cx));
-                                },
-                            )),
+                            .child(
+                                card_button(theme, "card-allow", words().chat.log_in, true)
+                                    .on_click(move |_, _, cx| {
+                                        allow.update(cx, |screen, cx| screen.allow_card(true, cx));
+                                    }),
+                            ),
                     )
                     .into_any_element()
             }
@@ -2371,6 +2335,37 @@ impl Render for ChatView {
             .child(body)
             .into_any_element()
     }
+}
+
+fn card_button(
+    theme: &Theme,
+    id: &'static str,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex_none()
+        .px_4()
+        .py_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .font_weight(FontWeight::SEMIBOLD)
+        .when(primary, |button| {
+            button
+                .main_button(theme)
+                .hover(|button| button.opacity(0.9))
+        })
+        .when(!primary, |button| {
+            button
+                .bg(theme.surface)
+                .border_t_1()
+                .border_color(theme.rim)
+                .text_color(theme.text)
+                .hover(|button| button.bg(theme.bubble))
+        })
+        .child(label.into())
 }
 
 fn tick(theme: &Theme, on: bool) -> Div {
