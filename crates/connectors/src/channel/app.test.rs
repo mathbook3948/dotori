@@ -26,7 +26,18 @@ async fn start() -> (
     SocketAddr,
     mpsc::UnboundedReceiver<Incoming>,
 ) {
-    let (channel, address) = AppChannel::bind("secret").expect("bound");
+    start_telling_every(STILL).await
+}
+
+async fn start_telling_every(
+    still: Duration,
+) -> (
+    Arc<AppChannel>,
+    SocketAddr,
+    mpsc::UnboundedReceiver<Incoming>,
+) {
+    let (mut channel, address) = AppChannel::bind("secret").expect("bound");
+    channel.still = still;
     let channel = Arc::new(channel);
     let (tx, rx) = mpsc::unbounded_channel();
     let running = Arc::clone(&channel);
@@ -43,16 +54,24 @@ struct Window {
 
 impl Window {
     async fn open(address: SocketAddr, token: &str) -> Self {
+        Self::greet(
+            address,
+            Hello {
+                token: token.to_owned(),
+                build: None,
+            },
+        )
+        .await
+    }
+
+    async fn greet(address: SocketAddr, hello: Hello) -> Self {
         let stream = TcpStream::connect(address).await.expect("connected");
         let (read, write) = stream.into_split();
         let mut window = Self {
             lines: BufReader::new(read).lines(),
             write,
         };
-        let hello = serde_json::to_string(&Hello {
-            token: token.to_owned(),
-        })
-        .expect("json");
+        let hello = serde_json::to_string(&hello).expect("json");
         send(&mut window.write, &hello).await.expect("sent");
         window
     }
@@ -194,6 +213,86 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
+}
+
+#[tokio::test]
+async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
+    let (channel, address, _inbox) = start_telling_every(Duration::from_millis(50)).await;
+    channel.working(true);
+    let mut window = Window::open(address, "secret").await;
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: true })
+    );
+    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+
+    for _ in 0..2 {
+        assert_eq!(
+            window.next_raw().await,
+            Some(ToWindow::Working { busy: true })
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
+    let (_channel, address, _inbox) = start().await;
+    let mut window = Window::greet(
+        address,
+        Hello {
+            token: String::from("secret"),
+            build: Some(build().to_owned()),
+        },
+    )
+    .await;
+
+    let first = window
+        .lines
+        .next_line()
+        .await
+        .expect("read")
+        .expect("a line");
+    assert_eq!(
+        serde_json::from_str::<Welcome>(&first).expect("a welcome"),
+        Welcome {
+            build: build().to_owned()
+        }
+    );
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+}
+
+#[tokio::test]
+async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
+    let (channel, address, _inbox) = start().await;
+    channel
+        .deliver(Place::new(MAIN), String::from("private"))
+        .await
+        .expect("delivered");
+    let mut window = Window::greet(
+        address,
+        Hello {
+            token: String::from("secret"),
+            build: Some(String::from("another")),
+        },
+    )
+    .await;
+
+    let first = window
+        .lines
+        .next_line()
+        .await
+        .expect("read")
+        .expect("a line");
+    assert_eq!(
+        serde_json::from_str::<Welcome>(&first)
+            .expect("a welcome")
+            .build,
+        build()
+    );
+    assert_eq!(window.next_raw().await, None);
 }
 
 #[tokio::test]

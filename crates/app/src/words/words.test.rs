@@ -31,6 +31,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.closed", (chat.closed)()),
         ("chat.unreachable", (chat.unreachable)()),
         ("chat.not_connected", (chat.not_connected)()),
+        ("chat.other_build", (chat.other_build)()),
         ("chat.input_card_on_pc", (chat.input_card_on_pc)()),
         ("chat.rest_on_pc", (chat.rest_on_pc)()),
         ("chat.log_in_to", (chat.log_in_to)("example.com")),
@@ -114,6 +115,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
+        ("memory.about", (memory.about)()),
+        ("memory.empty_hint", (memory.empty_hint)()),
         ("memory.overview", (memory.overview)(87, 4)),
         ("settings.model_about", (settings.model_about)()),
         (

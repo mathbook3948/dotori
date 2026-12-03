@@ -1,3 +1,12 @@
+use std::sync::Arc;
+
+use dotori_connectors::channel::app::AppChannel;
+use dotori_core::BoxFuture;
+use dotori_core::channel::Channel;
+use dotori_core::channel::Inbox;
+use dotori_core::channel::InboxClosedError;
+use dotori_core::message::Incoming;
+
 use super::*;
 
 #[test]
@@ -41,4 +50,121 @@ fn gives_up_waiting_after_the_patience_runs_out() {
         daemon = after;
     }
     assert_eq!(step(daemon, true).0, Step::CouldNotStart);
+}
+
+struct Running {
+    home: Home,
+    _lock: Exclusive,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.home.root);
+    }
+}
+
+fn running(name: &str, port: u16) -> Running {
+    let root = std::env::temp_dir().join(format!("dotori-link-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("made");
+    let home = Home { root };
+    let lock = Exclusive::take(&home.lock()).expect("locked");
+    Door {
+        port,
+        token: String::from("secret"),
+    }
+    .write(&home.door())
+    .expect("written");
+    Running { home, _lock: lock }
+}
+
+async fn reach(home: &Home, build: &str) -> (Result<Ended, String>, Vec<Update>) {
+    let (updates, mut heard) = mpsc::unbounded_channel();
+    let (_say, mut said) = mpsc::unbounded_channel();
+    let mut daemon = Daemon::Seen;
+    let ended = session(home, build, &updates, &mut said, &mut daemon).await;
+    let mut got = Vec::new();
+    while let Ok(update) = heard.try_recv() {
+        got.push(update);
+    }
+    (ended, got)
+}
+
+#[tokio::test]
+async fn a_daemon_of_another_build_keeps_the_window_down_and_says_why() {
+    let (channel, address) = AppChannel::bind("secret").expect("bound");
+    let running = running("other-build", address.port());
+    tokio::spawn(async move {
+        let _ = channel.run(Arc::new(Nobody)).await;
+    });
+
+    let (ended, got) = reach(&running.home, "another").await;
+
+    assert_eq!(ended.err().as_deref(), Some(OTHER_BUILD));
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[tokio::test]
+async fn a_daemon_that_does_not_welcome_the_window_is_another_build() {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bound");
+    let running = running("no-welcome", listener.local_addr().expect("address").port());
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut hello = String::new();
+        let (read, mut write) = stream.split();
+        BufReader::new(read)
+            .read_line(&mut hello)
+            .await
+            .expect("read");
+        let line = serde_json::to_string(&ToWindow::Working { busy: false }).expect("json");
+        write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("sent");
+        std::future::pending::<()>().await;
+    });
+
+    let (ended, got) = reach(&running.home, build()).await;
+
+    assert_eq!(ended.err().as_deref(), Some(OTHER_BUILD));
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[tokio::test]
+async fn a_daemon_of_the_same_build_connects_the_window() {
+    let (channel, address) = AppChannel::bind("secret").expect("bound");
+    let running = running("same-build", address.port());
+    let channel = Arc::new(channel);
+    let serving = Arc::clone(&channel);
+    tokio::spawn(async move {
+        let _ = serving.run(Arc::new(Nobody)).await;
+    });
+    let (updates, mut heard) = mpsc::unbounded_channel();
+    let (say, mut said) = mpsc::unbounded_channel();
+    let home = running.home.clone();
+    let linked = tokio::spawn(async move {
+        let mut daemon = Daemon::Seen;
+        session(&home, build(), &updates, &mut said, &mut daemon).await
+    });
+
+    assert_eq!(heard.recv().await, Some(Update::Connected));
+    assert_eq!(
+        heard.recv().await,
+        Some(Update::Event(ToWindow::Working { busy: false }))
+    );
+    drop(say);
+    assert!(matches!(
+        linked.await.expect("ran"),
+        Ok(Ended::WindowClosed)
+    ));
+}
+
+struct Nobody;
+
+impl Inbox for Nobody {
+    fn push(&self, _incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        Box::pin(async { Ok(()) })
+    }
 }

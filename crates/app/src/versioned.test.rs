@@ -57,3 +57,35 @@ fn a_file_a_newer_dotori_wrote_is_refused() {
 
     assert!(refused.contains("newer dotori (format 2)"), "{refused}");
 }
+
+#[test]
+fn an_older_file_is_upgraded_once_from_the_format_it_had() {
+    let path = folder("upgrade").join("notes.sqlite3");
+    open(&path, SCHEMA, 1).expect("opened");
+    let mut upgraded = Vec::new();
+
+    upgrading(&path, SCHEMA, 2, |_, found| {
+        upgraded.push(found);
+        Ok(())
+    })
+    .expect("upgraded");
+    upgrading(&path, SCHEMA, 2, |_, found| {
+        upgraded.push(found);
+        Ok(())
+    })
+    .expect("opened");
+
+    assert_eq!(upgraded, [1]);
+    assert_eq!(version(&path), 2);
+}
+
+#[test]
+fn a_failed_upgrade_leaves_the_file_in_its_format() {
+    let path = folder("failed").join("notes.sqlite3");
+    open(&path, SCHEMA, 1).expect("opened");
+
+    let failed = upgrading(&path, SCHEMA, 2, |_, _| Err(rusqlite::Error::InvalidQuery));
+
+    assert!(failed.is_err());
+    assert_eq!(version(&path), 1);
+}

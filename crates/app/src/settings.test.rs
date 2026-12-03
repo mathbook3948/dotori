@@ -1246,3 +1246,56 @@ fn a_language_given_a_first_value_is_not_a_choice_and_taking_it_away_is_not_a_ch
     assert_eq!(times["language"], chosen);
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
+
+#[test]
+fn looking_at_the_changes_keeps_the_log_open_instead_of_folding_it_back_each_time() {
+    let path = store("changes-kept-open");
+    Settings::default().save(&path).expect("saved");
+    let log = path.with_extension("sqlite3-wal");
+    assert!(
+        !log.exists(),
+        "the last writer folded its log back on closing"
+    );
+
+    let counted = changes(&path).expect("counted");
+
+    assert_eq!(changes(&path), Some(counted));
+    assert!(log.exists(), "the connection that looks stays open");
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn instructions_a_format_2_file_kept_as_lines_become_one_block_and_the_file_format_3() {
+    let path = store("format-2");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(SCHEMA).expect("made");
+    old.execute(
+        "INSERT INTO parts (name, value) VALUES ('instructions', ?1)",
+        [json!(["존댓말로 말해요.", "유노라고 불러요."]).to_string()],
+    )
+    .expect("kept");
+    old.pragma_update(None, "user_version", 2).expect("marked");
+    drop(old);
+
+    let loaded = Settings::load(&path).expect("loaded");
+
+    assert_eq!(loaded.instructions, "존댓말로 말해요.\n유노라고 불러요.");
+    let kept = Connection::open(&path).expect("opened");
+    let value: String = kept
+        .query_row(
+            "SELECT value FROM parts WHERE name = 'instructions'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read");
+    assert_eq!(
+        value,
+        json!("존댓말로 말해요.\n유노라고 불러요.").to_string()
+    );
+    let format: i64 = kept
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("read");
+    assert_eq!(format, VERSION);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}

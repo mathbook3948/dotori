@@ -121,23 +121,11 @@ pub struct Evidence {
     pub text: Option<String>,
 }
 
-/// An entity a fact is about, and how many facts are about it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RelatedEntity {
-    pub name: String,
-    pub kind: String,
-    pub facts: u64,
-    /// Whether the fact is about the entity, rather than merely mentioning it.
-    pub about: bool,
-}
-
 /// One fact with the records it rests on and the facts around it in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FactDetail {
     pub fact: FoundFact,
     pub records: Vec<Evidence>,
-    /// The entities the fact is about, with how many facts are about each.
-    pub related: Vec<RelatedEntity>,
     /// The fact this one replaced, if it replaced one.
     pub previous: Option<FoundFact>,
     /// The fact that replaced this one, if it ended.
@@ -394,11 +382,9 @@ impl Memory {
             "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
             id,
         )?;
-        let related = related_entities(graph, id)?;
         Ok(Some(FactDetail {
             fact,
             records,
-            related,
             previous,
             next,
         }))
@@ -445,60 +431,6 @@ impl Memory {
             self.compacted(&mut state)?;
         }
         Ok(erased)
-    }
-}
-
-fn related_entities(graph: &Graph, id: &str) -> Result<Vec<RelatedEntity>, String> {
-    let mut related: Vec<RelatedEntity> = Vec::new();
-    for (about, query) in [
-        (
-            true,
-            "MATCH (f:Fact {id: $id})-[:ABOUT]->(e:Entity) \
-             OPTIONAL MATCH (o:Fact)-[:ABOUT]->(e) \
-             RETURN e.name, e.kind, count(DISTINCT o)",
-        ),
-        (
-            false,
-            "MATCH (f:Fact {id: $id})-[:MENTIONS]->(e:Entity) \
-             OPTIONAL MATCH (o:Fact)-[:MENTIONS]->(e) \
-             RETURN e.name, e.kind, count(DISTINCT o)",
-        ),
-    ] {
-        let found = graph.execute(query, &Parameters::from([("id", Value::from(id))]))?;
-        for row in found.rows() {
-            let Some(name) = text(&row[0]) else { continue };
-            if related.iter().any(|entity| entity.name == name) {
-                continue;
-            }
-            let Some(kind) = text(&row[1]) else { continue };
-            let Some(facts) = int(&row[2]).and_then(|count| u64::try_from(count).ok()) else {
-                continue;
-            };
-            related.push(RelatedEntity {
-                name,
-                kind,
-                facts,
-                about,
-            });
-        }
-    }
-    related.sort_by(|left, right| {
-        right
-            .about
-            .cmp(&left.about)
-            .then_with(|| right.facts.cmp(&left.facts))
-            .then_with(|| kind_rank(&left.kind).cmp(&kind_rank(&right.kind)))
-            .then_with(|| left.name.cmp(&right.name))
-    });
-    Ok(related)
-}
-
-fn kind_rank(kind: &str) -> u8 {
-    match kind {
-        "person" => 0,
-        "place" => 1,
-        "thing" => 2,
-        _ => 3,
     }
 }
 

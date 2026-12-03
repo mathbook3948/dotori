@@ -21,7 +21,7 @@
 - [Slack 연결](architecture/slack.md): Slack을 채널과 연동으로 어떻게 쓰는지 정한다.
 - [Telegram 연결](architecture/telegram.md): Telegram을 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [비밀값 보관](architecture/vault.md): API 키, 봇 토큰, 연동한 사이트의 계정 같은 비밀값을 어디에 두고 어떻게 다른 PC로 옮기는지 정한다.
-- [창](architecture/windows.md): 채팅창, 설정창, 시작하기 창이 어떻게 보이는지 정한다.
+- [창](architecture/windows.md): 창의 모양을 무엇이 정하고, 코드만 봐서는 알 수 없는 창 전체의 규칙을 정한다.
 
 ## engineering
 

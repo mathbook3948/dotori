@@ -281,7 +281,7 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     ));
-    let _forget_requests = {
+    {
         let mut asked = app.forgets();
         let asking = Arc::clone(&asking);
         let memory = Arc::clone(&memory);
@@ -293,12 +293,11 @@ pub(crate) async fn serve(
                     lookup.facts(std::slice::from_ref(&wanted))
                 })
                 .await;
-                let fact = match found {
-                    Ok(Ok(mut facts)) => facts.pop(),
-                    Ok(Err(error)) => {
-                        eprintln!("dotori: the memory screen cannot read {id}: {error}");
-                        continue;
-                    }
+                let fact = match found
+                    .map_err(|error| error.to_string())
+                    .and_then(|read| read)
+                {
+                    Ok(mut facts) => facts.pop(),
                     Err(error) => {
                         eprintln!("dotori: the memory screen cannot read {id}: {error}");
                         continue;
@@ -325,8 +324,8 @@ pub(crate) async fn serve(
                     );
                 }
             }
-        })
-    };
+        });
+    }
     if let Some(shared) = &shared {
         let shared = Arc::clone(shared);
         tokio::spawn(async move {

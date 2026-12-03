@@ -469,7 +469,12 @@ impl Render for MemoryView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(said.title),
                         )
-                        .child(div().text_xs().text_color(theme.muted).child(said.about)),
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .child((said.about)()),
+                        ),
                 ),
             )
             .child(
@@ -519,7 +524,7 @@ impl Render for MemoryView {
                     } else {
                         said.empty
                     })
-                    .when(!self.searching, |empty| empty.child(said.empty_hint)),
+                    .when(!self.searching, |empty| empty.child((said.empty_hint)())),
             );
         }
         for fact in &self.facts {
