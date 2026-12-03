@@ -3595,7 +3595,7 @@ fn shown_instructions(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -
 }
 
 #[gpui::test]
-fn the_owner_writes_the_instructions_in_one_field_in_the_memory_section(cx: &mut TestAppContext) {
+fn the_owner_writes_the_instructions_in_one_field_in_the_general_section(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "instructions",
         json!({"instructions": ["존댓말로 답해 줘"]}),
@@ -3603,7 +3603,7 @@ fn the_owner_writes_the_instructions_in_one_field_in_the_memory_section(cx: &mut
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-memory");
+    click(cx, "section-general");
     assert!(cx.debug_bounds("part-instructions").is_some());
     assert!(cx.debug_bounds("instruction-field").is_some());
 
@@ -3630,7 +3630,7 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-memory");
+    click(cx, "section-general");
 
     cx.update(|window, _| window.activate_window());
     click(cx, "instruction-field");
@@ -3656,7 +3656,7 @@ fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext)
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-memory");
+    click(cx, "section-general");
     let long = "가".repeat(crate::instructions::MAX_LENGTH + 1);
 
     type_and_leave(&view, cx, |view, _| view.instructions.field.clone(), &long);
@@ -3684,7 +3684,7 @@ fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-memory");
+    click(cx, "section-general");
 
     view.update(cx, |view, cx| {
         view.instructions.field.update(cx, |field, cx| {
@@ -3728,7 +3728,7 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-memory");
+    click(cx, "section-general");
     cx.update(|window, _| window.activate_window());
     click(cx, "instruction-field");
     cx.simulate_input("내가 적는 중");

@@ -394,6 +394,7 @@ pub(crate) enum Part {
 impl Part {
     const ALL: [Self; 18] = [
         Self::Identity,
+        Self::Instructions,
         Self::Look,
         Self::Language,
         Self::Zone,
@@ -406,7 +407,6 @@ impl Part {
         Self::Discord,
         Self::Connectors,
         Self::Memory,
-        Self::Instructions,
         Self::Routines,
         Self::Pcs,
         Self::Sandbox,
@@ -415,14 +415,17 @@ impl Part {
 
     fn section(self) -> Section {
         match self {
-            Self::Identity | Self::Look | Self::Language | Self::Zone | Self::Browser => {
-                Section::General
-            }
+            Self::Identity
+            | Self::Instructions
+            | Self::Look
+            | Self::Language
+            | Self::Zone
+            | Self::Browser => Section::General,
             Self::Model | Self::Search => Section::Model,
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
             Self::Connectors => Section::Connectors,
-            Self::Memory | Self::Instructions => Section::Memory,
+            Self::Memory => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Sandbox | Self::Vault => Section::Safety,
