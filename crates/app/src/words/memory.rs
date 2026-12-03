@@ -13,10 +13,6 @@ pub(crate) struct Memory {
     pub(crate) no_match: &'static str,
     pub(crate) failed: &'static str,
     pub(crate) loading: &'static str,
-    pub(crate) started: &'static str,
-    pub(crate) ended_at: &'static str,
-    pub(crate) source_told: &'static str,
-    pub(crate) source_extracted: &'static str,
     /// The fact this one replaced.
     pub(crate) previous: &'static str,
     /// The fact that replaced this one.
@@ -36,10 +32,6 @@ pub(crate) const KOREAN: Memory = Memory {
     no_match: "찾는 기억이 없어요.",
     failed: "기억을 읽지 못했어요.",
     loading: "불러오는 중이에요.",
-    started: "시작",
-    ended_at: "끝",
-    source_told: "직접 말했어요",
-    source_extracted: "대화에서 알게 됐어요",
     previous: "바뀐 사실",
     next: "대신한 사실",
     overview: |records, facts, unread| {
@@ -78,10 +70,6 @@ pub(crate) const ENGLISH: Memory = Memory {
     no_match: "No memory matches.",
     failed: "Memory could not be read.",
     loading: "Loading.",
-    started: "Since",
-    ended_at: "Until",
-    source_told: "You said it",
-    source_extracted: "Heard in conversation",
     previous: "Replaced",
     next: "Replaced by",
     overview: |records, facts, unread| {

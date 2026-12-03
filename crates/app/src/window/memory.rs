@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use dotori_memory::Evidence;
 use dotori_memory::FactDetail;
-use dotori_memory::FactSource;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
@@ -227,22 +226,48 @@ impl MemoryView {
                     .gap_1()
                     .child(
                         div()
-                            .text_sm()
-                            .line_height(px(21.))
+                            .text_size(px(15.))
+                            .line_height(px(24.))
                             .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
                             .child(prose(&fact.text)),
                     )
                     .child(fact_meta(theme, fact, chosen)),
             )
             .child(
-                svg()
-                    .path(if chosen {
-                        CHEVRON_UP_ICON
-                    } else {
-                        CHEVRON_ICON
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .when(chosen && self.can_forget, |right| {
+                        let id = fact.id.clone();
+                        right.child(
+                            div()
+                                .id("memory-forget")
+                                .debug_selector(|| String::from("memory-forget"))
+                                .size(px(24.))
+                                .rounded_md()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|button| button.bg(theme.canvas))
+                                .child(svg().path(TRASH_ICON).size(px(14.)).text_color(theme.muted))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(ForgetFact(id.clone()));
+                                })),
+                        )
                     })
-                    .size(px(14.))
-                    .text_color(if chosen { theme.text } else { theme.muted }),
+                    .child(
+                        svg()
+                            .path(if chosen {
+                                CHEVRON_UP_ICON
+                            } else {
+                                CHEVRON_ICON
+                            })
+                            .size(px(14.))
+                            .text_color(if chosen { theme.text } else { theme.muted }),
+                    ),
             )
             .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)));
         div()
@@ -278,62 +303,13 @@ impl MemoryView {
                 })
                 .child(notice);
         };
-        let fact = &detail.fact;
-        let source = match fact.source {
-            FactSource::Told => said.source_told,
-            FactSource::Extracted => said.source_extracted,
-        };
-        let mut meta = div()
+        let mut content = div()
             .flex()
-            .flex_wrap()
-            .gap_x(px(10.))
-            .text_xs()
-            .text_color(theme.text)
-            .child(format!("{} {}", said.started, date(fact.valid_from_ms)));
-        if let Some(ended) = fact.valid_to_ms {
-            meta = meta.child(format!("{} {}", said.ended_at, date(ended)));
-        }
-        meta = meta.child(source);
-        let mut header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(meta.flex_1().min_w_0());
-        if self.can_forget {
-            let id = fact.id.clone();
-            header = header.child(
-                div().ml_auto().child(
-                    div()
-                        .id("memory-forget")
-                        .debug_selector(|| String::from("memory-forget"))
-                        .size(px(28.))
-                        .rounded_md()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|button| button.bg(theme.canvas))
-                        .child(svg().path(TRASH_ICON).size(px(15.)).text_color(theme.muted))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(ForgetFact(id.clone()));
-                        })),
-                ),
-            );
-        }
-        let mut content = div().flex().flex_col().gap_4().px_3().pb_4().child(header);
-        if !fact.about.is_empty() {
-            content = content.child(div().flex().flex_wrap().items_center().gap_1().children(
-                fact.about.iter().map(|name| {
-                    div()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme.canvas)
-                        .text_xs()
-                        .child(SharedString::from(name.clone()))
-                }),
-            ));
-        }
+            .flex_col()
+            .gap_4()
+            .px_3()
+            .pb_4()
+            .child(div().h(px(1.)).bg(theme.line));
         for record in &detail.records {
             content = content.child(evidence_block(theme, record));
         }
@@ -499,7 +475,7 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
         .gap_x(px(8.))
         .text_size(px(11.))
         .line_height(px(14.))
-        .text_color(theme.text);
+        .text_color(theme.muted);
     if let Some(channel) = record
         .channel
         .as_deref()
@@ -510,16 +486,31 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
     meta = meta.child(stamp(record.at_ms));
     div()
         .flex()
-        .flex_col()
-        .gap_1()
-        .py_2()
+        .items_start()
+        .gap_2()
+        .py_1()
         .child(
             div()
-                .text_sm()
-                .line_height(px(21.))
-                .child(prose(record.text.as_deref().unwrap_or(""))),
+                .text_size(px(20.))
+                .line_height(px(20.))
+                .text_color(theme.muted)
+                .child("“"),
         )
-        .child(meta)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .child(prose(record.text.as_deref().unwrap_or(""))),
+                )
+                .child(meta),
+        )
 }
 
 fn related_row(
