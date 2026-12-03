@@ -303,6 +303,9 @@ impl ChatView {
             settings.update(cx, |settings, cx| settings.go_to(part, cx));
         }
         self.in_settings = true;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.refresh_memory(cx));
+        }
         cx.notify();
     }
 
@@ -2207,9 +2210,13 @@ impl Render for ChatView {
         }
         if let Some(settings) = &self.settings {
             let waits = self.waits_on_the_owner() || self.card.kind.is_some();
-            if settings.read(cx).chat_waits != waits {
+            let was = settings.read(cx).chat_waits;
+            if was != waits {
                 settings.update(cx, |settings, cx| {
                     settings.chat_waits = waits;
+                    if was && !waits {
+                        settings.refresh_memory(cx);
+                    }
                     cx.notify();
                 });
             }

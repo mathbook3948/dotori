@@ -4,10 +4,6 @@ pub(crate) struct Memory {
     pub(crate) title: &'static str,
     pub(crate) about: &'static str,
     /// The part of the settings that opens the screen.
-    pub(crate) browse_title: &'static str,
-    pub(crate) browse_about: &'static str,
-    /// The way back to the settings.
-    pub(crate) back: &'static str,
     pub(crate) search: &'static str,
     /// The app channel, where the owner talks in the window, as the evidence names it.
     pub(crate) here: &'static str,
@@ -20,7 +16,6 @@ pub(crate) struct Memory {
     pub(crate) no_match: &'static str,
     pub(crate) failed: &'static str,
     pub(crate) loading: &'static str,
-    pub(crate) fact: &'static str,
     pub(crate) current: &'static str,
     pub(crate) ended: &'static str,
     pub(crate) started: &'static str,
@@ -40,19 +35,12 @@ pub(crate) struct Memory {
     pub(crate) unread: &'static str,
     /// The note at the bottom that says the screen only reads.
     pub(crate) read_only: &'static str,
-    /// The button that asks the chat for the owner's OK to erase the chosen fact.
-    pub(crate) forget: &'static str,
     pub(crate) forget_note: &'static str,
-    /// The button that reads the graph again.
-    pub(crate) refresh: &'static str,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
     title: "기억",
     about: "대화에서 뽑은 사실과 근거예요.",
-    browse_title: "기억 보기",
-    browse_about: "쌓인 사실과 근거를 살펴봐요.",
-    back: "설정",
     search: "기억 검색",
     here: "채팅",
     words_only: "지금은 단어로 찾아요.",
@@ -63,7 +51,6 @@ pub(crate) const KOREAN: Memory = Memory {
     no_match: "찾는 기억이 없어요.",
     failed: "기억을 읽지 못했어요.",
     loading: "불러오는 중이에요.",
-    fact: "사실",
     current: "지금도 맞아요",
     ended: "끝났어요",
     started: "시작",
@@ -80,17 +67,12 @@ pub(crate) const KOREAN: Memory = Memory {
     records: "기록",
     unread: "읽을 기록",
     read_only: "고치거나 지우려면 채팅에서 말해 주세요.",
-    forget: "잊기",
     forget_note: "한 번 더 물어본 뒤 사실만 지우고 근거는 남겨요.",
-    refresh: "새로 고침",
 };
 
 pub(crate) const ENGLISH: Memory = Memory {
     title: "Memory",
     about: "Facts and the records they rest on.",
-    browse_title: "See memory",
-    browse_about: "Look through what Dotori remembers and why.",
-    back: "Settings",
     search: "Search memory",
     here: "Chat",
     words_only: "Searches words for now.",
@@ -101,7 +83,6 @@ pub(crate) const ENGLISH: Memory = Memory {
     no_match: "No memory matches.",
     failed: "Memory could not be read.",
     loading: "Loading.",
-    fact: "Fact",
     current: "Still true",
     ended: "Ended",
     started: "Since",
@@ -118,7 +99,5 @@ pub(crate) const ENGLISH: Memory = Memory {
     records: "Records",
     unread: "To read",
     read_only: "To change or forget it, ask in the chat.",
-    forget: "Forget",
     forget_note: "You will confirm in the chat. The records stay.",
-    refresh: "Refresh",
 };

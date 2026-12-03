@@ -3761,7 +3761,7 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn the_memory_section_opens_the_screen_and_goes_back(cx: &mut TestAppContext) {
+fn the_memory_section_shows_the_facts_in_place(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-memory-open-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
@@ -3773,14 +3773,9 @@ fn the_memory_section_opens_the_screen_and_goes_back(cx: &mut TestAppContext) {
 
     view.update(cx, |view, cx| view.open_section(Section::Memory, cx));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("memory-browse").is_some());
-
-    click(cx, "memory-browse");
     assert!(view.read_with(cx, |view, _| view.memory.is_some()));
-    assert!(cx.debug_bounds("memory-back").is_some());
-
-    click(cx, "memory-back");
-    assert!(view.read_with(cx, |view, _| view.memory.is_none()));
-    assert!(cx.debug_bounds("memory-browse").is_some());
+    assert!(cx.debug_bounds("memory-refresh").is_some());
+    assert!(cx.debug_bounds("memory-back").is_none());
+    assert!(cx.debug_bounds("part-memory").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
