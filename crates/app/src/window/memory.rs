@@ -406,25 +406,12 @@ impl MemoryView {
         }
         if !detail.related.is_empty() {
             content = content.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(said.related),
-                    )
-                    .child(
-                        div().flex().justify_center().child(
-                            div()
-                                .w_full()
-                                .max_w(px(440.))
-                                .child(relation_star(theme, &detail.related)),
-                        ),
-                    ),
+                div().flex().justify_center().child(
+                    div()
+                        .w_full()
+                        .max_w(px(440.))
+                        .child(relation_star(theme, &detail.related)),
+                ),
             );
         }
         if let Some(previous) = &detail.previous {
@@ -729,7 +716,7 @@ fn relation_star(theme: &Theme, related: &[RelatedEntity]) -> Div {
             .right_0()
             .flex()
             .justify_center()
-            .child(entity_card(theme, center, true)),
+            .child(entity_card(theme, center)),
     );
     let mut row = div().absolute().bottom_0().left_0().right_0().flex();
     row = if count == 1 {
@@ -737,11 +724,7 @@ fn relation_star(theme: &Theme, related: &[RelatedEntity]) -> Div {
     } else {
         row.justify_between()
     };
-    row = row.children(
-        leaves
-            .into_iter()
-            .map(|entity| entity_card(theme, entity, false)),
-    );
+    row = row.children(leaves.into_iter().map(|entity| entity_card(theme, entity)));
     star.child(row)
 }
 
@@ -754,7 +737,7 @@ fn leaf_centers(width: f32, count: usize) -> Vec<f32> {
     }
 }
 
-fn entity_card(theme: &Theme, entity: &RelatedEntity, center: bool) -> Div {
+fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
     let said = &words().memory;
     let kind = match entity.kind.as_str() {
         "person" => said.person,
@@ -766,12 +749,6 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity, center: bool) -> Div {
     } else {
         said.mentioned_label
     };
-    let initial = entity
-        .name
-        .chars()
-        .next()
-        .map(|first| first.to_string())
-        .unwrap_or_default();
     div()
         .w(px(132.))
         .h(px(52.))
@@ -780,52 +757,32 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity, center: bool) -> Div {
         .bg(theme.raised)
         .lifted(theme)
         .flex()
-        .items_center()
-        .gap_2()
+        .flex_col()
+        .justify_center()
         .px_2()
         .py_1p5()
         .child(
             div()
-                .size(px(28.))
-                .rounded_md()
-                .bg(if center { theme.primary } else { theme.canvas })
-                .text_color(if center { theme.canvas } else { theme.muted })
-                .flex()
-                .items_center()
-                .justify_center()
                 .text_size(px(12.))
                 .line_height(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(SharedString::from(initial)),
+                .truncate()
+                .child(SharedString::from(entity.name.clone())),
         )
         .child(
             div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
-                        .child(SharedString::from(entity.name.clone())),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .line_height(px(12.))
-                        .text_color(theme.muted)
-                        .truncate()
-                        .child(SharedString::from(format!("{kind}, {relation}"))),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .line_height(px(12.))
-                        .text_color(theme.muted)
-                        .child(SharedString::from((said.related_facts)(entity.facts))),
-                ),
+                .text_size(px(10.))
+                .line_height(px(12.))
+                .text_color(theme.muted)
+                .truncate()
+                .child(SharedString::from(format!("{kind}, {relation}"))),
+        )
+        .child(
+            div()
+                .text_size(px(10.))
+                .line_height(px(12.))
+                .text_color(theme.muted)
+                .child(SharedString::from((said.related_facts)(entity.facts))),
         )
 }
 

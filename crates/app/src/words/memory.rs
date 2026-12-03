@@ -17,8 +17,6 @@ pub(crate) struct Memory {
     pub(crate) next: &'static str,
     /// What the memory part says it holds, given its records and facts.
     pub(crate) overview: fn(u64, u64) -> String,
-    /// The label over the entities the chosen fact is about.
-    pub(crate) related: &'static str,
     pub(crate) person: &'static str,
     pub(crate) place: &'static str,
     pub(crate) thing: &'static str,
@@ -55,7 +53,6 @@ pub(crate) const KOREAN: Memory = Memory {
             )
         }
     },
-    related: "이 사실이 가리키는 것",
     person: "사람",
     place: "장소",
     thing: "것",
@@ -97,7 +94,6 @@ pub(crate) const ENGLISH: Memory = Memory {
             )
         }
     },
-    related: "What this fact points to",
     person: "Person",
     place: "Place",
     thing: "Thing",
