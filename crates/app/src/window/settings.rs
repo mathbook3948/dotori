@@ -211,8 +211,6 @@ pub(crate) struct SettingsView {
     saved: HashMap<&'static str, String>,
     watching: Vec<Subscription>,
     open_picker: Option<&'static str>,
-    /// Whether the chat behind the settings waits on the owner, as for a card to answer.
-    pub(crate) chat_waits: bool,
     highlight: usize,
     picker_focus: FocusHandle,
     picker_scroll: ScrollHandle,
@@ -773,7 +771,6 @@ impl SettingsView {
             saved: HashMap::new(),
             watching: Vec::new(),
             open_picker: None,
-            chat_waits: false,
             highlight: 0,
             picker_focus: cx.focus_handle(),
             picker_scroll: ScrollHandle::new(),
@@ -1656,16 +1653,6 @@ impl SettingsView {
                     .text_color(theme.muted),
             )
             .child(words().chat.back)
-            .when(self.chat_waits, |back| {
-                back.child(
-                    div()
-                        .debug_selector(|| "chat-waits".to_owned())
-                        .ml_auto()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(words().settings.chat_waits),
-                )
-            })
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
         div()
             .flex_none()
