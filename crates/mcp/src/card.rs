@@ -479,7 +479,7 @@ pub(crate) fn closed(title: &str, lapsed: bool) -> String {
     let said = if lapsed {
         "주인이 카드에 답하지 않아서 카드를 닫았어요. 아무것도 채우지 않았어요."
     } else {
-        "주인이 '나중에 할게요'를 눌렀어요. 아무것도 채우지 않았어요. 다시 묻지 말고 주인이 부탁할 때 해요."
+        "주인이 '나중에'를 눌렀어요. 아무것도 채우지 않았어요. 다시 묻지 말고 주인이 부탁할 때 해요."
     };
     format!("{}\n{said}", shown.head())
 }

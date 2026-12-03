@@ -241,7 +241,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     log_in: "Log in",
     finish_in_browser: "Finish this in the browser",
     preview_hint: "Or click the preview.",
-    later: "Hide",
+    later: "Later",
     open_browser: "Open browser",
     could_not_start: "It couldn't start.",
     open_again: "Open the app again.",

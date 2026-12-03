@@ -247,6 +247,7 @@ size:
   window-min: 720x480
   column: 720px
   walk: 560px
+  form: 420px
   greet-text: 380px
   sidebar: 220px
   tooltip: 320px
@@ -443,7 +444,7 @@ This file is the design the windows are moving to. Until a window has moved, `do
 - **Avatar**: the picture tile at `size.avatar` with a small round pencil in the main button's colors at its bottom right, raised a little with no ring. Pressing it picks a picture. Once the owner's picture is set, pressing it opens a menu under it instead, with 다른 그림 고르기 and 기본 그림으로 되돌리기, drawn like the list of a picker. The settings window and the onboarding window show the same avatar, with the name field to its right.
 - **Step footer**: on the canvas with no line, 이전 as quiet text on the left and the main button filling the rest at 14px corners. While dotori checks the key, the main button keeps its place and takes no press, and the thinking dots in its own colors stand for its words. A failure that no field can fix, such as a join that did not go through, shows above them in `danger`.
 - **Field problem**: a field the owner must fill or fix is ringed in `danger`, and one `danger` line right under the fields it belongs to says what is wrong with all of them at once, such as Slack을 쓰려면 앱 토큰, 봇 토큰, 내 멤버 ID를 넣어 주세요. Never one field at a time, and never only at the bottom of the window. The ring and the line stay until the next try. The settings window and the onboarding window show it the same way.
-- **Login card**: a `surface` card in the middle of the conversation, at most four fifths of its width, `rounded.xl`, a `rim` and a soft shadow. A `title`, the host the browser is on and a hint in `caption` `muted`, then the fields on `canvas` with their labels above, the checkboxes, the page's button as the main button across the card, the page's links underlined in `muted`, a lock with a `caption` line saying where the typed words go, and 나중에 할게요. It is not a picture of the site.
+- **Login card**: a `surface` card at the left edge of the conversation, at most `size.form` wide, `rounded.xl`, a `rim` and a soft shadow. A `title`, the host the browser is on and a hint in `caption` `muted`, then the fields on `canvas` with their labels above, the checkboxes, the page's links underlined in `muted`, a lock with a `caption` line saying where the typed words go, and one footer row of 나중에 as quiet text beside the page's button as the main button. It is not a picture of the site.
 - **Account card**: like the permission card, a lock by the question 금고의 쿠팡 계정으로 로그인해도 될까요?, the account on `surface` as the host, the site name in parentheses and the id (with several accounts, one row each with a radio button to pick it), a `caption` note, a checkbox to stop asking, and the buttons 거절 (`surface`) and 로그인 (the main button).
 - **Card result**: one `surface` row with a lock and what was done, such as 쿠팡 로그인 정보를 넣었어요. A linked site adds a row with an `ok-soft` 연동됨 pill and a `caption` line under it. A pressed link or a card put off is one `caption` line on the right.
 - **Checkbox**: a small `rounded.sm` square, `bubble` when clear and the main button's colors with a check when ticked, so the check stands out in every theme.
