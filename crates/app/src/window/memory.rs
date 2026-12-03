@@ -269,7 +269,7 @@ impl MemoryView {
         &self,
         theme: &Theme,
         fact: &FoundFact,
-        budget: usize,
+        budget: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = fact.id.clone();
@@ -630,19 +630,28 @@ fn related_row(
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
 }
 
-fn one_line_budget(window: &Window) -> usize {
-    let width = f32::from(window.viewport_size().width);
-    (((width - 440.) / 15.).max(16.) as usize).min(80)
+fn one_line_budget(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - 390.).max(160.)
 }
 
-fn one_line(text: &str, budget: usize) -> String {
+fn one_line(text: &str, budget: f32) -> String {
     let text = text.replace('\n', " ");
-    let mut chars = text.chars();
-    let mut line: String = chars.by_ref().take(budget).collect();
-    if chars.next().is_some() {
-        line.push('…');
+    let mut used = 0.0;
+    let mut line = String::new();
+    for ch in text.chars() {
+        let width = char_width(ch);
+        if used + width > budget - 13. {
+            line.push('…');
+            return line;
+        }
+        used += width;
+        line.push(ch);
     }
     line
+}
+
+fn char_width(ch: char) -> f32 {
+    if ch.is_ascii() { 7.5 } else { 13.5 }
 }
 
 fn date(at_ms: i64) -> String {
