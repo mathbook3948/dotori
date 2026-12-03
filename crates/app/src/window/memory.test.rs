@@ -207,3 +207,27 @@ fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContext) {
+    let (home, _id, root) = seeded("refresh");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let before = view.read_with(cx, |view, _| view.load_seq);
+
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+    let after = view.read_with(cx, |view, _| view.load_seq);
+    assert!(after > before, "the screen reads the graph again");
+
+    view.update(cx, |view, cx| view.set_shown(false, cx));
+    let hidden = view.read_with(cx, |view, _| view.load_seq);
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+    let still = view.read_with(cx, |view, _| view.load_seq);
+    assert_eq!(still, hidden, "a hidden screen does not read");
+    let _ = std::fs::remove_dir_all(&root);
+}

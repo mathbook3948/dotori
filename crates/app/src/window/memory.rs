@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use dotori_memory::Evidence;
 use dotori_memory::FactDetail;
@@ -35,7 +36,6 @@ use crate::window::input::TextInput;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
-use crate::window::parts::REFRESH_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::prose;
@@ -45,6 +45,7 @@ use crate::words::words;
 
 const LIST: u64 = 60;
 const SEARCH: u64 = 60;
+const REFRESH: Duration = Duration::from_secs(3);
 
 /// Asks the settings window to offer the chosen fact for erasing in the chat.
 pub(crate) struct ForgetFact(pub(crate) String);
@@ -71,6 +72,8 @@ pub(crate) struct MemoryView {
     expanded_seq: usize,
     closing: Option<String>,
     close_task: Option<Task<()>>,
+    shown: bool,
+    _refresh: Task<()>,
 }
 
 impl MemoryView {
@@ -84,6 +87,19 @@ impl MemoryView {
             read_only: true,
         });
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
+        let refresh = cx.spawn(async move |view, cx| {
+            loop {
+                cx.background_executor().timer(REFRESH).await;
+                let keep = view.update(cx, |view, cx| {
+                    if view.shown && !view.loading && view.closing.is_none() {
+                        view.reload(cx);
+                    }
+                });
+                if keep.is_err() {
+                    return;
+                }
+            }
+        });
         let mut view = Self {
             memory,
             can_forget,
@@ -101,6 +117,8 @@ impl MemoryView {
             expanded_seq: 0,
             closing: None,
             close_task: None,
+            shown: true,
+            _refresh: refresh,
         };
         view.reload(cx);
         view
@@ -143,7 +161,9 @@ impl MemoryView {
                         let kept = chosen.filter(|id| facts.iter().any(|fact| &fact.id == id));
                         view.chosen = kept;
                         view.facts = facts;
-                        view.detail = None;
+                        if view.chosen.is_none() {
+                            view.detail = None;
+                        }
                         if let Some(id) = view.chosen.clone() {
                             view.load_detail(id, cx);
                         }
@@ -235,8 +255,14 @@ impl MemoryView {
         self.reload(cx);
     }
 
-    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.reload(cx);
+    pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.shown == shown {
+            return;
+        }
+        self.shown = shown;
+        if shown && !self.loading {
+            self.reload(cx);
+        }
     }
 
     fn fact_row(
@@ -414,43 +440,19 @@ impl Render for MemoryView {
             .flex_col()
             .gap_5()
             .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(said.title),
-                            )
-                            .child(div().text_xs().text_color(theme.muted).child(said.about)),
-                    )
-                    .child(
-                        div()
-                            .id("memory-refresh")
-                            .debug_selector(|| String::from("memory-refresh"))
-                            .ml_auto()
-                            .size(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|button| button.bg(theme.bubble))
-                            .child(
-                                svg()
-                                    .path(REFRESH_ICON)
-                                    .size(px(15.))
-                                    .text_color(theme.muted),
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
-                    ),
+                div().flex().items_start().gap_3().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(said.title),
+                        )
+                        .child(div().text_xs().text_color(theme.muted).child(said.about)),
+                ),
             )
             .child(
                 div()

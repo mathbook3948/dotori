@@ -3774,7 +3774,6 @@ fn the_memory_section_shows_the_facts_in_place(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| view.open_section(Section::Memory, cx));
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.memory.is_some()));
-    assert!(cx.debug_bounds("memory-refresh").is_some());
     assert!(cx.debug_bounds("memory-back").is_none());
     assert!(cx.debug_bounds("part-memory").is_some());
     let _ = std::fs::remove_dir_all(&root);

@@ -143,6 +143,7 @@ pub(crate) struct SettingsView {
     home: Home,
     say: Option<mpsc::UnboundedSender<FromWindow>>,
     memory: Option<Entity<MemoryView>>,
+    visible: bool,
     title: Option<Title>,
     earlier: Settings,
     openai_compatible: bool,
@@ -701,6 +702,7 @@ impl SettingsView {
         let mut view = Self {
             say,
             memory: None,
+            visible: true,
             title: walk
                 .is_some()
                 .then(|| Title::new(|| (words().common.onboarding_title)())),
@@ -1101,6 +1103,10 @@ impl SettingsView {
         if section == Section::Memory {
             self.show_memory(cx);
         }
+        if let Some(memory) = &self.memory {
+            let shown = self.visible && self.section == Section::Memory;
+            memory.update(cx, |memory, cx| memory.set_shown(shown, cx));
+        }
         self.slides.clear();
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         cx.notify();
@@ -1120,15 +1126,19 @@ impl SettingsView {
             })
             .detach();
             self.memory = Some(memory);
-        } else if let Some(memory) = &self.memory {
-            memory.update(cx, |memory, cx| memory.refresh(cx));
         }
     }
 
-    pub(crate) fn refresh_memory(&mut self, cx: &mut Context<Self>) {
-        if let Some(memory) = &self.memory {
-            memory.update(cx, |memory, cx| memory.refresh(cx));
+    pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible == visible {
+            return;
         }
+        self.visible = visible;
+        if let Some(memory) = &self.memory {
+            let shown = visible && self.section == Section::Memory;
+            memory.update(cx, |memory, cx| memory.set_shown(shown, cx));
+        }
+        cx.notify();
     }
 
     fn persist(&mut self, cx: &mut Context<Self>) -> Result<(), String> {

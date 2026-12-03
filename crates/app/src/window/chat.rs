@@ -292,6 +292,9 @@ impl ChatView {
             let view = cx.new(|cx| SettingsView::with_say(home, settings, self.say.clone(), cx));
             cx.subscribe(&view, |chat, _, _: &BackToChat, cx| {
                 chat.keep_settings(cx);
+                if let Some(settings) = &chat.settings {
+                    settings.update(cx, |settings, cx| settings.set_visible(false, cx));
+                }
                 chat.in_settings = false;
                 chat.focus_composer = true;
                 cx.notify();
@@ -304,7 +307,7 @@ impl ChatView {
         }
         self.in_settings = true;
         if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.refresh_memory(cx));
+            settings.update(cx, |settings, cx| settings.set_visible(true, cx));
         }
         cx.notify();
     }
@@ -2214,9 +2217,6 @@ impl Render for ChatView {
             if was != waits {
                 settings.update(cx, |settings, cx| {
                     settings.chat_waits = waits;
-                    if was && !waits {
-                        settings.refresh_memory(cx);
-                    }
                     cx.notify();
                 });
             }
