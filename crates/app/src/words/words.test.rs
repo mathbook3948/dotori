@@ -15,9 +15,10 @@ fn functions_in(words: &Words) -> usize {
 }
 
 fn every_function(words: &Words) -> Vec<(&'static str, String)> {
-    let (chat, common, onboarding, pcs, routines, screen, settings) = (
+    let (chat, common, memory, onboarding, pcs, routines, screen, settings) = (
         &words.chat,
         &words.common,
+        &words.memory,
         &words.onboarding,
         &words.pcs,
         &words.routines,
@@ -113,6 +114,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
+        ("memory.overview", (memory.overview)(87, 4, 2)),
         ("settings.model_about", (settings.model_about)()),
         (
             "settings.account_signed_in_with",

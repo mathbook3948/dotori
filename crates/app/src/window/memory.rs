@@ -279,33 +279,26 @@ impl MemoryView {
                 .child(notice);
         };
         let fact = &detail.fact;
-        let live = fact.valid_to_ms.is_none();
         let source = match fact.source {
             FactSource::Told => said.source_told,
             FactSource::Extracted => said.source_extracted,
         };
-        let mut meta = format!("{} {}", said.started, date(fact.valid_from_ms));
-        if let Some(ended) = fact.valid_to_ms {
-            meta.push_str(&format!("  •  {} {}", said.ended_at, date(ended)));
-        }
-        meta.push_str(&format!("  •  {source}"));
-        let mut header = div()
+        let mut meta = div()
             .flex()
             .flex_wrap()
+            .gap_x(px(10.))
+            .text_xs()
+            .text_color(theme.text)
+            .child(format!("{} {}", said.started, date(fact.valid_from_ms)));
+        if let Some(ended) = fact.valid_to_ms {
+            meta = meta.child(format!("{} {}", said.ended_at, date(ended)));
+        }
+        meta = meta.child(source);
+        let mut header = div()
+            .flex()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(if live { theme.ok_soft } else { theme.canvas })
-                    .text_color(if live { theme.ok } else { theme.text })
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(if live { said.current } else { said.ended }),
-            )
-            .child(div().text_xs().text_color(theme.text).child(meta));
+            .child(meta.flex_1().min_w_0());
         if self.can_forget {
             let id = fact.id.clone();
             header = header.child(
@@ -313,19 +306,14 @@ impl MemoryView {
                     div()
                         .id("memory-forget")
                         .debug_selector(|| String::from("memory-forget"))
-                        .size(px(30.))
+                        .size(px(28.))
                         .rounded_md()
-                        .bg(theme.danger_soft)
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .child(
-                            svg()
-                                .path(TRASH_ICON)
-                                .size(px(15.))
-                                .text_color(theme.danger),
-                        )
+                        .hover(|button| button.bg(theme.canvas))
+                        .child(svg().path(TRASH_ICON).size(px(15.)).text_color(theme.muted))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ForgetFact(id.clone()));
                         })),
@@ -382,17 +370,7 @@ impl MemoryView {
         if let Some(next) = &detail.next {
             content = content.child(related_row(theme, said.next, next, cx));
         }
-        content.child(
-            div()
-                .text_size(px(11.))
-                .line_height(px(14.))
-                .text_color(theme.text)
-                .child(if self.can_forget {
-                    said.forget_note
-                } else {
-                    said.read_only
-                }),
-        )
+        content
     }
 }
 
@@ -462,13 +440,6 @@ impl Render for MemoryView {
             )
             .child(
                 div()
-                    .text_size(px(11.))
-                    .line_height(px(14.))
-                    .text_color(theme.muted)
-                    .child(said.words_only),
-            )
-            .child(
-                div()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted)
@@ -516,59 +487,48 @@ impl Render for MemoryView {
         for fact in &self.facts {
             part = part.child(self.fact_row(&theme, fact, cx));
         }
-        if let Some(overview) = &self.overview {
-            part = part.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .pt_1()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(format!(
-                        "{} {}  •  {} {}",
-                        said.facts,
-                        count(overview.facts),
-                        said.records,
-                        count(overview.records)
-                    ))
-                    .child(format!(
-                        "{} {}",
-                        said.unread,
-                        count(overview.unread_records)
-                    )),
-            );
+        if let Some(overview) = &self.overview
+            && overview.records > 0
+        {
+            part = part.child(div().pt_1().text_xs().text_color(theme.muted).child(
+                (said.overview)(overview.records, overview.facts, overview.unread_records),
+            ));
         }
         part
     }
 }
 
 fn fact_meta(theme: &Theme, fact: &FoundFact, chosen: bool) -> impl IntoElement {
-    let said = &words().memory;
-    let mut parts: Vec<String> = Vec::new();
-    if !fact.about.is_empty() {
-        parts.push(fact.about.join(", "));
-    }
-    parts.push(format!("{} {}", said.started, date(fact.valid_from_ms)));
-    if fact.valid_to_ms.is_some() {
-        parts.push(String::from(said.ended));
-    }
-    parts.push(format!("{} {}", said.sources, fact.evidence.len()));
-    div()
+    let mut meta = div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(6.))
         .text_xs()
-        .text_color(if chosen { theme.text } else { theme.muted })
-        .child(SharedString::from(parts.join(" • ")))
+        .text_color(if chosen { theme.text } else { theme.muted });
+    if !fact.about.is_empty() {
+        meta = meta.child(SharedString::from(fact.about.join(", ")));
+    }
+    meta = meta.child(SharedString::from(range(fact)));
+    meta
+}
+
+fn range(fact: &FoundFact) -> String {
+    let start = date(fact.valid_from_ms);
+    match fact.valid_to_ms {
+        Some(end) => format!("{start} ~ {}", date(end)),
+        None => start,
+    }
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
     let said = &words().memory;
-    let mut meta: Vec<String> = Vec::new();
+    let mut meta = div().flex().gap_x(px(8.)).text_xs().text_color(theme.muted);
     match record.channel.as_deref() {
-        Some("app") => meta.push(String::from(said.here)),
-        Some(channel) => meta.push(String::from(channel)),
+        Some("app") => meta = meta.child(said.here),
+        Some(channel) => meta = meta.child(SharedString::from(channel.to_owned())),
         None => {}
     }
-    meta.push(stamp(record.at_ms));
+    meta = meta.child(stamp(record.at_ms));
     div()
         .rounded_lg()
         .bg(theme.canvas)
@@ -582,12 +542,7 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
                 .line_height(px(21.))
                 .child(prose(record.text.as_deref().unwrap_or(""))),
         )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(SharedString::from(meta.join(" • "))),
-        )
+        .child(meta)
 }
 
 fn related_row(
@@ -597,10 +552,10 @@ fn related_row(
     cx: &mut Context<MemoryView>,
 ) -> impl IntoElement {
     let id = fact.id.clone();
-    let mut when = format!("{} {}", words().memory.started, date(fact.valid_from_ms));
-    if let Some(ended) = fact.valid_to_ms {
-        when.push_str(&format!("  •  {} {}", words().memory.ended_at, date(ended)));
-    }
+    let when = match fact.valid_to_ms {
+        Some(end) => format!("{} ~ {}", date(fact.valid_from_ms), date(end)),
+        None => date(fact.valid_from_ms),
+    };
     div()
         .id(SharedString::from(format!("memory-related-{}", fact.id)))
         .debug_selector({
@@ -654,18 +609,6 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
                 .to_string()
         })
         .unwrap_or_default()
-}
-
-fn count(count: u64) -> String {
-    let digits = count.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 #[cfg(test)]

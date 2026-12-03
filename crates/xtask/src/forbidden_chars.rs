@@ -4,6 +4,8 @@ use std::process::Command;
 
 const VENDORED_SKILLS: &str = ".claude/skills/";
 
+const SPACED_BULLET: &str = " \u{2022} ";
+
 const FORBIDDEN: [(char, &str); 13] = [
     ('\u{2013}', "en dash"),
     ('\u{2014}', "em dash"),
@@ -30,7 +32,13 @@ pub fn forbidden_chars_in(text: &str) -> Vec<ForbiddenChar> {
     text.lines()
         .enumerate()
         .flat_map(|(index, line)| {
-            line.chars().filter_map(move |candidate| {
+            let bullets = line
+                .match_indices(SPACED_BULLET)
+                .map(move |_| ForbiddenChar {
+                    line: index + 1,
+                    name: "spaced bullet",
+                });
+            let chars = line.chars().filter_map(move |candidate| {
                 FORBIDDEN
                     .iter()
                     .find(|(forbidden, _)| *forbidden == candidate)
@@ -38,7 +46,8 @@ pub fn forbidden_chars_in(text: &str) -> Vec<ForbiddenChar> {
                         line: index + 1,
                         name,
                     })
-            })
+            });
+            bullets.chain(chars)
         })
         .collect()
 }
