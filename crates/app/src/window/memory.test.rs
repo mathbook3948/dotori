@@ -101,7 +101,8 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
         })
         .detach();
     });
-    click(cx, "memory-forget");
+    let forget = format!("memory-forget-{id}").leak();
+    click(cx, forget);
     assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
 
     view.read_with(cx, |view, _| {

@@ -238,12 +238,13 @@ impl MemoryView {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .when(chosen && self.can_forget, |right| {
+                    .when(self.can_forget, |right| {
                         let id = fact.id.clone();
+                        let selector = format!("memory-forget-{}", fact.id);
                         right.child(
                             div()
-                                .id("memory-forget")
-                                .debug_selector(|| String::from("memory-forget"))
+                                .id(SharedString::from(selector.clone()))
+                                .debug_selector(move || selector.clone())
                                 .size(px(24.))
                                 .rounded_md()
                                 .flex()
