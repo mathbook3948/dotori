@@ -321,6 +321,7 @@ fn the_keys_hint_gives_way_to_what_keeps_dotori_out_of_reach(cx: &mut TestAppCon
     for (reason, said) in [
         ("dotori closed the connection", (korean.closed)()),
         ("dotori is not reachable: refused", (korean.unreachable)()),
+        (link::OTHER_BUILD, (korean.other_build)()),
         ("something else", (korean.not_connected)()),
     ] {
         wired

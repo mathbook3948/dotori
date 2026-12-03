@@ -77,7 +77,7 @@ impl Window {
             lines: BufReader::new(read).lines(),
             write,
         };
-        window.send(&Hello { token }).await;
+        window.send(&Hello { token, build: None }).await;
         window
     }
 
