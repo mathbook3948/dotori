@@ -406,12 +406,11 @@ impl MemoryView {
         }
         if !detail.related.is_empty() {
             content = content.child(
-                div().flex().w_full().justify_center().child(
-                    div()
-                        .w_full()
-                        .max_w(px(560.))
-                        .child(relation_star(theme, &detail.related)),
-                ),
+                div()
+                    .flex()
+                    .w_full()
+                    .justify_center()
+                    .child(relation_star(theme, &detail.related)),
             );
         }
         if let Some(previous) = &detail.previous {
@@ -669,6 +668,10 @@ fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInp
     )
 }
 
+const CARD_W: f32 = 132.;
+const CARD_H: f32 = 36.;
+const STAR_H: f32 = 144.;
+
 fn relation_star(theme: &Theme, related: &[RelatedEntity]) -> Div {
     let Some(center) = related
         .iter()
@@ -687,15 +690,15 @@ fn relation_star(theme: &Theme, related: &[RelatedEntity]) -> Div {
         a: 0.45,
         ..theme.muted
     };
-    let mut star = div().relative().w_full().h(px(176.));
+    let mut star = div().relative().w_full().h(px(STAR_H));
     star = star.child(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
                 let width = f32::from(bounds.size.width);
-                let start = point(bounds.left() + px(width / 2.), bounds.top() + px(52.));
+                let start = point(bounds.left() + px(width / 2.), bounds.top() + px(CARD_H));
                 for x in leaf_centers(width, count) {
-                    let end = point(bounds.left() + px(x), bounds.top() + px(124.));
+                    let end = point(bounds.left() + px(x), bounds.top() + px(STAR_H - CARD_H));
                     let mut builder = PathBuilder::stroke(px(1.2));
                     builder.move_to(start);
                     builder.line_to(end);
@@ -732,8 +735,8 @@ fn leaf_centers(width: f32, count: usize) -> Vec<f32> {
     match count {
         0 => Vec::new(),
         1 => vec![width / 2.],
-        2 => vec![66., width - 66.],
-        _ => vec![66., width / 2., width - 66.],
+        2 => vec![CARD_W / 2., width - CARD_W / 2.],
+        _ => vec![CARD_W / 2., width / 2., width - CARD_W / 2.],
     }
 }
 
@@ -745,33 +748,33 @@ fn entity_card(theme: &Theme, entity: &RelatedEntity) -> Div {
         _ => said.thing,
     };
     div()
-        .w(px(132.))
-        .h(px(52.))
+        .w(px(CARD_W))
+        .h(px(CARD_H))
         .flex_none()
         .rounded_lg()
         .bg(theme.raised)
         .lifted(theme)
         .flex()
-        .flex_col()
         .items_center()
-        .justify_center()
-        .text_center()
-        .px_2()
-        .py_1p5()
+        .justify_between()
+        .gap_2()
+        .px_3()
         .child(
             div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
                 .text_size(px(12.))
                 .line_height(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .truncate()
                 .child(SharedString::from(entity.name.clone())),
         )
         .child(
             div()
+                .flex_none()
                 .text_size(px(10.))
                 .line_height(px(12.))
                 .text_color(theme.muted)
-                .truncate()
                 .child(SharedString::from(kind)),
         )
 }
