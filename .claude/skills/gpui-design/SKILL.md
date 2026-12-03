@@ -5,12 +5,12 @@ description: "Use for any change to how dotori's GPUI windows look or move (crat
 
 # GPUI design
 
-`DESIGN.md` at the repository root is the design the windows are moving to: its front matter holds the tokens (colors per theme and look, type, spacing, radius, motion) and its sections hold the rules. Until a window has moved, `docs/architecture/windows.md` and the code describe it, and a small fix follows them. This skill is how a change moves a window to `DESIGN.md`.
+`DESIGN.md` at the repository root is the design every window follows: its front matter holds the tokens (colors per theme and look, type, spacing, radius, motion) and its sections hold the rules that apply across windows. How each screen looks lives only in the code under `crates/app/src/window/`. Neither `DESIGN.md` nor `docs/architecture/windows.md` describes screens one by one.
 
 ## 1. Read before drawing
 
 - Read `DESIGN.md` whole, the Do's and Don'ts last.
-- Read `docs/architecture/windows.md` and the window code you will touch under `crates/app/src/window/`, `theme.rs` included.
+- Read `docs/architecture/windows.md` and the window code you will touch under `crates/app/src/window/`, `theme.rs` included. The code is the record of how a screen looks.
 
 ## 2. Plan in a few lines
 
@@ -107,6 +107,6 @@ Fix what fails and look again. Then report with the screenshots, light and dark 
 
 ## 6. Keep the standard true
 
-- Update `docs/architecture/windows.md` in the same pull request, so it says how the window is after the change.
-- When the owner changes the look, change `DESIGN.md` in the same pull request as the code.
+- Change `DESIGN.md` in the same pull request only when a token changes or a rule that holds across windows changes. A layout, a card or a string used by one screen stays in the code.
+- Change `docs/architecture/windows.md` only when a decision the code cannot show changes, such as where the tokens come from or how a platform draws its frame.
 - Run `mise run quick` and `mise run window-test` before each commit.
