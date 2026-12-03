@@ -2,6 +2,8 @@
 //! the facts they replaced. A fact opens where it sits, and erasing it asks the chat for the
 //! owner's OK. Nothing here writes the graph.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use dotori_memory::Evidence;
@@ -10,11 +12,16 @@ use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
 use dotori_memory::MemoryOverview;
+use gpui::AnimationExt;
+use gpui::AnyElement;
 use gpui::Context;
+use gpui::Div;
 use gpui::Entity;
 use gpui::FontWeight;
 use gpui::SharedString;
+use gpui::Task;
 use gpui::Window;
+use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -25,6 +32,7 @@ use jiff::tz::TimeZone;
 use crate::home::Home;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::motion::MESSAGE_ENTER;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::REFRESH_ICON;
@@ -59,6 +67,10 @@ pub(crate) struct MemoryView {
     failed: Option<SharedString>,
     load_seq: usize,
     detail_seq: usize,
+    detail_height: Rc<Cell<f32>>,
+    expanded_seq: usize,
+    closing: Option<String>,
+    close_task: Option<Task<()>>,
 }
 
 impl MemoryView {
@@ -85,12 +97,18 @@ impl MemoryView {
             failed: None,
             load_seq: 0,
             detail_seq: 0,
+            detail_height: Rc::new(Cell::new(0.)),
+            expanded_seq: 0,
+            closing: None,
+            close_task: None,
         };
         view.reload(cx);
         view
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.closing = None;
+        self.close_task = None;
         self.load_seq += 1;
         let seq = self.load_seq;
         let memory = Arc::clone(&self.memory);
@@ -146,15 +164,38 @@ impl MemoryView {
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
         if self.chosen.as_deref() == Some(id.as_str()) {
-            self.chosen = None;
-            self.detail = None;
-            self.detail_seq += 1;
-            cx.notify();
+            if self.closing.is_none() {
+                self.close(cx);
+            }
             return;
         }
+        self.closing = None;
+        self.close_task = None;
+        self.expanded_seq += 1;
+        self.detail_height.set(0.);
         self.chosen = Some(id.clone());
         self.failed = None;
         self.load_detail(id, cx);
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.chosen.is_none() {
+            return;
+        }
+        self.expanded_seq += 1;
+        self.closing = self.chosen.clone();
+        let wait = MESSAGE_ENTER.duration;
+        self.close_task = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = view.update(cx, |view, cx| {
+                view.chosen = None;
+                view.detail = None;
+                view.closing = None;
+                view.detail_height.set(0.);
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -202,12 +243,17 @@ impl MemoryView {
         &self,
         theme: &Theme,
         fact: &FoundFact,
+        budget: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = fact.id.clone();
         let chosen = self.chosen.as_deref() == Some(fact.id.as_str());
         let header = div()
             .id(SharedString::from(format!("memory-fact-head-{}", fact.id)))
+            .debug_selector({
+                let id = fact.id.clone();
+                move || format!("memory-fact-head-{id}")
+            })
             .flex()
             .items_start()
             .gap_3()
@@ -225,7 +271,7 @@ impl MemoryView {
                     .line_height(px(24.))
                     .truncate()
                     .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
-                    .child(SharedString::from(fact.text.replace('\n', " "))),
+                    .child(SharedString::from(one_line(&fact.text, budget))),
             )
             .child(
                 div()
@@ -279,7 +325,7 @@ impl MemoryView {
             .when(chosen, |row| row.child(self.expanded(theme, cx)))
     }
 
-    fn expanded(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn expanded(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let said = &words().memory;
         let Some(detail) = &self.detail else {
             let notice = if self.failed.is_some() {
@@ -296,7 +342,8 @@ impl MemoryView {
                 } else {
                     theme.muted
                 })
-                .child(notice);
+                .child(notice)
+                .into_any_element();
         };
         let mut content = div()
             .flex()
@@ -314,7 +361,46 @@ impl MemoryView {
         if let Some(next) = &detail.next {
             content = content.child(related_row(theme, said.next, next, cx));
         }
-        content
+        let measured = self.detail_height.get();
+        let seq = self.expanded_seq;
+        let closing = self.closing.is_some();
+        let height = self.detail_height.clone();
+        let body = div().relative().flex_none().child(content).child(
+            canvas(
+                move |bounds, window, _| {
+                    let seen: f32 = bounds.size.height.into();
+                    if (height.get() - seen).abs() > 0.5 {
+                        height.set(seen);
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+        let body = if cfg!(test) {
+            div().overflow_hidden().child(body)
+        } else {
+            div().h(px(0.)).overflow_hidden().child(body)
+        };
+        let sized = move |body: Div, t: f32| {
+            if cfg!(test) {
+                body
+            } else {
+                body.h(px(measured * t)).opacity(t)
+            }
+        };
+        let body = if closing {
+            body.with_animation(
+                ("memory-close", seq),
+                MESSAGE_ENTER.animation(),
+                move |body, t| sized(body, 1. - t),
+            )
+        } else {
+            body.with_animation(("memory-open", seq), MESSAGE_ENTER.animation(), sized)
+        };
+        body.into_any_element()
     }
 }
 
@@ -322,6 +408,7 @@ impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let said = &words().memory;
+        let budget = one_line_budget(window);
         let mut part = div()
             .flex()
             .flex_col()
@@ -443,7 +530,7 @@ impl Render for MemoryView {
             );
         }
         for fact in &self.facts {
-            part = part.child(self.fact_row(&theme, fact, cx));
+            part = part.child(self.fact_row(&theme, fact, budget, cx));
         }
         part
     }
@@ -539,6 +626,21 @@ fn related_row(
                 .child(SharedString::from(when)),
         )
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
+}
+
+fn one_line_budget(window: &Window) -> usize {
+    let width = f32::from(window.viewport_size().width);
+    (((width - 440.) / 15.).max(16.) as usize).min(80)
+}
+
+fn one_line(text: &str, budget: usize) -> String {
+    let text = text.replace('\n', " ");
+    let mut chars = text.chars();
+    let mut line: String = chars.by_ref().take(budget).collect();
+    if chars.next().is_some() {
+        line.push('…');
+    }
+    line
 }
 
 fn date(at_ms: i64) -> String {

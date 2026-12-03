@@ -117,7 +117,8 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 
     let row = format!("memory-fact-{id}").leak();
     assert!(cx.debug_bounds(row).is_some());
-    click(cx, row);
+    let head = format!("memory-fact-head-{id}").leak();
+    click(cx, head);
     view.read_with(cx, |view, _| {
         assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
         let detail = view.detail.as_ref().expect("the open fact");
@@ -162,6 +163,46 @@ fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppCon
     view.read_with(cx, |view, _| {
         assert!(view.searching);
         assert!(view.facts.is_empty());
+        assert!(view.detail.is_none());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_long_fact_ends_with_an_ellipsis() {
+    assert_eq!(one_line("가나다라마바사", 3), "가나다…");
+    assert_eq!(one_line("가나", 3), "가나");
+    assert_eq!(one_line("가\n나", 4), "가 나");
+}
+
+#[gpui::test]
+fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("motion");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let head = format!("memory-fact-head-{id}").leak();
+    let _ = crate::window::motion::seen::take();
+
+    click(cx, head);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let opened = crate::window::motion::seen::take();
+    assert!(opened.contains(&"message-enter"), "{opened:?}");
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
+    });
+
+    click(cx, head);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let closed = crate::window::motion::seen::take();
+    assert!(closed.contains(&"message-enter"), "{closed:?}");
+    cx.executor()
+        .advance_clock(crate::window::motion::MESSAGE_ENTER.duration);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.chosen.is_none());
         assert!(view.detail.is_none());
     });
     let _ = std::fs::remove_dir_all(&root);
