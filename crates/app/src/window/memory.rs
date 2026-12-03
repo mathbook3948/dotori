@@ -13,7 +13,6 @@ use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
 use dotori_memory::MemoryOverview;
-use dotori_memory::RelatedEntity;
 use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::App;
@@ -23,14 +22,11 @@ use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
-use gpui::PathBuilder;
-use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
@@ -47,7 +43,6 @@ use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::prose;
 use crate::window::settings::FIELD_RADIUS;
-use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -404,9 +399,6 @@ impl MemoryView {
         for record in &detail.records {
             content = content.child(evidence_block(theme, record));
         }
-        if !detail.related.is_empty() {
-            content = content.child(relation_map(theme, &detail.related));
-        }
         if let Some(previous) = &detail.previous {
             content = content.child(related_row(theme, said.previous, previous, cx));
         }
@@ -660,111 +652,6 @@ fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInp
             )
             .child(div().flex_1().min_w_0().child(input.clone())),
     )
-}
-
-const MAP_H: f32 = 112.;
-const LEAF_W: f32 = 132.;
-
-fn relation_map(theme: &Theme, related: &[RelatedEntity]) -> Div {
-    let Some(center) = related
-        .iter()
-        .find(|entity| entity.about)
-        .or_else(|| related.first())
-    else {
-        return div();
-    };
-    let leaves: Vec<&RelatedEntity> = related
-        .iter()
-        .filter(|entity| entity.name != center.name)
-        .take(3)
-        .collect();
-    let count = leaves.len();
-    let line = Rgba {
-        a: 0.35,
-        ..theme.muted
-    };
-    let mut map = div().relative().w_full().h(px(MAP_H));
-    map = map.child(
-        canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let width = f32::from(bounds.size.width);
-                let start = point(bounds.left() + px(width / 2.), bounds.top() + px(36.));
-                for x in leaf_centers(width, count) {
-                    let end = point(bounds.left() + px(x), bounds.top() + px(MAP_H - 20.));
-                    let mut builder = PathBuilder::stroke(px(1.));
-                    builder.move_to(start);
-                    builder.line_to(end);
-                    if let Ok(path) = builder.build() {
-                        window.paint_path(path, line);
-                    }
-                }
-            },
-        )
-        .absolute()
-        .inset_0(),
-    );
-    map = map.child(
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(map_name(theme, center, true)),
-    );
-    let mut row = div().absolute().bottom_0().left_0().right_0().flex();
-    row = if count == 1 {
-        row.justify_center()
-    } else {
-        row.justify_between()
-    };
-    row = row.children(leaves.into_iter().map(|entity| {
-        div()
-            .w(px(LEAF_W))
-            .flex_none()
-            .flex()
-            .justify_center()
-            .child(map_name(theme, entity, false))
-    }));
-    map.child(row)
-}
-
-fn leaf_centers(width: f32, count: usize) -> Vec<f32> {
-    match count {
-        0 => Vec::new(),
-        1 => vec![width / 2.],
-        2 => vec![LEAF_W / 2., width - LEAF_W / 2.],
-        _ => vec![LEAF_W / 2., width / 2., width - LEAF_W / 2.],
-    }
-}
-
-fn map_name(theme: &Theme, entity: &RelatedEntity, center: bool) -> Div {
-    let name = SharedString::from(entity.name.clone());
-    if center {
-        div()
-            .max_w(px(LEAF_W))
-            .truncate()
-            .rounded_full()
-            .bg(theme.surface)
-            .lifted(theme)
-            .px_3()
-            .py_1p5()
-            .text_size(px(14.))
-            .line_height(px(20.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.text)
-            .child(name)
-    } else {
-        div()
-            .max_w(px(LEAF_W))
-            .truncate()
-            .text_size(px(13.))
-            .line_height(px(18.))
-            .text_color(theme.muted)
-            .child(name)
-    }
 }
 
 fn one_line_budget(window: &Window) -> f32 {
