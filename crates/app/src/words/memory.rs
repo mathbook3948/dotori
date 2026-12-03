@@ -19,6 +19,11 @@ pub(crate) struct Memory {
     pub(crate) overview: fn(u64, u64) -> String,
     /// The label over the entities the chosen fact is about.
     pub(crate) related: &'static str,
+    pub(crate) person: &'static str,
+    pub(crate) place: &'static str,
+    pub(crate) thing: &'static str,
+    /// How many memories are about one of those entities.
+    pub(crate) related_facts: fn(u64) -> String,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
@@ -48,7 +53,11 @@ pub(crate) const KOREAN: Memory = Memory {
             )
         }
     },
-    related: "이어진 기억",
+    related: "이 사실이 가리키는 것",
+    person: "사람",
+    place: "장소",
+    thing: "것",
+    related_facts: |count| format!("기억 {count}개"),
 };
 
 pub(crate) const ENGLISH: Memory = Memory {
@@ -84,7 +93,17 @@ pub(crate) const ENGLISH: Memory = Memory {
             )
         }
     },
-    related: "Connected memory",
+    related: "What this fact points to",
+    person: "Person",
+    place: "Place",
+    thing: "Thing",
+    related_facts: |count| {
+        format!(
+            "{} {}",
+            count,
+            if count == 1 { "memory" } else { "memories" }
+        )
+    },
 };
 
 fn count(count: u64) -> String {

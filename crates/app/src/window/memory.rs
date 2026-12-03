@@ -413,23 +413,33 @@ impl MemoryView {
                                 .text_color(theme.text)
                                 .child(said.related),
                         )
-                        .child(div().flex().flex_wrap().gap_1().children(
+                        .child(div().flex().flex_col().gap_1().children(
                             detail.related.iter().map(|entity| {
+                                let kind = match entity.kind.as_str() {
+                                    "person" => said.person,
+                                    "place" => said.place,
+                                    _ => said.thing,
+                                };
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap_1()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(theme.canvas)
-                                    .text_xs()
-                                    .child(SharedString::from(entity.name.clone()))
+                                    .gap_2()
+                                    .child(div().w(px(18.)).h(px(1.)).bg(theme.line))
                                     .child(
                                         div()
-                                            .text_size(px(10.))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(SharedString::from(format!("{},", entity.name))),
+                                    )
+                                    .child(div().text_xs().text_color(theme.muted).child(kind))
+                                    .child(
+                                        div()
+                                            .ml_auto()
+                                            .text_size(px(11.))
+                                            .line_height(px(14.))
                                             .text_color(theme.muted)
-                                            .child(entity.facts.to_string()),
+                                            .child((said.related_facts)(entity.facts)),
                                     )
                             }),
                         )),
