@@ -2011,7 +2011,9 @@ impl ChatView {
             return None;
         };
         let chat = &words().chat;
-        Some(if reason.contains("closed the connection") {
+        Some(if reason == link::OTHER_BUILD {
+            (chat.other_build)()
+        } else if reason.contains("closed the connection") {
             (chat.closed)()
         } else if reason.contains("not reachable") {
             (chat.unreachable)()

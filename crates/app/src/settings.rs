@@ -3,6 +3,7 @@ use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -35,13 +36,14 @@ use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::instructions;
 use crate::language::Language;
 use crate::versioned;
 use crate::versioned::bump;
 use crate::versioned::immediate;
 use crate::words::words;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -1132,20 +1134,56 @@ pub(crate) fn kept_at(path: &Path, parts: Value) {
 }
 
 /// A number that changes whenever the settings at `path` change, 0 before any were kept, or
-/// `None` while they cannot be read. It is cheap enough to look at every second.
+/// `None` while they cannot be read. It is cheap enough to look at every second: the connection
+/// it reads on stays open, so looking never makes SQLite fold the log back into the file on
+/// closing and rebuild its index on opening while other processes look too.
 pub(crate) fn changes(path: &Path) -> Option<i64> {
+    static WATCHING: Mutex<BTreeMap<PathBuf, Connection>> = Mutex::new(BTreeMap::new());
+    let mut watching = WATCHING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !path.exists() {
+        watching.remove(path);
         return Some(0);
     }
-    versioned::changes(&open(path).ok()?).ok()
+    if !watching.contains_key(path) {
+        watching.insert(path.to_owned(), open(path).ok()?);
+    }
+    let counted = versioned::changes(watching.get(path)?);
+    if counted.is_err() {
+        watching.remove(path);
+    }
+    counted.ok()
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    let connection = versioned::open(path, SCHEMA, VERSION)?;
+    let connection = versioned::upgrading(path, SCHEMA, VERSION, upgrade)?;
     connection
         .pragma_update(None, "journal_mode", "WAL")
         .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(connection)
+}
+
+fn upgrade(connection: &Connection, _found: i64) -> rusqlite::Result<()> {
+    let kept: Option<String> = connection
+        .query_row(
+            "SELECT value FROM parts WHERE name = ?1",
+            [instructions::PART],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(block) = kept
+        .and_then(|kept| serde_json::from_str::<Value>(&kept).ok())
+        .and_then(|kept| instructions::from_json(kept).ok())
+    else {
+        return Ok(());
+    };
+    let block = Value::String(block).to_string();
+    connection.execute(
+        "UPDATE parts SET value = ?1 WHERE name = ?2",
+        params![block, instructions::PART],
+    )?;
+    Ok(())
 }
 
 fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {

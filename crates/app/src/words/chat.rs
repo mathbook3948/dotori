@@ -43,6 +43,9 @@ pub(crate) struct Chat {
     pub(crate) unreachable: fn() -> String,
     /// The line under the composer when the link failed some other way, naming the assistant.
     pub(crate) not_connected: fn() -> String,
+    /// The line under the composer when the running assistant is another build than the window,
+    /// naming it.
+    pub(crate) other_build: fn() -> String,
     pub(crate) keys_hint: &'static str,
     /// The composer's placeholder, naming the assistant.
     pub(crate) say_to: fn() -> String,
@@ -151,6 +154,12 @@ pub(crate) const KOREAN: Chat = Chat {
             called(Particle::With)
         )
     },
+    other_build: || {
+        format!(
+            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 주세요",
+            called(Particle::Subject)
+        )
+    },
     keys_hint: "Enter로 보내고, Shift+Enter로 줄을 바꿔요",
     say_to: || format!("{} 말하기", called(Particle::To)),
     welcome: "무엇을 도와드릴까요?",
@@ -248,6 +257,12 @@ pub(crate) const ENGLISH: Chat = Chat {
     closed: || format!("{} closed the connection. Reconnecting.", identity::name()),
     unreachable: || format!("Can't reach {}. Reconnecting.", identity::name()),
     not_connected: || format!("Couldn't connect to {}. Trying again.", identity::name()),
+    other_build: || {
+        format!(
+            "A different version of {} is running. Quit it and start it again.",
+            identity::name()
+        )
+    },
     keys_hint: "Enter sends, Shift+Enter adds a line.",
     say_to: || format!("Message {}", identity::name()),
     welcome: "What can I help with?",
