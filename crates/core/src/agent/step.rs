@@ -48,6 +48,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         } => on_received(state, channel, incoming, at),
         Event::ModelDone { call, result } => on_model_done(state, call, result),
         Event::Gathered(gather) => on_gathered(state, gather),
+        Event::Retry => on_retry(state),
         Event::SummaryDone { summary, result } => {
             on_summary_done(state, summary, result);
             Vec::new()
@@ -190,13 +191,20 @@ fn on_model_done(
         Ok(reply) => reply,
         Err(error) => {
             state.conversation.push(Entry::ModelFailed {
-                detail: error.detail,
+                failure: error.failure,
+                detail: error.detail.clone(),
             });
             if after == AfterReply::CallAgain {
                 return vec![call_model(state)];
             }
             state.phase = Phase::Idle;
-            return summarize_if_due(state).into_iter().collect();
+            let mut effects = vec![Effect::Failed {
+                failure: error.failure,
+                detail: error.detail,
+                origin: origin(&state.conversation[..answered]),
+            }];
+            effects.extend(summarize_if_due(state));
+            return effects;
         }
     };
     state.conversation.push(Entry::Acted {
@@ -217,6 +225,25 @@ fn on_model_done(
         effects.extend(summarize_if_due(state));
     }
     effects
+}
+
+fn on_retry(state: &mut AgentState) -> Vec<Effect> {
+    if !matches!(state.phase, Phase::Idle) || !retryable(&state.conversation) {
+        return Vec::new();
+    }
+    vec![Effect::Retried, call_model(state)]
+}
+
+fn retryable(conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Heard { .. } | Entry::Acted { .. } => Some(false),
+            Entry::ModelFailed { .. } => Some(true),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn on_gathered(state: &mut AgentState, gather: GatherId) -> Vec<Effect> {

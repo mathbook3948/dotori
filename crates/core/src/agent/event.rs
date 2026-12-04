@@ -64,6 +64,8 @@ pub(crate) enum Event {
     Forgotten {
         entries: Vec<Entry>,
     },
+    /// The owner asks to call the model again after it failed.
+    Retry,
     Shutdown {
         handing_off: bool,
     },

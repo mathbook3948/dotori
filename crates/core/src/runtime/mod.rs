@@ -13,6 +13,7 @@ pub(crate) use config::Wiring;
 pub use handle::Agent;
 pub use handle::Delivered;
 pub use handle::Forgets;
+pub use handle::Retries;
 pub use handle::Returns;
 pub use handle::SpawnError;
 pub use ports::Ports;

@@ -66,8 +66,26 @@ pub struct ModelTrace {
     pub data: String,
 }
 
+/// Why a model call failed, in the words an owner can act on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Failure {
+    /// The provider turned the key down.
+    Key,
+    /// The provider has no such model or address.
+    Missing,
+    /// The provider stayed overloaded or erroring after the retries.
+    Busy,
+    /// Nothing answered at the provider's address.
+    Unreachable,
+    /// The model answered with nothing usable, or the conversation no longer fits.
+    Unfinished,
+    #[default]
+    Other,
+}
+
 #[derive(Clone, Debug)]
 pub struct ModelError {
+    pub failure: Failure,
     pub detail: String,
 }
 
@@ -97,6 +115,7 @@ pub trait Model: Send + Sync + 'static {
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         Box::pin(async {
             Err(ModelError {
+                failure: Failure::Other,
                 detail: String::from("this model cannot summarize"),
             })
         })
@@ -108,6 +127,7 @@ pub trait Model: Send + Sync + 'static {
     fn task(&self, _: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         Box::pin(async {
             Err(ModelError {
+                failure: Failure::Other,
                 detail: String::from("this model cannot do a task apart from the conversation"),
             })
         })

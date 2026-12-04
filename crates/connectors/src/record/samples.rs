@@ -8,6 +8,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
 use dotori_core::message::Audience;
@@ -117,6 +118,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             detail: String::from("offline"),
         },
         Entry::ModelFailed {
+            failure: Failure::Busy,
             detail: String::from("overloaded"),
         },
         Entry::ChannelEnded {

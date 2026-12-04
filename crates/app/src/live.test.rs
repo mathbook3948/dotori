@@ -21,6 +21,7 @@ impl Model for Named {
         self.1.lock().expect("unpoisoned").push(self.0);
         Box::pin(async {
             Err(ModelError {
+                failure: Failure::Other,
                 detail: String::from("only the call is counted"),
             })
         })
@@ -38,6 +39,7 @@ impl Model for Roomy {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         Box::pin(async {
             Err(ModelError {
+                failure: Failure::Other,
                 detail: String::from("unused"),
             })
         })

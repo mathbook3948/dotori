@@ -7,6 +7,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -31,6 +32,7 @@ fn failed_at(ms: u64, detail: &str) -> Record {
     Record {
         at: UNIX_EPOCH + Duration::from_millis(ms),
         entry: Entry::ModelFailed {
+            failure: Failure::Other,
             detail: detail.to_owned(),
         },
     }
@@ -40,7 +42,7 @@ fn details(records: &[Record]) -> Vec<String> {
     records
         .iter()
         .map(|record| match &record.entry {
-            Entry::ModelFailed { detail } => detail.clone(),
+            Entry::ModelFailed { detail, .. } => detail.clone(),
             other => format!("{other:?}"),
         })
         .collect()
@@ -535,6 +537,7 @@ async fn forgetting_returns_the_entries_it_removed() {
     assert_eq!(
         forgot.entries,
         [Entry::ModelFailed {
+            failure: Failure::Other,
             detail: String::from("card number 1234")
         }]
     );
@@ -588,6 +591,7 @@ async fn forgetting_a_record_forgets_every_summary_made_after_it_even_in_a_later
         forgot.entries,
         [
             Entry::ModelFailed {
+                failure: Failure::Other,
                 detail: String::from("card number 1234")
             },
             summarized_at(0, "mentions card number 1234").entry,
@@ -606,6 +610,7 @@ async fn forgetting_a_record_forgets_every_summary_made_after_it_even_in_a_later
         [
             summarized_at(0, "before the secret").entry,
             Entry::ModelFailed {
+                failure: Failure::Other,
                 detail: String::from("later")
             },
         ]
@@ -946,4 +951,22 @@ async fn a_heard_message_is_found_by_its_channel_and_id() {
         Some(ids[1].clone())
     );
     assert_eq!(store.heard("app", "m3").await.expect("looked"), None);
+}
+
+#[test]
+fn a_failure_from_before_it_had_a_cause_is_read_as_another_error() {
+    let old = r#"{"at_ms":1,"entry":{"kind":"model_failed","detail":"overloaded"}}"#;
+
+    let record = serde_json::from_str::<Line>(old)
+        .expect("parsed")
+        .into_record()
+        .expect("record");
+
+    assert_eq!(
+        record.entry,
+        Entry::ModelFailed {
+            failure: Failure::Other,
+            detail: String::from("overloaded"),
+        }
+    );
 }

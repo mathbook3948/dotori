@@ -166,6 +166,16 @@ fn a_cut_off_or_filtered_reply_is_a_failure() {
             .detail
             .contains("no choices")
     );
+    for text in [cut, filtered, r#"{"choices":[]}"#] {
+        assert_eq!(
+            parse(text).expect_err("failed").failure,
+            Failure::Unfinished
+        );
+    }
+    assert_eq!(
+        parse("not json").expect_err("unreadable").failure,
+        Failure::Other
+    );
 }
 
 #[test]

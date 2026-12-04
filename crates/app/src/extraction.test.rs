@@ -13,6 +13,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
@@ -345,6 +346,7 @@ async fn a_batch_that_fails_stays_unread() {
     setup.owner("엄마 생일은 5월 3일이야").await;
     let refused = Scripted::new(|_| {
         Err(ModelError {
+            failure: Failure::Other,
             detail: String::from("overloaded"),
         })
     });
@@ -582,6 +584,7 @@ async fn after_a_failure_extraction_waits_and_then_tries_again_on_its_own() {
         Scripted::new(move |_| {
             if failing.load(Ordering::SeqCst) {
                 Err(ModelError {
+                    failure: Failure::Other,
                     detail: String::from("overloaded"),
                 })
             } else {
@@ -651,6 +654,7 @@ async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone
     let model = Scripted::new(|request: &TaskRequest| {
         if request.input.contains("늘 거절되는 말") {
             Err(ModelError {
+                failure: Failure::Other,
                 detail: String::from("refused"),
             })
         } else {

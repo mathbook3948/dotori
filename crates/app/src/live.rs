@@ -18,6 +18,7 @@ use dotori_connectors::channel::telegram::TELEGRAM;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -100,12 +101,22 @@ struct Unbuilt(String);
 impl Model for Unbuilt {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError { detail }) })
+        Box::pin(async move {
+            Err(ModelError {
+                failure: Failure::Other,
+                detail,
+            })
+        })
     }
 
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError { detail }) })
+        Box::pin(async move {
+            Err(ModelError {
+                failure: Failure::Other,
+                detail,
+            })
+        })
     }
 }
 

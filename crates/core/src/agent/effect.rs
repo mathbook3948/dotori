@@ -6,6 +6,7 @@ use crate::agent::ids::ToolRunId;
 use crate::channel::Traffic;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
+use crate::llm::Failure;
 use crate::llm::SummaryRequest;
 use crate::message::Address;
 use crate::sub_session::SubSessionSpec;
@@ -45,5 +46,13 @@ pub(crate) enum Effect {
     },
     /// Says whether a result handed in from outside was taken, once it is recorded.
     Acknowledge(u64, bool),
+    /// Tells the owner the model could not answer. `origin` is where the owner last spoke.
+    Failed {
+        failure: Failure,
+        detail: String,
+        origin: Option<Origin>,
+    },
+    /// Tells the owner the model is being called again after it failed.
+    Retried,
     Stop,
 }

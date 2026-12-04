@@ -17,6 +17,7 @@ use crate::channel::Traffic;
 use crate::id::ChannelId;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
+use crate::llm::Failure;
 use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
@@ -34,6 +35,7 @@ use crate::runtime::Ports;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionRunner;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Origin;
 use crate::tool::ToolCall;
 use crate::tool::ToolError;
 use crate::tool::ToolSpec;
@@ -71,6 +73,8 @@ pub(crate) struct FakeChannel {
     delivered: mpsc::UnboundedSender<(Place, String)>,
     shown: mpsc::UnboundedSender<Traffic>,
     working: mpsc::UnboundedSender<bool>,
+    failed: mpsc::UnboundedSender<(Failure, String, Option<Origin>)>,
+    retried: mpsc::UnboundedSender<()>,
     deliver_delay: Duration,
 }
 
@@ -79,6 +83,8 @@ pub(crate) struct FakeChannelProbe {
     pub(crate) delivered: mpsc::UnboundedReceiver<(Place, String)>,
     pub(crate) shown: mpsc::UnboundedReceiver<Traffic>,
     pub(crate) working: mpsc::UnboundedReceiver<bool>,
+    pub(crate) failed: mpsc::UnboundedReceiver<(Failure, String, Option<Origin>)>,
+    pub(crate) retried: mpsc::UnboundedReceiver<()>,
 }
 
 impl FakeChannel {
@@ -92,12 +98,16 @@ impl FakeChannel {
         let (delivered_tx, delivered) = mpsc::unbounded_channel();
         let (shown_tx, shown) = mpsc::unbounded_channel();
         let (working_tx, working) = mpsc::unbounded_channel();
+        let (failed_tx, failed) = mpsc::unbounded_channel();
+        let (retried_tx, retried) = mpsc::unbounded_channel();
         let channel = Arc::new(Self {
             id: channel_id(id),
             inbound: Mutex::new(Some(inbound)),
             delivered: delivered_tx,
             shown: shown_tx,
             working: working_tx,
+            failed: failed_tx,
+            retried: retried_tx,
             deliver_delay,
         });
         let probe = FakeChannelProbe {
@@ -105,6 +115,8 @@ impl FakeChannel {
             delivered,
             shown,
             working,
+            failed,
+            retried,
         };
         (channel, probe)
     }
@@ -151,6 +163,14 @@ impl AppWindow for FakeChannel {
 
     fn working(&self, busy: bool) {
         let _ = self.working.send(busy);
+    }
+
+    fn failed(&self, failure: Failure, detail: String, origin: Option<Origin>) {
+        let _ = self.failed.send((failure, detail, origin));
+    }
+
+    fn retried(&self) {
+        let _ = self.retried.send(());
     }
 }
 

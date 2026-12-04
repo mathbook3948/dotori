@@ -166,6 +166,15 @@ fn a_refusal_and_a_cut_off_reply_are_failures() {
             .contains("cyber")
     );
     assert!(parse(cut).expect_err("cut").detail.contains("token limit"));
+    assert_eq!(
+        parse(refused).expect_err("refused").failure,
+        Failure::Unfinished
+    );
+    assert_eq!(parse(cut).expect_err("cut").failure, Failure::Unfinished);
+    assert_eq!(
+        parse("not json").expect_err("unreadable").failure,
+        Failure::Other
+    );
 }
 
 #[test]

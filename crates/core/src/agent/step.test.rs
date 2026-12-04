@@ -8,6 +8,7 @@ use super::*;
 use crate::carried::Room;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
+use crate::llm::Failure;
 use crate::message::Audience;
 use crate::message::Content;
 use crate::message::Place;
@@ -623,20 +624,220 @@ fn model_failure_is_recorded_and_ends_the_turn() {
     h.answer(
         call,
         Err(ModelError {
+            failure: Failure::Other,
             detail: String::from("overloaded"),
         }),
     );
 
-    assert!(h.effects.is_empty());
     assert!(matches!(
         h.state.conversation.last(),
-        Some(Entry::ModelFailed { detail }) if detail == "overloaded"
+        Some(Entry::ModelFailed { detail, .. }) if detail == "overloaded"
     ));
+    assert!(h.model_calls().is_empty());
 
     h.owner_says("try again");
 
     assert!(h.cancelled().is_empty());
     assert_eq!(h.model_calls().len(), 1);
+}
+
+impl Harness {
+    fn model_fails(&mut self, failure: Failure) {
+        let call = self.call_in_flight();
+        self.answer(
+            call,
+            Err(ModelError {
+                failure,
+                detail: String::from("overloaded"),
+            }),
+        );
+    }
+
+    fn failures(&self) -> Vec<(Failure, &str, &Option<Origin>)> {
+        self.effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Failed {
+                    failure,
+                    detail,
+                    origin,
+                } => Some((*failure, detail.as_str(), origin)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn retries(&mut self) {
+        self.feed(Event::Retry);
+    }
+
+    fn retried(&self) -> bool {
+        self.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Retried))
+    }
+}
+
+#[test]
+fn a_failed_model_call_tells_the_owner_where_they_last_spoke() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.owner_says_on_slack("C1/10.5", "send it");
+
+    h.model_fails(Failure::Busy);
+
+    let failures = h.failures();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].0, Failure::Busy);
+    assert_eq!(failures[0].1, "overloaded");
+    let origin = failures[0].2.as_ref().expect("the room is known");
+    assert_eq!(origin.address.channel, slack());
+    assert_eq!(origin.address.place, Place::new("C1/10.5"));
+    assert_eq!(origin.owner, "me");
+}
+
+#[test]
+fn a_failed_model_call_after_a_sub_session_returned_has_no_room() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1/10.5", "book a table");
+    h.model_answers(vec![Action::Delegate(SubSessionSpec {
+        title: String::from("booking"),
+        brief: String::from("book a table for two"),
+        folder: None,
+        provider: None,
+    })]);
+    let sub_session = h
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::SpawnSubSession { sub_session, .. } => Some(*sub_session),
+            _ => None,
+        })
+        .expect("sub-session spawned");
+    h.sub_session_finishes(sub_session);
+
+    h.model_fails(Failure::Other);
+
+    assert!(matches!(h.failures().as_slice(), [(_, _, None)]));
+}
+
+#[test]
+fn a_failed_call_that_is_called_again_at_once_tells_nobody() {
+    let mut h = Harness::new();
+    let sub_session = h.delegated();
+    h.owner_says("hello");
+    h.sub_session_finishes(sub_session);
+
+    h.model_fails(Failure::Other);
+
+    assert!(h.failures().is_empty());
+    assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
+fn retry_after_a_failure_calls_the_model_with_the_same_conversation() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_fails(Failure::Busy);
+    let before = h.state.conversation.clone();
+
+    h.retries();
+
+    assert!(h.retried());
+    assert_eq!(h.the_model_call(), &before);
+    assert_eq!(h.state.conversation, before);
+    assert!(h.state.working());
+}
+
+#[test]
+fn retry_while_the_model_is_working_does_nothing() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+
+    h.retries();
+
+    assert!(h.effects.is_empty());
+}
+
+#[test]
+fn a_second_retry_does_nothing() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_fails(Failure::Busy);
+    h.retries();
+
+    h.retries();
+
+    assert!(h.effects.is_empty());
+}
+
+#[test]
+fn retry_after_the_model_answered_later_does_nothing() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_fails(Failure::Busy);
+    h.retries();
+    h.model_answers(Vec::new());
+
+    h.retries();
+
+    assert!(h.effects.is_empty());
+}
+
+#[test]
+fn retry_after_the_owner_spoke_again_does_nothing() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_fails(Failure::Busy);
+    h.owner_types("are you there");
+
+    h.retries();
+
+    assert!(h.effects.is_empty());
+    assert!(!retryable(&h.state.conversation));
+}
+
+#[test]
+fn retry_with_nothing_failed_does_nothing() {
+    let mut h = Harness::new();
+
+    h.retries();
+
+    assert!(h.effects.is_empty());
+}
+
+#[test]
+fn retry_after_a_failure_that_follows_a_tool_continues_from_the_tool() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_answers(vec![use_tool("t1")]);
+    h.tool_returns(Ok(String::from("done")));
+    h.model_fails(Failure::Unreachable);
+
+    h.retries();
+
+    assert!(h.retried());
+    assert!(matches!(
+        h.the_model_call().last(),
+        Some(Entry::ModelFailed { .. })
+    ));
+}
+
+#[test]
+fn only_a_failure_after_the_last_heard_message_or_reply_can_be_retried() {
+    let failed = Entry::ModelFailed {
+        failure: Failure::Other,
+        detail: String::new(),
+    };
+    let acted = Entry::Acted {
+        actions: Vec::new(),
+        answered: 0,
+        trace: None,
+    };
+
+    assert!(!retryable(&[]));
+    assert!(retryable(std::slice::from_ref(&failed)));
+    assert!(!retryable(&[failed.clone(), acted]));
 }
 
 #[test]
@@ -650,6 +851,7 @@ fn input_that_joined_a_failed_call_is_answered() {
     h.answer(
         call,
         Err(ModelError {
+            failure: Failure::Other,
             detail: String::from("overloaded"),
         }),
     );
@@ -1098,6 +1300,7 @@ fn forgetting_an_entry_that_is_not_in_the_conversation_changes_nothing() {
     h.owner_says("hi");
     let before = h.state.conversation.clone();
     let stranger = Entry::ModelFailed {
+        failure: Failure::Other,
         detail: String::from("never happened"),
     };
 
@@ -1139,6 +1342,7 @@ fn a_failed_reply_that_ends_the_turn_starts_a_summary_too() {
     h.answer(
         call,
         Err(ModelError {
+            failure: Failure::Other,
             detail: String::from("overloaded"),
         }),
     );
@@ -1252,6 +1456,7 @@ fn a_failed_summary_records_nothing_and_waits_for_a_step_more_before_trying_agai
     h.feed(Event::SummaryDone {
         summary,
         result: Err(ModelError {
+            failure: Failure::Other,
             detail: String::from("overloaded"),
         }),
     });

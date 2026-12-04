@@ -1,5 +1,6 @@
 use crate::id::ChannelId;
 use crate::id::ExternalMessageId;
+use crate::llm::Failure;
 use crate::llm::ModelTrace;
 use crate::message::Message;
 use crate::sub_session::SubSessionOutcome;
@@ -74,6 +75,7 @@ pub enum Entry {
         detail: String,
     },
     ModelFailed {
+        failure: Failure,
         detail: String,
     },
     ChannelEnded {

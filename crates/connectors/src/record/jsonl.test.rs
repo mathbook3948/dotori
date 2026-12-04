@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Failure;
 
 use super::*;
 use crate::record::samples::every_entry;
@@ -49,6 +50,7 @@ async fn a_line_cut_short_by_a_crash_is_dropped_and_cut_away() {
     let path = scratch();
     let store = JsonlStore::new(path.clone());
     let first = record(Entry::ModelFailed {
+        failure: Failure::Other,
         detail: String::from("one"),
     });
     store.append(vec![first.clone()]).await.expect("appended");
@@ -60,6 +62,7 @@ async fn a_line_cut_short_by_a_crash_is_dropped_and_cut_away() {
     );
 
     let second = record(Entry::ModelFailed {
+        failure: Failure::Other,
         detail: String::from("two"),
     });
     store.append(vec![second.clone()]).await.expect("appended");
@@ -76,6 +79,7 @@ async fn a_damaged_whole_line_fails_the_load_and_names_it() {
     let store = JsonlStore::new(path.clone());
     store
         .append(vec![record(Entry::ModelFailed {
+            failure: Failure::Other,
             detail: String::from("one"),
         })])
         .await

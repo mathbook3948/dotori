@@ -3,6 +3,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Failure;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -47,6 +48,7 @@ fn failed(detail: &str) -> Record {
     Record {
         at: SystemTime::now(),
         entry: Entry::ModelFailed {
+            failure: Failure::Other,
             detail: detail.to_owned(),
         },
     }
@@ -67,7 +69,7 @@ async fn details(store: &SqliteStore) -> Vec<String> {
         .expect("loaded")
         .into_iter()
         .map(|record| match record.entry {
-            Entry::ModelFailed { detail } => detail,
+            Entry::ModelFailed { detail, .. } => detail,
             other => format!("{other:?}"),
         })
         .collect()
