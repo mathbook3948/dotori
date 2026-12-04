@@ -91,15 +91,14 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
     (format!("{cut}\n{}", (words().chat.cut_note)(total)), true)
 }
 
-/// The title of a card for a call that waits, where `subject` names the assistant with its
-/// particle, such as "Dotori가".
-pub(crate) fn title(subject: &str) -> String {
-    (words().chat.asking)(subject)
-}
-
-/// A warning said beside the buttons when allowing `tool` cannot be undone.
-pub(crate) fn warning(tool: &str) -> Option<&'static str> {
-    (tool == FORGET).then_some(words().chat.erase_hint)
+/// The title of a card for a call to `tool` that waits, where `subject` names the assistant with
+/// its particle, such as "Dotori가". A card that asks to erase memories says so.
+pub(crate) fn title(tool: &str, subject: &str) -> String {
+    if tool == FORGET {
+        (words().chat.asking_to_erase)(subject)
+    } else {
+        (words().chat.asking)(subject)
+    }
 }
 
 /// What a card says once its call no longer waits.

@@ -9,13 +9,20 @@ pub(crate) struct Chat {
     pub(crate) back: &'static str,
     pub(crate) declined: &'static str,
     pub(crate) expired: &'static str,
-    pub(crate) erase_hint: &'static str,
     pub(crate) decline: &'static str,
     pub(crate) allow: &'static str,
     /// The title of a card that waits for the owner's OK, naming the assistant where the language
     /// needs it.
     pub(crate) asking: fn(&str) -> String,
+    /// The title of a card that waits for the owner's OK to erase memories.
+    pub(crate) asking_to_erase: fn(&str) -> String,
     pub(crate) show_whole: &'static str,
+    /// The button on an erase card that shows the records erased with the memory, given how many
+    /// they are.
+    pub(crate) related_records: fn(usize) -> String,
+    /// The button under the first records of an erase card that shows the rest, given how many
+    /// are left.
+    pub(crate) more_records: fn(usize) -> String,
     pub(crate) in_browser: &'static str,
     /// What the owner does when the browser window is open, and that the assistant goes on.
     pub(crate) in_browser_hint: fn() -> String,
@@ -113,11 +120,13 @@ pub(crate) const KOREAN: Chat = Chat {
     back: "대화",
     declined: "거절했어요",
     expired: "이제 할 수 없어요. 다시 부탁해 주세요",
-    erase_hint: "허락하면 모든 PC에서 지워요. 되돌릴 수 없어요",
     decline: "거절",
     allow: "허락",
     asking: |subject| format!("{subject} 이 일을 해도 될지 물어요"),
+    asking_to_erase: |subject| format!("{subject} 이 기억을 지워도 될지 물어요"),
     show_whole: "전체 보기",
+    related_records: |count| format!("함께 지울 기록 {count}개"),
+    more_records: |count| format!("{count}개 더 보기"),
     in_browser: "브라우저 창에서 하는 중이에요",
     in_browser_hint: || {
         format!(
@@ -182,9 +191,9 @@ pub(crate) const KOREAN: Chat = Chat {
     old_field: "바꿀 글",
     new_field: "새 글",
     all_field: "모두 바꾸기",
-    facts_shown_field: "지울 사실",
+    facts_shown_field: "지울 기억",
     records_shown_field: "지울 기록",
-    carriers_shown_field: "함께 지울 기록 (검색 결과 등)",
+    carriers_shown_field: "함께 지울 기록",
     cut_note: |total| format!("(전체 {total}자 중 앞부분)"),
     routine_channel: "루틴",
     decision_channel: "허락한 일",
@@ -227,11 +236,19 @@ pub(crate) const ENGLISH: Chat = Chat {
     back: "Chat",
     declined: "Declined",
     expired: "I can't do this anymore. Ask me again.",
-    erase_hint: "Allow and I'll erase it on every PC. You can't undo this.",
     decline: "Decline",
     allow: "Allow",
     asking: |_| String::from("Can I do this?"),
+    asking_to_erase: |_| String::from("Can I erase this memory?"),
     show_whole: "Show all",
+    related_records: |count| {
+        if count == 1 {
+            String::from("1 record erased with it")
+        } else {
+            format!("{count} records erased with it")
+        }
+    },
+    more_records: |count| format!("Show {count} more"),
     in_browser: "Working in the browser window",
     in_browser_hint: || {
         String::from(
@@ -285,9 +302,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     old_field: "Old text",
     new_field: "New text",
     all_field: "Replace all",
-    facts_shown_field: "Facts to erase",
+    facts_shown_field: "Memories to erase",
     records_shown_field: "Records to erase",
-    carriers_shown_field: "Also erased (search results and so on)",
+    carriers_shown_field: "Also erased",
     cut_note: |total| format!("(first part of {total} characters)"),
     routine_channel: "Routine",
     decision_channel: "Approvals",

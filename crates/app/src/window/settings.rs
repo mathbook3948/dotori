@@ -88,11 +88,13 @@ use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
 use crate::window::Title;
+use crate::window::chrome::TOP_HEIGHT;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::memory::ForgetFact;
 use crate::window::memory::MemoryView;
+use crate::window::modal::Modal;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
@@ -225,6 +227,7 @@ pub(crate) struct SettingsView {
     embedding: search::Search,
     unused: Vec<String>,
     glide: Option<Glide>,
+    ask: Option<Modal>,
 }
 
 #[derive(Clone, Copy)]
@@ -785,6 +788,7 @@ impl SettingsView {
             embedding,
             unused: Vec::new(),
             glide: None,
+            ask: None,
         };
         view.name_the_fields(cx);
         view.show_saved_key(cx);
@@ -1113,17 +1117,49 @@ impl SettingsView {
         if self.memory.is_none() {
             let memory = cx.new(|cx| MemoryView::new(self.home.clone(), self.say.is_some(), cx));
             cx.subscribe(&memory, |settings, _, event: &ForgetFact, cx| {
-                if let Some(say) = &settings.say {
-                    let _ = say.send(FromWindow::ForgetFact {
-                        id: event.0.clone(),
-                    });
-                    cx.emit(BackToChat);
-                    cx.notify();
-                }
+                settings.ask_erase(event.id.clone(), event.text.clone(), cx);
             })
             .detach();
             self.memory = Some(memory);
         }
+    }
+
+    fn ask_erase(&mut self, id: String, text: String, cx: &mut Context<Self>) {
+        if self.say.is_none() {
+            return;
+        }
+        let said = &words().memory;
+        let ask = Modal::new(
+            SharedString::from(said.erase_title),
+            (
+                SharedString::from(said.erase),
+                Rc::new(cx.listener(move |view, _, _, cx| view.erase_asked(id.clone(), cx))),
+            ),
+            cx,
+        )
+        .line(SharedString::from(text.replace('\n', " ")))
+        .decline((
+            SharedString::from(words().chat.cancel),
+            Rc::new(cx.listener(move |view, _, _, cx| view.decline_asked(cx))),
+        ));
+        self.ask = Some(ask);
+        cx.notify();
+    }
+
+    fn erase_asked(&mut self, id: String, cx: &mut Context<Self>) {
+        self.ask = None;
+        if let Some(say) = &self.say {
+            let _ = say.send(FromWindow::ForgetFact { id });
+        }
+        if let Some(memory) = &self.memory {
+            memory.update(cx, |memory, cx| memory.set_shown(true, cx));
+        }
+        cx.notify();
+    }
+
+    fn decline_asked(&mut self, cx: &mut Context<Self>) {
+        self.ask = None;
+        cx.notify();
     }
 
     pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
@@ -1460,6 +1496,9 @@ impl Render for SettingsView {
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
+        if let Some(ask) = &self.ask {
+            window.focus(&ask.focus_handle());
+        }
         let note = self.note.clone().map(|note| {
             let (color, soft, words) = match note {
                 Note::Failed(error) => (theme.danger, theme.danger_soft, error),
@@ -1530,6 +1569,15 @@ impl Render for SettingsView {
                             .children(note),
                     ),
             )
+            .children(self.ask.as_ref().map(|ask| {
+                div()
+                    .absolute()
+                    .top(px(-TOP_HEIGHT))
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .child(ask.render(&theme))
+            }))
             .into_any_element()
     }
 }

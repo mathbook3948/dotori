@@ -97,7 +97,7 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     let heard_at = std::rc::Rc::clone(&heard);
     cx.update(|_, cx| {
         cx.subscribe(&view, move |_, event: &ForgetFact, _| {
-            *heard_at.borrow_mut() = Some(event.0.clone());
+            *heard_at.borrow_mut() = Some(event.clone());
         })
         .detach();
     });
@@ -110,7 +110,9 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 
     let forget = format!("memory-forget-{id}").leak();
     click(cx, forget);
-    assert_eq!(heard.borrow().as_deref(), Some(id.as_str()));
+    let heard = heard.borrow().clone().expect("asked");
+    assert_eq!(heard.id, id);
+    assert_eq!(heard.text, "민수는 부산에 살아요");
     view.read_with(cx, |view, _| {
         assert!(view.chosen.is_none(), "the trash does not open the fact");
     });

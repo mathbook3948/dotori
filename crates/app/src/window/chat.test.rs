@@ -862,6 +862,114 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 9,
+            tool: String::from("erase_memory"),
+            input: String::from(
+                r#"{"facts_shown":"민수는 부산에 살아요","records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
+            ),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("details-9").is_some(),
+        "the card folds its related records behind a toggle"
+    );
+    view.read_with(cx, |view, _| assert!(!view.unfolded.contains_key(&9)));
+
+    click(cx, "details-9");
+    assert!(view.read_with(cx, |view, _| view.unfolded.contains_key(&9)));
+    assert!(
+        view.read_with(cx, |view, _| !view.whole.contains(&9)),
+        "opening the records does not also show a value cut short in whole"
+    );
+    click(cx, "details-9");
+    assert!(!view.read_with(cx, |view, _| view.unfolded.contains_key(&9)));
+}
+
+#[gpui::test]
+fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 9,
+            tool: String::from("erase_memory"),
+            input: String::from(
+                r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
+            ),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("details-9").is_none(),
+        "records that are the whole erase are not folded away"
+    );
+    assert!(
+        cx.debug_bounds("record-9-1").is_some(),
+        "the card shows the records it erases"
+    );
+}
+
+#[gpui::test]
+fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let records: Vec<String> = (0..40)
+        .map(|n| {
+            format!(
+                "2026-12-01 15:{n:02} 민수: 부산 이야기 {n}번째예요. {}",
+                "길게 ".repeat(20)
+            )
+        })
+        .collect();
+    let input = serde_json::json!({
+        "facts_shown": "민수는 부산에 살아요",
+        "records_shown": records.join("\n"),
+    });
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 9,
+            tool: String::from("erase_memory"),
+            input: input.to_string(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("whole-9").is_none(),
+        "an erase card never cuts what it erases by characters"
+    );
+    click(cx, "details-9");
+    assert!(
+        cx.debug_bounds("record-9-4").is_some(),
+        "the first records show"
+    );
+    assert!(
+        cx.debug_bounds("record-9-5").is_none(),
+        "past the first records the rest wait behind a button"
+    );
+    click(cx, "more-9");
+    assert!(view.read_with(cx, |view, _| view.whole.contains(&9)));
+    assert!(
+        cx.debug_bounds("record-9-39").is_some(),
+        "asking for the rest shows every record"
+    );
+}
+
+#[gpui::test]
 fn a_card_has_nothing_to_copy_since_it_shows_all_it_asks(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

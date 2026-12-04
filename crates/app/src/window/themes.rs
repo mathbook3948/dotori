@@ -26,6 +26,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xBA3E2DFF),
             danger_soft: hex(0xF8E8E6FF),
             rim: hex(0xFFFFFFCC),
+            scrim: hex(0x00000033),
         },
         Theme {
             canvas: hex(0x171513FF),
@@ -44,6 +45,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xE67970FF),
             danger_soft: hex(0x432925FF),
             rim: hex(0xFFFFFF14),
+            scrim: hex(0x00000066),
         },
     ),
     (
@@ -65,6 +67,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xBA3E2DFF),
             danger_soft: hex(0xF8E8E6FF),
             rim: hex(0xFFFFFFCC),
+            scrim: hex(0x00000033),
         },
         Theme {
             canvas: hex(0x0F1114FF),
@@ -83,6 +86,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xE5736AFF),
             danger_soft: hex(0x3A2525FF),
             rim: hex(0xFFFFFF2E),
+            scrim: hex(0x00000066),
         },
     ),
     (
@@ -104,6 +108,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xBA3E2DFF),
             danger_soft: hex(0xF8E8E6FF),
             rim: hex(0xFFFFFFCC),
+            scrim: hex(0x00000033),
         },
         Theme {
             canvas: hex(0x151412FF),
@@ -122,6 +127,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xE67970FF),
             danger_soft: hex(0x3F2724FF),
             rim: hex(0xFFFFFF2E),
+            scrim: hex(0x00000066),
         },
     ),
     (
@@ -143,6 +149,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xBA3E2DFF),
             danger_soft: hex(0xF8E8E6FF),
             rim: hex(0xFFFFFFCC),
+            scrim: hex(0x00000033),
         },
         Theme {
             canvas: hex(0x0F1411FF),
@@ -161,6 +168,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xE5736AFF),
             danger_soft: hex(0x3A2723FF),
             rim: hex(0xFFFFFF2E),
+            scrim: hex(0x00000066),
         },
     ),
     (
@@ -182,6 +190,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xBA3E2DFF),
             danger_soft: hex(0xF8E8E6FF),
             rim: hex(0xFFFFFFCC),
+            scrim: hex(0x00000033),
         },
         Theme {
             canvas: hex(0x11111DFF),
@@ -200,6 +209,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
             danger: hex(0xE5736AFF),
             danger_soft: hex(0x3B252CFF),
             rim: hex(0xFFFFFF2E),
+            scrim: hex(0x00000066),
         },
     ),
 ];

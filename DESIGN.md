@@ -21,6 +21,7 @@ colors:
       danger: "#BA3E2D"
       danger-soft: "#F8E8E6"
       rim: "#FFFFFFCC"
+      scrim: "#00000033"
     dark:
       canvas: "#171513"
       surface: "#221F1C"
@@ -38,6 +39,7 @@ colors:
       danger: "#E67970"
       danger-soft: "#432925"
       rim: "#FFFFFF14"
+      scrim: "#00000066"
   graphite:
     light:
       canvas: "#F4F5F7"
@@ -56,6 +58,7 @@ colors:
       danger: "#BA3E2D"
       danger-soft: "#F8E8E6"
       rim: "#FFFFFFCC"
+      scrim: "#00000033"
     dark:
       canvas: "#0F1114"
       surface: "#181B20"
@@ -73,6 +76,7 @@ colors:
       danger: "#E5736A"
       danger-soft: "#3A2525"
       rim: "#FFFFFF2E"
+      scrim: "#00000066"
   paper:
     light:
       canvas: "#F6F4EF"
@@ -91,6 +95,7 @@ colors:
       danger: "#BA3E2D"
       danger-soft: "#F8E8E6"
       rim: "#FFFFFFCC"
+      scrim: "#00000033"
     dark:
       canvas: "#151412"
       surface: "#1E1D1A"
@@ -108,6 +113,7 @@ colors:
       danger: "#E67970"
       danger-soft: "#3F2724"
       rim: "#FFFFFF2E"
+      scrim: "#00000066"
   forest:
     light:
       canvas: "#F2F4F1"
@@ -126,6 +132,7 @@ colors:
       danger: "#BA3E2D"
       danger-soft: "#F8E8E6"
       rim: "#FFFFFFCC"
+      scrim: "#00000033"
     dark:
       canvas: "#0F1411"
       surface: "#171E1A"
@@ -143,6 +150,7 @@ colors:
       danger: "#E5736A"
       danger-soft: "#3A2723"
       rim: "#FFFFFF2E"
+      scrim: "#00000066"
   indigo:
     light:
       canvas: "#F4F4F9"
@@ -161,6 +169,7 @@ colors:
       danger: "#BA3E2D"
       danger-soft: "#F8E8E6"
       rim: "#FFFFFFCC"
+      scrim: "#00000033"
     dark:
       canvas: "#11111D"
       surface: "#1A1A2A"
@@ -178,6 +187,7 @@ colors:
       danger: "#E5736A"
       danger-soft: "#3B252C"
       rim: "#FFFFFF2E"
+      scrim: "#00000066"
   logo:
     light:
       cap: "#5B3A1E"
@@ -348,7 +358,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A card that carries a meaning keeps its color and takes the same soft shadow.
 - Cards and fields are set apart by fill and shadow, not by borders around them.
 - A small round mark, such as a theme color or the badge on the picture, never has a line around it. A mark whose fill can match what it sits on takes a soft shade all around it instead.
-- Lines are used only to divide large areas.
+- Lines are used only to divide large areas, and inside a card to set the records it folds out apart from what it asks.
 - The composer floats lowest and carries the deepest shadow, so it reads as the place to type.
 
 ## Shapes
@@ -383,7 +393,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Each fact is said once per screen. A button names its action, and nothing beside it says that again. A title, a label, a placeholder and a caption each add something the others do not; the one that only repeats goes.
 - A button or link that does something on the screen is the action itself, as short as it can be, such as 저장 or Save. It names what happens, never a bare 확인 or OK when a verb fits.
 - A button that is the owner's answer to dotori is said the way the owner would say it, such as 다 했어요 or I'm done.
-- A sentence says what happens or what the owner can do next, such as "허락하면 모든 PC에서 지워요. 되돌릴 수 없어요".
+- A sentence says what happens or what the owner can do next, such as "Enter로 보내고, Shift+Enter로 줄을 바꿔요".
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
 - No line the owner does not need. A caption or a hint earns its place only by saying something the owner needs and cannot see: how to find an ID, what a choice costs. Never what the field already shows, such as the default its placeholder names (비워 두면 Dotori예요), never what is plain from using it (고르면 바로 바뀌어요), and never a fact about something else, such as the other PCs under the name and picture.
@@ -419,6 +429,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Switch**: a raised segment or a knob that slides with `motion.switch`.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
+- **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
 - **Assistant picture**: always on its tile, the owner's picture or the acorn on the `tile` fill, the same in every window.
 

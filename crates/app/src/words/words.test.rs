@@ -27,6 +27,9 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     );
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
+        ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
+        ("chat.related_records", (chat.related_records)(2)),
+        ("chat.more_records", (chat.more_records)(3)),
         ("chat.in_browser_hint", (chat.in_browser_hint)()),
         ("chat.closed", (chat.closed)()),
         ("chat.unreachable", (chat.unreachable)()),
