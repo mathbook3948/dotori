@@ -276,7 +276,6 @@ impl ChatView {
         if settings_first {
             view.open_settings(None, cx);
         }
-
         view
     }
 
@@ -1070,7 +1069,12 @@ impl ChatView {
         } else {
             (Vec::new(), rest)
         };
-        let opened = self.unfolded.get(&id).copied();
+        let folds = !lead.is_empty();
+        let opened = if folds {
+            self.unfolded.get(&id).copied()
+        } else {
+            None
+        };
         let clicked = self.clicked.contains(&id);
         let decided = self.decided.get(&id).copied();
         let waiting = decided.is_none();
@@ -1079,7 +1083,6 @@ impl ChatView {
         } else {
             theme.surface
         };
-        let inner = theme.canvas;
         let button = |key: &'static str, label: &'static str, ok: bool, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(format!("{key}-{id}")))
@@ -1124,7 +1127,7 @@ impl ChatView {
             )
         };
         let count: usize = related.iter().map(|(_, value)| value.lines().count()).sum();
-        let toggle = (count > 0).then(|| {
+        let toggle = (folds && count > 0).then(|| {
             div().flex().child(
                 div()
                     .id(SharedString::from(format!("details-{id}")))
@@ -1194,11 +1197,7 @@ impl ChatView {
                         div()
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(if erase {
-                                asked::erase_title(&called(Particle::Subject))
-                            } else {
-                                asked::title(&called(Particle::Subject))
-                            }),
+                            .child(asked::title(tool, &called(Particle::Subject))),
                     ),
                 )
                 .when(!own, |card| {
@@ -1213,7 +1212,7 @@ impl ChatView {
                                     div()
                                         .px_1p5()
                                         .rounded_sm()
-                                        .bg(inner)
+                                        .bg(theme.canvas)
                                         .text_color(theme.muted)
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(SharedString::from(server.to_owned())),
@@ -1252,19 +1251,25 @@ impl ChatView {
                                     .child(prose_in(value, Some(pen))),
                             )
                     };
-                    let records = opened.map(|at| {
-                        let progress = if MESSAGE_ENTER.moving(at.elapsed()) {
-                            MESSAGE_ENTER.at(at.elapsed())
-                        } else {
-                            1.0
-                        };
+                    let shown = if folds {
+                        opened.map(|at| {
+                            if MESSAGE_ENTER.moving(at.elapsed()) {
+                                MESSAGE_ENTER.at(at.elapsed())
+                            } else {
+                                1.0
+                            }
+                        })
+                    } else {
+                        (count > 0).then_some(1.0)
+                    };
+                    let records = shown.map(|progress| {
                         let list = div()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .pt_3()
-                            .border_t_1()
-                            .border_color(theme.line)
+                            .when(folds, |list| {
+                                list.pt_3().border_t_1().border_color(theme.line)
+                            })
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .children(

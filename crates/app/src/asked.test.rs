@@ -9,13 +9,13 @@ fn fields_are_named_as_the_owner_would_say() {
     assert!(!is_own("mail__send"));
     assert_eq!(field_label("command"), "명령");
     assert_eq!(field_label("records_shown"), "지울 기록");
-    assert_eq!(field_label("facts_shown"), "");
+    assert_eq!(field_label("facts_shown"), "지울 기억");
     assert_eq!(field_label("to"), "to");
 
     speak(Language::English);
     assert_eq!(field_label("command"), "Command");
     assert_eq!(field_label("records_shown"), "Records to erase");
-    assert_eq!(field_label("facts_shown"), "");
+    assert_eq!(field_label("facts_shown"), "Memories to erase");
     assert_eq!(field_label("to"), "to");
 }
 
@@ -52,10 +52,12 @@ fn a_long_value_is_cut_until_the_whole_is_asked_for() {
 #[test]
 fn a_card_asks_in_the_owners_words() {
     speak(Language::Korean);
-    assert_eq!(title("별이"), "별이 이 일을 해도 될지 물어요");
+    assert_eq!(title("run_shell", "별이"), "별이 이 일을 해도 될지 물어요");
+    assert_eq!(title(FORGET, "별이"), "별이 이 기억을 지워도 될지 물어요");
 
     speak(Language::English);
-    assert_eq!(title("별이"), "Can I do this?");
+    assert_eq!(title("run_shell", "별이"), "Can I do this?");
+    assert_eq!(title(FORGET, "별이"), "Can I erase this memory?");
 }
 
 #[test]

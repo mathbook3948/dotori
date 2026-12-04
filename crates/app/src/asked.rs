@@ -30,7 +30,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
-        FACTS_SHOWN => "",
+        FACTS_SHOWN => chat.facts_shown_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         other => other,
@@ -91,16 +91,14 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
     (format!("{cut}\n{}", (words().chat.cut_note)(total)), true)
 }
 
-/// The title of a card for a call that waits, where `subject` names the assistant with its
-/// particle, such as "Dotori가".
-pub(crate) fn title(subject: &str) -> String {
-    (words().chat.asking)(subject)
-}
-
-/// The title of a card that asks to erase memories, naming the assistant where the language
-/// needs it.
-pub(crate) fn erase_title(subject: &str) -> String {
-    (words().chat.asking_to_erase)(subject)
+/// The title of a card for a call to `tool` that waits, where `subject` names the assistant with
+/// its particle, such as "Dotori가". A card that asks to erase memories says so.
+pub(crate) fn title(tool: &str, subject: &str) -> String {
+    if tool == FORGET {
+        (words().chat.asking_to_erase)(subject)
+    } else {
+        (words().chat.asking)(subject)
+    }
 }
 
 /// What a card says once its call no longer waits.

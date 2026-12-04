@@ -40,11 +40,6 @@ pub(crate) struct Modal {
     focus: FocusHandle,
 }
 
-/// An answer that does nothing, for the ways to answer a modal that has no such button.
-pub(crate) fn no_answer() -> Answer {
-    Rc::new(|_, _, _| {})
-}
-
 impl Modal {
     /// A modal that holds the window's focus while it waits, so its keys answer it and not
     /// what is under it.
@@ -127,14 +122,16 @@ impl Modal {
             .track_focus(&self.focus)
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
-                    let answer = turn_down.clone().unwrap_or_else(no_answer);
-                    answer(&ClickEvent::default(), window, cx);
+                    if let Some(answer) = &turn_down {
+                        answer(&ClickEvent::default(), window, cx);
+                    }
                     cx.stop_propagation();
                 }
             })
             .on_mouse_down_out(move |_, window, cx| {
-                let answer = on_out.clone().unwrap_or_else(no_answer);
-                answer(&ClickEvent::default(), window, cx);
+                if let Some(answer) = &on_out {
+                    answer(&ClickEvent::default(), window, cx);
+                }
             })
             .child(
                 div()

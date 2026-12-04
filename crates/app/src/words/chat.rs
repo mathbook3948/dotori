@@ -80,6 +80,7 @@ pub(crate) struct Chat {
     pub(crate) old_field: &'static str,
     pub(crate) new_field: &'static str,
     pub(crate) all_field: &'static str,
+    pub(crate) facts_shown_field: &'static str,
     pub(crate) records_shown_field: &'static str,
     pub(crate) carriers_shown_field: &'static str,
     /// The note under a value cut short, given how many characters the whole has.
@@ -190,6 +191,7 @@ pub(crate) const KOREAN: Chat = Chat {
     old_field: "바꿀 글",
     new_field: "새 글",
     all_field: "모두 바꾸기",
+    facts_shown_field: "지울 기억",
     records_shown_field: "지울 기록",
     carriers_shown_field: "함께 지울 기록",
     cut_note: |total| format!("(전체 {total}자 중 앞부분)"),
@@ -300,6 +302,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     old_field: "Old text",
     new_field: "New text",
     all_field: "Replace all",
+    facts_shown_field: "Memories to erase",
     records_shown_field: "Records to erase",
     carriers_shown_field: "Also erased",
     cut_note: |total| format!("(first part of {total} characters)"),

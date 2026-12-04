@@ -176,7 +176,12 @@ impl RoomCards {
             .into_iter()
             .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
             .collect();
-        let face = (asked::title(&called(Particle::Subject)), rows, cut, notes);
+        let face = (
+            asked::title(tool, &called(Particle::Subject)),
+            rows,
+            cut,
+            notes,
+        );
         let key = Key::Call(id);
         if origin.audience == Some(Audience::Owner) {
             self.open(key, room, origin.address.place, origin.owner, face, choices);

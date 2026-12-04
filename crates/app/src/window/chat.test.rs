@@ -895,6 +895,33 @@ fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 9,
+            tool: String::from("erase_memory"),
+            input: String::from(
+                r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
+            ),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("details-9").is_none(),
+        "records that are the whole erase are not folded away"
+    );
+    assert!(
+        cx.debug_bounds("record-9-1").is_some(),
+        "the card shows the records it erases"
+    );
+}
+
+#[gpui::test]
 fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
