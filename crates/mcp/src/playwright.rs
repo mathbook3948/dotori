@@ -73,8 +73,12 @@ fn timeout(options: Option<&Value>) -> Duration {
         })
 }
 
-fn forced(options: Option<&Value>) -> bool {
-    option(options, "force").is_some_and(|force| truthy(&force))
+fn pointer_need(options: Option<&Value>, careful: Need, forced: Need) -> Need {
+    if option(options, "force").is_some_and(|force| truthy(&force)) {
+        forced
+    } else {
+        careful
+    }
 }
 
 fn get_by(method: &str, args: &[Value]) -> Option<Json> {
@@ -363,11 +367,7 @@ impl Driver<'_> {
             }
             "allInnerTexts" => from_json(&self.pw(&format!("read({list}, 'all', 'inner')")).await?),
             "click" | "dblclick" | "tap" => {
-                let need = if forced(options(0)) {
-                    Need::Enabled
-                } else {
-                    Need::Click
-                };
+                let need = pointer_need(options(0), Need::Click, Need::Enabled);
                 let probe = self.ready(chain, need, timeout(options(0))).await?;
                 let at = |name: &str| probe.get(name).and_then(Json::as_f64).unwrap_or(0.0);
                 let button = option(options(0), "button")
@@ -383,11 +383,7 @@ impl Driver<'_> {
                 Value::Undefined
             }
             "hover" => {
-                let need = if forced(options(0)) {
-                    Need::Visible
-                } else {
-                    Need::Hover
-                };
+                let need = pointer_need(options(0), Need::Hover, Need::Visible);
                 let probe = self.ready(chain, need, timeout(options(0))).await?;
                 let at = |name: &str| probe.get(name).and_then(Json::as_f64).unwrap_or(0.0);
                 self.page
@@ -441,14 +437,12 @@ impl Driver<'_> {
                     _ => truthy(&first),
                 };
                 let at = if method == "setChecked" { 1 } else { 0 };
-                let need = if forced(options(at)) {
-                    Need::Enabled
-                } else {
-                    Need::Click
-                };
-                let probe = self.ready(chain, need, timeout(options(at))).await?;
+                self.ready(chain, Need::Attached, timeout(options(at)))
+                    .await?;
                 let now = truthy(&self.read(chain, "checked", "", WAIT).await?);
                 if now != wanted {
+                    let need = pointer_need(options(at), Need::Click, Need::Enabled);
+                    let probe = self.ready(chain, need, timeout(options(at))).await?;
                     let point = |name: &str| probe.get(name).and_then(Json::as_f64).unwrap_or(0.0);
                     self.mouse(point("x"), point("y"), 1, "left").await?;
                     self.after_action().await?;

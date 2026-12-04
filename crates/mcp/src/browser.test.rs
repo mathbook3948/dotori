@@ -166,6 +166,44 @@ async fn a_click_waits_until_nothing_covers_its_element() {
     );
 }
 
+const WRAPPED: &str = "data:text/html,<html><body>\
+<p style=\"width:160px;font:16px/40px sans-serif\">Some words first and then <a href=\"x\" onclick=\"said.textContent='went';return false\">a link that wraps onto the next line</a></p>\
+<p id=said>stayed</p>\
+<div style=\"position:relative\"><input type=checkbox id=done checked><div style=\"position:absolute;inset:0\"></div></div></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_click_lands_on_a_wrapped_link_and_a_box_already_checked_is_left_alone() {
+    let browser = browser();
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go(WRAPPED)
+        .await
+        .expect("opened");
+    let driver = Driver {
+        page: Page { running: &running },
+    };
+    let body = script::parse::parse(
+        "await page.getByRole('link').click({ timeout: 300 });\n\
+         await page.locator('#done').check({ timeout: 300 });\n\
+         return [await page.locator('#said').textContent(), await page.locator('#done').isChecked()];",
+    )
+    .expect("parsed");
+
+    let outcome = script::run::run(
+        &body,
+        &driver,
+        Native {
+            kind: "page",
+            data: Value::Null,
+        },
+    )
+    .await
+    .expect("ran");
+
+    assert_eq!(outcome.value.as_deref(), Some(r#"["went",true]"#));
+}
+
 const SHOP: &str = "data:text/html,<html><head><title>Shop</title></head><body>\
 <h1>Order</h1><p id=said>nothing yet</p>\
 <label>Name <input id=q placeholder=Search></label><input type=password value=hunter2>\

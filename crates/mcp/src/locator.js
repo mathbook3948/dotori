@@ -159,7 +159,9 @@
     return ('<' + hit.tagName.toLowerCase() + '> ' + clean(hit.innerText).slice(0, 40)).trim();
   };
   const describe = (el) => {
-    const rect = el.getBoundingClientRect();
+    const boxes = [...el.getClientRects()].filter((box) => box.width > 0 && box.height > 0);
+    const rect = boxes.find((box) => box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth)
+      || boxes[0] || el.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const shown = visible(el);
