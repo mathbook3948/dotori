@@ -142,14 +142,36 @@
     for (const part of chain) roots = [...new Set(step(roots, part))];
     return roots;
   };
+  const covering = (el, x, y) => {
+    let hit = document.elementFromPoint(x, y);
+    while (hit && hit.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    if (!hit) return null;
+    for (let node = hit; node; node = node.parentElement || (node.parentNode && node.parentNode.host)) {
+      if (node === el) return null;
+    }
+    const label = hit.closest('label');
+    if (label && label.control === el) return null;
+    if (el.tagName === 'LABEL' && el.control && el.control.contains(hit)) return null;
+    return ('<' + hit.tagName.toLowerCase() + '> ' + clean(hit.innerText).slice(0, 40)).trim();
+  };
   const describe = (el) => {
-    const rect = el.getBoundingClientRect();
+    const boxes = [...el.getClientRects()].filter((box) => box.width > 0 && box.height > 0);
+    const rect = boxes.find((box) => box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth)
+      || boxes[0] || el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const shown = visible(el);
     return {
-      visible: visible(el),
+      visible: shown,
       enabled: !el.disabled && el.getAttribute('aria-disabled') !== 'true',
       editable: el.isContentEditable || (['INPUT', 'TEXTAREA'].includes(el.tagName) && !el.readOnly && !el.disabled),
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
+      covered: shown ? covering(el, x, y) : null,
+      x,
+      y,
     };
   };
   const one = (chain) => {
