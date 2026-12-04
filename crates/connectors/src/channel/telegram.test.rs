@@ -494,3 +494,25 @@ fn thirty_accounts_keep_the_decline_button_on_the_keyboard() {
     assert_eq!(rows[BUTTONS - 1][0]["text"], "거절");
     assert_eq!(rows[BUTTONS - 1][0]["callback_data"], card.value(30));
 }
+
+#[tokio::test]
+async fn a_card_settled_with_nothing_to_say_is_edited_without_a_trailing_line() {
+    let (base, mut requests) =
+        mock::serve(vec![(200, r#"{"ok":true,"result":{"message_id":77}}"#)]).await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+    let posted = Posted {
+        room: String::from("-100"),
+        message: String::from("77"),
+    };
+
+    channel
+        .settle(posted, Some(log_in_card()), String::new())
+        .await
+        .expect("settled");
+
+    let edited: Value =
+        serde_json::from_str(&requests.recv().await.expect("edit").body).expect("json");
+    assert_eq!(edited["text"], log_in_card().text(None, 4096));
+}

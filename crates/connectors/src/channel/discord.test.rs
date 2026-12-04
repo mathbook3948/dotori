@@ -723,3 +723,16 @@ fn thirty_accounts_keep_the_decline_button_within_five_rows() {
         card.value(30)
     );
 }
+
+#[test]
+fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_line() {
+    let card = asking_card();
+
+    let settled = card_message(Some(&card), Some(""));
+
+    assert_eq!(settled["components"], json!([]));
+    assert_eq!(
+        settled["content"],
+        card_message(Some(&card), None)["content"]
+    );
+}

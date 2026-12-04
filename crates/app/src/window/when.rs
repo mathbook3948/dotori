@@ -28,13 +28,15 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 ToWindow::Owner { at, .. }
                 | ToWindow::Reply { at, .. }
                 | ToWindow::Traffic { at, .. }
-                | ToWindow::Ask { at, .. } => *at,
+                | ToWindow::Ask { at, .. }
+                | ToWindow::ModelFailed { at, .. } => *at,
                 ToWindow::BrowserAt { .. }
                 | ToWindow::Live
                 | ToWindow::Working { .. }
                 | ToWindow::Decided { .. }
                 | ToWindow::Lapsed { .. }
-                | ToWindow::Ran { .. } => return Mark::default(),
+                | ToWindow::Ran { .. }
+                | ToWindow::Retried => return Mark::default(),
             };
             let Some(at) = local(at, zone) else {
                 return Mark::default();

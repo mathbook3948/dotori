@@ -1,3 +1,4 @@
+use dotori_core::llm::Failure;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -6,6 +7,15 @@ use super::*;
 fn hangul(text: &str) -> bool {
     text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
 }
+
+const FAILURES: [Failure; 6] = [
+    Failure::Key,
+    Failure::Missing,
+    Failure::Busy,
+    Failure::Unreachable,
+    Failure::Unfinished,
+    Failure::Other,
+];
 
 const THEMES: [&str; 5] = ["acorn", "graphite", "paper", "forest", "indigo"];
 
@@ -45,6 +55,19 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "chat.decided_by",
             [true, false]
                 .map(|allowed| (chat.decided_by)("Minji", allowed))
+                .join(" "),
+        ),
+        ("chat.retried_by", (chat.retried_by)("Minji")),
+        (
+            "chat.failure_reason",
+            FAILURES
+                .map(|failure| (chat.failure_reason)(failure))
+                .join(" "),
+        ),
+        (
+            "chat.failure_reason_away",
+            FAILURES
+                .map(|failure| (chat.failure_reason_away)(failure))
                 .join(" "),
         ),
         (

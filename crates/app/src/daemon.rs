@@ -453,6 +453,15 @@ pub(crate) async fn serve(
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
     let route = Route::new(linked.clone());
+    {
+        let mut asked = app.retries();
+        let route = Arc::clone(&route);
+        tokio::spawn(async move {
+            while asked.recv().await.is_some() {
+                route.retry().await;
+            }
+        });
+    }
     let (decide_tx, mut decisions) = mpsc::unbounded_channel::<((u64, bool), bool)>();
     {
         let mut clicked = app.decisions();
@@ -662,6 +671,7 @@ pub(crate) async fn serve(
             app: Arc::new(AgentApp {
                 app: Arc::clone(&app),
                 route: Arc::clone(&route),
+                rooms: Arc::clone(&rooms),
                 linked: linked.clone(),
             }),
             channels,
@@ -678,6 +688,7 @@ pub(crate) async fn serve(
             .await
             .map_err(|error| error.to_string())?;
         handoff.serve(Some(agent.returns()));
+        route.retries_to(agent.retries());
         *forget_agent.lock().expect("unpoisoned") = Some(agent.forgets());
         if linked.is_some() {
             eprintln!("dotori: this PC runs the assistant now");

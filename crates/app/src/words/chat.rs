@@ -1,3 +1,5 @@
+use dotori_core::llm::Failure;
+
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -94,6 +96,21 @@ pub(crate) struct Chat {
     /// What a card in a chat room says once the given owner allowed it (`true`) or declined it.
     pub(crate) decided_by: fn(&str, bool) -> String,
     pub(crate) sent_by_dm: &'static str,
+    /// The title of a card that says the model could not answer.
+    pub(crate) no_answer: &'static str,
+    pub(crate) retry: &'static str,
+    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
+    pub(crate) open_settings: &'static str,
+    /// The button that shows what the model server sent.
+    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
+    pub(crate) details: &'static str,
+    /// What a chat room's failure card says once the given owner tried again.
+    pub(crate) retried_by: fn(&str) -> String,
+    /// Why the model could not answer, and what to do, as the window says it.
+    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
+    pub(crate) failure_reason: fn(Failure) -> &'static str,
+    /// The same as `failure_reason` for a chat room, where the settings are on the PC.
+    pub(crate) failure_reason_away: fn(Failure) -> &'static str,
     /// What a chat room hears when the window shows a card that takes typed values, given the
     /// host and whether the card is a login.
     pub(crate) card_on_pc: fn(&str, bool) -> String,
@@ -208,6 +225,31 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     sent_by_dm: "확인할 일을 DM으로 보냈어요.",
+    no_answer: "답하지 못했어요",
+    retry: "다시 시도",
+    open_settings: "설정 열기",
+    details: "자세히",
+    retried_by: |owner| format!("{owner} 님이 다시 시도했어요"),
+    failure_reason: |failure| match failure {
+        Failure::Key => "모델 서버가 키를 받지 않았어요. 설정에서 키를 다시 넣어 주세요.",
+        Failure::Missing => {
+            "모델 서버가 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 주세요."
+        }
+        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요.",
+        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
+        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요.",
+        Failure::Other => "모델 서버가 요청을 받지 않았어요.",
+    },
+    failure_reason_away: |failure| match failure {
+        Failure::Key => "모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요.",
+        Failure::Missing => {
+            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 주세요."
+        }
+        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요.",
+        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
+        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요.",
+        Failure::Other => "모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 볼 수 있어요.",
+    },
     card_on_pc: |host, log_in| {
         let kind = if log_in { "로그인" } else { "입력" };
         format!(
@@ -319,6 +361,39 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     sent_by_dm: "I sent you a DM to check.",
+    no_answer: "I couldn't answer",
+    retry: "Try again",
+    open_settings: "Open settings",
+    details: "Details",
+    retried_by: |owner| format!("{owner} tried again"),
+    failure_reason: |failure| match failure {
+        Failure::Key => "The model server didn't accept the key. Enter the key again in settings.",
+        Failure::Missing => {
+            "The model server couldn't find this model or address. Check the address and model name in settings."
+        }
+        Failure::Busy => "The model server is busy right now. Try again in a moment.",
+        Failure::Unreachable => {
+            "I couldn't reach the model server. Check your internet connection."
+        }
+        Failure::Unfinished => "The model didn't give an answer I could use.",
+        Failure::Other => "The model server didn't accept the request.",
+    },
+    failure_reason_away: |failure| match failure {
+        Failure::Key => {
+            "The model server didn't accept the key. Enter the key again in the settings window on your PC."
+        }
+        Failure::Missing => {
+            "The model server couldn't find this model or address. Check the address and model name in the settings window on your PC."
+        }
+        Failure::Busy => "The model server is busy right now. Try again in a moment.",
+        Failure::Unreachable => {
+            "I couldn't reach the model server. Check your internet connection."
+        }
+        Failure::Unfinished => "The model didn't give an answer I could use.",
+        Failure::Other => {
+            "The model server didn't accept the request. You can see why in the chat window on your PC."
+        }
+    },
     card_on_pc: |host, log_in| {
         let kind = if log_in { "login" } else { "input" };
         format!(

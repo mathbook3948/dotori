@@ -856,7 +856,9 @@ impl ChatView {
             | ToWindow::Working { .. }
             | ToWindow::Decided { .. }
             | ToWindow::Lapsed { .. }
-            | ToWindow::Ran { .. } => {
+            | ToWindow::Ran { .. }
+            | ToWindow::ModelFailed { .. }
+            | ToWindow::Retried => {
                 return None;
             }
             ToWindow::Ask {

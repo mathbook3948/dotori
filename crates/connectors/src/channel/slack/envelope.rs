@@ -252,7 +252,7 @@ pub(crate) fn blocks(card: Option<&Card>, said: Option<&str>) -> Value {
             blocks.push(json!({ "type": "actions", "elements": buttons }));
         }
     }
-    if let Some(said) = said {
+    if let Some(said) = said.filter(|said| !said.is_empty()) {
         blocks.push(json!({
             "type": "section",
             "text": { "type": "plain_text", "text": cut(said, SECTION), "emoji": false },

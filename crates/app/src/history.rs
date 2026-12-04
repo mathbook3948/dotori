@@ -140,6 +140,11 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     }
                 }
             }
+            Entry::ModelFailed { failure, detail } => lines.push(Some(ToWindow::ModelFailed {
+                failure: *failure,
+                detail: detail.clone(),
+                at,
+            })),
             Entry::DeliveryFailed { thread, text, .. } => {
                 if let Some(n) = said
                     .iter()

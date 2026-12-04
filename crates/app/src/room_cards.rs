@@ -2,7 +2,9 @@
 //! there, with a button for each answer. The window's card stays. Whichever answer comes first
 //! decides, through the same path a window's answer takes, and the card in the chat then says who
 //! decided or that it can no longer be done. A card that takes typed values never goes to a chat:
-//! the room only hears that the window shows it.
+//! the room only hears that the window shows it. A card also tells the room when the model could
+//! not answer there, with a button to try again, which settles when the model is called again or
+//! when anything comes after the failure.
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -21,6 +23,7 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
@@ -88,10 +91,13 @@ struct Open {
 enum Key {
     Call(u64),
     LogIn(u64),
+    /// The model's last failure, the only one that can be tried again.
+    Failed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
+    Retry,
     Call {
         id: u64,
         ok: bool,
@@ -214,6 +220,46 @@ impl RoomCards {
         );
     }
 
+    /// Posts where `origin` says the owner last spoke, if it was a chat room, that the model could
+    /// not answer. The card goes to the room itself, whoever else reads it, since it holds no
+    /// one's private matters.
+    pub(crate) fn failed(self: &Arc<Self>, origin: Option<Origin>, failure: Failure) {
+        let Some(origin) = origin else {
+            return;
+        };
+        let Some(room) = self.room(&origin) else {
+            return;
+        };
+        self.settle(Key::Failed, |_| String::new());
+        let chat = &words().chat;
+        let face = (
+            String::from(chat.no_answer),
+            Vec::new(),
+            false,
+            vec![String::from((chat.failure_reason_away)(failure))],
+        );
+        let choices = match failure {
+            Failure::Key => Vec::new(),
+            _ => vec![(button(chat.retry, true), Answer::Retry)],
+        };
+        self.open(
+            Key::Failed,
+            room,
+            origin.address.place,
+            origin.owner,
+            face,
+            choices,
+        );
+    }
+
+    fn retried(&self) {
+        self.settle(Key::Failed, |owner| (words().chat.retried_by)(owner));
+    }
+
+    fn failure_passed(&self) {
+        self.settle(Key::Failed, |_| String::new());
+    }
+
     /// Says in every chat that the call `id` was decided, or with `None` that it no longer
     /// waits.
     pub(crate) fn decided(&self, id: u64, ok: Option<bool>) {
@@ -236,7 +282,7 @@ impl RoomCards {
             .values()
             .filter_map(|open| match open.key {
                 Key::Call(id) => Some(id),
-                Key::LogIn(_) => None,
+                Key::LogIn(_) | Key::Failed => None,
             })
             .collect();
         for id in ids {
@@ -482,6 +528,7 @@ impl RoomCards {
             }
         };
         match answer {
+            Some(Answer::Retry) => self.app.retry(),
             Some(Answer::Call { id, ok }) => self.app.decide(id, ok),
             Some(Answer::LogIn {
                 card,
@@ -649,6 +696,13 @@ pub(crate) async fn follow(
         match serde_json::from_str::<ToWindow>(&line) {
             Ok(ToWindow::Decided { id, ok }) => cards.decided(id, Some(ok)),
             Ok(ToWindow::Lapsed { id }) => cards.decided(id, None),
+            Ok(ToWindow::Retried) => cards.retried(),
+            Ok(
+                ToWindow::Reply { .. }
+                | ToWindow::Owner { .. }
+                | ToWindow::Traffic { .. }
+                | ToWindow::Ask { .. },
+            ) => cards.failure_passed(),
             _ => {}
         }
     }

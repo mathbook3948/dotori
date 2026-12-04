@@ -2,10 +2,12 @@ use std::future;
 use std::sync::atomic::AtomicU64;
 
 use dotori_core::BoxFuture;
+use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
+use dotori_core::llm::Failure;
 use dotori_core::message::Address;
 use dotori_core::message::Place;
 use dotori_core::tool::ToolCall;
@@ -818,4 +820,156 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
         "the call still waiting keeps its card"
     );
     drop(published);
+}
+
+fn follows(desk: &Desk) {
+    tokio::spawn(follow(
+        Arc::clone(&desk.cards),
+        desk.app.published(),
+        |_| Status::Waiting,
+    ));
+}
+
+#[tokio::test]
+async fn a_failure_goes_to_the_room_the_owner_spoke_in_with_a_button_to_try_again() {
+    let mut desk = Desk::new();
+
+    desk.cards.failed(shared("slack"), Failure::Busy);
+
+    let (place, card) = desk.posted().await;
+    assert_eq!(place, Place::new("C1/10.5"));
+    assert_eq!(card.title, "답하지 못했어요");
+    assert_eq!(
+        card.notes,
+        ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요."]
+    );
+    assert_eq!(labels(&card), ["다시 시도"]);
+    assert!(card.buttons[0].primary);
+}
+
+#[tokio::test]
+async fn a_rejected_key_has_no_button_and_says_where_to_fix_it() {
+    let mut desk = Desk::new();
+
+    desk.cards.failed(from("slack"), Failure::Key);
+
+    let (_, card) = desk.posted().await;
+    assert!(card.buttons.is_empty());
+    assert_eq!(
+        card.notes,
+        ["모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요."]
+    );
+}
+
+#[tokio::test]
+async fn a_failure_from_the_window_or_with_no_room_posts_nothing() {
+    let mut desk = Desk::new();
+
+    desk.cards.failed(from("app"), Failure::Busy);
+    desk.cards.failed(None, Failure::Busy);
+
+    time::sleep(Duration::from_millis(50)).await;
+    assert!(desk.seen.posts.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_owners_press_tries_again_and_the_card_says_who_did() {
+    let mut desk = Desk::new();
+    let mut retries = desk.app.retries();
+    follows(&desk);
+    desk.cards.failed(from("slack"), Failure::Busy);
+    let (_, card) = desk.posted().await;
+
+    desk.press(&card, 0, "1");
+    assert_eq!(
+        time::timeout(WAIT, retries.recv()).await.expect("in time"),
+        Some(())
+    );
+    desk.app.retried();
+
+    let (posted, kept, said) = desk.settled().await;
+    assert_eq!(posted.message, "1");
+    assert_eq!(kept, Some(card));
+    assert_eq!(said, "김민지 님이 다시 시도했어요");
+}
+
+#[tokio::test]
+async fn a_second_press_of_the_same_card_tries_again_only_once() {
+    let mut desk = Desk::new();
+    let mut retries = desk.app.retries();
+    desk.cards.failed(from("slack"), Failure::Busy);
+    let (_, card) = desk.posted().await;
+
+    desk.press(&card, 0, "1");
+    desk.press(&card, 0, "1");
+
+    assert_eq!(
+        time::timeout(WAIT, retries.recv()).await.expect("in time"),
+        Some(())
+    );
+    time::sleep(Duration::from_millis(50)).await;
+    assert!(retries.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_try_from_the_window_settles_the_rooms_card_too() {
+    let mut desk = Desk::new();
+    follows(&desk);
+    desk.cards.failed(from("slack"), Failure::Busy);
+    desk.posted().await;
+
+    desk.app.retried();
+
+    assert_eq!(desk.settled().await.2, "김민지 님이 다시 시도했어요");
+}
+
+#[tokio::test]
+async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_nothing() {
+    let lines = [
+        ToWindow::Reply {
+            text: String::from("hi"),
+            at: 1,
+        },
+        ToWindow::Owner {
+            text: String::from("hi"),
+            at: 1,
+        },
+        ToWindow::Traffic {
+            channel: String::from("slack"),
+            place: String::from("C1"),
+            who: String::from("김민지"),
+            text: String::from("hi"),
+            at: 1,
+        },
+    ];
+    for line in lines {
+        let mut desk = Desk::new();
+        follows(&desk);
+        desk.cards.failed(from("slack"), Failure::Busy);
+        let (_, card) = desk.posted().await;
+
+        desk.app
+            .show_line(&serde_json::to_string(&line).expect("json"));
+
+        let (_, kept, said) = desk.settled().await;
+        assert_eq!((kept, said), (Some(card), String::new()), "{line:?}");
+    }
+}
+
+#[tokio::test]
+async fn only_the_newest_failure_card_keeps_its_button() {
+    let mut desk = Desk::new();
+    desk.cards.failed(from("slack"), Failure::Busy);
+    let (_, first) = desk.posted().await;
+    time::sleep(Duration::from_millis(50)).await;
+
+    desk.cards.failed(from("slack"), Failure::Unreachable);
+
+    let (posted, kept, said) = desk.settled().await;
+    assert_eq!(
+        (posted.message.as_str(), kept, said),
+        ("1", Some(first), String::new())
+    );
+    let (_, second) = desk.posted().await;
+    assert_eq!(labels(&second), ["다시 시도"]);
 }

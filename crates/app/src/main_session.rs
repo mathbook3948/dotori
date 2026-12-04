@@ -22,8 +22,11 @@ use dotori_core::channel::Inbox;
 use dotori_core::channel::InboxClosedError;
 use dotori_core::channel::Traffic;
 use dotori_core::id::ChannelId;
+use dotori_core::llm::Failure;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::runtime::Retries;
+use dotori_core::tool::Origin;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
@@ -31,6 +34,8 @@ use dotori_core::tool::Toolbox;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+
+use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
 const WAITING: usize = 100;
@@ -68,6 +73,7 @@ pub(crate) struct Route {
     target: Mutex<Target>,
     linked: Option<Linked>,
     waiting: Mutex<VecDeque<Said>>,
+    retries: Mutex<Option<Retries>>,
 }
 
 impl Route {
@@ -76,6 +82,7 @@ impl Route {
             target: Mutex::new(Target::Elsewhere),
             linked,
             waiting: Mutex::new(VecDeque::new()),
+            retries: Mutex::new(None),
         })
     }
 
@@ -110,6 +117,28 @@ impl Route {
 
     pub(crate) fn elsewhere(&self) {
         *self.target.lock().expect("unpoisoned") = Target::Elsewhere;
+        *self.retries.lock().expect("unpoisoned") = None;
+    }
+
+    /// Takes the owner's ask to try again to the agent here once it runs here.
+    pub(crate) fn retries_to(&self, retries: Retries) {
+        *self.retries.lock().expect("unpoisoned") = Some(retries);
+    }
+
+    /// Asks the agent here to call the model again after it failed, or the PC that runs the
+    /// main session if this one does not.
+    pub(crate) async fn retry(&self) {
+        let here = self.retries.lock().expect("unpoisoned").clone();
+        if let Some(retries) = here {
+            retries.retry().await;
+            return;
+        }
+        let Some(linked) = &self.linked else {
+            return;
+        };
+        if let Some(main) = linked.main_pc().filter(|main| *main != linked.own) {
+            linked.hub.send(&main, json!({ "kind": "retry" }));
+        }
     }
 
     /// Sends the words that waited to the PC running the main session, if one does now.
@@ -173,6 +202,7 @@ impl Inbox for Route {
 pub(crate) struct AgentApp {
     pub(crate) app: Arc<AppChannel>,
     pub(crate) route: Arc<Route>,
+    pub(crate) rooms: Arc<RoomCards>,
     pub(crate) linked: Option<Linked>,
 }
 
@@ -205,6 +235,20 @@ impl AppWindow for AgentApp {
 
     fn working(&self, busy: bool) {
         self.app.working(busy);
+    }
+
+    fn failed(&self, failure: Failure, detail: String, origin: Option<Origin>) {
+        if still_main(self.linked.as_ref()).is_err() {
+            return;
+        }
+        self.app.failed(failure, detail, origin.clone());
+        self.rooms.failed(origin, failure);
+    }
+
+    fn retried(&self) {
+        if still_main(self.linked.as_ref()).is_ok() {
+            self.app.retried();
+        }
     }
 }
 
@@ -297,6 +341,13 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 }
             } else {
                 route.forward(text.to_owned(), origin, at);
+            }
+            true
+        }
+        Some("retry") => {
+            let here = route.retries.lock().expect("unpoisoned").clone();
+            if let Some(retries) = here.filter(|_| linked.runs_main()) {
+                retries.retry().await;
             }
             true
         }

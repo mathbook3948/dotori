@@ -56,8 +56,9 @@ pub trait Cards: Channel {
     /// Posts `card` in `place` and says where it went.
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>>;
 
-    /// Edits the card at `posted` so it has no buttons and ends with `said`. Without `card`, as
-    /// for a card from before dotori started again, only `said` is left.
+    /// Edits the card at `posted` so it has no buttons and ends with `said`, or with nothing added
+    /// when `said` is empty. Without `card`, as for a card from before dotori started again, only
+    /// `said` is left.
     fn settle(
         &self,
         posted: Posted,
@@ -106,7 +107,8 @@ impl Card {
             .collect()
     }
 
-    /// The card as plain text, ending with `said` once it is settled, at most `limit` characters.
+    /// The card as plain text, ending with `said` once it is settled, if it says anything, at most
+    /// `limit` characters.
     pub fn text(&self, said: Option<&str>, limit: usize) -> String {
         let mut lines = vec![self.title.clone()];
         for (label, value) in &self.rows {
@@ -120,7 +122,10 @@ impl Card {
             lines.push(String::from(WHOLE_ON_PC));
         }
         lines.extend(self.notes.iter().cloned());
-        let tail = said.map(|said| format!("\n\n{said}")).unwrap_or_default();
+        let tail = said
+            .filter(|said| !said.is_empty())
+            .map(|said| format!("\n\n{said}"))
+            .unwrap_or_default();
         let body = lines.join("\n\n");
         let room = limit.saturating_sub(tail.chars().count());
         format!("{}{tail}", cut(&body, room))
