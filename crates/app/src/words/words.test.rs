@@ -67,7 +67,9 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "chat.failure_reason_away",
             FAILURES
-                .map(|failure| (chat.failure_reason_away)(failure))
+                .into_iter()
+                .filter_map(|failure| (chat.failure_reason_away)(failure))
+                .collect::<Vec<_>>()
                 .join(" "),
         ),
         (

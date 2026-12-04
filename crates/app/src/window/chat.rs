@@ -7,6 +7,7 @@ use std::time::Instant;
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_core::llm::Failure;
 use dotori_mcp::browser::WAITS_FOR_OWNER;
 use dotori_mcp::card::Shown;
 use gpui::AnimationExt;
@@ -123,7 +124,6 @@ use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
-use dotori_core::llm::Failure;
 
 const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
@@ -166,7 +166,6 @@ pub(crate) struct ChatView {
     clicked: HashSet<u64>,
     whole: HashSet<u64>,
     unfolded: HashMap<u64, Instant>,
-    retried: Option<usize>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
     entered: HashMap<usize, Instant>,
@@ -464,7 +463,6 @@ impl ChatView {
             clicked: HashSet::new(),
             whole: HashSet::new(),
             unfolded: HashMap::new(),
-            retried: None,
             failure_open: None,
             live: false,
             entered: HashMap::new(),
@@ -506,7 +504,6 @@ impl ChatView {
                 self.clicked.clear();
                 self.whole.clear();
                 self.unfolded.clear();
-                self.retried = None;
                 self.failure_open = None;
                 self.browser_at = None;
                 self.live = false;
@@ -617,8 +614,7 @@ impl ChatView {
 
     fn failure_card(&self) -> Option<usize> {
         let last = self.lines.len().checked_sub(1)?;
-        (matches!(self.lines[last], ToWindow::ModelFailed { .. }) && self.retried != Some(last))
-            .then_some(last)
+        matches!(self.lines[last], ToWindow::ModelFailed { .. }).then_some(last)
     }
 
     fn waits_on_the_owner(&self) -> bool {
@@ -1436,9 +1432,7 @@ impl ChatView {
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     match remedy {
                         Remedy::Retry => {
-                            if view.retried.replace(n) != Some(n) {
-                                let _ = view.say.send(FromWindow::Retry);
-                            }
+                            let _ = view.say.send(FromWindow::Retry);
                         }
                         Remedy::Settings => view.open_settings(Some(Part::Model), cx),
                     }

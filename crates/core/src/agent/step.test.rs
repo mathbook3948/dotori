@@ -621,13 +621,7 @@ fn model_failure_is_recorded_and_ends_the_turn() {
     h.owner_says("hello");
     let call = h.call_in_flight();
 
-    h.answer(
-        call,
-        Err(ModelError {
-            failure: Failure::Other,
-            detail: String::from("overloaded"),
-        }),
-    );
+    h.answer(call, Err(ModelError::other("overloaded")));
 
     assert!(matches!(
         h.state.conversation.last(),
@@ -848,13 +842,7 @@ fn input_that_joined_a_failed_call_is_answered() {
     let call = h.call_in_flight();
     h.sub_session_finishes(sub_session);
 
-    h.answer(
-        call,
-        Err(ModelError {
-            failure: Failure::Other,
-            detail: String::from("overloaded"),
-        }),
-    );
+    h.answer(call, Err(ModelError::other("overloaded")));
 
     let conversation = h.the_model_call();
     assert_eq!(heard(conversation), vec!["book a table", "hello"]);
@@ -1339,13 +1327,7 @@ fn a_failed_reply_that_ends_the_turn_starts_a_summary_too() {
     h.owner_says(&long_text(2));
     let call = h.call_in_flight();
 
-    h.answer(
-        call,
-        Err(ModelError {
-            failure: Failure::Other,
-            detail: String::from("overloaded"),
-        }),
-    );
+    h.answer(call, Err(ModelError::other("overloaded")));
 
     h.the_summary();
 }
@@ -1455,10 +1437,7 @@ fn a_failed_summary_records_nothing_and_waits_for_a_step_more_before_trying_agai
 
     h.feed(Event::SummaryDone {
         summary,
-        result: Err(ModelError {
-            failure: Failure::Other,
-            detail: String::from("overloaded"),
-        }),
+        result: Err(ModelError::other("overloaded")),
     });
     assert!(h.summarized().is_empty());
     assert!(matches!(h.state.summarizing, Summarizing::Failed { .. }));

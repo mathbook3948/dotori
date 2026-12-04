@@ -181,9 +181,11 @@ impl Model for OpenAi {
 fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools, config.delegates) {
-        let schema = RawValue::from_string(spec.input_schema).map_err(|error| ModelError {
-            failure: Failure::Other,
-            detail: format!("tool `{}` has an invalid input schema: {error}", spec.name),
+        let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
+            ModelError::other(format!(
+                "tool `{}` has an invalid input schema: {error}",
+                spec.name
+            ))
         })?;
         tools.push(json!({
             "type": "function",
@@ -238,9 +240,11 @@ fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> String {
 
 fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, ModelError> {
     let tool = &request.tool;
-    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
-        failure: Failure::Other,
-        detail: format!("tool `{}` has an invalid input schema: {error}", tool.name),
+    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| {
+        ModelError::other(format!(
+            "tool `{}` has an invalid input schema: {error}",
+            tool.name
+        ))
     })?;
     let mut body = json!({
         "model": config.model,
@@ -395,10 +399,7 @@ fn model_names(text: &str) -> Option<Vec<String>> {
 }
 
 fn unreadable(error: serde_json::Error) -> ModelError {
-    ModelError {
-        failure: Failure::Other,
-        detail: format!("{PROVIDER} reply unreadable: {error}"),
-    }
+    ModelError::other(format!("{PROVIDER} reply unreadable: {error}"))
 }
 
 fn choice(text: &str) -> Result<Choice, ModelError> {
@@ -481,9 +482,8 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
         ids: decided.ids,
         rejected: decided.rejected,
     };
-    let data = serde_json::to_string(&trace).map_err(|error| ModelError {
-        failure: Failure::Other,
-        detail: format!("{PROVIDER} reply could not be kept: {error}"),
+    let data = serde_json::to_string(&trace).map_err(|error| {
+        ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))
     })?;
     Ok(ModelReply {
         actions: decided.actions,

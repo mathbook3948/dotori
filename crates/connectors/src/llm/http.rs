@@ -66,9 +66,8 @@ pub(crate) async fn send(
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<u64>().ok())
                     .map(Duration::from_secs);
-                let body = response.text().await.map_err(|error| ModelError {
-                    failure: Failure::Other,
-                    detail: format!("{provider} reply unreadable: {}", chain(&error)),
+                let body = response.text().await.map_err(|error| {
+                    ModelError::other(format!("{provider} reply unreadable: {}", chain(&error)))
                 })?;
                 if status.is_success() {
                     return Ok(body);

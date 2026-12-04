@@ -1669,13 +1669,9 @@ fn failed(failure: Failure, detail: &str) -> Update {
     })
 }
 
-fn shows(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> (bool, bool, bool) {
+fn shows(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> (bool, bool) {
     view.read_with(cx, |view, _| {
-        (
-            view.failure_card().is_some(),
-            view.failure_open.is_some(),
-            view.retried.is_some(),
-        )
+        (view.failure_card().is_some(), view.failure_open.is_some())
     })
 }
 
@@ -1708,7 +1704,7 @@ fn a_failure_offers_what_the_owner_can_do_about_its_cause(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn trying_again_sends_once_even_when_clicked_twice_and_folds_the_card(cx: &mut TestAppContext) {
+fn trying_again_keeps_the_card_until_the_model_is_called_again(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     wired
@@ -1725,10 +1721,14 @@ fn trying_again_sends_once_even_when_clicked_twice_and_folds_the_card(cx: &mut T
     assert_eq!(wired.said.try_recv().ok(), Some(FromWindow::Retry));
     assert_eq!(
         wired.said.try_recv().ok(),
-        None,
-        "a second click sends nothing"
+        Some(FromWindow::Retry),
+        "a second click asks again, and the agent takes only the first"
     );
-    assert_eq!(shows(&view, cx), (false, false, true));
+    assert_eq!(
+        shows(&view, cx),
+        (true, false),
+        "the card stays until the model is called again, in case the ask never arrives"
+    );
     wired
         .updates
         .send(Update::Event(ToWindow::Working { busy: true }))
@@ -1834,12 +1834,12 @@ fn details_open_and_close_the_text_the_model_server_sent(cx: &mut TestAppContext
         .send(failed(Failure::Missing, "404 page not found"))
         .expect("sent");
     cx.run_until_parked();
-    assert_eq!(shows(&view, cx), (true, false, false));
+    assert_eq!(shows(&view, cx), (true, false));
 
     click(cx, "failure-details");
-    assert_eq!(shows(&view, cx), (true, true, false));
+    assert_eq!(shows(&view, cx), (true, true));
     click(cx, "failure-details");
-    assert_eq!(shows(&view, cx), (true, false, false));
+    assert_eq!(shows(&view, cx), (true, false));
 }
 
 #[gpui::test]

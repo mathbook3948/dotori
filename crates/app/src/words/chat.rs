@@ -106,8 +106,9 @@ pub(crate) struct Chat {
     pub(crate) retried_by: fn(&str) -> String,
     /// Why the model could not answer, and what to do, as the window says it.
     pub(crate) failure_reason: fn(Failure) -> &'static str,
-    /// The same as `failure_reason` for a chat room, where the settings are on the PC.
-    pub(crate) failure_reason_away: fn(Failure) -> &'static str,
+    /// What a chat room says in place of `failure_reason` where that sends the owner to the
+    /// settings or the chat window, which are on the PC.
+    pub(crate) failure_reason_away: fn(Failure) -> Option<&'static str>,
     /// What a chat room hears when the window shows a card that takes typed values, given the
     /// host and whether the card is a login.
     pub(crate) card_on_pc: fn(&str, bool) -> String,
@@ -238,14 +239,16 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Other => "모델 서버가 요청을 받지 않았어요.",
     },
     failure_reason_away: |failure| match failure {
-        Failure::Key => "모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요.",
-        Failure::Missing => {
-            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 주세요."
+        Failure::Key => {
+            Some("모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요.")
         }
-        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요.",
-        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
-        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요.",
-        Failure::Other => "모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 볼 수 있어요.",
+        Failure::Missing => Some(
+            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 주세요.",
+        ),
+        Failure::Other => {
+            Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 볼 수 있어요.")
+        }
+        Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
     card_on_pc: |host, log_in| {
         let kind = if log_in { "로그인" } else { "입력" };
@@ -376,20 +379,16 @@ pub(crate) const ENGLISH: Chat = Chat {
         Failure::Other => "The model server didn't accept the request.",
     },
     failure_reason_away: |failure| match failure {
-        Failure::Key => {
-            "The model server didn't accept the key. Enter the key again in the settings window on your PC."
-        }
-        Failure::Missing => {
-            "The model server couldn't find this model or address. Check the address and model name in the settings window on your PC."
-        }
-        Failure::Busy => "The model server is busy right now. Try again in a moment.",
-        Failure::Unreachable => {
-            "I couldn't reach the model server. Check your internet connection."
-        }
-        Failure::Unfinished => "The model didn't give an answer I could use.",
-        Failure::Other => {
-            "The model server didn't accept the request. You can see why in the chat window on your PC."
-        }
+        Failure::Key => Some(
+            "The model server didn't accept the key. Enter the key again in the settings window on your PC.",
+        ),
+        Failure::Missing => Some(
+            "The model server couldn't find this model or address. Check the address and model name in the settings window on your PC.",
+        ),
+        Failure::Other => Some(
+            "The model server didn't accept the request. You can see why in the chat window on your PC.",
+        ),
+        Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
     card_on_pc: |host, log_in| {
         let kind = if log_in { "login" } else { "input" };

@@ -236,7 +236,9 @@ impl RoomCards {
             String::from(chat.no_answer),
             Vec::new(),
             false,
-            vec![String::from((chat.failure_reason_away)(failure))],
+            vec![String::from(
+                (chat.failure_reason_away)(failure).unwrap_or((chat.failure_reason)(failure)),
+            )],
         );
         let choices = match failure {
             Failure::Key => Vec::new(),

@@ -22,7 +22,6 @@ use crate::channel::Traffic;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
-use crate::llm::Failure;
 use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelRequest;
@@ -198,12 +197,7 @@ impl Shell {
                         })
                     })
                     .await
-                    .unwrap_or_else(|detail| {
-                        Err(ModelError {
-                            failure: Failure::Other,
-                            detail,
-                        })
-                    });
+                    .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::ModelDone { call, result }).await;
                 });
                 self.model_calls.insert(call, handle);
@@ -212,15 +206,9 @@ impl Shell {
                 let model = Arc::clone(&self.model);
                 let tx = self.tx.clone();
                 self.tasks.spawn(async move {
-                    let result =
-                        caught(|| model.summarize(request))
-                            .await
-                            .unwrap_or_else(|detail| {
-                                Err(ModelError {
-                                    failure: Failure::Other,
-                                    detail,
-                                })
-                            });
+                    let result = caught(|| model.summarize(request))
+                        .await
+                        .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::SummaryDone { summary, result }).await;
                 });
             }

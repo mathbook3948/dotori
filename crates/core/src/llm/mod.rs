@@ -89,6 +89,16 @@ pub struct ModelError {
     pub detail: String,
 }
 
+impl ModelError {
+    /// A failure with no cause the owner can act on.
+    pub fn other(detail: impl Into<String>) -> Self {
+        Self {
+            failure: Failure::Other,
+            detail: detail.into(),
+        }
+    }
+}
+
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "model failed: {}", self.detail)
@@ -113,12 +123,7 @@ pub trait Model: Send + Sync + 'static {
     /// One summary of the request's conversation, merged with the previous one.
     /// Dropping the returned future cancels the request.
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-        Box::pin(async {
-            Err(ModelError {
-                failure: Failure::Other,
-                detail: String::from("this model cannot summarize"),
-            })
-        })
+        Box::pin(async { Err(ModelError::other("this model cannot summarize")) })
     }
 
     /// The input of the one call the model made to the task's tool, as JSON. The request is
@@ -126,10 +131,9 @@ pub trait Model: Send + Sync + 'static {
     /// Dropping the returned future cancels the request.
     fn task(&self, _: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         Box::pin(async {
-            Err(ModelError {
-                failure: Failure::Other,
-                detail: String::from("this model cannot do a task apart from the conversation"),
-            })
+            Err(ModelError::other(
+                "this model cannot do a task apart from the conversation",
+            ))
         })
     }
 
