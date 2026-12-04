@@ -478,7 +478,7 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             &[("thread", &thread.get().to_string()), ("reason", detail)],
             text,
         ),
-        Entry::ModelFailed { detail } => tagged("model_failed", &[], detail),
+        Entry::ModelFailed { detail, .. } => tagged("model_failed", &[], detail),
         Entry::ChannelEnded { channel, detail } => tagged(
             "channel_ended",
             &[("channel", channel.as_str())],

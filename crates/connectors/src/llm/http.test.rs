@@ -86,3 +86,37 @@ async fn a_check_fails_only_on_a_refused_key_or_an_address_that_does_not_answer(
         Err(CheckError::NoAnswer)
     );
 }
+
+#[tokio::test]
+async fn a_failed_request_says_why_it_failed() {
+    let client = client().expect("client");
+    let once = Retry {
+        attempts: 1,
+        first_wait: Duration::ZERO,
+        max_wait: Duration::ZERO,
+    };
+    let failure = async |status: &'static str| {
+        let url = answering(status).await;
+        send("anthropic", once, || client.get(&url))
+            .await
+            .expect_err("failed")
+            .failure
+    };
+
+    assert_eq!(failure("401 Unauthorized").await, Failure::Key);
+    assert_eq!(failure("403 Forbidden").await, Failure::Key);
+    assert_eq!(failure("404 Not Found").await, Failure::Missing);
+    assert_eq!(failure("400 Bad Request").await, Failure::Other);
+    assert_eq!(failure("429 Too Many Requests").await, Failure::Busy);
+    assert_eq!(failure("503 Service Unavailable").await, Failure::Busy);
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bound")
+        .local_addr()
+        .expect("address");
+    let error = send("anthropic", once, || {
+        client.get(format!("http://{closed}/"))
+    })
+    .await
+    .expect_err("unreachable");
+    assert_eq!(error.failure, Failure::Unreachable);
+}

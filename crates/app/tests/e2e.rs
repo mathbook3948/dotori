@@ -8,6 +8,7 @@ use std::time::Duration;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::Hello;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_core::llm::Failure;
 use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
@@ -508,4 +509,59 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
         time::sleep(Duration::from_millis(500)).await;
     }
     panic!("the summary did not lead extraction to keep what the owner said about coffee");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_again() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let home = home("retry");
+    settings(&home, model);
+    let _running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    let (mut live, mut greeted) = (false, false);
+    window
+        .until("the backlog to end and the first greeting", |event| {
+            match event {
+                ToWindow::Live => live = true,
+                ToWindow::Traffic { channel, text, .. }
+                    if channel == "greeting" && text == model::GREETED =>
+                {
+                    greeted = true;
+                }
+                _ => {}
+            }
+            (live && greeted).then_some(())
+        })
+        .await;
+
+    window.say(model::BREAKS).await;
+    let detail = window
+        .until("the failure", |event| match event {
+            ToWindow::ModelFailed {
+                failure: Failure::Missing,
+                detail,
+                ..
+            } => Some(detail.clone()),
+            _ => None,
+        })
+        .await;
+    assert!(detail.contains("404"), "{detail}");
+    window.send(&FromWindow::Retry).await;
+    window
+        .until("the retry", |event| {
+            matches!(event, ToWindow::Retried).then_some(())
+        })
+        .await;
+
+    window.reply(model::OTHER).await;
 }

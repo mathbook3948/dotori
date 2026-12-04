@@ -102,6 +102,13 @@ impl Agent {
         }
     }
 
+    /// Where the owner's ask to call the model again after it failed comes in.
+    pub fn retries(&self) -> Retries {
+        Retries {
+            tx: self.tx.clone(),
+        }
+    }
+
     async fn stop(mut self, handing_off: bool) {
         let _ = self.tx.send(Event::Shutdown { handing_off }).await;
         if let Err(error) = (&mut self.done).await
@@ -168,6 +175,19 @@ pub struct Forgets {
 impl Forgets {
     pub async fn forget(&self, entries: Vec<Entry>) {
         let _ = self.tx.send(Event::Forgotten { entries }).await;
+    }
+}
+
+/// Takes the owner's ask to call the model again into a running agent. It does nothing unless
+/// the model's failure is the last thing in the conversation.
+#[derive(Clone, Debug)]
+pub struct Retries {
+    tx: mpsc::Sender<Event>,
+}
+
+impl Retries {
+    pub async fn retry(&self) {
+        let _ = self.tx.send(Event::Retry).await;
     }
 }
 

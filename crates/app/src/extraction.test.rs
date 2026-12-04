@@ -343,11 +343,7 @@ async fn a_batch_without_the_owners_words_is_read_without_the_model() {
 async fn a_batch_that_fails_stays_unread() {
     let mut setup = Setup::new();
     setup.owner("엄마 생일은 5월 3일이야").await;
-    let refused = Scripted::new(|_| {
-        Err(ModelError {
-            detail: String::from("overloaded"),
-        })
-    });
+    let refused = Scripted::new(|_| Err(ModelError::other("overloaded")));
     let garbled = Scripted::new(|_| Ok(String::from("not json")));
 
     assert!(setup.extraction(&refused).batch().await.is_err());
@@ -581,9 +577,7 @@ async fn after_a_failure_extraction_waits_and_then_tries_again_on_its_own() {
         let failing = Arc::clone(&failing);
         Scripted::new(move |_| {
             if failing.load(Ordering::SeqCst) {
-                Err(ModelError {
-                    detail: String::from("overloaded"),
-                })
+                Err(ModelError::other("overloaded"))
             } else {
                 Ok(String::from(r#"{"facts":[]}"#))
             }
@@ -650,9 +644,7 @@ async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone
     }
     let model = Scripted::new(|request: &TaskRequest| {
         if request.input.contains("늘 거절되는 말") {
-            Err(ModelError {
-                detail: String::from("refused"),
-            })
+            Err(ModelError::other("refused"))
         } else {
             Ok(json!({ "facts": [] }).to_string())
         }

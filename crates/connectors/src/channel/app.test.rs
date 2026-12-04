@@ -470,3 +470,100 @@ async fn a_window_asks_to_erase_a_fact_without_saying_it_to_the_agent() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_failure_and_a_retry_reach_windows_and_a_late_window_gets_the_backlog() {
+    let (channel, address, _inbox) = start().await;
+    let mut window = Window::open(address, "secret").await;
+
+    channel.failed(Failure::Busy, String::from("overloaded"), None);
+    channel.retried();
+
+    let Some(ToWindow::ModelFailed {
+        failure,
+        detail,
+        at,
+    }) = window.next().await
+    else {
+        panic!("a failure first");
+    };
+    assert_eq!((failure, detail.as_str()), (Failure::Busy, "overloaded"));
+    assert!(at > 0);
+    assert_eq!(window.next().await, Some(ToWindow::Retried));
+    let mut late = Window::open(address, "secret").await;
+    assert!(matches!(
+        late.next_raw().await,
+        Some(ToWindow::ModelFailed { .. })
+    ));
+    assert_eq!(late.next_raw().await, Some(ToWindow::Retried));
+}
+
+#[test]
+fn a_failure_is_written_with_its_cause_in_snake_case() {
+    let line = serde_json::to_string(&ToWindow::ModelFailed {
+        failure: Failure::Unreachable,
+        detail: String::from("offline"),
+        at: 5,
+    })
+    .expect("json");
+
+    assert_eq!(
+        line,
+        r#"{"kind":"model_failed","failure":"unreachable","detail":"offline","at":5}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&FromWindow::Retry).expect("json"),
+        r#"{"kind":"retry"}"#
+    );
+}
+
+#[tokio::test]
+async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut retries = channel.retries();
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Retry).expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    time::timeout(WAIT, retries.recv())
+        .await
+        .expect("in time")
+        .expect("asked");
+
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_try_from_somewhere_other_than_a_window_is_heard_like_a_windows() {
+    let (channel, _address, _inbox) = start().await;
+    let mut retries = channel.retries();
+
+    channel.retry();
+
+    assert_eq!(
+        time::timeout(WAIT, retries.recv()).await.expect("in time"),
+        Some(())
+    );
+}
+
+#[tokio::test]
+async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
+    let (channel, address, _inbox) = start().await;
+    channel.show_line(r#"{"kind":"model_failed","failure":"key","detail":"no","at":1}"#);
+    channel.show_line(r#"{"kind":"retried"}"#);
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::ModelFailed {
+            failure: Failure::Key,
+            detail: String::from("no"),
+            at: 1,
+        })
+    );
+    assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
+}

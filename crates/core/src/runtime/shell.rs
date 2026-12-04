@@ -197,7 +197,7 @@ impl Shell {
                         })
                     })
                     .await
-                    .unwrap_or_else(|detail| Err(ModelError { detail }));
+                    .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::ModelDone { call, result }).await;
                 });
                 self.model_calls.insert(call, handle);
@@ -208,7 +208,7 @@ impl Shell {
                 self.tasks.spawn(async move {
                     let result = caught(|| model.summarize(request))
                         .await
-                        .unwrap_or_else(|detail| Err(ModelError { detail }));
+                        .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::SummaryDone { summary, result }).await;
                 });
             }
@@ -263,6 +263,12 @@ impl Shell {
                         .await;
                 });
             }
+            Effect::Failed {
+                failure,
+                detail,
+                origin,
+            } => self.app.failed(failure, detail, origin),
+            Effect::Retried => self.app.retried(),
             Effect::Acknowledge(ack, taken) => {
                 let waiting = self
                     .acks

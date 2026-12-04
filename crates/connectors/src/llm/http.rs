@@ -2,6 +2,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Failure;
 use dotori_core::llm::ModelError;
 use reqwest::Client;
 use reqwest::RequestBuilder;
@@ -65,33 +66,40 @@ pub(crate) async fn send(
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<u64>().ok())
                     .map(Duration::from_secs);
-                let body = response.text().await.map_err(|error| ModelError {
-                    detail: format!("{provider} reply unreadable: {}", chain(&error)),
+                let body = response.text().await.map_err(|error| {
+                    ModelError::other(format!("{provider} reply unreadable: {}", chain(&error)))
                 })?;
                 if status.is_success() {
                     return Ok(body);
                 }
                 let detail = status_detail(provider, status, &body);
                 if !passing(status) {
-                    return Err(ModelError { detail });
+                    return Err(ModelError {
+                        failure: refused(status),
+                        detail,
+                    });
                 }
-                (detail, retry_after)
+                (Failure::Busy, detail, retry_after)
             }
-            Err(error) if error.is_connect() => {
-                (format!("{provider} unreachable: {}", chain(&error)), None)
-            }
+            Err(error) if error.is_connect() => (
+                Failure::Unreachable,
+                format!("{provider} unreachable: {}", chain(&error)),
+                None,
+            ),
             Err(error) => {
                 return Err(ModelError {
+                    failure: Failure::Unreachable,
                     detail: format!("{provider} request failed: {}", chain(&error)),
                 });
             }
         };
         if attempt >= retry.attempts {
             return Err(ModelError {
-                detail: format!("{} after {attempt} attempts", failure.0),
+                failure: failure.0,
+                detail: format!("{} after {attempt} attempts", failure.1),
             });
         }
-        tokio::time::sleep(failure.1.unwrap_or(wait).min(retry.max_wait)).await;
+        tokio::time::sleep(failure.2.unwrap_or(wait).min(retry.max_wait)).await;
         wait = (wait * 2).min(retry.max_wait);
         attempt += 1;
     }
@@ -134,6 +142,14 @@ pub(crate) async fn fetch(request: RequestBuilder) -> Result<String, CheckError>
             response.text().await.map_err(|_| CheckError::NoAnswer)
         }
         Ok(_) | Err(_) => Err(CheckError::NoAnswer),
+    }
+}
+
+fn refused(status: StatusCode) -> Failure {
+    match status.as_u16() {
+        401 | 403 => Failure::Key,
+        404 => Failure::Missing,
+        _ => Failure::Other,
     }
 }
 

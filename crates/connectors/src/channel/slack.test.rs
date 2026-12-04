@@ -491,3 +491,26 @@ fn a_title_cannot_mention_anyone() {
         "*&lt;!channel&gt; 별이가 이 일을 해도 될지 물어요*"
     );
 }
+
+#[test]
+fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_section() {
+    let card = asking_card();
+
+    let open = envelope::blocks(Some(&card), None);
+    let settled = envelope::blocks(Some(&card), Some(""));
+
+    let kept: Vec<&serde_json::Value> = open
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .filter(|block| block["type"] != "actions")
+        .collect();
+    assert_eq!(
+        settled
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .collect::<Vec<_>>(),
+        kept
+    );
+}

@@ -106,3 +106,8 @@ fn someone_else_is_told_once_per_card() {
     assert!(refusals.first("20.1", "U3"));
     assert!(refusals.first("20.2", "U2"));
 }
+
+#[test]
+fn a_card_settled_with_nothing_to_say_adds_no_line() {
+    assert_eq!(card().text(Some(""), 2000), card().text(None, 2000));
+}

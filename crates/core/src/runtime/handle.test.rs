@@ -21,6 +21,7 @@ use crate::conversation::MessageRef;
 use crate::conversation::ThreadRef;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
+use crate::llm::Failure;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
@@ -197,6 +198,54 @@ fn the_window_hears_when_the_agent_starts_and_stops_working() {
 }
 
 #[test]
+fn the_window_hears_a_failure_and_a_retry_calls_the_model_again() {
+    block_on(async {
+        let (app, mut probe) = FakeChannel::new("app");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut ports = ports(app, Vec::new());
+        let answer: ModelFn = Box::new(move |request| {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            let thread = last_heard(&request);
+            Box::pin(async move {
+                if first {
+                    return Err(ModelError {
+                        failure: Failure::Busy,
+                        detail: String::from("overloaded"),
+                    });
+                }
+                Ok(say(thread, "back"))
+            })
+        });
+        ports.model = Arc::new(FnModel(answer));
+        let agent = Agent::spawn(config(Duration::from_secs(1)), ports)
+            .await
+            .expect("valid");
+        let retries = agent.retries();
+
+        owner_says(&probe, "m1", "hi");
+
+        let (failure, detail, origin) = next(&mut probe.failed).await;
+        assert_eq!((failure, detail.as_str()), (Failure::Busy, "overloaded"));
+        let origin = origin.expect("the owner spoke in the app");
+        assert_eq!(origin.address.place, Place::new("main"));
+        assert!(probe.retried.try_recv().is_err(), "not retried yet");
+        retries.retry().await;
+        retries.retry().await;
+
+        next(&mut probe.retried).await;
+        assert_eq!(
+            next(&mut probe.delivered).await,
+            (Place::new("main"), String::from("back"))
+        );
+        assert!(
+            probe.retried.try_recv().is_err(),
+            "a second retry does nothing"
+        );
+        agent.shutdown().await;
+    });
+}
+
+#[test]
 fn other_channel_traffic_and_its_reply_are_shown_on_the_app() {
     block_on(async {
         let (app, mut app_probe) = FakeChannel::new("app");
@@ -295,7 +344,7 @@ fn agent_recovers_from_a_panicking_model(
                 return crash();
             }
             let failure = request.conversation.iter().find_map(|entry| match entry {
-                Entry::ModelFailed { detail } => Some(detail.clone()),
+                Entry::ModelFailed { detail, .. } => Some(detail.clone()),
                 _ => None,
             });
             let _ = failed_tx.send(failure);

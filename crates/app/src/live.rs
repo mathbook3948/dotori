@@ -100,12 +100,12 @@ struct Unbuilt(String);
 impl Model for Unbuilt {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError { detail }) })
+        Box::pin(async move { Err(ModelError::other(detail)) })
     }
 
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError { detail }) })
+        Box::pin(async move { Err(ModelError::other(detail)) })
     }
 }
 

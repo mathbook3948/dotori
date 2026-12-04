@@ -21,10 +21,12 @@ use dotori_core::channel::Traffic;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::tool::Origin;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::io::AsyncBufReadExt;
@@ -40,6 +42,8 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
+
+use crate::llm::failure::FailureForm;
 
 /// The channel id of the app. Everyone who reaches it is the owner.
 pub const APP: &str = "app";
@@ -108,6 +112,8 @@ pub enum FromWindow {
     ForgetFact {
         id: String,
     },
+    /// The owner asks to call the model again after it failed.
+    Retry,
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -164,6 +170,16 @@ pub enum ToWindow {
     /// connects, whenever it changes, and again every [`STILL`], and never kept in the
     /// conversation.
     Working { busy: bool },
+    /// The model could not answer. The owner can try again until something comes after it.
+    ModelFailed {
+        #[serde(with = "FailureForm")]
+        failure: Failure,
+        detail: String,
+        #[serde(default)]
+        at: i64,
+    },
+    /// The owner's ask to try again was taken, so the model is called again.
+    Retried,
 }
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
@@ -186,6 +202,7 @@ struct Hub {
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     turned_away: AtomicBool,
 }
 
@@ -217,6 +234,7 @@ impl AppChannel {
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
+                retries: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
             }),
         };
@@ -324,6 +342,24 @@ impl AppChannel {
         heard
     }
 
+    /// What the owner asks to try again in the windows here, or in a chat room's card, from now
+    /// on. Only the last caller hears.
+    pub fn retries(&self) -> mpsc::UnboundedReceiver<()> {
+        let (retries, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .retries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(retries);
+        heard
+    }
+
+    /// Takes the owner's ask to try again somewhere other than a window here, such as a chat
+    /// room's card, as if they asked in a window.
+    pub fn retry(&self) {
+        self.hub.retry();
+    }
+
     /// Puts lines said before dotori started ahead of everything windows are shown, without
     /// sending them to the other PCs.
     pub fn show_earlier(&self, lines: &[ToWindow]) {
@@ -374,6 +410,17 @@ impl Hub {
             .as_ref()
         {
             let _ = forgets.send(id);
+        }
+    }
+
+    fn retry(&self) {
+        if let Some(retries) = self
+            .retries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = retries.send(());
         }
     }
 
@@ -492,6 +539,18 @@ impl AppWindow for AppChannel {
         self.hub.working.send_replace(busy);
     }
 
+    fn failed(&self, failure: Failure, detail: String, _: Option<Origin>) {
+        self.hub.publish(&ToWindow::ModelFailed {
+            failure,
+            detail,
+            at: now_ms(),
+        });
+    }
+
+    fn retried(&self) {
+        self.hub.publish(&ToWindow::Retried);
+    }
+
     fn show(&self, traffic: Traffic) -> BoxFuture<'_, Result<(), ChannelError>> {
         self.hub.publish(&ToWindow::Traffic {
             channel: traffic.address.channel.as_str().to_owned(),
@@ -606,6 +665,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::ForgetFact { id }) => {
                     hub.forget(id);
+                    continue;
+                }
+                Ok(FromWindow::Retry) => {
+                    hub.retry();
                     continue;
                 }
                 Err(_) => continue,

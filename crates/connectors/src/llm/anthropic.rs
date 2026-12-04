@@ -3,6 +3,7 @@ use std::fmt;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -188,8 +189,11 @@ impl Model for Anthropic {
 fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools, config.delegates) {
-        let schema = RawValue::from_string(spec.input_schema).map_err(|error| ModelError {
-            detail: format!("tool `{}` has an invalid input schema: {error}", spec.name),
+        let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
+            ModelError::other(format!(
+                "tool `{}` has an invalid input schema: {error}",
+                spec.name
+            ))
         })?;
         tools.push(json!({
             "name": spec.name,
@@ -249,8 +253,11 @@ fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> String {
 
 fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, ModelError> {
     let tool = &request.tool;
-    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
-        detail: format!("tool `{}` has an invalid input schema: {error}", tool.name),
+    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| {
+        ModelError::other(format!(
+            "tool `{}` has an invalid input schema: {error}",
+            tool.name
+        ))
     })?;
     Ok(json!({
         "model": config.model,
@@ -390,9 +397,8 @@ fn model_names(text: &str) -> Option<Vec<(String, String)>> {
 }
 
 fn read(text: &str) -> Result<Response<'_>, ModelError> {
-    let response: Response = serde_json::from_str(text).map_err(|error| ModelError {
-        detail: format!("{PROVIDER} reply unreadable: {error}"),
-    })?;
+    let response: Response = serde_json::from_str(text)
+        .map_err(|error| ModelError::other(format!("{PROVIDER} reply unreadable: {error}")))?;
     match response.stop_reason.as_deref() {
         Some("refusal") => {
             let category = response
@@ -400,16 +406,19 @@ fn read(text: &str) -> Result<Response<'_>, ModelError> {
                 .and_then(|details| details.category)
                 .unwrap_or_else(|| String::from("unspecified"));
             return Err(ModelError {
+                failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} declined the request ({category})"),
             });
         }
         Some("max_tokens") => {
             return Err(ModelError {
+                failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} reply was cut off at the token limit"),
             });
         }
         Some("model_context_window_exceeded") => {
             return Err(ModelError {
+                failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} conversation no longer fits the context window"),
             });
         }
@@ -428,6 +437,7 @@ fn parse_summary(text: &str) -> Result<String, ModelError> {
     let summary = summary.trim();
     if summary.is_empty() {
         return Err(ModelError {
+            failure: Failure::Unfinished,
             detail: format!("{PROVIDER} wrote an empty summary"),
         });
     }
@@ -441,14 +451,14 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
         .and_then(|block| block.input)
         .map(|input| input.get().to_owned())
         .ok_or_else(|| ModelError {
+            failure: Failure::Unfinished,
             detail: format!("{PROVIDER} did not call `{tool}`"),
         })
 }
 
 fn blocks(response: &Response) -> Result<Vec<Block>, ModelError> {
-    serde_json::from_str(response.content.get()).map_err(|error| ModelError {
-        detail: format!("{PROVIDER} reply content unreadable: {error}"),
-    })
+    serde_json::from_str(response.content.get())
+        .map_err(|error| ModelError::other(format!("{PROVIDER} reply content unreadable: {error}")))
 }
 
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
@@ -468,9 +478,9 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             continue;
         }
         let (Some(id), Some(name)) = (block.id, block.name) else {
-            return Err(ModelError {
-                detail: format!("{PROVIDER} tool use without an id or name"),
-            });
+            return Err(ModelError::other(format!(
+                "{PROVIDER} tool use without an id or name"
+            )));
         };
         let input = block
             .input
@@ -490,8 +500,8 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
         ids: decided.ids,
         rejected: decided.rejected,
     };
-    let data = serde_json::to_string(&trace).map_err(|error| ModelError {
-        detail: format!("{PROVIDER} reply could not be kept: {error}"),
+    let data = serde_json::to_string(&trace).map_err(|error| {
+        ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))
     })?;
     Ok(ModelReply {
         actions: decided.actions,

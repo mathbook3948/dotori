@@ -4,6 +4,7 @@ use std::time::SystemTime;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -299,5 +300,28 @@ fn a_decision_no_card_was_shown_for_stays_a_line_of_its_own() {
             text: String::from(lapsed),
             at: 13_000,
         }]
+    );
+}
+
+#[test]
+fn a_model_failure_comes_back_with_its_cause_and_time() {
+    let records = [
+        heard(10, 0, "app", "main", "owner", "안녕"),
+        Record {
+            at: at(11),
+            entry: Entry::ModelFailed {
+                failure: Failure::Missing,
+                detail: String::from("not found"),
+            },
+        },
+    ];
+
+    assert_eq!(
+        lines(&records)[1],
+        ToWindow::ModelFailed {
+            failure: Failure::Missing,
+            detail: String::from("not found"),
+            at: 11_000,
+        }
     );
 }

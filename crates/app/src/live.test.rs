@@ -19,11 +19,7 @@ struct Named(&'static str, Mutex<Vec<&'static str>>);
 impl Model for Named {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.1.lock().expect("unpoisoned").push(self.0);
-        Box::pin(async {
-            Err(ModelError {
-                detail: String::from("only the call is counted"),
-            })
-        })
+        Box::pin(async { Err(ModelError::other("only the call is counted")) })
     }
 
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
@@ -36,11 +32,7 @@ struct Roomy(Room);
 
 impl Model for Roomy {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
-        Box::pin(async {
-            Err(ModelError {
-                detail: String::from("unused"),
-            })
-        })
+        Box::pin(async { Err(ModelError::other("unused")) })
     }
 
     fn room(&self) -> Room {

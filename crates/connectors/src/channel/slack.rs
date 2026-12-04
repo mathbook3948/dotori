@@ -410,11 +410,15 @@ impl Cards for SlackChannel {
         said: String,
     ) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
+            let words = match &card {
+                Some(card) if said.is_empty() => &card.title,
+                _ => &said,
+            };
             self.api
                 .update(
                     &posted.room,
                     &posted.message,
-                    &envelope::escaped(&said),
+                    &envelope::escaped(words),
                     envelope::blocks(card.as_ref(), Some(&said)),
                 )
                 .await

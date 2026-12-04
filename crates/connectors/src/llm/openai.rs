@@ -3,6 +3,7 @@ use std::fmt;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -180,8 +181,11 @@ impl Model for OpenAi {
 fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools, config.delegates) {
-        let schema = RawValue::from_string(spec.input_schema).map_err(|error| ModelError {
-            detail: format!("tool `{}` has an invalid input schema: {error}", spec.name),
+        let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
+            ModelError::other(format!(
+                "tool `{}` has an invalid input schema: {error}",
+                spec.name
+            ))
         })?;
         tools.push(json!({
             "type": "function",
@@ -236,8 +240,11 @@ fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> String {
 
 fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, ModelError> {
     let tool = &request.tool;
-    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| ModelError {
-        detail: format!("tool `{}` has an invalid input schema: {error}", tool.name),
+    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| {
+        ModelError::other(format!(
+            "tool `{}` has an invalid input schema: {error}",
+            tool.name
+        ))
     })?;
     let mut body = json!({
         "model": config.model,
@@ -392,26 +399,27 @@ fn model_names(text: &str) -> Option<Vec<String>> {
 }
 
 fn unreadable(error: serde_json::Error) -> ModelError {
-    ModelError {
-        detail: format!("{PROVIDER} reply unreadable: {error}"),
-    }
+    ModelError::other(format!("{PROVIDER} reply unreadable: {error}"))
 }
 
 fn choice(text: &str) -> Result<Choice, ModelError> {
     let response: Response = serde_json::from_str(text).map_err(unreadable)?;
     let Some(choice) = response.choices.into_iter().next() else {
         return Err(ModelError {
+            failure: Failure::Unfinished,
             detail: format!("{PROVIDER} reply has no choices"),
         });
     };
     match choice.finish_reason.as_deref() {
         Some("length") => {
             return Err(ModelError {
+                failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} reply was cut off at the token limit"),
             });
         }
         Some("content_filter") => {
             return Err(ModelError {
+                failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} declined the request"),
             });
         }
@@ -426,6 +434,7 @@ fn parse_summary(text: &str) -> Result<String, ModelError> {
     let summary = summary.trim();
     if summary.is_empty() {
         return Err(ModelError {
+            failure: Failure::Unfinished,
             detail: format!("{PROVIDER} wrote an empty summary"),
         });
     }
@@ -445,6 +454,7 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
             None => String::from("{}"),
         })
         .ok_or_else(|| ModelError {
+            failure: Failure::Unfinished,
             detail: format!("{PROVIDER} did not call `{tool}`"),
         })
 }
@@ -472,8 +482,8 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
         ids: decided.ids,
         rejected: decided.rejected,
     };
-    let data = serde_json::to_string(&trace).map_err(|error| ModelError {
-        detail: format!("{PROVIDER} reply could not be kept: {error}"),
+    let data = serde_json::to_string(&trace).map_err(|error| {
+        ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))
     })?;
     Ok(ModelReply {
         actions: decided.actions,

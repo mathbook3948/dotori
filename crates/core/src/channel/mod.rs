@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use crate::BoxFuture;
 use crate::id::ChannelId;
+use crate::llm::Failure;
 use crate::message::Address;
 use crate::message::Incoming;
 use crate::message::Place;
+use crate::tool::Origin;
 
 /// One connection, such as Slack. It holds no conversation state.
 /// It decides only whether a message is the owner's and addressed to the assistant.
@@ -31,6 +33,13 @@ pub trait AppWindow: Channel {
     /// Whether the assistant is at work now, thinking or running tools. Core calls this each
     /// time that changes, and with false when it stops.
     fn working(&self, _busy: bool) {}
+
+    /// Core calls this when the model could not answer and nothing more is under way. `origin`
+    /// is where the owner last spoke, if a card should go there too.
+    fn failed(&self, _failure: Failure, _detail: String, _origin: Option<Origin>) {}
+
+    /// Core calls this when the owner's ask to try again was taken and the model is called again.
+    fn retried(&self) {}
 }
 
 #[derive(Clone, Debug)]

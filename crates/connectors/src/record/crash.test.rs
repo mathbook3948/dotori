@@ -14,6 +14,7 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Failure;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
 
@@ -40,6 +41,7 @@ fn batch(number: u64) -> Vec<Record> {
         .map(|index| Record {
             at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026 + number * 10 + index),
             entry: Entry::ModelFailed {
+                failure: Failure::Other,
                 detail: format!("{number}:{index}/{size}:{}", "x".repeat(300)),
             },
         })
@@ -54,7 +56,7 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn marker(record: &Record) -> (u64, u64, u64) {
-    let Entry::ModelFailed { detail } = &record.entry else {
+    let Entry::ModelFailed { detail, .. } = &record.entry else {
         panic!("a record that no batch wrote: {record:?}");
     };
     let mut parts = detail.split(':');

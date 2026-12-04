@@ -50,6 +50,8 @@ pub const SKIPPED: &str = "알겠어요, 실행하지 않을게요.";
 pub const OTHER: &str = "알겠어요. 바로 확인해 볼게요.";
 /// What the reply to a question about the summary starts with, when the request carries one.
 pub const CARRIED: &str = "이어 온 요약: ";
+/// Said to the model, makes it fail once with a 404, until its request carries that failure.
+pub const BREAKS: &str = "고장 테스트";
 /// The greeting the first conversation starts with.
 pub const GREETED: &str = "안녕하세요. 개인 비서 Dotori예요.";
 
@@ -111,6 +113,9 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         }
     }
     tokio::time::sleep(script.think).await;
+    if breaks(&asked) {
+        return answer_status(&mut stream, "404 Not Found", "404 page not found").await;
+    }
     let message = answer(&asked, script);
     if let Some(log) = std::env::var_os(LOG) {
         let line = json!({ "last": asked["messages"].as_array().and_then(|all| all.last()), "answer": message });
@@ -129,6 +134,26 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         "usage": { "prompt_tokens": 1, "completion_tokens": 1 }
     });
     answer_raw(&mut stream, &out).await
+}
+
+/// Whether the owner's last words ask for the failure and the request does not carry it yet.
+fn breaks(asked: &Value) -> bool {
+    let messages = asked["messages"].as_array().cloned().unwrap_or_default();
+    let carried = messages
+        .iter()
+        .any(|message| text_of(message).contains("model_failed"));
+    let asks = messages
+        .last()
+        .is_some_and(|last| text_of(last).contains(BREAKS));
+    !asked["tools"].is_null() && asks && !carried
+}
+
+async fn answer_status(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
+    let response = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await
 }
 
 async fn answer_raw(stream: &mut TcpStream, out: &Value) -> std::io::Result<()> {

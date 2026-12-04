@@ -7,6 +7,7 @@ use std::time::Instant;
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_core::llm::Failure;
 use dotori_mcp::browser::WAITS_FOR_OWNER;
 use dotori_mcp::card::Shown;
 use gpui::AnimationExt;
@@ -165,6 +166,7 @@ pub(crate) struct ChatView {
     clicked: HashSet<u64>,
     whole: HashSet<u64>,
     unfolded: HashMap<u64, Instant>,
+    failure_open: Option<(usize, Instant)>,
     live: bool,
     entered: HashMap<usize, Instant>,
     follow: Option<(Instant, f32)>,
@@ -461,6 +463,7 @@ impl ChatView {
             clicked: HashSet::new(),
             whole: HashSet::new(),
             unfolded: HashMap::new(),
+            failure_open: None,
             live: false,
             entered: HashMap::new(),
             follow: None,
@@ -501,6 +504,7 @@ impl ChatView {
                 self.clicked.clear();
                 self.whole.clear();
                 self.unfolded.clear();
+                self.failure_open = None;
                 self.browser_at = None;
                 self.live = false;
                 self.entered.clear();
@@ -606,6 +610,11 @@ impl ChatView {
             && matches!(self.link, LinkState::Connected)
             && self.card.kind.is_none()
             && !self.waits_on_the_owner()
+    }
+
+    fn failure_card(&self) -> Option<usize> {
+        let last = self.lines.len().checked_sub(1)?;
+        matches!(self.lines[last], ToWindow::ModelFailed { .. }).then_some(last)
     }
 
     fn waits_on_the_owner(&self) -> bool {
@@ -856,8 +865,18 @@ impl ChatView {
             | ToWindow::Working { .. }
             | ToWindow::Decided { .. }
             | ToWindow::Lapsed { .. }
-            | ToWindow::Ran { .. } => {
+            | ToWindow::Ran { .. }
+            | ToWindow::Retried => {
                 return None;
+            }
+            ToWindow::ModelFailed {
+                failure, detail, ..
+            } => {
+                if self.failure_card() == Some(n) {
+                    self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
+                } else {
+                    failure_line(theme, mark)
+                }
             }
             ToWindow::Ask {
                 id, tool, input, ..
@@ -1371,6 +1390,148 @@ impl ChatView {
                 })
                 .child(footer),
         )
+    }
+
+    fn failure_card_view(
+        &self,
+        theme: &Theme,
+        n: usize,
+        (failure, detail): (Failure, &str),
+        pen: &Pen,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let chat = &words().chat;
+        let (main, quiet) = remedies(failure);
+        let button = |remedy: Remedy, main: bool, cx: &mut Context<Self>| {
+            let (key, label) = match remedy {
+                Remedy::Retry => ("failure-retry", chat.retry),
+                Remedy::Settings => ("failure-settings", chat.open_settings),
+            };
+            div()
+                .id(key)
+                .debug_selector(|| key.to_owned())
+                .flex_none()
+                .px_4()
+                .py_1p5()
+                .rounded_md()
+                .cursor_pointer()
+                .when(main, |button| {
+                    button
+                        .main_button(theme)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .hover(|button| button.opacity(0.9))
+                })
+                .when(!main, |button| {
+                    button
+                        .bg(theme.bubble)
+                        .text_color(theme.text)
+                        .font_weight(FontWeight::MEDIUM)
+                        .hover(|button| button.bg(theme.selection))
+                })
+                .child(label)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    match remedy {
+                        Remedy::Retry => {
+                            let _ = view.say.send(FromWindow::Retry);
+                        }
+                        Remedy::Settings => view.open_settings(Some(Part::Model), cx),
+                    }
+                    cx.notify();
+                }))
+        };
+        let opened = self
+            .failure_open
+            .and_then(|(at, since)| (at == n).then_some(since));
+        let toggle = div()
+            .id("failure-details")
+            .debug_selector(|| String::from("failure-details"))
+            .flex()
+            .items_center()
+            .gap_1()
+            .mr(px(-6.))
+            .px_1p5()
+            .py_0p5()
+            .rounded_md()
+            .text_xs()
+            .text_color(theme.muted)
+            .cursor_pointer()
+            .hover(|more| more.bg(theme.selection))
+            .child(chat.details)
+            .child(
+                svg()
+                    .path(if opened.is_some() {
+                        CHEVRON_UP_ICON
+                    } else {
+                        CHEVRON_ICON
+                    })
+                    .flex_none()
+                    .size(px(12.))
+                    .text_color(theme.muted),
+            )
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                view.failure_open = match view.failure_open {
+                    Some((at, _)) if at == n => None,
+                    _ => Some((n, Instant::now())),
+                };
+                cx.notify();
+            }));
+        let raw = opened.map(|at| {
+            let progress = if MESSAGE_ENTER.moving(at.elapsed()) {
+                MESSAGE_ENTER.at(at.elapsed())
+            } else {
+                1.0
+            };
+            entering(
+                div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(theme.line)
+                    .child(output_box(theme.canvas, detail, pen)),
+                progress,
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .px_4()
+                    .py_3()
+                    .rounded_xl()
+                    .bg(theme.danger_soft)
+                    .lifted(theme)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(
+                                svg()
+                                    .path(ERROR_ICON)
+                                    .flex_none()
+                                    .size(px(ROW_ICON))
+                                    .text_color(theme.danger),
+                            )
+                            .child(chat.no_answer),
+                    )
+                    .child(div().child((chat.failure_reason)(failure)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(button(main, true, cx))
+                            .children(quiet.map(|remedy| button(remedy, false, cx)))
+                            .child(div().flex_1())
+                            .child(toggle),
+                    )
+                    .children(raw),
+            )
+            .child(div().h(px(META_TOP + META_BUTTON + META_GAP)))
     }
 
     fn browser_open(&self, cx: &App) -> bool {
@@ -2324,6 +2485,7 @@ impl Render for ChatView {
         let unfolding = self
             .unfolded
             .values()
+            .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(at.elapsed()));
         if following || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
@@ -2762,6 +2924,59 @@ fn decided_heading(came: &Came) -> (&'static str, SharedString, Tone) {
             Tone::Quiet,
         ),
     }
+}
+
+fn remedies(failure: Failure) -> (Remedy, Option<Remedy>) {
+    match failure {
+        Failure::Key => (Remedy::Settings, None),
+        Failure::Missing => (Remedy::Retry, Some(Remedy::Settings)),
+        Failure::Busy | Failure::Unreachable | Failure::Unfinished | Failure::Other => {
+            (Remedy::Retry, None)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Remedy {
+    Retry,
+    Settings,
+}
+
+fn failure_line(theme: &Theme, mark: &Mark) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .debug_selector(|| String::from("failure-line"))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .h(px(20.))
+                .text_xs()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.danger)
+                        .child(
+                            svg()
+                                .path(ERROR_ICON)
+                                .flex_none()
+                                .size(px(ROW_ICON))
+                                .text_color(theme.danger),
+                        )
+                        .child(words().chat.no_answer),
+                )
+                .children(mark.time.as_ref().map(|time| {
+                    div()
+                        .text_color(theme.muted)
+                        .child(SharedString::from(format!("\u{b7} {time}")))
+                })),
+        )
+        .child(div().h(px(META_TOP + META_BUTTON + META_GAP - 2.)))
 }
 
 fn came_view(theme: &Theme, came: Came, pen: &Pen) -> Vec<AnyElement> {

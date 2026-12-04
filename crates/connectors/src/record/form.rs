@@ -8,6 +8,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Failure;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
 use dotori_core::message::Audience;
@@ -24,6 +25,8 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::llm::failure::FailureForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
 #[derive(Serialize, Deserialize)]
@@ -62,6 +65,8 @@ enum EntryForm {
         detail: String,
     },
     ModelFailed {
+        #[serde(default, with = "FailureForm")]
+        failure: Failure,
         detail: String,
     },
     ChannelEnded {
@@ -227,7 +232,8 @@ fn entry_form(entry: &Entry) -> EntryForm {
             text: text.clone(),
             detail: detail.clone(),
         },
-        Entry::ModelFailed { detail } => EntryForm::ModelFailed {
+        Entry::ModelFailed { failure, detail } => EntryForm::ModelFailed {
+            failure: *failure,
             detail: detail.clone(),
         },
         Entry::ChannelEnded { channel, detail } => EntryForm::ChannelEnded {
@@ -335,7 +341,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             text,
             detail,
         },
-        EntryForm::ModelFailed { detail } => Entry::ModelFailed { detail },
+        EntryForm::ModelFailed { failure, detail } => Entry::ModelFailed { failure, detail },
         EntryForm::ChannelEnded {
             channel: id,
             detail,

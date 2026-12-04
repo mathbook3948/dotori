@@ -4,6 +4,7 @@ use std::fmt;
 pub mod anthropic;
 pub mod openai;
 
+pub(crate) mod failure;
 mod http;
 #[cfg(test)]
 pub(crate) mod mock;
