@@ -109,6 +109,63 @@ async fn code_that_does_not_parse_is_refused_before_the_browser_starts() {
     assert!(refused.contains("`class`"), "{refused}");
 }
 
+const LOADING: &str = "data:text/html,<html><body>\
+<button onclick=\"said.textContent=++window.n||(window.n=1);setTimeout(()=>{cover.style.display='block';setTimeout(()=>cover.style.display='none',800)},300)\">Next</button>\
+<p id=said>0</p><div id=cover style=\"display:none;position:fixed;inset:0;background:rgba(0,0,0,.1)\">loading</div>\
+<label style=\"position:relative\"><input type=checkbox id=fancy style=\"position:absolute;left:0;top:0;margin:0;opacity:0\">\
+<span style=\"position:relative;display:inline-block;width:20px;height:20px;background:gray\"></span> Fancy</label>\
+<div style=\"position:relative\"><button>Stuck</button><div id=sheet style=\"position:absolute;inset:0\" onclick=\"this.textContent='hit'\">sheet</div></div>\
+<div style=\"position:relative\"><label for=from>From</label><input id=from style=\"position:absolute;inset:0\"></div></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_click_waits_until_nothing_covers_its_element() {
+    let browser = browser();
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go(LOADING)
+        .await
+        .expect("opened");
+    let driver = Driver {
+        page: Page { running: &running },
+    };
+    let body = script::parse::parse(
+        "for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Next' }).click();\n\
+         await page.waitForTimeout(1200);\n\
+         await page.getByRole('checkbox', { name: 'Fancy' }).check();\n\
+         try { await page.getByRole('button', { name: 'Stuck' }).click({ timeout: 300 }); } catch (e) { console.log(e.message); }\n\
+         await page.getByRole('button', { name: 'Stuck' }).click({ force: true });\n\
+         await page.getByText('From').click({ timeout: 300 });\n\
+         await page.keyboard.type('Seoul');\n\
+         return [await page.locator('#said').textContent(), await page.locator('#fancy').isChecked(), await page.locator('#from').inputValue(), await page.locator('#sheet').textContent()];",
+    )
+    .expect("parsed");
+
+    let outcome = script::run::run(
+        &body,
+        &driver,
+        Native {
+            kind: "page",
+            data: Value::Null,
+        },
+    )
+    .await
+    .expect("ran");
+
+    assert_eq!(
+        outcome.value.as_deref(),
+        Some(r#"["5",true,"Seoul","hit"]"#)
+    );
+    assert!(
+        outcome
+            .logs
+            .first()
+            .is_some_and(|log| log.contains("is covered by <div> sheet after 300 ms")),
+        "{:?}",
+        outcome.logs
+    );
+}
+
 const SHOP: &str = "data:text/html,<html><head><title>Shop</title></head><body>\
 <h1>Order</h1><p id=said>nothing yet</p>\
 <label>Name <input id=q placeholder=Search></label><input type=password value=hunter2>\
