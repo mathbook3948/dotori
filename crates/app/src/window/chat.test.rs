@@ -1660,3 +1660,207 @@ fn a_failed_command_shows_nothing_it_printed() {
     assert_eq!(failed.status.map(|(_, tone)| tone), Some(Tone::Danger));
     assert!(failed.streams.is_empty() && failed.body.is_empty());
 }
+
+fn failed(failure: Failure, detail: &str) -> Update {
+    Update::Event(ToWindow::ModelFailed {
+        failure,
+        detail: detail.to_owned(),
+        at: 0,
+    })
+}
+
+fn shows(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> (bool, bool, bool) {
+    view.read_with(cx, |view, _| {
+        (
+            view.failure_card().is_some(),
+            view.failure_open.is_some(),
+            view.retried.is_some(),
+        )
+    })
+}
+
+#[gpui::test]
+fn a_failure_offers_what_the_owner_can_do_about_its_cause(cx: &mut TestAppContext) {
+    for (failure, retry, settings) in [
+        (Failure::Missing, true, true),
+        (Failure::Key, false, true),
+        (Failure::Busy, true, false),
+        (Failure::Unreachable, true, false),
+        (Failure::Unfinished, true, false),
+        (Failure::Other, true, false),
+    ] {
+        let (_, cx, wired) = open(cx);
+        wired.updates.send(Update::Connected).expect("sent");
+        wired.updates.send(failed(failure, "x")).expect("sent");
+        cx.run_until_parked();
+
+        assert_eq!(
+            [
+                cx.debug_bounds("failure-retry").is_some(),
+                cx.debug_bounds("failure-settings").is_some(),
+                cx.debug_bounds("failure-details").is_some(),
+            ],
+            [retry, settings, true],
+            "{failure:?}"
+        );
+        assert!(cx.debug_bounds("failure-line").is_none());
+    }
+}
+
+#[gpui::test]
+fn trying_again_sends_once_even_when_clicked_twice_and_folds_the_card(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(failed(Failure::Busy, "overloaded"))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let bounds = cx.debug_bounds("failure-retry").expect("drawn");
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(wired.said.try_recv().ok(), Some(FromWindow::Retry));
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        None,
+        "a second click sends nothing"
+    );
+    assert_eq!(shows(&view, cx), (false, false, true));
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Retried))
+        .expect("sent");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.shows_working()));
+    assert!(
+        cx.debug_bounds("failure-line").is_some(),
+        "what failed stays as one quiet line"
+    );
+
+    wired
+        .updates
+        .send(failed(Failure::Busy, "again"))
+        .expect("sent");
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.failure_card().is_some()),
+        "a failure after the retry is a card again"
+    );
+}
+
+#[gpui::test]
+fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
+    let after = [
+        owner("다시"),
+        reply("답"),
+        failed(Failure::Other, "later"),
+        Update::Event(ToWindow::Retried),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("slack"),
+            place: String::from("general"),
+            who: String::from("민수"),
+            text: String::from("hi"),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Ask {
+            id: 1,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 0,
+        }),
+    ];
+    for next in after {
+        let (view, cx, wired) = open(cx);
+        wired.updates.send(Update::Connected).expect("sent");
+        wired
+            .updates
+            .send(failed(Failure::Busy, "x"))
+            .expect("sent");
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |view, _| view.failure_card()), Some(0));
+
+        wired.updates.send(next).expect("sent");
+        cx.run_until_parked();
+
+        assert_ne!(
+            view.read_with(cx, |view, _| view.failure_card()),
+            Some(0),
+            "the first failure is folded"
+        );
+        assert!(cx.debug_bounds("failure-line").is_some());
+    }
+}
+
+#[gpui::test]
+fn a_failure_in_the_backlog_is_folded_and_only_the_last_one_asks(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        failed(Failure::Busy, "old"),
+        owner("다시"),
+        failed(Failure::Busy, "old too"),
+        reply("답"),
+        failed(Failure::Missing, "last"),
+        Update::Event(ToWindow::Live),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| view.failure_card()), Some(4));
+    assert!(cx.debug_bounds("failure-retry").is_some());
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Retried))
+        .expect("sent");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |view, _| view.failure_card()), None);
+}
+
+#[gpui::test]
+fn details_open_and_close_the_text_the_model_server_sent(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(failed(Failure::Missing, "404 page not found"))
+        .expect("sent");
+    cx.run_until_parked();
+    assert_eq!(shows(&view, cx), (true, false, false));
+
+    click(cx, "failure-details");
+    assert_eq!(shows(&view, cx), (true, true, false));
+    click(cx, "failure-details");
+    assert_eq!(shows(&view, cx), (true, false, false));
+}
+
+#[gpui::test]
+fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) {
+    let (view, cx, root) = open_at_home(cx, "failure");
+    view.update(cx, |view, cx| {
+        view.show(ToWindow::ModelFailed {
+            failure: Failure::Key,
+            detail: String::new(),
+            at: 0,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    click(cx, "failure-settings");
+
+    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(
+        cx.debug_bounds("part-model").is_some(),
+        "the model part opens"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

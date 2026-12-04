@@ -99,15 +99,12 @@ pub(crate) struct Chat {
     /// The title of a card that says the model could not answer.
     pub(crate) no_answer: &'static str,
     pub(crate) retry: &'static str,
-    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
     pub(crate) open_settings: &'static str,
     /// The button that shows what the model server sent.
-    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
     pub(crate) details: &'static str,
     /// What a chat room's failure card says once the given owner tried again.
     pub(crate) retried_by: fn(&str) -> String,
     /// Why the model could not answer, and what to do, as the window says it.
-    #[allow(dead_code, reason = "the chat window shows failures in a later change")]
     pub(crate) failure_reason: fn(Failure) -> &'static str,
     /// The same as `failure_reason` for a chat room, where the settings are on the PC.
     pub(crate) failure_reason_away: fn(Failure) -> &'static str,
