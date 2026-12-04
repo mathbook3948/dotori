@@ -25,6 +25,7 @@ pub(crate) struct Theme {
     pub(crate) danger: Rgba,
     pub(crate) danger_soft: Rgba,
     pub(crate) rim: Rgba,
+    pub(crate) scrim: Rgba,
 }
 
 /// The two colors of dotori's acorn logo.

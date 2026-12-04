@@ -30,7 +30,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
-        FACTS_SHOWN => chat.facts_shown_field,
+        FACTS_SHOWN => "",
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         other => other,
@@ -97,9 +97,10 @@ pub(crate) fn title(subject: &str) -> String {
     (words().chat.asking)(subject)
 }
 
-/// A warning said beside the buttons when allowing `tool` cannot be undone.
-pub(crate) fn warning(tool: &str) -> Option<&'static str> {
-    (tool == FORGET).then_some(words().chat.erase_hint)
+/// The title of a card that asks to erase memories, naming the assistant where the language
+/// needs it.
+pub(crate) fn erase_title(subject: &str) -> String {
+    (words().chat.asking_to_erase)(subject)
 }
 
 /// What a card says once its call no longer waits.

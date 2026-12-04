@@ -6,6 +6,7 @@ mod front;
 pub(crate) mod identity;
 mod input;
 mod memory;
+mod modal;
 mod motion;
 pub(crate) mod parts;
 mod pcs;

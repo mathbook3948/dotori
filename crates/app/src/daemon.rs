@@ -283,7 +283,7 @@ pub(crate) async fn serve(
     ));
     {
         let mut asked = app.forgets();
-        let asking = Arc::clone(&asking);
+        let guarded = Arc::clone(&guarded);
         let memory = Arc::clone(&memory);
         tokio::spawn(async move {
             while let Some(id) = asked.recv().await {
@@ -293,33 +293,29 @@ pub(crate) async fn serve(
                     lookup.facts(std::slice::from_ref(&wanted))
                 })
                 .await;
-                let fact = match found
+                let there = match found
                     .map_err(|error| error.to_string())
                     .and_then(|read| read)
                 {
-                    Ok(mut facts) => facts.pop(),
+                    Ok(facts) => !facts.is_empty(),
                     Err(error) => {
                         eprintln!("dotori: the memory screen cannot read {id}: {error}");
                         continue;
                     }
                 };
-                let Some(fact) = fact else {
+                if !there {
                     eprintln!("dotori: the memory screen asked to erase a fact that is not there");
                     continue;
-                };
-                let input = json!({
-                    "facts": [id],
-                    "facts_shown": [fact.text.replace('\n', " ")],
-                })
-                .to_string();
+                }
+                let input = json!({ "facts": [id] }).to_string();
                 let call = ToolCall {
                     id: ToolCallId::new(format!("memory-screen-{id}")),
                     name: String::from(crate::forget::FORGET),
                     input,
                 };
-                if let Err(error) = asking.run_from_window(call).await {
+                if let Err(error) = Arc::clone(&guarded).run(call).await {
                     eprintln!(
-                        "dotori: a fact could not be offered to erase: {}",
+                        "dotori: a fact the memory screen offered was not erased: {}",
                         error.detail
                     );
                 }

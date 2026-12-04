@@ -3778,3 +3778,64 @@ fn the_memory_section_shows_the_facts_in_place(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("part-memory").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_trash_opens_a_modal_in_the_settings_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("dotori-memory-modal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (say, mut said) = mpsc::unbounded_channel();
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_say(home, settings, say, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("modal-card").is_some());
+    assert!(cx.debug_bounds("modal-allow").is_some());
+    assert!(cx.debug_bounds("modal-decline").is_some());
+    assert!(
+        cx.debug_bounds("modal-scrim").is_some(),
+        "the settings stay under the modal, and nothing turns to the chat"
+    );
+
+    click(cx, "modal-allow");
+
+    assert_eq!(
+        said.try_recv().ok(),
+        Some(FromWindow::ForgetFact {
+            id: String::from("f1")
+        })
+    );
+    assert!(said.try_recv().is_err());
+    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("dotori-memory-decline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (say, mut said) = mpsc::unbounded_channel();
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_say(home, settings, say, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    cx.run_until_parked();
+
+    click(cx, "modal-decline");
+
+    assert!(said.try_recv().is_err());
+    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -86,6 +86,8 @@ use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
+use crate::window::parts::CHEVRON_ICON;
+use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::DECLINED_ICON;
@@ -125,6 +127,7 @@ use crate::words::words;
 const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 18.;
+const RECORDS_FIRST: usize = 5;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
 const META_TOP: f32 = 2.;
@@ -161,6 +164,7 @@ pub(crate) struct ChatView {
     selection: Selection,
     clicked: HashSet<u64>,
     whole: HashSet<u64>,
+    unfolded: HashMap<u64, Instant>,
     live: bool,
     entered: HashMap<usize, Instant>,
     follow: Option<(Instant, f32)>,
@@ -272,6 +276,7 @@ impl ChatView {
         if settings_first {
             view.open_settings(None, cx);
         }
+
         view
     }
 
@@ -456,6 +461,7 @@ impl ChatView {
             selection: Selection::default(),
             clicked: HashSet::new(),
             whole: HashSet::new(),
+            unfolded: HashMap::new(),
             live: false,
             entered: HashMap::new(),
             follow: None,
@@ -495,6 +501,7 @@ impl ChatView {
                 self.decided.clear();
                 self.clicked.clear();
                 self.whole.clear();
+                self.unfolded.clear();
                 self.browser_at = None;
                 self.live = false;
                 self.entered.clear();
@@ -1052,7 +1059,18 @@ impl ChatView {
     ) -> gpui::Div {
         let (server, name) = tool.split_once("__").unwrap_or(("", tool));
         let own = is_own(tool);
-        let (fields, cut) = asked_fields(tool, input, self.whole.contains(&id));
+        let erase = tool == crate::forget::FORGET;
+        let all = self.whole.contains(&id);
+        let (fields, cut) = asked_fields(tool, input, erase || all);
+        let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
+            key == dotori_connectors::tool::basic::PURPOSE || key == crate::forget::FACTS_SHOWN
+        });
+        let (related, rest): (Vec<_>, Vec<_>) = if erase {
+            (rest, Vec::new())
+        } else {
+            (Vec::new(), rest)
+        };
+        let opened = self.unfolded.get(&id).copied();
         let clicked = self.clicked.contains(&id);
         let decided = self.decided.get(&id).copied();
         let waiting = decided.is_none();
@@ -1061,25 +1079,27 @@ impl ChatView {
         } else {
             theme.surface
         };
-        let inner = if waiting { theme.surface } else { theme.canvas };
+        let inner = theme.canvas;
         let button = |key: &'static str, label: &'static str, ok: bool, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(format!("{key}-{id}")))
                 .debug_selector(|| format!("{key}-{id}"))
+                .flex_none()
                 .px_4()
                 .py_1p5()
-                .rounded_lg()
+                .rounded_md()
                 .cursor_pointer()
-                .font_weight(FontWeight::SEMIBOLD)
                 .when(ok, |button| {
                     button
                         .main_button(theme)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .hover(|button| button.opacity(0.9))
                 })
                 .when(!ok, |button| {
                     button
-                        .card(theme)
+                        .bg(theme.surface)
                         .text_color(theme.text)
+                        .font_weight(FontWeight::MEDIUM)
                         .hover(|button| button.bg(theme.bubble))
                 })
                 .child(label)
@@ -1103,6 +1123,43 @@ impl ChatView {
                     .child(words),
             )
         };
+        let count: usize = related.iter().map(|(_, value)| value.lines().count()).sum();
+        let toggle = (count > 0).then(|| {
+            div().flex().child(
+                div()
+                    .id(SharedString::from(format!("details-{id}")))
+                    .debug_selector(move || format!("details-{id}"))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .ml(px(-6.))
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded_md()
+                    .text_xs()
+                    .text_color(theme.muted)
+                    .cursor_pointer()
+                    .hover(|more| more.bg(theme.selection))
+                    .child((words().chat.related_records)(count))
+                    .child(
+                        svg()
+                            .path(if opened.is_some() {
+                                CHEVRON_UP_ICON
+                            } else {
+                                CHEVRON_ICON
+                            })
+                            .flex_none()
+                            .size(px(12.))
+                            .text_color(theme.muted),
+                    )
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        if view.unfolded.remove(&id).is_none() {
+                            view.unfolded.insert(id, Instant::now());
+                        }
+                        cx.notify();
+                    })),
+            )
+        });
         let footer = match (decided, self.ran.get(&id)) {
             (Some(Some(true)), Some(text)) => div()
                 .flex()
@@ -1117,13 +1174,7 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(theme.danger)
-                        .children(asked::warning(tool)),
-                )
+                .child(div().flex_1().min_w_0().children(toggle))
                 .child(button("decline", words().chat.decline, false, cx))
                 .child(button("allow", words().chat.allow, true, cx)),
         };
@@ -1143,7 +1194,11 @@ impl ChatView {
                         div()
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(asked::title(&called(Particle::Subject))),
+                            .child(if erase {
+                                asked::erase_title(&called(Particle::Subject))
+                            } else {
+                                asked::title(&called(Particle::Subject))
+                            }),
                     ),
                 )
                 .when(!own, |card| {
@@ -1172,44 +1227,122 @@ impl ChatView {
                             ),
                     )
                 })
-                .child(
+                .child({
+                    let field = |(key, value): &(String, String)| {
+                        let code = matches!(key.as_str(), "command" | "content" | "old" | "new");
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(SharedString::from(field_label(key).to_owned())),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .when(code, |value| {
+                                        value
+                                            .font_family(MONO)
+                                            .text_size(px(12.5))
+                                            .line_height(px(19.))
+                                    })
+                                    .child(prose_in(value, Some(pen))),
+                            )
+                    };
+                    let records = opened.map(|at| {
+                        let progress = if MESSAGE_ENTER.moving(at.elapsed()) {
+                            MESSAGE_ENTER.at(at.elapsed())
+                        } else {
+                            1.0
+                        };
+                        let list = div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(theme.line)
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .children(
+                                related
+                                    .iter()
+                                    .flat_map(|(_, value)| value.lines())
+                                    .take(if all { count } else { RECORDS_FIRST })
+                                    .enumerate()
+                                    .map(|(n, line)| {
+                                        let (when, said) = record_parts(line);
+                                        div()
+                                            .debug_selector(move || format!("record-{id}-{n}"))
+                                            .flex()
+                                            .gap_2()
+                                            .children(when.map(|when| {
+                                                div()
+                                                    .flex_none()
+                                                    .font_family(MONO)
+                                                    .text_xs()
+                                                    .text_color(theme.muted)
+                                                    .child(SharedString::from(when.to_owned()))
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(prose_in(said, Some(pen))),
+                                            )
+                                    }),
+                            )
+                            .when(!all && count > RECORDS_FIRST, |list| {
+                                list.child(
+                                    div().flex().child(
+                                        div()
+                                            .id(SharedString::from(format!("more-{id}")))
+                                            .debug_selector(move || format!("more-{id}"))
+                                            .ml(px(-6.))
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded_md()
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .cursor_pointer()
+                                            .hover(|more| more.bg(theme.selection))
+                                            .child((words().chat.more_records)(
+                                                count - RECORDS_FIRST,
+                                            ))
+                                            .on_click(cx.listener(
+                                                move |view, _: &ClickEvent, _, cx| {
+                                                    view.whole.insert(id);
+                                                    cx.notify();
+                                                },
+                                            )),
+                                    ),
+                                )
+                            });
+                        entering(list, progress)
+                    });
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1()
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .bg(inner)
-                        .children(fields.into_iter().map(|(key, value)| {
-                            let code =
-                                matches!(key.as_str(), "command" | "content" | "old" | "new");
-                            div()
-                                .flex()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .w(px(88.))
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .child(SharedString::from(field_label(&key).to_owned())),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .when(code, |value| {
-                                            value
-                                                .font_family(MONO)
-                                                .text_size(px(12.5))
-                                                .line_height(px(19.))
-                                        })
-                                        .child(prose_in(&value, Some(pen))),
-                                )
-                        }))
-                        .when(cut, |box_| {
-                            box_.child(
+                        .gap_3()
+                        .children(
+                            lead.iter()
+                                .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
+                        )
+                        .when(!rest.is_empty(), |body| {
+                            body.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .children(rest.iter().map(&field)),
+                            )
+                        })
+                        .children(records)
+                        .when(cut, |body| {
+                            body.child(
                                 div().flex().justify_end().child(
                                     div()
                                         .id(SharedString::from(format!("whole-{id}")))
@@ -1229,8 +1362,8 @@ impl ChatView {
                                         )),
                                 ),
                             )
-                        }),
-                )
+                        })
+                })
                 .child(footer),
         )
     }
@@ -2193,7 +2326,11 @@ impl Render for ChatView {
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
         let following = self.step_follow();
-        if following || !self.entered.is_empty() {
+        let unfolding = self
+            .unfolded
+            .values()
+            .any(|at| MESSAGE_ENTER.moving(at.elapsed()));
+        if following || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }
         let frame = Frame::of(window);
@@ -2410,6 +2547,21 @@ fn object(word: &str) -> &'static str {
 fn turning(progress: f32) -> Transformation {
     let scale = TURN_FROM + (1. - TURN_FROM) * progress;
     Transformation::scale(size(scale, scale))
+}
+
+fn record_parts(line: &str) -> (Option<&str>, &str) {
+    let stamp = line.get(..16).filter(|stamp| {
+        stamp.bytes().enumerate().all(|(n, byte)| match n {
+            4 | 7 => byte == b'-',
+            10 => byte == b' ',
+            13 => byte == b':',
+            _ => byte.is_ascii_digit(),
+        })
+    });
+    match stamp {
+        Some(stamp) => (Some(stamp), line[16..].trim_start()),
+        None => (None, line),
+    }
 }
 
 fn entering(row: Div, progress: f32) -> Div {

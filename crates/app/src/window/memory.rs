@@ -1,6 +1,6 @@
 //! The memory part of the settings: the facts dotori remembers, the records they rest on, and
-//! the facts they replaced. A fact opens where it sits, and erasing it asks the chat for the
-//! owner's OK. Nothing here writes the graph.
+//! the facts they replaced. A fact opens where it sits, and erasing it asks the owner in a
+//! modal. Nothing here writes the graph.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -52,8 +52,13 @@ const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
 
-/// Asks the settings window to offer the chosen fact for erasing in the chat.
-pub(crate) struct ForgetFact(pub(crate) String);
+/// Asks the settings to offer the chosen fact for erasing in a modal: its number and what it
+/// says.
+#[derive(Clone)]
+pub(crate) struct ForgetFact {
+    pub(crate) id: String,
+    pub(crate) text: String,
+}
 
 impl gpui::EventEmitter<ForgetFact> for MemoryView {}
 
@@ -291,6 +296,7 @@ impl MemoryView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = fact.id.clone();
+        let said = fact.text.clone();
         let chosen = self.chosen.as_deref() == Some(fact.id.as_str());
         let header = div()
             .id(SharedString::from(format!("memory-fact-head-{}", fact.id)))
@@ -339,7 +345,10 @@ impl MemoryView {
                                 .child(svg().path(TRASH_ICON).size(px(14.)).text_color(theme.muted))
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.stop_propagation();
-                                    cx.emit(ForgetFact(id.clone()));
+                                    cx.emit(ForgetFact {
+                                        id: id.clone(),
+                                        text: said.clone(),
+                                    });
                                 })),
                         )
                     })
