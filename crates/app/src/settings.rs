@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1154,7 +1156,29 @@ enum Use {
     Writing,
 }
 
-type Held = Arc<Mutex<Option<Connection>>>;
+struct Opened {
+    connection: Connection,
+    file: Option<FileId>,
+}
+
+#[cfg(unix)]
+type FileId = (u64, u64);
+
+#[cfg(not(unix))]
+type FileId = ();
+
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<FileId> {
+    let found = std::fs::metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(path: &Path) -> Option<FileId> {
+    path.exists().then_some(())
+}
+
+type Held = Arc<Mutex<Option<Opened>>>;
 
 static HELD: Mutex<BTreeMap<(PathBuf, Use), Held>> = Mutex::new(BTreeMap::new());
 
@@ -1175,13 +1199,22 @@ fn with<T>(
         *connection = None;
         connection
     });
-    if !path.exists() {
+    let file = file_id(path);
+    if file.is_none()
+        || connection
+            .as_ref()
+            .is_some_and(|opened| opened.file != file)
+    {
         *connection = None;
     }
     if connection.is_none() {
-        *connection = Some(open(path)?);
+        let opened = open(path)?;
+        *connection = Some(Opened {
+            connection: opened,
+            file: file.or_else(|| file_id(path)),
+        });
     }
-    let done = work(connection.as_mut().expect("opened"));
+    let done = work(&mut connection.as_mut().expect("opened").connection);
     if done.is_err() {
         *connection = None;
     }

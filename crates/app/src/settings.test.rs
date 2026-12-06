@@ -1303,6 +1303,29 @@ fn a_read_does_not_wait_behind_a_writer_waiting_for_another_process() {
 
 #[cfg(unix)]
 #[test]
+fn a_read_after_the_file_was_taken_away_and_kept_again_reads_the_new_file() {
+    let path = store("read-new-file");
+    Settings {
+        pc: Some(PcSettings {
+            name: Some(String::from("서재")),
+        }),
+        ..Settings::default()
+    }
+    .save_parts(&path, &["pc"])
+    .expect("saved");
+    assert!(Settings::load(&path).expect("loaded").pc.is_some());
+
+    std::fs::remove_dir_all(path.parent().expect("a folder")).expect("removed");
+    Settings::default()
+        .save_parts(&path, &["assistant"])
+        .expect("saved");
+
+    assert_eq!(Settings::load(&path).expect("loaded").pc, None);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[cfg(unix)]
+#[test]
 fn settings_kept_again_after_their_file_was_taken_away_land_in_a_new_file() {
     let path = store("taken-away");
     Settings {
