@@ -41,11 +41,13 @@ use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
+use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::settings::FIELD_RADIUS;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::tokens::PICTURE;
 use crate::words::words;
 
 const LIST: u64 = 60;
@@ -194,6 +196,7 @@ impl MemoryView {
                     (Err(error), _) | (_, Err(error)) => {
                         eprintln!("dotori: memory view: {error}");
                         view.failed = Some(SharedString::from(words().memory.failed));
+                        view.overview = None;
                         view.facts.clear();
                         view.chosen = None;
                         view.detail = None;
@@ -286,6 +289,10 @@ impl MemoryView {
         if shown && !self.loading {
             self.reload(cx);
         }
+    }
+
+    fn remembers_nothing(&self) -> bool {
+        !self.searching && self.overview.is_some() && self.facts.is_empty()
     }
 
     fn fact_row(
@@ -462,6 +469,9 @@ impl Render for MemoryView {
         let theme = Theme::of(window);
         let said = &words().memory;
         let budget = one_line_budget(window);
+        if self.remembers_nothing() {
+            return nothing_yet(&theme).into_any_element();
+        }
         let mut part = div()
             .flex()
             .flex_col()
@@ -508,25 +518,43 @@ impl Render for MemoryView {
         } else if self.facts.is_empty() {
             part = part.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
                     .py_2()
                     .text_xs()
                     .text_color(theme.muted)
-                    .child(if self.searching {
-                        said.no_match
-                    } else {
-                        said.empty
-                    })
-                    .when(!self.searching, |empty| empty.child((said.empty_hint)())),
+                    .child(said.no_match),
             );
         }
         for fact in &self.facts {
             part = part.child(self.fact_row(&theme, fact, budget, cx));
         }
-        part
+        part.into_any_element()
     }
+}
+
+fn nothing_yet(theme: &Theme) -> impl IntoElement {
+    let said = &words().memory;
+    div()
+        .debug_selector(|| String::from("memory-empty"))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_3()
+        .py_10()
+        .child(picture_tile(theme, PICTURE, 16.))
+        .child(
+            div()
+                .text_size(px(16.))
+                .line_height(px(24.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(said.empty),
+        )
+        .child(
+            div()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(theme.muted)
+                .child(said.empty_hint),
+        )
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
