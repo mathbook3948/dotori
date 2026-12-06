@@ -1876,9 +1876,11 @@ impl SettingsView {
             blocks.push(self.provider_block(theme, window, cx, at, editing, form));
         }
         if let Some(form) = form.filter(|form| form.at.is_none()) {
-            blocks.push(self.provider_new_block(theme, window, cx, form));
+            let divided = !blocks.is_empty();
+            blocks.push(self.provider_new_block(theme, window, cx, form, divided));
         }
-        blocks.push(self.provider_add_block(theme, window, cx));
+        let divided = !blocks.is_empty();
+        blocks.push(self.provider_add_block(theme, window, cx, divided));
         let mine = div()
             .card(theme)
             .rounded_xl()
@@ -2052,6 +2054,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
         form: &ProviderForm,
+        divided: bool,
     ) -> AnyElement {
         let words = &words().settings;
         let header = div()
@@ -2100,8 +2103,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .rounded_lg()
-            .border_t_1()
-            .border_color(theme.line)
+            .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(header)
             .child(self.provider_body(theme, window, cx, form))
             .into_any_element()
@@ -2169,6 +2171,7 @@ impl SettingsView {
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
+        divided: bool,
     ) -> AnyElement {
         let words = &words().settings;
         let actions = vec![
@@ -2214,8 +2217,7 @@ impl SettingsView {
             .flatten();
         div()
             .relative()
-            .border_t_1()
-            .border_color(theme.line)
+            .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(
                 div()
                     .id("provider-add")
