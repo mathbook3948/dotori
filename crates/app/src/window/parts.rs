@@ -14,6 +14,7 @@ use gpui::FontWeight;
 use gpui::Img;
 use gpui::Rgba;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::Svg;
 use gpui::div;
 use gpui::img;
@@ -88,6 +89,32 @@ pub(crate) fn copy_mark(theme: &Theme, copied: bool, size: f32) -> Svg {
         .flex_none()
         .size(px(size))
         .text_color(if copied { theme.text } else { theme.muted })
+}
+
+/// A quiet button that adds something: a plus and `label` in `muted`, behind `bubble` on hover.
+pub(crate) fn add_button(theme: &Theme, id: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .text_size(px(13.))
+        .text_color(theme.muted)
+        .hover(|add| add.bg(theme.bubble))
+        .child(
+            svg()
+                .path(PLUS_ICON)
+                .flex_none()
+                .size(px(13.))
+                .text_color(theme.muted),
+        )
+        .child(label)
 }
 
 /// The bolt that marks an account dotori logs in with without asking, in `primary`.

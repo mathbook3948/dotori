@@ -121,7 +121,7 @@ pub(crate) struct Settings {
     pub(crate) browser_path: &'static str,
     pub(crate) browser_choose: &'static str,
     pub(crate) browser_not_a_file: &'static str,
-    /// The caption under the title of the connections section, which calls the assistant by its name.
+    /// The caption at the top of the connections section, which calls the assistant by its name.
     pub(crate) elsewhere_about: fn() -> String,
     /// The caption of the Slack card, which calls the assistant by its name.
     pub(crate) slack_about: fn() -> String,

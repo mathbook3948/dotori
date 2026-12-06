@@ -1,31 +1,31 @@
-use crate::window::identity;
 use crate::window::identity::Particle;
+use crate::window::identity::followed;
 
 /// Strings of the other PCs card and the PC list.
 #[derive(Debug)]
 pub(crate) struct Pcs {
     pub(crate) title: &'static str,
-    /// The caption under the title, which calls the assistant by its name.
-    pub(crate) about: fn() -> String,
     pub(crate) name_title: &'static str,
     pub(crate) name_hint: &'static str,
     pub(crate) reach_title: &'static str,
-    /// Under the reach switch while it is off.
-    pub(crate) reach_about: &'static str,
-    /// Under the reach switch while it is on and no address was found.
-    pub(crate) reach_unknown: &'static str,
     /// What a Tailscale address is called beside it.
     pub(crate) tailscale_route: &'static str,
     /// What an address on the local network is called beside it.
     pub(crate) local_route: &'static str,
-    pub(crate) invite_title: &'static str,
-    pub(crate) invite_about: &'static str,
+    /// When to pick a Tailscale address for a code.
+    pub(crate) tailscale_about: &'static str,
+    /// When to pick an address on the local network for a code.
+    pub(crate) local_about: &'static str,
     pub(crate) make_invite: &'static str,
-    /// How long a code stays open, given the minutes left.
+    /// Under an open code: where it goes and how long it stays open, given the minutes left.
     pub(crate) invite_left: fn(u64) -> String,
+    pub(crate) cancel_invite: &'static str,
+    /// Once the PC of the given name joined with the code.
+    pub(crate) joined: fn(&str) -> String,
     /// Under a code that carries no address, since none was found.
     pub(crate) invite_without_address: &'static str,
     pub(crate) linked_section: &'static str,
+    pub(crate) this_pc_section: &'static str,
     pub(crate) no_pcs: &'static str,
     pub(crate) connected: &'static str,
     /// A PC's state when it dropped the given number of seconds ago.
@@ -35,25 +35,22 @@ pub(crate) struct Pcs {
 
 pub(crate) const KOREAN: Pcs = Pcs {
     title: "기기 연결",
-    about: || {
-        format!(
-            "다른 PC와 연결하면 어디서 말을 걸어도 같은 {} 같은 기억으로 이어져요. 주고받는 내용은 모두 암호화해요.",
-            identity::called(Particle::With)
-        )
-    },
-    name_title: "이 PC의 이름",
+    name_title: "이름",
     name_hint: "다른 PC에는 이 이름으로 보여요.",
-    reach_title: "다른 PC가 찾아오기",
-    reach_about: "켜 두면 다른 PC가 이 PC로 연결해 올 수 있어요.",
-    reach_unknown: "이 PC의 주소를 찾지 못했어요. 새 PC에서 주소와 포트를 직접 적어 주세요.",
+    reach_title: "다른 PC의 연결 받기",
     tailscale_route: "Tailscale",
     local_route: "같은 네트워크",
-    invite_title: "연결 코드",
-    invite_about: "새로 설치한 PC의 시작 화면에서 이 코드를 붙여 넣으면 이 PC와 연결돼요.",
-    make_invite: "코드 만들기",
-    invite_left: |minutes| format!("{minutes}분 동안 한 번만 쓸 수 있어요"),
+    tailscale_about: "새 PC도 같은 Tailscale에 있으면 어디서든 연결돼요.",
+    local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결돼요.",
+    make_invite: "새 PC 연결",
+    invite_left: |minutes| {
+        format!("새 PC의 시작 화면에 붙여 넣어 주세요. {minutes}분 동안 한 번만 쓸 수 있어요.")
+    },
+    cancel_invite: "연결 취소",
+    joined: |name| format!("{} 연결했어요.", followed(name, Particle::With)),
     invite_without_address: "주소 없이 만들었어요. 새 PC에서 이 PC의 주소와 포트를 함께 적어 주세요.",
     linked_section: "연결된 PC",
+    this_pc_section: "이 PC",
     no_pcs: "아직 연결된 PC가 없어요",
     connected: "연결됨",
     dropped: |passed| match passed {
@@ -67,28 +64,25 @@ pub(crate) const KOREAN: Pcs = Pcs {
 
 pub(crate) const ENGLISH: Pcs = Pcs {
     title: "Devices",
-    about: || {
-        format!(
-            "Connect your other PCs, and {} keeps the same memory wherever you talk. Everything sent between them is encrypted.",
-            identity::name()
-        )
-    },
-    name_title: "This PC's name",
+    name_title: "Name",
     name_hint: "Your other PCs see this name.",
-    reach_title: "Reachable by your other PCs",
-    reach_about: "While on, your other PCs can connect to this one.",
-    reach_unknown: "I couldn't find this PC's address. Enter it with the port on the new PC.",
+    reach_title: "Accept connections from your other PCs",
     tailscale_route: "Tailscale",
     local_route: "Local network",
-    invite_title: "Connection code",
-    invite_about: "Paste it on the start screen of a newly installed PC to connect it with this one.",
-    make_invite: "Create code",
+    tailscale_about: "Works from anywhere when the new PC is on the same Tailscale.",
+    local_about: "Works when the new PC is on the same Wi-Fi.",
+    make_invite: "Connect a new PC",
     invite_left: |minutes| {
         let unit = if minutes == 1 { "minute" } else { "minutes" };
-        format!("Works once, for the next {minutes} {unit}")
+        format!(
+            "Paste it on the new PC's start screen. It works once, for the next {minutes} {unit}."
+        )
     },
+    cancel_invite: "Cancel",
+    joined: |name| format!("Connected to {name}."),
     invite_without_address: "Created without an address. Enter this PC's address and port on the new PC.",
     linked_section: "Connected PCs",
+    this_pc_section: "This PC",
     no_pcs: "No PCs connected yet",
     connected: "Connected",
     dropped: |passed| {

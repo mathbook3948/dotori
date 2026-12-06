@@ -2623,6 +2623,76 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("rechoose", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    click(cx, "invite");
+    let first = view.read_with(cx, |view, cx| view.pcs.read(cx).shown_code());
+
+    view.update(cx, |view, cx| {
+        view.pcs
+            .update(cx, |pcs, cx| pcs.choose_via(crate::peers::Route::Local, cx));
+    });
+    cx.run_until_parked();
+
+    let second = view.read_with(cx, |view, cx| view.pcs.read(cx).shown_code());
+    assert!(
+        second.is_some() && second != first,
+        "a new code for the way chosen"
+    );
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied, second);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("joined", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    click(cx, "invite");
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .expect("copied");
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            let pcs = view.pcs.read(cx);
+            (pcs.shown_code(), pcs.note.clone())
+        })
+    };
+    assert_eq!(shown(cx), (Some(copied.clone()), None));
+
+    let mut book = dotori_connectors::peer::Book::default();
+    book.approve(dotori_connectors::peer::Peer {
+        device: String::from("c9d8e7f6a5b4"),
+        name: String::from("거실"),
+        key: "c".repeat(64),
+        address: None,
+        since: dotori_connectors::peer::now(),
+    });
+    book.save(&home.peers()).expect("saved");
+    std::fs::remove_file(home.invite()).expect("the code was used");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2) + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+
+    assert_eq!(
+        shown(cx),
+        (
+            None,
+            Some(Ok(SharedString::from((words().pcs.joined)("거실"))))
+        )
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
     Settings::load(
         &Home {
