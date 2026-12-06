@@ -192,12 +192,6 @@ impl Render for RoutinesView {
                     .gap_1()
                     .child(
                         div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(strings.title),
-                    )
-                    .child(
-                        div()
                             .text_xs()
                             .text_color(theme.muted)
                             .child((strings.caption)()),

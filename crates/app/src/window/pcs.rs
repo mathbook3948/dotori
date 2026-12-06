@@ -643,22 +643,19 @@ impl Render for PcsView {
                 .flex_none()
                 .items_center()
                 .gap_1p5()
-                .pl_2p5()
-                .pr_3()
+                .px_2()
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
-                .bg(theme.bubble)
-                .text_color(theme.text)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .hover(|button| button.bg(theme.selection))
+                .text_size(px(13.))
+                .text_color(theme.muted)
+                .hover(|button| button.bg(theme.bubble))
                 .child(
                     svg()
                         .path(PLUS_ICON)
                         .flex_none()
-                        .size(px(14.))
-                        .text_color(theme.text),
+                        .size(px(13.))
+                        .text_color(theme.muted),
                 )
                 .child(words.make_invite)
                 .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx)))
@@ -667,12 +664,6 @@ impl Render for PcsView {
             .flex()
             .flex_col()
             .gap_6()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words.title),
-            )
             .child(
                 div()
                     .flex()

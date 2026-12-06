@@ -369,6 +369,7 @@ impl Section {
 }
 
 const PANE_EDGE: f32 = 40.;
+const PANE_TOP: f32 = 20.;
 
 /// One part of the settings, which a section shows as a block and a link can lead to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1557,12 +1558,23 @@ impl Render for SettingsView {
                             .bg(theme.surface)
                             .child(
                                 div()
+                                    .debug_selector(|| "section-title".to_owned())
+                                    .flex_none()
+                                    .px(px(PANE_EDGE))
+                                    .pt(px(28.))
+                                    .text_size(px(22.))
+                                    .line_height(px(30.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.section.label()),
+                            )
+                            .child(
+                                div()
                                     .id("settings")
                                     .flex_1()
                                     .overflow_y_scroll()
                                     .track_scroll(&self.scroll)
                                     .px(px(PANE_EDGE))
-                                    .pt(px(28.))
+                                    .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
                                     .children(blocks),
                             )
@@ -1661,7 +1673,7 @@ impl SettingsView {
             .position(|shown| *shown == glide.part)
             .and_then(|at| self.scroll.bounds_for_item(at * 2))
             .map(|part| {
-                let top = self.scroll.bounds().top() - part.top() + px(28.);
+                let top = self.scroll.bounds().top() - part.top() + px(PANE_TOP);
                 top.clamp(-self.scroll.max_offset().height, px(0.))
             });
         let Some(to) = to else {
@@ -5039,55 +5051,43 @@ impl SettingsView {
                 )
         });
         let heading = || {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(said.connectors_title),
-                        )
-                        .child(
-                            div()
-                                .id("connector-new")
-                                .debug_selector(|| String::from("connector-new"))
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .text_size(px(13.))
-                                .text_color(theme.muted)
-                                .hover(|add| add.bg(theme.bubble))
-                                .child(
-                                    svg()
-                                        .path(PLUS_ICON)
-                                        .flex_none()
-                                        .size(px(13.))
-                                        .text_color(theme.muted),
-                                )
-                                .child(said.add_connector)
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.begin_connector(None, cx)),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.connectors_about),
-                )
+            div().flex().flex_col().gap_1().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(said.connectors_about),
+                    )
+                    .child(
+                        div()
+                            .id("connector-new")
+                            .debug_selector(|| String::from("connector-new"))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .text_size(px(13.))
+                            .text_color(theme.muted)
+                            .hover(|add| add.bg(theme.bubble))
+                            .child(
+                                svg()
+                                    .path(PLUS_ICON)
+                                    .flex_none()
+                                    .size(px(13.))
+                                    .text_color(theme.muted),
+                            )
+                            .child(said.add_connector)
+                            .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
+                    ),
+            )
         };
         if let Some(form) = form {
             return form;
