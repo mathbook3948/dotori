@@ -472,3 +472,241 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         "found it"
     );
 }
+
+const MODERN_FAKE: &str = r#"
+import json, sys
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
+def reply(message, result=None, error=None):
+    out = {"jsonrpc": "2.0", "id": message["id"]}
+    if error is None:
+        out["result"] = result
+    else:
+        out["error"] = error
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    meta = message.get("params", {}).get("_meta", {})
+    if meta.get("io.modelcontextprotocol/protocolVersion") != "2026-07-28" or "io.modelcontextprotocol/clientCapabilities" not in meta:
+        reply(message, error={"code": -32602, "message": "no _meta"})
+    elif method == "server/discover":
+        reply(message, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}, "ttlMs": 0, "cacheScope": "public"})
+    elif method == "tools/list":
+        reply(message, {"resultType": "complete", "ttlMs": 0, "cacheScope": "public", "tools": [
+            {"name": "look.up", "inputSchema": {"type": "object"}},
+            {"name": "panel", "inputSchema": {"type": "object"}, "_meta": {"ui": {"visibility": ["app"]}}},
+        ]})
+    elif method == "tools/call" and "requestState" not in message["params"]:
+        reply(message, {"resultType": "input_required", "requestState": "step-2"})
+    elif method == "tools/call" and message["params"]["requestState"] == "step-2":
+        reply(message, {"resultType": "complete", "content": [
+            {"type": "text", "text": "found"},
+            {"type": "image", "mimeType": "image/png", "data": "AAAA"},
+            {"type": "resource_link", "uri": "file:///a.txt", "name": "a.txt"},
+            {"type": "resource", "resource": {"uri": "file:///b.txt", "text": "inside b"}},
+        ]})
+    else:
+        reply(message, error={"code": -32602, "message": "bad state"})
+"#;
+
+const PINGS_FIRST: &str = r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    if method == "server/discover":
+        out = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32002, "message": "Server not initialized"}}
+    elif method == "initialize":
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "old"}}}
+    elif method == "tools/list":
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"tools": [{"name": "pong", "inputSchema": {"type": "object"}}]}}
+    else:
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": "p1", "method": "ping"}) + "\n")
+        sys.stdout.flush()
+        answer = json.loads(sys.stdin.readline())
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"content": [{"type": "text", "text": "pinged " + json.dumps(answer.get("result"))}]}}
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+"#;
+
+fn command(name: &str, python: String, script: &str) -> RelayConfig {
+    RelayConfig {
+        name: name.to_owned(),
+        reach: Reach::Command {
+            program: python,
+            args: vec![String::from("-c"), String::from(script)],
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_content_reaches_the_model()
+ {
+    let Some(python) = python() else {
+        return;
+    };
+
+    let (tools, failed) = relay(vec![command("docs", python, MODERN_FAKE)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    assert_eq!(
+        names,
+        ["docs__look_up"],
+        "a tool only an app sees stays hidden"
+    );
+    let said = tools[0].call(json!({})).await.expect("called");
+    assert_eq!(
+        said,
+        "found\n[image: image/png, about 3 bytes]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
+    );
+}
+
+#[tokio::test]
+async fn an_older_server_that_pings_before_it_answers_gets_its_pong() {
+    let Some(python) = python() else {
+        return;
+    };
+
+    let (tools, failed) = relay(vec![command("old", python, PINGS_FIRST)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
+}
+
+async fn modern_http_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let (seen_tx, seen) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let _ = seen_tx.send(head.clone());
+            let message: Value = serde_json::from_str(&body).expect("json");
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            let reply = match message.get("method").and_then(Value::as_str) {
+                Some("initialize") => (
+                    400,
+                    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32022, "message": "unsupported", "data": { "supported": ["2026-07-28"], "requested": "2025-11-25" } } }),
+                ),
+                Some("server/discover") => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "public" } }),
+                ),
+                Some("tools/list") => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "tools": [
+                        { "name": "weather", "inputSchema": { "type": "object", "properties": { "region": { "type": "string", "x-mcp-header": "Region" }, "place": { "type": "object", "properties": { "days": { "type": "integer", "x-mcp-header": "Days" } } } } } },
+                        { "name": "broken", "inputSchema": { "type": "object", "properties": { "many": { "type": "array", "items": { "type": "string", "x-mcp-header": "Many" } } } } }
+                    ] } }),
+                ),
+                _ => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "content": [{ "type": "text", "text": "sunny" }] } }),
+                ),
+            };
+            let body = reply.1.to_string();
+            let response = format!(
+                "HTTP/1.1 {} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                reply.0,
+                body.len(),
+                body
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    (format!("http://{address}/mcp"), seen)
+}
+
+#[tokio::test]
+async fn a_stateless_http_server_gets_its_routing_headers_and_a_tool_with_a_bad_header_is_left_out()
+{
+    let (url, mut seen) = modern_http_server().await;
+
+    let (tools, failed) = relay(vec![RelayConfig {
+        name: String::from("sky"),
+        reach: Reach::Http { url, token: None },
+    }])
+    .await;
+
+    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    assert_eq!(names, ["sky__weather"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("sky: broken is left out"),
+        "{failed:?}"
+    );
+    while seen.try_recv().is_ok() {}
+    let said = tools[0]
+        .call(json!({ "region": "서울", "place": { "days": 3 } }))
+        .await
+        .expect("called");
+    assert_eq!(said, "sunny");
+    let head = seen.try_recv().expect("the call").to_ascii_lowercase();
+    for wanted in [
+        "mcp-protocol-version: 2026-07-28",
+        "mcp-method: tools/call",
+        "mcp-name: weather",
+        "mcp-param-region: =?base64?7isc7jq4?=",
+        "mcp-param-days: 3",
+    ] {
+        assert!(head.contains(wanted), "{wanted} in {head}");
+    }
+    assert!(!head.contains("mcp-session-id"));
+}
+
+#[test]
+fn header_values_are_plain_only_when_safe() {
+    assert_eq!(header_value("us-west1"), "us-west1");
+    assert_eq!(
+        header_value("Hello, 世界"),
+        "=?base64?SGVsbG8sIOS4lueVjA==?="
+    );
+    assert_eq!(header_value(" padded "), "=?base64?IHBhZGRlZCA=?=");
+    assert_eq!(header_value("=?base64?x?="), "=?base64?PT9iYXNlNjQ/eD89?=");
+}
+
+#[test]
+fn mirrored_headers_follow_only_chains_of_properties() {
+    let twice = json!({ "type": "object", "properties": {
+        "a": { "type": "string", "x-mcp-header": "Same" },
+        "b": { "type": "string", "x-mcp-header": "same" },
+    } });
+    assert!(mirrored(&twice).is_err());
+    let number = json!({ "type": "object", "properties": { "n": { "type": "number", "x-mcp-header": "N" } } });
+    assert!(mirrored(&number).is_err());
+    let spaced = json!({ "type": "object", "properties": { "n": { "type": "string", "x-mcp-header": "A B" } } });
+    assert!(mirrored(&spaced).is_err());
+    let through_one_of = json!({ "type": "object", "oneOf": [{ "properties": { "n": { "type": "string", "x-mcp-header": "N" } } }] });
+    assert!(mirrored(&through_one_of).is_err());
+}
