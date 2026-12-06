@@ -1610,7 +1610,13 @@ impl SettingsView {
                     Part::SubSessions => {
                         self.sub_sessions_card(theme, window, cx).into_any_element()
                     }
-                    Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
+                    Part::Slack => div()
+                        .flex()
+                        .flex_col()
+                        .gap_5()
+                        .child(elsewhere_head(theme))
+                        .child(self.slack_card(theme, window, cx))
+                        .into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
@@ -5141,6 +5147,25 @@ fn connector_address_fits(address: &str) -> bool {
     address.starts_with("http://") || address.starts_with("https://")
 }
 
+fn elsewhere_head(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(Section::Elsewhere.label()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(prose(&(words().settings.elsewhere_about)())),
+        )
+}
+
 fn channel_card(
     theme: &Theme,
     title: &'static str,
@@ -5159,12 +5184,7 @@ fn channel_card(
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
                     .child(
                         div()
                             .text_xs()
