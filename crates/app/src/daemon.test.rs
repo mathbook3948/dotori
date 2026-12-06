@@ -285,7 +285,10 @@ async fn a_stop_signal_ends_the_wait_with_what_it_reports() {
 
 #[tokio::test]
 async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
-    let home = home_needing_a_key("broken");
+    let root = std::env::temp_dir().join(format!("dotori-broken-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("a home");
+    let home = Home { root };
     fs::write(home.settings(), "[model\n").expect("settings");
     let vault = Vault::new(&home.root);
     let mut stop = future::pending::<Result<(), String>>();

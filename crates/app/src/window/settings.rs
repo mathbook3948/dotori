@@ -1622,7 +1622,13 @@ impl SettingsView {
                     Part::SubSessions => {
                         self.sub_sessions_card(theme, window, cx).into_any_element()
                     }
-                    Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
+                    Part::Slack => div()
+                        .flex()
+                        .flex_col()
+                        .gap_5()
+                        .child(elsewhere_head(theme))
+                        .child(self.slack_card(theme, window, cx))
+                        .into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
@@ -1888,9 +1894,11 @@ impl SettingsView {
             blocks.push(self.provider_block(theme, window, cx, at, editing, form));
         }
         if let Some(form) = form.filter(|form| form.at.is_none()) {
-            blocks.push(self.provider_new_block(theme, window, cx, form));
+            let divided = !blocks.is_empty();
+            blocks.push(self.provider_new_block(theme, window, cx, form, divided));
         }
-        blocks.push(self.provider_add_block(theme, window, cx));
+        let divided = !blocks.is_empty();
+        blocks.push(self.provider_add_block(theme, window, cx, divided));
         let mine = div()
             .card(theme)
             .rounded_xl()
@@ -2064,6 +2072,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
         form: &ProviderForm,
+        divided: bool,
     ) -> AnyElement {
         let words = &words().settings;
         let header = div()
@@ -2112,8 +2121,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .rounded_lg()
-            .border_t_1()
-            .border_color(theme.line)
+            .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(header)
             .child(self.provider_body(theme, window, cx, form))
             .into_any_element()
@@ -2181,6 +2189,7 @@ impl SettingsView {
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
+        divided: bool,
     ) -> AnyElement {
         let words = &words().settings;
         let actions = vec![
@@ -2226,8 +2235,7 @@ impl SettingsView {
             .flatten();
         div()
             .relative()
-            .border_t_1()
-            .border_color(theme.line)
+            .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(
                 div()
                     .id("provider-add")
@@ -5141,6 +5149,25 @@ fn connector_address_fits(address: &str) -> bool {
     address.starts_with("http://") || address.starts_with("https://")
 }
 
+fn elsewhere_head(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(Section::Elsewhere.label()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(prose(&(words().settings.elsewhere_about)())),
+        )
+}
+
 fn channel_card(
     theme: &Theme,
     title: &'static str,
@@ -5159,12 +5186,7 @@ fn channel_card(
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
                     .child(
                         div()
                             .text_xs()

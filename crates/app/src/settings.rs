@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::fmt;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -655,11 +658,12 @@ impl Settings {
         if !path.exists() {
             return Ok((Self::default(), BTreeMap::new()));
         }
-        let connection = open(path)?;
-        let snapshot = connection
-            .unchecked_transaction()
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        read_timed(&snapshot).map_err(|error| format!("{}: {error}", path.display()))
+        with(path, Use::Reading, |connection| {
+            let snapshot = connection
+                .unchecked_transaction()
+                .map_err(|error| error.to_string())?;
+            read_timed(&snapshot)
+        })
     }
 
     /// Takes parts from another PC into the settings at `path`, deciding and keeping them in one
@@ -670,26 +674,26 @@ impl Settings {
         path: &Path,
         choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
     ) -> Result<bool, String> {
-        let fail = |error: String| format!("{}: {error}", path.display());
-        let mut connection = open(path)?;
-        let held = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|error| fail(error.to_string()))?;
-        let (mut settings, times) = read_timed(&held).map_err(fail)?;
-        let taken = choose(&mut settings, &times);
-        let fresh = settings.parts().map_err(fail)?;
-        let mut changed = 0;
-        for (name, time) in &taken {
-            changed += put(&held, name, fresh.get(*name), Changed::At(*time))
-                .map_err(|error| fail(error.to_string()))?;
-        }
-        if changed == 0 {
-            return Ok(false);
-        }
-        bump(&held)
-            .and_then(|()| held.commit())
-            .map_err(|error| fail(error.to_string()))?;
-        Ok(true)
+        with(path, Use::Writing, |connection| {
+            let held = connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+            let (mut settings, times) = read_timed(&held)?;
+            let taken = choose(&mut settings, &times);
+            let fresh = settings.parts()?;
+            let mut changed = 0;
+            for (name, time) in &taken {
+                changed += put(&held, name, fresh.get(*name), Changed::At(*time))
+                    .map_err(|error| error.to_string())?;
+            }
+            if changed == 0 {
+                return Ok(false);
+            }
+            bump(&held)
+                .and_then(|()| held.commit())
+                .map_err(|error| error.to_string())?;
+            Ok(true)
+        })
     }
 
     /// Changes the settings at `path` as `change` says and keeps the part `name`, reading and
@@ -700,22 +704,22 @@ impl Settings {
         name: &str,
         change: impl FnOnce(&mut Self) -> T,
     ) -> Result<T, String> {
-        let fail = |error: String| format!("{}: {error}", path.display());
-        let mut connection = open(path)?;
-        let held = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|error| fail(error.to_string()))?;
-        let (mut settings, _) = read_timed(&held).map_err(fail)?;
-        let changed = change(&mut settings);
-        let fresh = settings.parts().map_err(fail)?;
-        if put(&held, name, fresh.get(name), Changed::Here)
-            .map_err(|error| fail(error.to_string()))?
-            > 0
-        {
-            bump(&held).map_err(|error| fail(error.to_string()))?;
-        }
-        held.commit().map_err(|error| fail(error.to_string()))?;
-        Ok(changed)
+        with(path, Use::Writing, |connection| {
+            let held = connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+            let (mut settings, _) = read_timed(&held)?;
+            let changed = change(&mut settings);
+            let fresh = settings.parts()?;
+            if put(&held, name, fresh.get(name), Changed::Here)
+                .map_err(|error| error.to_string())?
+                > 0
+            {
+                bump(&held).map_err(|error| error.to_string())?;
+            }
+            held.commit().map_err(|error| error.to_string())?;
+            Ok(changed)
+        })
     }
 
     /// Keeps every part of these settings at `path`, in place of what was there.
@@ -1134,26 +1138,87 @@ pub(crate) fn kept_at(path: &Path, parts: Value) {
 }
 
 /// A number that changes whenever the settings at `path` change, 0 before any were kept, or
-/// `None` while they cannot be read. It is cheap enough to look at every second: the connection
-/// it reads on stays open, so looking never makes SQLite fold the log back into the file on
-/// closing and rebuild its index on opening while other processes look too.
+/// `None` while they cannot be read. It is cheap enough to look at every second, because it reads
+/// on the connection this process keeps open for reading the file.
 pub(crate) fn changes(path: &Path) -> Option<i64> {
-    static WATCHING: Mutex<BTreeMap<PathBuf, Connection>> = Mutex::new(BTreeMap::new());
-    let mut watching = WATCHING
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !path.exists() {
-        watching.remove(path);
         return Some(0);
     }
-    if !watching.contains_key(path) {
-        watching.insert(path.to_owned(), open(path).ok()?);
+    with(path, Use::Reading, |connection| {
+        versioned::changes(connection).map_err(|error| error.to_string())
+    })
+    .ok()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Use {
+    Reading,
+    Writing,
+}
+
+struct Opened {
+    connection: Connection,
+    file: Option<FileId>,
+}
+
+#[cfg(unix)]
+type FileId = (u64, u64);
+
+#[cfg(not(unix))]
+type FileId = ();
+
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<FileId> {
+    let found = std::fs::metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(path: &Path) -> Option<FileId> {
+    path.exists().then_some(())
+}
+
+type Held = Arc<Mutex<Option<Opened>>>;
+
+static HELD: Mutex<BTreeMap<(PathBuf, Use), Held>> = Mutex::new(BTreeMap::new());
+
+fn with<T>(
+    path: &Path,
+    purpose: Use,
+    work: impl FnOnce(&mut Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let held = Arc::clone(
+        HELD.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry((path.to_owned(), purpose))
+            .or_default(),
+    );
+    let mut connection = held.lock().unwrap_or_else(|poisoned| {
+        held.clear_poison();
+        let mut connection = poisoned.into_inner();
+        *connection = None;
+        connection
+    });
+    let file = file_id(path);
+    if file.is_none()
+        || connection
+            .as_ref()
+            .is_some_and(|opened| opened.file != file)
+    {
+        *connection = None;
     }
-    let counted = versioned::changes(watching.get(path)?);
-    if counted.is_err() {
-        watching.remove(path);
+    if connection.is_none() {
+        let opened = open(path)?;
+        *connection = Some(Opened {
+            connection: opened,
+            file: file.or_else(|| file_id(path)),
+        });
     }
-    counted.ok()
+    let done = work(&mut connection.as_mut().expect("opened").connection);
+    if done.is_err() {
+        *connection = None;
+    }
+    done.map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
@@ -1230,14 +1295,15 @@ fn write(
     path: &Path,
     work: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
 ) -> Result<(), String> {
-    let connection = open(path)?;
-    immediate(&connection, |connection| {
-        if work(connection)? > 0 {
-            bump(connection)?;
-        }
-        Ok(())
+    with(path, Use::Writing, |connection| {
+        immediate(connection, |connection| {
+            if work(connection)? > 0 {
+                bump(connection)?;
+            }
+            Ok(())
+        })
+        .map_err(|error| error.to_string())
     })
-    .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn put(
