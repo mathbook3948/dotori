@@ -285,6 +285,69 @@ fn a_resource_is_named_without_fragment_case_or_a_lone_trailing_slash() {
     );
 }
 
+#[tokio::test]
+async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
+    let (base, _seen) = serve(sign_in).await;
+    let started = start(&format!("{base}/mcp"), None, None)
+        .await
+        .expect("started");
+    let url = started.authorize_url.clone();
+    let back = param(&url, "redirect_uri").expect("a way back");
+    let state = param(&url, "state").expect("a state");
+    let issuer = format!("{base}/auth");
+    let port = Url::parse(&back)
+        .expect("an address")
+        .port()
+        .expect("a port");
+    let idle = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connected");
+    let visits = tokio::spawn(async move {
+        reqwest::Client::new()
+            .get(format!("{back}?code=good&state={state}&iss={issuer}"))
+            .send()
+            .await
+            .expect("answered")
+    });
+
+    let credential = started
+        .finish(Duration::from_secs(5), 1_000)
+        .await
+        .expect("signed in");
+
+    assert_eq!(credential.access_token, "a1");
+    assert_eq!(visits.await.expect("visited").status(), 200);
+    drop(idle);
+}
+
+#[test]
+fn a_resource_covers_only_its_own_address_and_the_paths_under_it() {
+    assert!(covers(
+        "https://mcp.example.com/mcp",
+        "https://mcp.example.com/mcp"
+    ));
+    assert!(covers(
+        "https://mcp.example.com",
+        "https://mcp.example.com/mcp"
+    ));
+    assert!(covers(
+        "https://mcp.example.com/a",
+        "https://mcp.example.com/a/mcp"
+    ));
+    assert!(!covers(
+        "https://mcp.example.co",
+        "https://mcp.example.com/mcp"
+    ));
+    assert!(!covers(
+        "https://mcp.example.com/m",
+        "https://mcp.example.com/mcp"
+    ));
+    assert!(!covers(
+        "https://mcp.example.com:84",
+        "https://mcp.example.com:8443/mcp"
+    ));
+}
+
 #[test]
 fn metadata_is_looked_for_where_mcp_says_in_its_order() {
     assert_eq!(

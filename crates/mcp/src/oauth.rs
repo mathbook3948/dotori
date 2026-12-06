@@ -15,6 +15,7 @@ use sha2::Digest as _;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
+use tokio::net::TcpStream;
 use tokio::time;
 
 const EARLY_MS: i64 = 60_000;
@@ -151,6 +152,13 @@ pub fn canonical(url: &str) -> Result<String, String> {
     Ok(text)
 }
 
+fn covers(resource: &str, server: &str) -> bool {
+    server == resource
+        || server
+            .strip_prefix(resource)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 /// The well-known addresses of a server's protected resource metadata, the path form first.
 pub fn resource_metadata_urls(server: &str) -> Result<Vec<String>, String> {
     let parsed = Url::parse(server).map_err(|error| error.to_string())?;
@@ -251,16 +259,21 @@ pub struct Started {
     /// The page the owner opens to sign in.
     pub authorize_url: String,
     listener: TcpListener,
-    state: String,
+    back: Back,
     verifier: String,
     redirect_uri: String,
-    issuer: String,
-    iss_required: bool,
     token_endpoint: String,
     client_id: String,
     client_secret: Option<String>,
     resource: String,
     scope: Option<String>,
+}
+
+#[derive(Clone)]
+struct Back {
+    state: String,
+    issuer: String,
+    iss_required: bool,
 }
 
 impl std::fmt::Debug for Started {
@@ -365,7 +378,7 @@ pub async fn start(
     let resource = match protected.get("resource").and_then(Value::as_str) {
         Some(named) => {
             let named = canonical(named).map_err(failed)?;
-            if !canonical_server.starts_with(&named) {
+            if !covers(&named, &canonical_server) {
                 return Err(failed(format!(
                     "the server's sign-in is for {named}, not {canonical_server}"
                 )));
@@ -455,11 +468,13 @@ pub async fn start(
     Ok(Started {
         authorize_url: authorize.to_string(),
         listener,
-        state,
+        back: Back {
+            state,
+            issuer,
+            iss_required,
+        },
         verifier,
         redirect_uri,
-        issuer,
-        iss_required,
         token_endpoint,
         client_id,
         client_secret,
@@ -550,7 +565,7 @@ impl Started {
             })?;
         Ok(given(
             Credential {
-                issuer: self.issuer,
+                issuer: self.back.issuer,
                 token_endpoint: self.token_endpoint,
                 client_id: self.client_id,
                 client_secret: self.client_secret,
@@ -566,60 +581,63 @@ impl Started {
     }
 
     async fn code(&self) -> Result<String, String> {
+        let mut visits = tokio::task::JoinSet::new();
         loop {
-            let (mut stream, _) = self
-                .listener
-                .accept()
-                .await
-                .map_err(|error| error.to_string())?;
-            let mut read = Vec::new();
-            let mut buffer = [0_u8; 2048];
-            while !read.windows(4).any(|end| end == b"\r\n\r\n") && read.len() < REQUEST_LONGEST {
-                match stream.read(&mut buffer).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => read.extend_from_slice(&buffer[..n]),
+            tokio::select! {
+                accepted = self.listener.accept() => {
+                    let (stream, _) = accepted.map_err(|error| error.to_string())?;
+                    visits.spawn(self.back.clone().visit(stream));
                 }
+                Some(Ok(Some(done))) = visits.join_next() => return done,
             }
-            let head = String::from_utf8_lossy(&read);
-            let Some(target) = head
-                .lines()
-                .next()
-                .and_then(|line| line.strip_prefix("GET "))
-                .and_then(|rest| rest.split(' ').next())
-            else {
-                continue;
-            };
-            let Ok(url) = Url::parse(&format!("http://127.0.0.1{target}")) else {
-                continue;
-            };
-            if url.path() != "/callback" {
-                let _ = stream
-                    .write_all(
-                        b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    )
-                    .await;
-                continue;
+        }
+    }
+}
+
+impl Back {
+    async fn visit(self, mut stream: TcpStream) -> Option<Result<String, String>> {
+        let mut read = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        while !read.windows(4).any(|end| end == b"\r\n\r\n") && read.len() < REQUEST_LONGEST {
+            match stream.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => read.extend_from_slice(&buffer[..n]),
             }
-            let answer = self.answer(&url);
-            let page = if answer.is_ok() {
-                CAME_BACK
-            } else {
-                WENT_WRONG
-            };
+        }
+        let head = String::from_utf8_lossy(&read);
+        let target = head
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("GET "))
+            .and_then(|rest| rest.split(' ').next())?;
+        let url = Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
+        if url.path() != "/callback" {
             let _ = stream
                 .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
-                        page.len()
-                    )
-                    .as_bytes(),
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
                 )
                 .await;
-            match answer {
-                Ok(code) => return Ok(code),
-                Err(None) => {}
-                Err(Some(why)) => return Err(why),
-            }
+            return None;
+        }
+        let answer = self.answer(&url);
+        let page = if answer.is_ok() {
+            CAME_BACK
+        } else {
+            WENT_WRONG
+        };
+        let _ = stream
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+                    page.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+        match answer {
+            Ok(code) => Some(Ok(code)),
+            Err(None) => None,
+            Err(Some(why)) => Some(Err(why)),
         }
     }
 
