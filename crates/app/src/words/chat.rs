@@ -91,7 +91,6 @@ pub(crate) struct Chat {
     /// Where else a routine's answer went, from the name of the connection.
     pub(crate) also_sent: fn(&str) -> String,
     pub(crate) decision_channel: &'static str,
-    pub(crate) owner_only: &'static str,
     /// A thread in the given room.
     pub(crate) thread: fn(&str) -> String,
     pub(crate) tool_row: &'static str,
@@ -215,7 +214,6 @@ pub(crate) const KOREAN: Chat = Chat {
     routine_channel: "루틴",
     also_sent: |name| format!("{name}에도 보냈어요"),
     decision_channel: "허락한 일",
-    owner_only: "주인에게만",
     thread: |room| format!("{room} 스레드"),
     tool_row: "도구",
     decided_by: |owner, allowed| {
@@ -354,7 +352,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     routine_channel: "Routine",
     also_sent: |name| format!("Also sent to {name}"),
     decision_channel: "Approvals",
-    owner_only: "Only you",
     thread: |room| format!("{room} thread"),
     tool_row: "Tool",
     decided_by: |owner, allowed| {

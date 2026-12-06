@@ -1052,7 +1052,7 @@ impl ChatView {
                             .child(SharedString::from(channel_name(channel))),
                     )
                 })
-                .child(SharedString::from(room_name(place)));
+                .children(room_name(place).map(SharedString::from));
         }
         if !mine {
             head = head.child(
@@ -3299,21 +3299,19 @@ fn channel_name(channel: &str) -> String {
     }
 }
 
-fn room_name(place: &str) -> String {
+fn room_name(place: &str) -> Option<String> {
     let (room, thread) = match place.split_once('/') {
         Some((room, _)) => (room, true),
         None => (place, false),
     };
-    let named = match room {
-        "@owner" => String::from(words().chat.owner_only),
-        direct if direct.starts_with('D') => String::from("DM"),
-        other => other.to_owned(),
-    };
-    if thread {
-        (words().chat.thread)(&named)
-    } else {
-        named
+    if room == "@owner" || room.starts_with('D') {
+        return None;
     }
+    Some(if thread {
+        (words().chat.thread)(room)
+    } else {
+        room.to_owned()
+    })
 }
 
 #[cfg(test)]
