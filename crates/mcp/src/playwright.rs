@@ -16,6 +16,7 @@ use crate::script::value::BoxFuture;
 use crate::script::value::Host;
 use crate::script::value::Native;
 use crate::script::value::Value;
+use crate::script::value::array;
 use crate::script::value::from_json;
 use crate::script::value::function_source;
 use crate::script::value::number;
@@ -55,8 +56,6 @@ fn pattern(value: &Value) -> Json {
 fn option(options: Option<&Value>, key: &str) -> Option<Value> {
     match options {
         Some(Value::Object(fields)) => fields
-            .lock()
-            .expect("unpoisoned")
             .iter()
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.clone()),
@@ -360,7 +359,7 @@ impl Driver<'_> {
                 let made: Vec<Value> = (0..count)
                     .map(|index| chained(chain, json!({ "nth": index })))
                     .collect();
-                Value::Array(std::sync::Arc::new(std::sync::Mutex::new(made)))
+                array(made)
             }
             "allTextContents" => {
                 from_json(&self.pw(&format!("read({list}, 'all', 'text')")).await?)
@@ -453,12 +452,7 @@ impl Driver<'_> {
                 self.ready(chain, Need::Enabled, timeout(options(1)))
                     .await?;
                 let wanted: Vec<String> = match &first {
-                    Value::Array(items) => items
-                        .lock()
-                        .expect("unpoisoned")
-                        .iter()
-                        .map(string)
-                        .collect(),
+                    Value::Array(items) => items.iter().map(string).collect(),
                     Value::Object(_) => option(Some(&first), "value")
                         .or_else(|| option(Some(&first), "label"))
                         .map(|v| vec![string(&v)])

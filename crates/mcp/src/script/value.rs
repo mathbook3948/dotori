@@ -5,7 +5,6 @@ use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use serde_json::Value as Json;
 use serde_json::json;
@@ -21,8 +20,8 @@ pub(crate) enum Value {
     Bool(bool),
     Number(f64),
     Str(Arc<str>),
-    Array(Arc<Mutex<Vec<Value>>>),
-    Object(Arc<Mutex<Vec<(String, Value)>>>),
+    Array(Arc<[Value]>),
+    Object(Arc<[(String, Value)]>),
     Regex(Arc<(String, String)>),
     Native(Native),
     /// A function's source text, such as the one passed to `page.evaluate`.
@@ -65,11 +64,11 @@ pub(crate) struct Outcome {
 }
 
 pub(crate) fn object(fields: Vec<(String, Value)>) -> Value {
-    Value::Object(Arc::new(Mutex::new(fields)))
+    Value::Object(Arc::from(fields))
 }
 
 pub(crate) fn array(items: Vec<Value>) -> Value {
-    Value::Array(Arc::new(Mutex::new(items)))
+    Value::Array(Arc::from(items))
 }
 
 pub(crate) fn truthy(value: &Value) -> bool {
@@ -108,8 +107,6 @@ pub(crate) fn string(value: &Value) -> String {
         Value::Number(n) => number_text(*n),
         Value::Str(s) => s.to_string(),
         Value::Array(items) => items
-            .lock()
-            .expect("unpoisoned")
             .iter()
             .map(|item| match item {
                 Value::Undefined | Value::Null => String::new(),
@@ -146,7 +143,6 @@ fn message_field(value: &Value) -> Option<String> {
     let Value::Object(fields) = value else {
         return None;
     };
-    let fields = fields.lock().expect("unpoisoned");
     let is_error = fields.iter().any(|(name, value)| {
         name == "name" && matches!(value, Value::Str(s) if s.ends_with("Error"))
     });
@@ -200,18 +196,11 @@ pub(crate) fn to_json(value: &Value) -> Json {
             }
             Value::Number(_) => Json::Null,
             Value::Str(s) => json!(s.as_ref()),
-            Value::Array(items) => Json::Array(
-                items
-                    .lock()
-                    .expect("unpoisoned")
-                    .iter()
-                    .map(|item| inner(item, depth + 1))
-                    .collect(),
-            ),
+            Value::Array(items) => {
+                Json::Array(items.iter().map(|item| inner(item, depth + 1)).collect())
+            }
             Value::Object(fields) => Json::Object(
                 fields
-                    .lock()
-                    .expect("unpoisoned")
                     .iter()
                     .filter(|(_, value)| !matches!(value, Value::Undefined))
                     .map(|(name, value)| (name.clone(), inner(value, depth + 1)))

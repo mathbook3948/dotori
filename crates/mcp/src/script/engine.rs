@@ -93,24 +93,30 @@ pub(super) fn send(op: &str, payload: String) -> String {
             "log" => {
                 let _ = bridge.up.send(Up::Log(payload));
             }
-            "done" => {
-                bridge.done = Some(payload.starts_with(r#"{"ok":true"#));
+            "done" | "failed" => {
+                bridge.done = Some(op == "done");
                 let _ = bridge.up.send(Up::Done(payload));
             }
-            "prop" | "now" => {
-                let _ = bridge.up.send(if op == "prop" {
-                    Up::Prop(payload)
-                } else {
-                    Up::Now(payload)
-                });
-                return untimed(|| bridge.replies.recv()).unwrap_or_else(|_| {
-                    json!({ TAG: "none", "ok": false, "value": "the run ended" }).to_string()
-                });
+            "prop" => {
+                let _ = bridge.up.send(Up::Prop(payload));
+                return bridge.answer();
+            }
+            "now" => {
+                let _ = bridge.up.send(Up::Now(payload));
+                return bridge.answer();
             }
             _ => {}
         }
         String::new()
     })
+}
+
+impl Bridge {
+    fn answer(&self) -> String {
+        untimed(|| self.replies.recv()).unwrap_or_else(|_| {
+            json!({ TAG: "none", "ok": false, "value": "the run ended" }).to_string()
+        })
+    }
 }
 
 pub(super) fn over_budget() -> bool {
@@ -230,18 +236,11 @@ fn encode(value: &Value, natives: &mut Vec<Native>) -> Json {
         Value::Number(n) if n.is_finite() => json!(n),
         Value::Number(n) => json!({ TAG: "num", "v": number_text(*n) }),
         Value::Str(s) => json!(s.as_ref()),
-        Value::Array(items) => Json::Array(
-            items
-                .lock()
-                .expect("unpoisoned")
-                .iter()
-                .map(|item| encode(item, natives))
-                .collect(),
-        ),
+        Value::Array(items) => {
+            Json::Array(items.iter().map(|item| encode(item, natives)).collect())
+        }
         Value::Object(fields) => Json::Object(
             fields
-                .lock()
-                .expect("unpoisoned")
                 .iter()
                 .filter(|(_, value)| !matches!(value, Value::Undefined))
                 .map(|(name, value)| (name.clone(), encode(value, natives)))
@@ -300,7 +299,6 @@ fn decode(json: &Json, natives: &[Native]) -> Value {
 
 fn error_text(value: &Value) -> String {
     if let Value::Object(fields) = value {
-        let fields = fields.lock().expect("unpoisoned");
         let field = |key: &str| {
             fields
                 .iter()

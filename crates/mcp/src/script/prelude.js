@@ -8,7 +8,7 @@
   let next = 1;
   let late;
 
-  const enc = (v, depth = 0) => {
+  const enc = (v, depth = 0, seen = []) => {
     if (depth > 32) return null;
     switch (typeof v) {
       case 'undefined': return { [T]: 'u' };
@@ -24,11 +24,13 @@
     if (v instanceof RegExp) return { [T]: 're', source: v.source, flags: v.flags };
     if (v instanceof Error) return { name: v.name, message: v.message };
     if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
-    if (Array.isArray(v)) return Array.from(v, (x) => enc(x, depth + 1));
+    if (seen.includes(v)) return '[Circular]';
+    const inner = [...seen, v];
+    if (Array.isArray(v)) return Array.from(v, (x) => enc(x, depth + 1, inner));
     const out = {};
     for (const k of Object.keys(v)) {
       const x = v[k];
-      if (x !== undefined) out[k] = enc(x, depth + 1);
+      if (x !== undefined) out[k] = enc(x, depth + 1, inner);
     }
     return out;
   };
@@ -109,7 +111,7 @@
 
   globalThis.page = native(0, 'page');
 
-  const finish = (ok, v) => send('done', JSON.stringify(ok ? { ok, value: enc(v) } : { ok, error: enc(v) }));
+  const finish = (ok, v) => send(ok ? 'done' : 'failed', JSON.stringify(ok ? { ok, value: enc(v) } : { ok, error: enc(v) }));
   globalThis.__start = () => {
     const main = globalThis.__main;
     delete globalThis.__main;

@@ -204,3 +204,12 @@ async fn a_script_that_eats_memory_is_stopped() {
             .expect_err("stopped");
     assert!(error.contains("memory"), "{error}");
 }
+
+#[tokio::test]
+async fn an_object_that_holds_itself_logs_as_circular() {
+    let code = "const a = { n: 1 }; a.x = a; a.y = a; a.z = [a]; console.log(a); return a;";
+    let outcome = run_code(code).await.expect("ran");
+    let shown = r#"{"n":1,"x":"[Circular]","y":"[Circular]","z":["[Circular]"]}"#;
+    assert_eq!(outcome.logs, vec![String::from(shown)]);
+    assert_eq!(outcome.value.as_deref(), Some(shown));
+}
