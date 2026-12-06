@@ -106,6 +106,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("pcs.about", (pcs.about)()),
         ("pcs.invite_left", (pcs.invite_left)(10)),
         ("pcs.dropped", (pcs.dropped)(2)),
+        ("pcs.joined", (pcs.joined)("laptop")),
         ("routines.caption", (routines.caption)()),
         (
             "routines.weekday_short",

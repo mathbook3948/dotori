@@ -96,7 +96,8 @@ pub(crate) fn called(particle: Particle) -> String {
     followed(&name(), particle)
 }
 
-fn followed(name: &str, particle: Particle) -> String {
+/// `name` with `particle` after it, chosen by how the name ends when read aloud.
+pub(crate) fn followed(name: &str, particle: Particle) -> String {
     let closed = ends_closed(name);
     let after = match (particle, closed) {
         (Particle::Subject, true) => "이",
