@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use reqwest::Client;
+use reqwest::Method;
 use reqwest::Url;
 use reqwest::dns::Addrs;
 use reqwest::dns::Name;
@@ -22,6 +23,16 @@ const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const DEFAULT_LENGTH: usize = 20_000;
 const MAX_LENGTH: usize = 200_000;
+const MAX_SENT: usize = 256 * 1024;
+const MAX_HEADERS: usize = 50;
+const METHODS: [Method; 6] = [
+    Method::GET,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
+    Method::HEAD,
+];
 const AGENT: &str = concat!("dotori/", env!("CARGO_PKG_VERSION"));
 
 /// Reads a web page as Markdown. It reaches only public addresses, so a page cannot steer it
@@ -101,6 +112,75 @@ impl WebFetch {
             Err(format!("the server answered {status}\n\n{page}"))
         }
     }
+}
+
+impl WebFetch {
+    /// Sends one request as a routine's script asks, to a public address only, and gives back
+    /// the answer's status, headers and body as text whatever the status.
+    pub async fn request(&self, request: WebRequest) -> Result<WebAnswer, String> {
+        let url = Url::parse(&request.url).map_err(|error| format!("not a URL: {error}"))?;
+        allowed(&url)?;
+        let method = Method::from_bytes(request.method.to_ascii_uppercase().as_bytes())
+            .ok()
+            .filter(|method| METHODS.contains(method))
+            .ok_or_else(|| format!("`{}` is not a method fetch sends", request.method))?;
+        let mut sending = self.client.request(method, url);
+        for (name, value) in request.headers.iter().take(MAX_HEADERS) {
+            sending = sending.header(name.as_str(), value.as_str());
+        }
+        if let Some(body) = request.body {
+            if body.len() > MAX_SENT {
+                return Err(format!("the body is larger than {MAX_SENT} bytes"));
+            }
+            sending = sending.body(body);
+        }
+        let mut response = sending
+            .send()
+            .await
+            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+        let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .take(MAX_HEADERS)
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            })
+            .collect();
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| format!("could not read: {}", chain(&error)))?
+        {
+            if body.len() + chunk.len() > MAX_DOWNLOAD {
+                return Err(format!("the answer is larger than {MAX_DOWNLOAD} bytes"));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(WebAnswer {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&body).into_owned(),
+        })
+    }
+}
+
+/// One request a routine's script sends.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WebRequest {
+    pub url: String,
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<String>,
+}
+
+/// What came back for a [`WebRequest`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WebAnswer {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
 }
 
 impl Tool for WebFetch {

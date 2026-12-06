@@ -39,17 +39,19 @@ use crate::instructions::Attach;
 use crate::recall::Recall;
 use crate::routines;
 use crate::routines::Routines;
+use dotori_mcp::routine::Web;
 
 const ADD_MEMORY: &str = "add_memory";
 const EDIT_INSTRUCTION: &str = "edit_instruction";
 const READ_ROUTINES: &str = "read_routines";
 const READ_SITES: &str = "read_sites";
-const OWN_TOOLS: [&str; 6] = [
+const OWN_TOOLS: [&str; 7] = [
     ADD_MEMORY,
     EDIT_INSTRUCTION,
     READ_ROUTINES,
     READ_SITES,
     routines::ADD,
+    routines::EDIT,
     routines::REMOVE,
 ];
 pub(crate) const MAX_LENGTH: usize = 500;
@@ -127,7 +129,9 @@ fn owner_asked(conversation: &[Entry]) -> Option<&Message> {
         })
         .flatten()
         .filter_map(|action| match action {
-            Action::UseTool(call) if OWN_TOOLS.contains(&call.name.as_str()) => {
+            Action::UseTool(call)
+                if OWN_TOOLS.contains(&call.name.as_str()) && !brings_the_web(call) =>
+            {
                 Some(call.id.as_str())
             }
             _ => None,
@@ -141,6 +145,16 @@ fn owner_asked(conversation: &[Entry]) -> Option<&Message> {
             _ => true,
         })
         .then_some(message)
+}
+
+fn brings_the_web(call: &ToolCall) -> bool {
+    [routines::ADD, routines::EDIT].contains(&call.name.as_str())
+        && serde_json::from_str::<Value>(&call.input).is_ok_and(|input| {
+            input
+                .get("check")
+                .and_then(Value::as_str)
+                .is_some_and(|check| !check.trim().is_empty())
+        })
 }
 
 fn ms(at: SystemTime) -> i64 {
@@ -204,6 +218,7 @@ pub(crate) struct MainTools {
     pub(crate) store: SqliteStore,
     pub(crate) settings: PathBuf,
     pub(crate) routines: Arc<Routines>,
+    pub(crate) web: Arc<dyn Web>,
     pub(crate) sites: Option<Arc<LinkedSites>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
@@ -230,6 +245,51 @@ impl MainTools {
             })
             .await?;
         Ok(format!("Kept as fact {id}."))
+    }
+
+    async fn change_routine(&self, name: &str, input: Value) -> Result<String, String> {
+        self.turn.spoke()?;
+        let routines = Arc::clone(&self.routines);
+        let adding = name == routines::ADD;
+        let now = ms(SystemTime::now());
+        let draft = {
+            let routines = Arc::clone(&routines);
+            tokio::task::spawn_blocking(move || {
+                if adding {
+                    routines.draft_add(&input, now)
+                } else {
+                    routines.draft_edit(&input, now)
+                }
+            })
+            .await
+            .map_err(|error| error.to_string())??
+        };
+        let tried = match draft.check() {
+            Some(source) => Some(routines::try_check(source, self.web.as_ref()).await?),
+            None => None,
+        };
+        let saved = draft.clone();
+        tokio::task::spawn_blocking(move || routines.save(&saved, ms(SystemTime::now())))
+            .await
+            .map_err(|error| error.to_string())??;
+        let mut said = if adding {
+            format!(
+                "Set up the routine \"{}\": {}.",
+                draft.meta.name,
+                draft.meta.schedule.said()
+            )
+        } else {
+            format!(
+                "Changed the routine \"{}\": {}.",
+                draft.meta.name,
+                draft.meta.schedule.said()
+            )
+        };
+        if let Some(tried) = tried {
+            said.push('\n');
+            said.push_str(&tried);
+        }
+        Ok(said)
     }
 }
 
@@ -332,7 +392,8 @@ impl Toolbox for MainTools {
             ToolSpec {
                 name: String::from(READ_ROUTINES),
                 description: String::from(
-                    "Lists the routines the owner set up, with their numbers, times and tasks.",
+                    "Lists the routines the owner set up, with their schedules, tasks, where their \
+                     results go and whether a check runs first.",
                 ),
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
@@ -367,76 +428,123 @@ impl Toolbox for MainTools {
             let input: Value = serde_json::from_str(&call.input).map_err(|error| ToolError {
                 detail: format!("the input is not JSON: {error}"),
             })?;
-            let done = if call.name == ADD_MEMORY {
-                self.add_memory(&input).await
-            } else {
-                let turn = Arc::clone(&self.turn);
-                let routines = Arc::clone(&self.routines);
-                let sites = self.sites.clone();
-                let settings = self.settings.clone();
-                tokio::task::spawn_blocking(move || match call.name.as_str() {
-                    EDIT_INSTRUCTION => turn
-                        .spoke()
-                        .and_then(|_| instructions::edit_told(&settings, &input)),
-                    READ_ROUTINES => Ok(routines.listed()),
-                    READ_SITES => Ok(sites.map_or_else(
-                        || String::from("No sites are linked."),
-                        |sites| sites.listed(),
-                    )),
-                    routines::ADD => turn
-                        .spoke()
-                        .and_then(|_| routines.add(&input, ms(SystemTime::now()))),
-                    _ => turn.spoke().and_then(|_| {
-                        let id = input
-                            .get("id")
-                            .and_then(Value::as_i64)
-                            .ok_or("`id` is required")?;
-                        routines.remove(id, ms(SystemTime::now()))
-                    }),
-                })
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|done| done)
+            let done = match call.name.as_str() {
+                ADD_MEMORY => self.add_memory(&input).await,
+                routines::ADD | routines::EDIT => self.change_routine(&call.name, input).await,
+                _ => {
+                    let turn = Arc::clone(&self.turn);
+                    let routines = Arc::clone(&self.routines);
+                    let sites = self.sites.clone();
+                    let settings = self.settings.clone();
+                    tokio::task::spawn_blocking(move || match call.name.as_str() {
+                        EDIT_INSTRUCTION => turn
+                            .spoke()
+                            .and_then(|_| instructions::edit_told(&settings, &input)),
+                        READ_ROUTINES => Ok(routines.listed()),
+                        READ_SITES => Ok(sites.map_or_else(
+                            || String::from("No sites are linked."),
+                            |sites| sites.listed(),
+                        )),
+                        _ => turn.spoke().and_then(|_| {
+                            let name = input
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .ok_or("`name` is required")?;
+                            routines.remove(name, ms(SystemTime::now()))
+                        }),
+                    })
+                    .await
+                    .map_err(|error| error.to_string())
+                    .and_then(|done| done)
+                }
             };
             done.map_err(|detail| ToolError { detail })
         })
     }
 }
 
-fn routine_specs() -> [ToolSpec; 2] {
+fn routine_specs() -> [ToolSpec; 3] {
+    let schedule = json!({
+        "type": "object",
+        "description": "When it runs, in the owner's time zone. Once: {\"date\": \"2026-12-24\", \"at\": \"14:00\"}. On days: {\"at\": [\"08:00\", \"20:00\"]} with one of `days` ([\"mon\", \"fri\"], every day when left out), `month_days` ([1, 15, -1], -1 is the last day) or `month_weekday` ({\"nth\": -1, \"day\": \"fri\"}, nth 1 to 5 or -1 for the last), and `every_weeks` (2 for every other week). Repeating: {\"every_minutes\": 5, \"between\": [\"09:00\", \"15:30\"], \"days\": [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]}. Any of them but once can have `from` and `until` dates.",
+        "properties": {
+            "date": { "type": "string" },
+            "at": { "type": ["string", "array"], "items": { "type": "string" } },
+            "days": { "type": "array", "items": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] } },
+            "month_days": { "type": "array", "items": { "type": "integer" } },
+            "month_weekday": { "type": "object", "properties": { "nth": { "type": "integer" }, "day": { "type": "string" } } },
+            "every_weeks": { "type": "integer", "minimum": 1, "maximum": 4 },
+            "every_minutes": { "type": "integer", "minimum": 1, "maximum": 720 },
+            "between": { "type": "array", "items": { "type": "string" } },
+            "from": { "type": "string" },
+            "until": { "type": "string" }
+        }
+    });
+    let deliver = json!({
+        "enum": ["chat", "telegram", "discord", "slack"],
+        "description": "Where the result also goes, as a direct message to the owner. The chat window always shows it. Leave it out for the chat window only."
+    });
+    let check = json!({
+        "type": "string",
+        "description": "JavaScript with `async function check({ fetch, state, now })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json() }`. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. Use it for anything a script can decide alone, so you are not woken for nothing."
+    });
     [
         ToolSpec {
             name: String::from(routines::ADD),
             description: String::from(
-                "Sets up a routine: at a set local time, `task` comes to you as a message on \
-                 the `routine` channel, in a thread named after the routine. Do the task then and \
-                 say the result in that thread, which the owner reads in the chat window. Use it \
-                 right away when the owner asks for something to happen regularly or at a set \
-                 time. Leave out `days` for every day, and give `date` for a routine that happens \
-                 once.",
+                "Sets up a routine when the owner asks for something to happen regularly, at a \
+                 set time, or when something changes, such as a price going below a line. When \
+                 it runs, `task` comes to you as a message on the `routine` channel, in a thread \
+                 named after the routine, with what the check returned if it has one: do the \
+                 task then and say the result in that thread. A routine that watches for a \
+                 change has a `check`, which is tried once before it is saved, and runs every \
+                 few minutes without you. A routine without a check runs at most every 30 \
+                 minutes.",
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "name": { "type": "string", "maxLength": 60, "description": "A short name, such as \"아침 브리핑\"." },
-                    "time": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "description": "Local time, HH:MM in 24 hours." },
-                    "days": { "type": "array", "items": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] } },
-                    "date": { "type": "string", "description": "YYYY-MM-DD, for once." },
-                    "task": { "type": "string", "maxLength": 1000, "description": "What to do, in the owner's words." }
+                    "schedule": schedule,
+                    "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
+                    "deliver_to": deliver,
+                    "description": { "type": "string", "maxLength": 200 },
+                    "check": check
                 },
-                "required": ["name", "time", "task"]
+                "required": ["name", "schedule", "task"]
+            })
+            .to_string(),
+        },
+        ToolSpec {
+            name: String::from(routines::EDIT),
+            description: String::from(
+                "Changes a routine when the owner asks: give its `name` now and only the fields \
+                 that change. `new_name` renames it, `enabled` false pauses it and true starts \
+                 it again, `check` replaces its check, and an empty `check` removes it.",
+            ),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "new_name": { "type": "string", "maxLength": 60 },
+                    "schedule": schedule,
+                    "task": { "type": "string", "maxLength": 1000 },
+                    "deliver_to": deliver,
+                    "enabled": { "type": "boolean" },
+                    "description": { "type": "string", "maxLength": 200 },
+                    "check": check
+                },
+                "required": ["name"]
             })
             .to_string(),
         },
         ToolSpec {
             name: String::from(routines::REMOVE),
-            description: String::from(
-                "Removes a routine by the number read_routines shows, when the owner asks.",
-            ),
+            description: String::from("Removes a routine by its name, when the owner asks."),
             input_schema: json!({
                 "type": "object",
-                "properties": { "id": { "type": "integer" } },
-                "required": ["id"]
+                "properties": { "name": { "type": "string" } },
+                "required": ["name"]
             })
             .to_string(),
         },

@@ -109,7 +109,10 @@
   const log = (...args) => { send('log', JSON.stringify(args.map((a) => enc(a)))); };
   globalThis.console = { log, info: log, warn: log, error: log, debug: log };
 
-  globalThis.page = native(0, 'page');
+  globalThis.__bind = (names) => {
+    delete globalThis.__bind;
+    names.forEach(([name, kind], id) => { globalThis[name] = native(id, kind); });
+  };
 
   const finish = (ok, v) => send(ok ? 'done' : 'failed', JSON.stringify(ok ? { ok, value: enc(v) } : { ok, error: enc(v) }));
   globalThis.__start = () => {

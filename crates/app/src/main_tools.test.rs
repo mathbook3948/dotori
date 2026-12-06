@@ -57,7 +57,8 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         }),
         store: SqliteStore::new(folder.join("record"), "here"),
         settings: folder.join("settings.sqlite3"),
-        routines: Routines::new(folder.join("routines.sqlite3")),
+        routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
+        web: Arc::new(crate::routines::NoWeb),
         sites: None,
         shared,
     }
@@ -286,6 +287,7 @@ fn the_tools_come_before_the_shared_ones() {
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
+            routines::EDIT,
             routines::REMOVE
         ]
     );
@@ -319,6 +321,7 @@ fn the_tools_come_before_the_shared_ones() {
             READ_ROUTINES,
             READ_SITES,
             routines::ADD,
+            routines::EDIT,
             routines::REMOVE,
             "fetch_url"
         ]
@@ -399,7 +402,7 @@ fn a_routine_that_runs_does_not_open_memory() {
 async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
-    let wish = json!({ "name": "아침", "time": "08:00", "task": "일정 알려줘" });
+    let wish = json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정 알려줘" });
     tools
         .turn
         .heard(&[heard(Role::Owner), said("x", Role::Other)]);
@@ -419,7 +422,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         .await
         .expect("listed");
     assert!(
-        listed.contains("[1] 아침, every day at 08:00: 일정 알려줘"),
+        listed.contains(r#"- "아침": schedule {"at":["08:00"]}, task: 일정 알려줘"#),
         "{listed}"
     );
 
@@ -432,7 +435,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         returned("b"),
     ]);
     tools
-        .run(call(routines::REMOVE, json!({ "id": 1 })))
+        .run(call(routines::REMOVE, json!({ "name": "아침" })))
         .await
         .expect("removed after the reads");
     assert_eq!(tools.routines.listed(), "The owner has no routines.");
@@ -445,7 +448,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         returned("w"),
     ]);
     let refused = tools
-        .run(call(routines::REMOVE, json!({ "id": 1 })))
+        .run(call(routines::REMOVE, json!({ "name": "아침" })))
         .await
         .expect_err("a page came in between");
     assert!(
@@ -454,6 +457,31 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         refused.detail
     );
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_routine_change_that_tried_a_check_closes_the_owners_turn() {
+    let checked = Entry::Acted {
+        actions: vec![Action::UseTool(ToolCall {
+            id: ToolCallId::new("c"),
+            name: String::from(routines::ADD),
+            input: json!({ "name": "x", "check": "async function check() {}" }).to_string(),
+        })],
+        answered: 0,
+        trace: None,
+    };
+    let plain = Entry::Acted {
+        actions: vec![Action::UseTool(ToolCall {
+            id: ToolCallId::new("p"),
+            name: String::from(routines::ADD),
+            input: json!({ "name": "x" }).to_string(),
+        })],
+        answered: 0,
+        trace: None,
+    };
+
+    assert!(asked(&[heard(Role::Owner), plain, returned("p")]));
+    assert!(!asked(&[heard(Role::Owner), checked, returned("c")]));
 }
 
 #[tokio::test]
@@ -565,7 +593,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                 }])
             })
         }))),
-        routines: Routines::new(folder.join("routines.sqlite3")),
+        routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
         activity: Activity::new(),
     };
     let ask = || ModelRequest {

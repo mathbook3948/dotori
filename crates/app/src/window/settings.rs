@@ -610,7 +610,7 @@ impl SettingsView {
             view.go_to(*part, cx);
         })
         .detach();
-        let zone = Routines::new(home.routines()).zone_name().ok().flatten();
+        let zone = Routines::of(&home).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
@@ -801,6 +801,10 @@ impl SettingsView {
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
             view.open_section(Section::Memory, cx);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
+            view.open_section(Section::Routines, cx);
         }
         view
     }
@@ -1095,10 +1099,7 @@ impl SettingsView {
         self.note = None;
         self.open_picker = None;
         if section == Section::General {
-            self.zone = Routines::new(self.home.routines())
-                .zone_name()
-                .ok()
-                .flatten();
+            self.zone = Routines::of(&self.home).zone_name().ok().flatten();
         }
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
@@ -4262,7 +4263,7 @@ impl SettingsView {
     }
 
     fn set_zone(&mut self, name: Option<String>, cx: &mut Context<Self>) {
-        let routines = Routines::new(self.home.routines());
+        let routines = Routines::of(&self.home);
         match routines.set_zone(name.as_deref(), now_ms()) {
             Ok(()) => {
                 self.zone = routines.zone_name().ok().flatten();

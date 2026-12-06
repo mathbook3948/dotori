@@ -2043,7 +2043,7 @@ fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut 
     cx.simulate_input("seoul");
     click(cx, "zone-picker-Asia/Seoul");
 
-    let zone = || Routines::new(home.routines()).zone_name().expect("read");
+    let zone = || Routines::of(&home).zone_name().expect("read");
     assert_eq!(zone().as_deref(), Some("Asia/Seoul"));
     assert_eq!(view.read_with(cx, |view, _| view.open_picker), None);
 
@@ -2075,7 +2075,7 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    let zone = || Routines::new(home.routines()).zone_name().expect("read");
+    let zone = || Routines::of(&home).zone_name().expect("read");
     assert_eq!(zone().as_deref(), Some("Asia/Seoul"));
     assert_eq!(view.read_with(cx, |view, _| view.open_picker), None);
 

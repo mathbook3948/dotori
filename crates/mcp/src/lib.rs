@@ -13,6 +13,7 @@ mod installed;
 pub mod memory;
 mod playwright;
 pub mod relay;
+pub mod routine;
 pub mod screen;
 mod script;
 pub mod server;

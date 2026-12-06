@@ -107,9 +107,14 @@ impl Home {
         self.root.join("icons")
     }
 
-    /// What the owner asked dotori to do at set times.
+    /// What happened while the routines ran, and the time zone they run in.
     pub(crate) fn routines(&self) -> PathBuf {
         self.root.join("routines.sqlite3")
+    }
+
+    /// The routines' files, one for each routine the owner asked dotori to do at set times.
+    pub(crate) fn routine_files(&self) -> PathBuf {
+        self.root.join("routines")
     }
 
     /// The memory graph: record nodes, which can always be made again from the record, and

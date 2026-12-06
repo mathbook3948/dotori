@@ -1,0 +1,107 @@
+use serde_json::json;
+
+use super::*;
+
+const HAND_WRITTEN: &str = r#"// Tells me when the price drops.
+const meta = {
+  name: 'Price watch',
+  description: "Below 70,000 won", // a note
+  schedule: { every_minutes: 10, between: ['09:00', '15:30'], days: ['mon', 'tue', 'wed', 'thu', 'fri',], },
+  task: 'Tell me the price and what changed.',
+  deliver_to: "telegram",
+};
+
+async function check({ fetch, state }) {
+  const meta = "not this one";
+  return undefined;
+}
+"#;
+
+#[test]
+fn a_hand_written_meta_reads_like_javascript() {
+    let parsed = parse(HAND_WRITTEN).expect("read");
+
+    assert_eq!(parsed.meta.name, "Price watch");
+    assert_eq!(parsed.meta.description, "Below 70,000 won");
+    assert_eq!(parsed.meta.task, "Tell me the price and what changed.");
+    assert_eq!(parsed.meta.deliver_to, Deliver::Telegram);
+    assert!(parsed.meta.enabled);
+    assert!(parsed.checks);
+    assert_eq!(parsed.meta.schedule.every_minutes(), Some(10));
+}
+
+#[test]
+fn a_file_written_reads_back_the_same() {
+    let meta = Meta::parse(&json!({
+        "name": "아침 브리핑",
+        "schedule": { "at": ["08:00", "12:30"], "days": ["mon", "fri"] },
+        "task": "오늘 일정 알려줘",
+        "deliver_to": "slack",
+        "enabled": false,
+    }))
+    .expect("meta");
+
+    let plain = write(&meta, None);
+    let parsed = parse(&plain).expect("read");
+    assert_eq!(parsed.meta, meta);
+    assert!(!parsed.checks);
+
+    let checked = write(&meta, Some("async function check() { return 1; }"));
+    let parsed = parse(&checked).expect("read");
+    assert_eq!(parsed.meta, meta);
+    assert!(parsed.checks);
+}
+
+#[test]
+fn a_new_meta_keeps_the_rest_of_the_file() {
+    let mut meta = parse(HAND_WRITTEN).expect("read").meta;
+    meta.enabled = false;
+
+    let changed = with_meta(HAND_WRITTEN, &meta).expect("changed");
+
+    assert!(changed.starts_with("// Tells me when the price drops.\nconst meta = {"));
+    assert!(changed.ends_with(
+        "async function check({ fetch, state }) {\n  const meta = \"not this one\";\n  return undefined;\n}\n"
+    ));
+    assert!(!parse(&changed).expect("read").meta.enabled);
+}
+
+#[test]
+fn what_is_wrong_with_a_file_is_said() {
+    let wrong = |source: &str| parse(source).expect_err("refused");
+
+    assert!(wrong("function check() {}").contains("const meta"));
+    assert!(wrong("const meta = { name: 'a', task: 'b' };").contains("`schedule` is required"));
+    assert!(
+        wrong("const meta = { name: 'a', task: 'b', schedule: { at: '25:00' } };")
+            .contains("not a time")
+    );
+    assert!(
+        wrong("const meta = { name: 'a', task: 'b', schedule: { at: '08:00' }, colour: 1 };")
+            .contains("`colour` is not a field")
+    );
+    assert!(
+        wrong(
+            "const meta = { name: 'a', task: 'b', schedule: { at: '08:00' }, deliver_to: 'fax' };"
+        )
+        .contains("chat, telegram, discord or slack")
+    );
+    assert!(wrong("const meta = { name: 'a', task: ").contains("`meta` on line 1"));
+    assert!(wrong(&"x".repeat(MAX_FILE + 1)).contains("larger"));
+}
+
+#[test]
+fn a_meta_nested_too_deep_is_refused() {
+    let deep = format!("const meta = {}1{};", "[".repeat(40), "]".repeat(40));
+
+    assert!(parse(&deep).is_err());
+}
+
+#[test]
+fn a_file_name_comes_from_the_name() {
+    assert_eq!(key_for("Morning brief"), "morning-brief");
+    assert_eq!(key_for("아침 브리핑!"), "아침-브리핑");
+    assert_eq!(key_for("  ../../etc  "), "etc");
+    assert_eq!(key_for("!!!"), "routine");
+    assert!(key_for(&"long ".repeat(30)).chars().count() <= 40);
+}

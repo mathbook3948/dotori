@@ -64,6 +64,8 @@ use crate::home::Home;
 use crate::link;
 use crate::link::Link;
 use crate::link::Update;
+use crate::routines::Deliver;
+use crate::routines::ROUTINE;
 use crate::routines::Routines;
 use crate::screen_link::ScreenLink;
 use crate::settings::Settings;
@@ -96,12 +98,14 @@ use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
+use crate::window::parts::channel_icon;
 use crate::window::parts::copy_mark;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
+use crate::window::parts::tip;
 use crate::window::parts::typeface;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
@@ -131,6 +135,7 @@ const TURN_SPACE: f32 = 18.;
 const RECORDS_FIRST: usize = 5;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
+const CHANNEL_ICON: f32 = 12.;
 const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
@@ -197,16 +202,33 @@ pub(crate) struct ChatView {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Glance {
     routines: Vec<(String, String)>,
+    sent: HashMap<String, Deliver>,
 }
 
 impl Glance {
     fn read(home: &Home) -> Self {
+        let routines = Routines::of(home);
+        let zone = routines.zone();
+        let now = jiff::Timestamp::now();
+        let listed = routines.list().unwrap_or_default().routines;
         Self {
-            routines: Routines::new(home.routines())
-                .list()
-                .unwrap_or_default()
+            sent: listed
+                .iter()
+                .filter(|routine| routine.meta.deliver_to != Deliver::Chat)
+                .map(|routine| (routine.meta.name.clone(), routine.meta.deliver_to))
+                .collect(),
+            routines: listed
                 .into_iter()
-                .map(|routine| (routine.time, routine.name))
+                .filter_map(|routine| {
+                    let next = routine.next(&zone, now)?;
+                    let at = jiff::Timestamp::from_millisecond(next)
+                        .ok()?
+                        .to_zoned_datetime(zone.clone());
+                    Some((
+                        (words().routines.clock)(at.hour(), at.minute()),
+                        routine.meta.name,
+                    ))
+                })
                 .collect(),
         }
     }
@@ -970,52 +992,115 @@ impl ChatView {
         if channel == DECISION {
             return self.decided_row(theme, n, (place, text), mark, pen, cx);
         }
+        let routine = channel == ROUTINE;
+        if routine && who != "dotori" {
+            return routine_started(theme, place, text);
+        }
+        let mine = who != "dotori" && !routine;
         let said = !text.trim().is_empty();
-        div()
+        let mark_icon = |id: String, icon: &'static str, tip_text: String| {
+            div()
+                .id(SharedString::from(id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(CHANNEL_ICON))
+                        .text_color(theme.muted),
+                )
+                .tooltip(tip(vec![SharedString::from(tip_text)]))
+        };
+        let mut head = div()
             .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(18.))
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(
+            .items_center()
+            .gap_1p5()
+            .h(px(18.))
+            .text_xs()
+            .text_color(theme.muted);
+        if routine {
+            head = head
+                .child(mark_icon(
+                    format!("line-{n}-routine"),
+                    CLOCK_ICON,
+                    String::from(words().chat.routine_channel),
+                ))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(SharedString::from(place.to_owned())),
+                );
+            if let Some(deliver) = self.glance.sent.get(place)
+                && let Some(icon) = channel_icon(deliver.name())
+            {
+                head = head.child(mark_icon(
+                    format!("line-{n}-sent"),
+                    icon,
+                    (words().chat.also_sent)(&channel_name(deliver.name())),
+                ));
+            }
+        } else {
+            head = head
+                .children(channel_icon(channel).map(|icon| {
+                    mark_icon(format!("line-{n}-channel"), icon, channel_name(channel))
+                }))
+                .when(channel_icon(channel).is_none(), |head| {
+                    head.child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(SharedString::from(channel_name(channel))),
                     )
-                    .child(SharedString::from(room_name(place)))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(SharedString::from(if who == "dotori" {
-                                identity::name()
-                            } else {
-                                who.to_owned()
-                            })),
-                    ),
-            )
+                })
+                .child(SharedString::from(room_name(place)));
+        }
+        if !mine {
+            head = head.child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(SharedString::from(if who == "dotori" {
+                        identity::name()
+                    } else {
+                        who.to_owned()
+                    })),
+            );
+        }
+        let bubble = if mine {
+            div()
+                .max_w(relative(0.8))
+                .px_3p5()
+                .py_2()
+                .rounded_2xl()
+                .bg(theme.bubble)
+                .text_color(theme.text)
+                .child(prose_in(text, Some(pen)))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .max_w(relative(0.8))
+                .px_3p5()
+                .py_2()
+                .rounded_xl()
+                .card(theme)
+                .child(prose_in(text, Some(pen)))
+        };
+        let under = self.under(theme, n, Some(text), mark, cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .when(mine, |traffic| traffic.items_end())
+            .child(head)
             .when(said, |traffic| {
-                traffic.child(
-                    div().flex().child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .max_w(relative(0.8))
-                            .px_3p5()
-                            .py_2()
-                            .rounded_xl()
-                            .card(theme)
-                            .child(prose_in(text, Some(pen))),
-                    ),
-                )
+                if mine {
+                    traffic.child(bubble)
+                } else {
+                    traffic.child(div().flex().child(bubble))
+                }
             })
-            .child(self.under(theme, n, Some(text), mark, cx))
+            .child(if mine { under.justify_end() } else { under })
     }
 
     fn decided_row(
@@ -3170,6 +3255,37 @@ fn counted<'a>(text: &'a str, head: &str) -> Option<(&'a str, &'a str)> {
         .nth(count)
         .map_or(rest.len(), |(at, _)| at);
     (rest.chars().count() >= count).then(|| (&rest[..end], &rest[end..]))
+}
+
+fn routine_started(theme: &Theme, name: &str, text: &str) -> Div {
+    let task = text.split("\n\n<routine_check>").next().unwrap_or_default();
+    div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .h(px(20.))
+        .min_w_0()
+        .text_xs()
+        .text_color(theme.muted)
+        .child(
+            svg()
+                .path(CLOCK_ICON)
+                .flex_none()
+                .size(px(CHANNEL_ICON))
+                .text_color(theme.muted),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .child(SharedString::from(name.to_owned())),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(task.replace('\n', " "))),
+        )
 }
 
 fn channel_name(channel: &str) -> String {
