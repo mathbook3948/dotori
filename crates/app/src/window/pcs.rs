@@ -38,9 +38,9 @@ use crate::settings::Settings;
 use crate::window::input::TextInput;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::MONO;
-use crate::window::parts::PLUS_ICON;
 use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::TRASH_ICON;
+use crate::window::parts::add_button;
 use crate::window::parts::copy_mark;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
@@ -636,28 +636,7 @@ impl Render for PcsView {
                 )
         };
         let invite = self.invite.is_none().then(|| {
-            div()
-                .id("invite")
-                .debug_selector(|| "invite".to_owned())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(theme.muted)
-                .hover(|button| button.bg(theme.bubble))
-                .child(
-                    svg()
-                        .path(PLUS_ICON)
-                        .flex_none()
-                        .size(px(13.))
-                        .text_color(theme.muted),
-                )
-                .child(words.make_invite)
+            add_button(&theme, "invite", words.make_invite)
                 .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx)))
         });
         div()
