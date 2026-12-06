@@ -38,11 +38,12 @@ use crate::settings::Settings;
 use crate::window::input::TextInput;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::MONO;
-use crate::window::parts::PLUS_ICON;
 use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::TRASH_ICON;
+use crate::window::parts::add_button;
 use crate::window::parts::copy_mark;
 use crate::window::parts::prose;
+use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -60,6 +61,7 @@ pub(crate) struct PcsView {
     reaches: Vec<Reach>,
     via: Option<Route>,
     invite: Option<(String, u64)>,
+    invited_at: Option<u64>,
     opened_by_code: bool,
     flips: Option<usize>,
     copied: bool,
@@ -95,6 +97,7 @@ impl PcsView {
             book: Book::default(),
             seen: Seen::default(),
             invite: None,
+            invited_at: None,
             opened_by_code: false,
             flips: None,
             copied: false,
@@ -104,6 +107,11 @@ impl PcsView {
         };
         view.reload(cx);
         view
+    }
+
+    #[cfg(test)]
+    pub(super) fn shown_code(&self) -> Option<String> {
+        self.invite.as_ref().map(|(code, _)| code.clone())
     }
 
     /// The name typed for this PC, or nothing when the field is empty.
@@ -121,6 +129,17 @@ impl PcsView {
             && (*until <= now() || !self.home.invite().exists())
         {
             self.close_invite();
+        }
+        if let Some(at) = self.invited_at
+            && let Some(joined) = book.peers.iter().find(|peer| {
+                peer.since >= at && !self.book.peers.iter().any(|known| known.key == peer.key)
+            })
+        {
+            self.invited_at = None;
+            self.note = Some(Ok(SharedString::from((words().pcs.joined)(&shown_name(
+                &joined.name,
+                &joined.device,
+            )))));
         }
         if book != self.book || seen != self.seen {
             self.book = book;
@@ -145,7 +164,8 @@ impl PcsView {
     fn issue(&mut self) -> Result<(String, u64), String> {
         let identity = Identity::load_or_make(&self.home.peer_key())?;
         self.reaches = peers::reaches();
-        let until = now() + INVITE_OPEN;
+        let made = now();
+        let until = made + INVITE_OPEN;
         let (_, secret) = Invite::make(&self.home.invite(), until)?;
         let code = Code {
             key: identity.public,
@@ -158,6 +178,7 @@ impl PcsView {
             return Err(error);
         }
         self.opened_by_code |= was_off;
+        self.invited_at = Some(made);
         Ok((code.write(), until))
     }
 
@@ -188,7 +209,7 @@ impl PcsView {
         Ok(())
     }
 
-    fn choose_via(&mut self, route: Route, cx: &mut Context<Self>) {
+    pub(super) fn choose_via(&mut self, route: Route, cx: &mut Context<Self>) {
         self.via = Some(route);
         if self.invite.is_some() {
             self.make_invite(cx);
@@ -338,125 +359,169 @@ pub(crate) fn shown_name(name: &str, device: &str) -> String {
     }
 }
 
-impl Render for PcsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window);
+impl PcsView {
+    fn ways(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let words = &words().pcs;
-        let reachable = self.reachable();
-
-        let name_row = row(
-            &theme,
-            words.name_title,
-            div().child(prose(words.name_hint)),
-            div()
-                .w(px(220.))
-                .child(input_box(&theme, window, cx, "pc-name", &self.name)),
-        );
-
-        let route = |route: Route| match route {
-            Route::Tailscale => words.tailscale_route,
-            Route::Local => words.local_route,
-        };
-        let reach_row = row(
-            &theme,
-            words.reach_title,
-            div().child(prose(words.reach_about)),
-            super::settings::switch(&theme, "reach-switch", reachable, self.flips)
-                .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
-        );
-
+        if self.reaches.is_empty() {
+            return None;
+        }
         let choosing = self.reaches.len() > 1;
         let picked = peers::picked(self.via, &self.reaches);
-        let ways = if self.reaches.is_empty() {
-            self.invite
-                .is_none()
-                .then(|| div().mt_1p5().child(prose(words.reach_unknown)))
-        } else {
-            let mut ways = div().flex().flex_col().gap_0p5().mt_1p5();
-            for reach in &self.reaches {
-                let id = match reach.route {
-                    Route::Tailscale => "via-tailscale",
-                    Route::Local => "via-local",
+        let mut ways = div().flex().flex_col().gap_1();
+        for reach in &self.reaches {
+            let (id, title, about) = match reach.route {
+                Route::Tailscale => (
+                    "via-tailscale",
+                    words.tailscale_route,
+                    words.tailscale_about,
+                ),
+                Route::Local => ("via-local", words.local_route, words.local_about),
+            };
+            let pick = reach.route;
+            let chosen = picked == Some(pick);
+            ways = ways.child(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_owned())
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .px_3()
+                    .py_2p5()
+                    .rounded_lg()
+                    .when(choosing && chosen, |way| way.raised(theme))
+                    .when(choosing && !chosen, |way| {
+                        way.hover(|way| way.bg(theme.bubble))
+                    })
+                    .when(choosing, |way| {
+                        way.cursor_pointer()
+                            .child(div().mt(px(2.)).child(radio(theme, chosen)))
+                            .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(title),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(MONO)
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .child(reach.address.clone()),
+                                    ),
+                            )
+                            .child(div().text_xs().text_color(theme.muted).child(prose(about))),
+                    ),
+            );
+        }
+        Some(ways)
+    }
+
+    fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let words = &words().pcs;
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded_xl()
+            .bg(theme.canvas);
+        let note = self.note.clone().map(|note| {
+            let (color, soft, words) = match note {
+                Ok(words) => (theme.ok, theme.ok_soft, words),
+                Err(words) => (theme.danger, theme.danger_soft, words),
+            };
+            div()
+                .px_3()
+                .py_1p5()
+                .rounded_lg()
+                .bg(soft)
+                .text_color(color)
+                .text_xs()
+                .child(prose(&words))
+        });
+        match &self.invite {
+            None => note,
+            Some((code, until)) => {
+                let left = if self.reaches.is_empty() {
+                    String::from(words.invite_without_address)
+                } else {
+                    (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
                 };
-                let pick = reach.route;
-                ways = ways.child(
-                    div()
-                        .id(id)
-                        .debug_selector(move || id.to_owned())
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .py_0p5()
-                        .when(choosing, |way| {
-                            way.cursor_pointer()
-                                .child(radio(&theme, picked == Some(reach.route)))
-                                .on_click(
-                                    cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)),
-                                )
-                        })
+                Some(
+                    panel
                         .child(
                             div()
-                                .flex_none()
-                                .text_color(theme.text)
-                                .child(route(reach.route)),
+                                .id("copy")
+                                .debug_selector(|| "copy".to_owned())
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .px_3()
+                                .py_2p5()
+                                .rounded_lg()
+                                .cursor_pointer()
+                                .raised(theme)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(MONO)
+                                        .text_xs()
+                                        .text_color(theme.text)
+                                        .child(code.clone()),
+                                )
+                                .child(copy_mark(theme, self.copied, 16.))
+                                .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
                         )
-                        .child(div().font_family(MONO).child(reach.address.clone())),
-                );
+                        .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
+                        .children(self.ways(theme, cx))
+                        .children(note)
+                        .child(
+                            div().flex().child(
+                                div()
+                                    .id("revoke")
+                                    .debug_selector(|| "revoke".to_owned())
+                                    .px_4()
+                                    .py_1p5()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bubble)
+                                    .text_color(theme.text)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .hover(|button| button.bg(theme.selection))
+                                    .child(words.cancel_invite)
+                                    .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
+                            ),
+                        ),
+                )
             }
-            Some(ways)
-        };
-        let invite_row = match &self.invite {
-            None => row(
-                &theme,
-                words.invite_title,
-                div().child(prose(words.invite_about)).children(ways),
-                button(
-                    &theme,
-                    "invite",
-                    PLUS_ICON,
-                    words.make_invite,
-                    cx.listener(|view, _, _, cx| view.make_invite(cx)),
-                ),
-            ),
-            Some((_, until)) => row(
-                &theme,
-                words.invite_title,
-                div()
-                    .child(prose(&if self.reaches.is_empty() {
-                        String::from(words.invite_without_address)
-                    } else {
-                        (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
-                    }))
-                    .children(ways),
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        icon_button(
-                            &theme,
-                            SharedString::new_static("copy"),
-                            copy_mark(&theme, self.copied, 16.),
-                            false,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
-                    )
-                    .child(
-                        icon_button(
-                            &theme,
-                            SharedString::new_static("revoke"),
-                            trash(&theme),
-                            true,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
-                    ),
-            ),
-        };
+        }
+    }
 
+    fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let words = &words().pcs;
         let mut list = div().flex().flex_col();
         if self.book.peers.is_empty() {
             list = list.child(
                 div()
-                    .py_3()
+                    .py_2()
                     .text_xs()
                     .text_color(theme.muted)
                     .child(words.no_pcs),
@@ -514,84 +579,94 @@ impl Render for PcsView {
                     )
                     .child(
                         icon_button(
-                            &theme,
+                            theme,
                             SharedString::from(format!("remove-{}", peer.key)),
-                            trash(&theme),
+                            trash(theme),
                             true,
                         )
                         .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx))),
                     ),
             );
         }
+        list
+    }
 
-        let note = self.note.clone().map(|note| {
-            let (color, soft, words) = match note {
-                Ok(words) => (theme.ok, theme.ok_soft, words),
-                Err(words) => (theme.danger, theme.danger_soft, words),
-            };
+    fn this_pc(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let words = &words().pcs;
+        let name_row = row(
+            theme,
+            words.name_title,
+            Some(prose(words.name_hint)),
             div()
-                .px_3()
-                .py_1p5()
-                .rounded_lg()
-                .bg(soft)
-                .text_color(color)
-                .text_xs()
-                .child(prose(&words))
-        });
-
+                .w(px(220.))
+                .child(input_box(theme, window, cx, "pc-name", &self.name)),
+        );
+        let reach_row = row(
+            theme,
+            words.reach_title,
+            None,
+            super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
+                .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
+        );
         div()
             .flex()
             .flex_col()
-            .gap_5()
+            .child(name_row)
+            .child(divider(theme))
+            .child(reach_row)
+    }
+}
+
+impl Render for PcsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        let words = &words().pcs;
+        let section = |title: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .min_h(px(30.))
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+        };
+        let invite = self.invite.is_none().then(|| {
+            add_button(&theme, "invite", words.make_invite)
+                .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx)))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_6()
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((words.about)()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(name_row)
-                    .child(divider(&theme))
-                    .child(reach_row)
-                    .child(divider(&theme))
-                    .child(invite_row),
+                    .gap_2()
+                    .child(section(words.this_pc_section))
+                    .child(self.this_pc(&theme, window, cx)),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.linked_section),
-                    )
-                    .child(list),
+                    .child(section(words.linked_section).children(invite))
+                    .children(self.new_pc(&theme, cx))
+                    .child(self.linked(&theme, cx)),
             )
-            .children(note)
     }
 }
 
 fn row(
     theme: &Theme,
     title: &'static str,
-    about: gpui::Div,
+    about: Option<gpui::Div>,
     control: impl IntoElement,
 ) -> gpui::Div {
     div()
@@ -607,47 +682,13 @@ fn row(
                 .min_w_0()
                 .gap_1()
                 .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                .child(about.text_xs().text_color(theme.muted)),
+                .children(about.map(|about| about.text_xs().text_color(theme.muted))),
         )
         .child(div().flex_none().child(control))
 }
 
 fn divider(theme: &Theme) -> gpui::Div {
     div().h(px(1.)).bg(theme.line)
-}
-
-fn button(
-    theme: &Theme,
-    id: &'static str,
-    icon: &'static str,
-    label: &'static str,
-    click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_1p5()
-        .pl_3()
-        .pr_4()
-        .py_1p5()
-        .rounded_lg()
-        .cursor_pointer()
-        .font_weight(FontWeight::MEDIUM)
-        .bg(theme.canvas)
-        .text_color(theme.text)
-        .hover(|button| button.bg(theme.bubble))
-        .child(
-            svg()
-                .path(icon)
-                .flex_none()
-                .size(px(14.))
-                .text_color(theme.text),
-        )
-        .child(label)
-        .on_click(click)
 }
 
 fn radio(theme: &Theme, on: bool) -> gpui::Div {

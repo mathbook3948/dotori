@@ -467,24 +467,10 @@ impl Render for MemoryView {
             .flex_col()
             .gap_5()
             .child(
-                div().flex().items_start().gap_3().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(said.title),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child((said.about)()),
-                        ),
-                ),
+                div()
+                    .text_xs()
+                    .text_color(theme.muted)
+                    .child((said.about)()),
             )
             .child(
                 search_field(&theme, window, cx, &self.query)
