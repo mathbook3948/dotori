@@ -2857,7 +2857,9 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
     assert_eq!(saved.mcp[0].token_name, None);
-    let (relayed, _) = saved.relays(vault::lookup(&Vault::new(&root)), false, &[], None);
+    let kept = Arc::new(Vault::new(&root));
+    let logins: Arc<dyn dotori_mcp::oauth::Store> = Arc::clone(&kept) as _;
+    let (relayed, _) = saved.relays(vault::lookup(&kept), false, &[], &logins);
     assert_eq!(
         relayed[0].reach,
         Reach::Http {
@@ -4064,7 +4066,7 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
 
     view.update(cx, |view, cx| {
         view.login_connector("notes", cx);
-        view.signed_in("notes", None, Err(SignIn::NeedsClientId), cx);
+        view.signed_in("notes", None, Err(NotStarted::NeedsClientId), cx);
     });
     cx.run_until_parked();
     assert!(
@@ -4073,7 +4075,7 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
     );
 
     view.update(cx, |view, cx| {
-        view.signed_in("notes", None, Err(SignIn::NotNeeded), cx);
+        view.signed_in("notes", None, Err(NotStarted::NotNeeded), cx);
     });
     assert!(
         view.read_with(cx, |view, _| view.connector_login.is_none()),

@@ -993,7 +993,7 @@ impl Settings {
         key: impl Fn(&str) -> Option<String>,
         guarded: bool,
         hidden: &[String],
-        logins: Option<&Arc<dyn Store>>,
+        logins: &Arc<dyn Store>,
     ) -> (Vec<RelayConfig>, Vec<String>) {
         let mut chosen = Vec::new();
         let mut wrong = Vec::new();
@@ -1020,12 +1020,12 @@ impl Settings {
             let reach = match (&server.url, &server.command) {
                 (Some(url), None) => Reach::Http {
                     url: url.clone(),
-                    auth: match (&server.login, logins, token) {
-                        (Some(login), Some(logins), _) => Auth::Login(Login {
+                    auth: match (&server.login, token) {
+                        (Some(login), _) => Auth::Login(Login {
                             name: login.clone(),
                             logins: Arc::clone(logins),
                         }),
-                        (_, _, Some((_, token))) => Auth::Token(token),
+                        (_, Some((_, token))) => Auth::Token(token),
                         _ => Auth::None,
                     },
                 },

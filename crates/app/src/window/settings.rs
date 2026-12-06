@@ -4774,22 +4774,16 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let (opened, open) = std::sync::mpsc::channel::<String>();
+        let (opened, open) = oneshot::channel::<String>();
         let (stop, stopped) = oneshot::channel::<()>();
-        let (finished, signing) = oneshot::channel::<Result<Credential, SignIn>>();
+        let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
         let signing_in = async move {
-            let started = oauth::start(&url, earlier.as_ref(), client_id.as_deref())
-                .await
-                .map_err(|refused| match refused {
-                    NotStarted::NotNeeded => SignIn::NotNeeded,
-                    NotStarted::NeedsClientId => SignIn::NeedsClientId,
-                    NotStarted::Failed(why) => SignIn::Failed(why),
-                })?;
+            let started = oauth::start(&url, earlier.as_ref(), client_id.as_deref()).await?;
             let _ = opened.send(started.authorize_url.clone());
             started
                 .finish(CONNECTOR_LOGIN_WAIT, oauth::now_ms())
                 .await
-                .map_err(SignIn::Failed)
+                .map_err(NotStarted::Failed)
         };
         thread::spawn(move || {
             let done = match tokio::runtime::Builder::new_current_thread()
@@ -4802,7 +4796,7 @@ impl SettingsView {
                         _ = stopped => None,
                     }
                 }),
-                Err(error) => Some(Err(SignIn::Failed(error.to_string()))),
+                Err(error) => Some(Err(NotStarted::Failed(error.to_string()))),
             };
             if let Some(done) = done {
                 let _ = finished.send(done);
@@ -4810,27 +4804,18 @@ impl SettingsView {
         });
         let opening = name.to_owned();
         let opener = cx.spawn(async move |view, cx| {
-            loop {
-                match open.try_recv() {
-                    Ok(url) => {
-                        let _ = view.update(cx, |view, cx| {
-                            if let Some(login) = &mut view.connector_login
-                                && login.name == opening
-                            {
-                                cx.open_url(&url);
-                                login.url = Some(url);
-                                cx.notify();
-                            }
-                        });
-                        return;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            let Ok(url) = open.await else {
+                return;
+            };
+            let _ = view.update(cx, |view, cx| {
+                if let Some(login) = &mut view.connector_login
+                    && login.name == opening
+                {
+                    cx.open_url(&url);
+                    login.url = Some(url);
+                    cx.notify();
                 }
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-            }
+            });
         });
         let signer = name.to_owned();
         let task = cx.spawn(async move |view, cx| {
@@ -4858,7 +4843,7 @@ impl SettingsView {
         &mut self,
         name: &str,
         client_id: Option<String>,
-        done: Result<Credential, SignIn>,
+        done: Result<Credential, NotStarted>,
         cx: &mut Context<Self>,
     ) {
         let said = &words().settings;
@@ -4871,7 +4856,7 @@ impl SettingsView {
         }
         let credential = match done {
             Ok(credential) => credential,
-            Err(SignIn::NeedsClientId) => {
+            Err(NotStarted::NeedsClientId) => {
                 let input = cx.new(|cx| TextInput::new("", cx));
                 self.connector_login = Some(ConnectorLogin {
                     name: name.to_owned(),
@@ -4888,7 +4873,7 @@ impl SettingsView {
                 cx.notify();
                 return;
             }
-            Err(SignIn::NotNeeded) => {
+            Err(NotStarted::NotNeeded) => {
                 self.connector_login = None;
                 self.connector_said = Some(ConnectorSaid {
                     name: name.to_owned(),
@@ -4898,7 +4883,7 @@ impl SettingsView {
                 cx.notify();
                 return;
             }
-            Err(SignIn::Failed(why)) => {
+            Err(NotStarted::Failed(why)) => {
                 self.connector_login = None;
                 self.connector_said = Some(ConnectorSaid {
                     name: name.to_owned(),
@@ -5583,12 +5568,6 @@ impl SettingsView {
 
 const CONNECTOR_KIND: &str = "connector-kind";
 const CONNECTOR_LOGIN_WAIT: Duration = Duration::from_secs(600);
-
-enum SignIn {
-    NotNeeded,
-    NeedsClientId,
-    Failed(String),
-}
 
 fn connector_name_fits(name: &str) -> bool {
     !name.is_empty()

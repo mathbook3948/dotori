@@ -195,7 +195,7 @@ async fn connect_relays(
 ) -> Vec<String> {
     let key = vault::lookup(vault);
     let logins: Arc<dyn Store> = Arc::clone(vault) as Arc<dyn Store>;
-    let (shared, wrong) = settings.relays(&key, false, hidden, Some(&logins));
+    let (shared, wrong) = settings.relays(&key, false, hidden, &logins);
     let failed = connected.connect(shared).await;
     wrong.into_iter().chain(failed).collect()
 }
@@ -229,7 +229,7 @@ async fn watch_relays(mut relays: Relays) {
         let hidden = vault::secret_names(&settings, &relays.vault);
         let key = vault::lookup(&relays.vault);
         let logins: Arc<dyn Store> = Arc::clone(&relays.vault) as Arc<dyn Store>;
-        let (wanted, wrong) = settings.relays(&key, false, &hidden, Some(&logins));
+        let (wanted, wrong) = settings.relays(&key, false, &hidden, &logins);
         if relays.connected.retire(&wanted) {
             relays
                 .shared

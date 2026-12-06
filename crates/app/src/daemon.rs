@@ -253,8 +253,7 @@ pub(crate) async fn serve(
     };
     let hidden = vault::secret_names(&relay_settings, &vault);
     let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
-    let (wanted, wrong) =
-        relay_settings.relays(vault::lookup(&vault), true, &hidden, Some(&logins));
+    let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
     connector_states::write(&home.connector_states(true), &connected.states());
@@ -355,7 +354,7 @@ pub(crate) async fn serve(
                 let hidden = vault::secret_names(&settings, &vault);
                 let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
                 let (wanted, wrong) =
-                    settings.relays(vault::lookup(&vault), true, &hidden, Some(&logins));
+                    settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
                     let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
                     all.extend(tools);

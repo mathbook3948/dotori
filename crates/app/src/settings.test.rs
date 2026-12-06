@@ -1,5 +1,7 @@
 use dotori_core::carried::Room;
+use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
+use dotori_mcp::relay::Login;
 use serde_json::json;
 
 use super::*;
@@ -13,6 +15,22 @@ fn store(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     folder.join("settings.sqlite3")
+}
+
+struct NoLogins;
+
+impl Store for NoLogins {
+    fn read(&self, _: &str) -> Option<String> {
+        None
+    }
+
+    fn write(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn no_logins() -> Arc<dyn Store> {
+    Arc::new(NoLogins)
 }
 
 fn kept(name: &str, settings: &Settings) -> Settings {
@@ -640,7 +658,7 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
         ]
     }))
     .expect("parsed");
-    let (chosen, wrong) = settings.relays(|_| None, false, &[], None);
+    let (chosen, wrong) = settings.relays(|_| None, false, &[], &no_logins());
     assert_eq!(chosen.len(), 2);
     assert_eq!(chosen[1].name, "files");
     assert_eq!(
@@ -655,7 +673,7 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
         |name| (name == "connector:notes#ab").then(|| String::from("t")),
         false,
         &[],
-        None,
+        &no_logins(),
     );
     assert_eq!(
         chosen[0].reach,
@@ -664,12 +682,41 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
             auth: Auth::Token(String::from("t")),
         }
     );
-    let (chosen, _) = settings.relays(|_| Some(String::from("another's")), false, &[], None);
+    let (chosen, _) = settings.relays(
+        |_| Some(String::from("another's")),
+        false,
+        &[],
+        &no_logins(),
+    );
     assert!(
         matches!(&chosen[1].reach, Reach::Command { token: None, .. }),
         "a server given no token is sent none, whatever the vault holds"
     );
     assert_eq!(kept("relays", &settings), settings);
+}
+
+#[test]
+fn a_server_signed_in_to_reaches_out_with_its_login_over_a_token() {
+    let settings = parse(json!({
+        "mcp": [{
+            "name": "notes",
+            "url": "https://notes.example/mcp",
+            "token_name": "connector:notes#ab",
+            "login": "connector:notes#cd"
+        }]
+    }))
+    .expect("parsed");
+    let (chosen, _) = settings.relays(|_| Some(String::from("t")), false, &[], &no_logins());
+    assert_eq!(
+        chosen[0].reach,
+        Reach::Http {
+            url: String::from("https://notes.example/mcp"),
+            auth: Auth::Login(Login {
+                name: String::from("connector:notes#cd"),
+                logins: no_logins(),
+            }),
+        }
+    );
 }
 
 #[test]
@@ -751,7 +798,7 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
 
     let names = |guarded| -> Vec<String> {
         settings
-            .relays(|_| None, guarded, &[], None)
+            .relays(|_| None, guarded, &[], &no_logins())
             .0
             .into_iter()
             .map(|config| config.name)
@@ -764,7 +811,7 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
     assert!(!asked.needs("notes__write"));
     assert!(!asked.needs("send"));
     assert_eq!(settings.guarded_secrets(), ["MAIL_TOKEN"]);
-    let (_, wrong) = settings.relays(|_| None, false, &[], None);
+    let (_, wrong) = settings.relays(|_| None, false, &[], &no_logins());
     assert!(wrong[0].contains("already has this name"), "{wrong:?}");
     assert!(
         parse(json!({"mcp": [{"name": "m", "url": "https://a", "confirm": ["send"]}]})).is_err()
@@ -925,8 +972,8 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
         settings.embedding(key).expect("embedding");
         let (_, off) = settings.channels(key);
         assert!(off.is_empty(), "{off:?}");
-        settings.relays(key, true, &[], None);
-        settings.relays(key, false, &[], None);
+        settings.relays(key, true, &[], &no_logins());
+        settings.relays(key, false, &[], &no_logins());
 
         let names = settings.secret_names();
         let used = settings.used_secrets();
@@ -1014,7 +1061,7 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
         |name| (name == "connector:my-notes#1").then(|| String::from("t")),
         false,
         &hidden,
-        None,
+        &no_logins(),
     );
 
     assert_eq!(
