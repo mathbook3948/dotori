@@ -91,7 +91,7 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
 }
 
 #[test]
-fn processes_saving_different_parts_at_once_lose_neither() {
+fn writers_saving_different_parts_at_once_lose_neither() {
     let path = store("together");
     Settings::default().save(&path).expect("saved");
     let writers: Vec<_> = (0..4)
@@ -1251,19 +1251,103 @@ fn a_language_given_a_first_value_is_not_a_choice_and_taking_it_away_is_not_a_ch
 }
 
 #[test]
-fn looking_at_the_changes_keeps_the_log_open_instead_of_folding_it_back_each_time() {
+fn saving_and_looking_keep_the_log_open_instead_of_folding_it_back_each_time() {
     let path = store("changes-kept-open");
-    Settings::default().save(&path).expect("saved");
     let log = path.with_extension("sqlite3-wal");
-    assert!(
-        !log.exists(),
-        "the last writer folded its log back on closing"
-    );
 
+    Settings::default().save(&path).expect("saved");
+
+    assert!(log.exists(), "the connection that saved stays open");
     let counted = changes(&path).expect("counted");
+    Settings {
+        pc: Some(PcSettings {
+            name: Some(String::from("서재")),
+        }),
+        ..Settings::default()
+    }
+    .save_parts(&path, &["pc"])
+    .expect("saved");
+    assert_eq!(changes(&path), Some(counted + 1));
+    assert!(log.exists());
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
 
-    assert_eq!(changes(&path), Some(counted));
-    assert!(log.exists(), "the connection that looks stays open");
+#[test]
+fn a_read_does_not_wait_behind_a_writer_waiting_for_another_process() {
+    let path = store("read-beside-waiting-writer");
+    Settings::default().save(&path).expect("saved");
+    let other = Connection::open(&path).expect("another process's connection");
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("another process writes");
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            Settings {
+                pc: Some(PcSettings {
+                    name: Some(String::from("서재")),
+                }),
+                ..Settings::default()
+            }
+            .save_parts(&path, &["pc"])
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+
+        let loaded = Settings::load(&path);
+        let writer_waited = !writer.is_finished();
+        other.execute_batch("COMMIT").expect("the other write ends");
+
+        assert_eq!(loaded.expect("loaded").pc, None);
+        assert!(writer_waited, "the read came back only after the writer");
+        writer.join().expect("joined").expect("saved");
+    });
+    assert!(Settings::load(&path).expect("loaded").pc.is_some());
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_after_the_file_was_taken_away_and_kept_again_reads_the_new_file() {
+    let path = store("read-new-file");
+    Settings {
+        pc: Some(PcSettings {
+            name: Some(String::from("서재")),
+        }),
+        ..Settings::default()
+    }
+    .save_parts(&path, &["pc"])
+    .expect("saved");
+    assert!(Settings::load(&path).expect("loaded").pc.is_some());
+
+    std::fs::remove_dir_all(path.parent().expect("a folder")).expect("removed");
+    Settings::default()
+        .save_parts(&path, &["assistant"])
+        .expect("saved");
+
+    assert_eq!(Settings::load(&path).expect("loaded").pc, None);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_kept_again_after_their_file_was_taken_away_land_in_a_new_file() {
+    let path = store("taken-away");
+    Settings {
+        pc: Some(PcSettings {
+            name: Some(String::from("서재")),
+        }),
+        ..Settings::default()
+    }
+    .save_parts(&path, &["pc"])
+    .expect("saved");
+
+    std::fs::remove_dir_all(path.parent().expect("a folder")).expect("removed");
+    assert_eq!(changes(&path), Some(0));
+    Settings::default()
+        .save_parts(&path, &["assistant"])
+        .expect("saved");
+
+    assert!(path.exists());
+    assert_eq!(Settings::load(&path).expect("loaded").pc, None);
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 

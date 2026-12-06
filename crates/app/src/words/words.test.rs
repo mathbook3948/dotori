@@ -153,6 +153,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
+        ("settings.elsewhere_about", (settings.elsewhere_about)()),
         ("settings.slack_about", (settings.slack_about)()),
         ("settings.telegram_about", (settings.telegram_about)()),
         ("settings.discord_about", (settings.discord_about)()),
