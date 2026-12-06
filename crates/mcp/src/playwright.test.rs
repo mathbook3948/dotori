@@ -27,7 +27,7 @@ fn get_by_calls_become_locator_steps() {
         String::from("sign in"),
         String::from("i"),
     )));
-    let options = crate::script::run::from_json(&json!({ "exact": true }));
+    let options = crate::script::value::from_json(&json!({ "exact": true }));
     let step = get_by("getByRole", &[Value::Str("button".into()), options]).expect("a step");
     assert_eq!(step, json!({ "role": "button", "exact": true }));
     let step = get_by("getByText", &[name]).expect("a step");

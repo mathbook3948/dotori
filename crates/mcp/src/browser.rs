@@ -46,7 +46,7 @@ use crate::playwright::key_events;
 use crate::screen::Ask;
 use crate::screen::Screen;
 use crate::script;
-use crate::script::run::Native;
+use crate::script::value::Native;
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const LOAD_WAIT: Duration = Duration::from_secs(20);
@@ -2096,16 +2096,12 @@ impl BrowserTool {
         };
         let script = match self.action {
             Action::Read | Action::Ask | Action::Fill | Action::LogIn => None,
-            Action::Run => {
-                let code = arguments
+            Action::Run => Some(
+                arguments
                     .get("code")
                     .and_then(Value::as_str)
-                    .ok_or("`code` is required")?;
-                Some(
-                    script::parse::parse(code)
-                        .map_err(|error| format!("the code does not parse: {error}"))?,
-                )
-            }
+                    .ok_or("`code` is required")?,
+            ),
         };
         if self.browser.owner.lock().await.is_some() {
             return Err(String::from(
@@ -2129,7 +2125,7 @@ impl BrowserTool {
                 Ok(_) => page.go(url.as_str()).await.map(|()| String::new()),
                 Err(error) => Err(error),
             },
-            (Some(body), _) => {
+            (Some(code), _) => {
                 let driver = Driver {
                     page: Page { running: &running },
                 };
@@ -2137,7 +2133,7 @@ impl BrowserTool {
                     kind: "page",
                     data: Value::Null,
                 };
-                let ran = time::timeout(RUN_WAIT, script::run::run(body, &driver, home)).await;
+                let ran = time::timeout(RUN_WAIT, script::engine::run(code, &driver, home)).await;
                 match ran {
                     Ok(Ok(outcome)) => Ok(said(&outcome)),
                     Ok(Err(error)) => Err(error),
@@ -2180,7 +2176,7 @@ impl BrowserTool {
     }
 }
 
-fn said(outcome: &script::run::Outcome) -> String {
+fn said(outcome: &script::value::Outcome) -> String {
     let mut said = String::new();
     for line in &outcome.logs {
         said.push_str(line);

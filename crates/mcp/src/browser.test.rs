@@ -20,6 +20,14 @@ fn browser() -> Arc<Browser> {
     })
 }
 
+async fn run_code(driver: &Driver<'_>, code: &str) -> Result<script::value::Outcome, String> {
+    let home = Native {
+        kind: "page",
+        data: Value::Null,
+    };
+    script::engine::run(code, driver, home).await
+}
+
 fn used_profile(browser: &Browser) -> PathBuf {
     let kind = match &*browser.install.lock().expect("unpoisoned") {
         Install::Ready(chosen) => chosen.kind,
@@ -98,17 +106,6 @@ fn every_tool_has_a_distinct_name_and_an_object_schema() {
     }
 }
 
-#[tokio::test]
-async fn code_that_does_not_parse_is_refused_before_the_browser_starts() {
-    let tools = browser().tools();
-    let refused = tools[0]
-        .call(json!({ "code": "class Foo {}" }))
-        .await
-        .expect_err("refused");
-    assert!(refused.contains("does not parse"), "{refused}");
-    assert!(refused.contains("`class`"), "{refused}");
-}
-
 const LOADING: &str = "data:text/html,<html><body>\
 <button onclick=\"said.textContent=++window.n||(window.n=1);setTimeout(()=>{cover.style.display='block';setTimeout(()=>cover.style.display='none',800)},300)\">Next</button>\
 <p id=said>0</p><div id=cover style=\"display:none;position:fixed;inset:0;background:rgba(0,0,0,.1)\">loading</div>\
@@ -129,7 +126,7 @@ async fn a_click_waits_until_nothing_covers_its_element() {
     let driver = Driver {
         page: Page { running: &running },
     };
-    let body = script::parse::parse(
+    let body = String::from(
         "for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Next' }).click();\n\
          await page.waitForTimeout(1200);\n\
          await page.getByRole('checkbox', { name: 'Fancy' }).check();\n\
@@ -138,19 +135,9 @@ async fn a_click_waits_until_nothing_covers_its_element() {
          await page.getByText('From').click({ timeout: 300 });\n\
          await page.keyboard.type('Seoul');\n\
          return [await page.locator('#said').textContent(), await page.locator('#fancy').isChecked(), await page.locator('#from').inputValue(), await page.locator('#sheet').textContent()];",
-    )
-    .expect("parsed");
+    );
 
-    let outcome = script::run::run(
-        &body,
-        &driver,
-        Native {
-            kind: "page",
-            data: Value::Null,
-        },
-    )
-    .await
-    .expect("ran");
+    let outcome = run_code(&driver, &body).await.expect("ran");
 
     assert_eq!(
         outcome.value.as_deref(),
@@ -183,20 +170,11 @@ async fn a_click_lands_on_a_wrapped_link_and_a_box_already_checked_is_left_alone
     let driver = Driver {
         page: Page { running: &running },
     };
-    let body = script::parse::parse(
+    let outcome = run_code(
+        &driver,
         "await page.getByRole('link').click({ timeout: 300 });\n\
          await page.locator('#done').check({ timeout: 300 });\n\
          return [await page.locator('#said').textContent(), await page.locator('#done').isChecked()];",
-    )
-    .expect("parsed");
-
-    let outcome = script::run::run(
-        &body,
-        &driver,
-        Native {
-            kind: "page",
-            data: Value::Null,
-        },
     )
     .await
     .expect("ran");
@@ -223,7 +201,7 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
     let driver = Driver {
         page: Page { running: &running },
     };
-    let body = script::parse::parse(
+    let body = String::from(
         "await page.getByLabel('Name').fill('도토리');\n\
          await page.locator('#fruit').selectOption('Banana');\n\
          await page.getByRole('checkbox', { name: 'Agree' }).check();\n\
@@ -236,19 +214,9 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
          await page.keyboard.press('Backspace');\n\
          const names = await page.getByRole('link').allInnerTexts();\n\
          return { said, left: await page.locator('#q').inputValue(), names, title: await page.evaluate(() => document.title) };",
-    )
-    .expect("parsed");
+    );
 
-    let outcome = script::run::run(
-        &body,
-        &driver,
-        Native {
-            kind: "page",
-            data: Value::Null,
-        },
-    )
-    .await
-    .expect("ran");
+    let outcome = run_code(&driver, &body).await.expect("ran");
 
     assert_eq!(
         outcome.value.as_deref(),
@@ -275,20 +243,8 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
         .and_then(|line| line.split(']').next())
         .expect("a numbered link")
         .to_owned();
-    let picked = script::parse::parse(&format!(
-        "return await page.locator('ref={marked}').getAttribute('href');"
-    ))
-    .expect("parsed");
-    let found = script::run::run(
-        &picked,
-        &driver,
-        Native {
-            kind: "page",
-            data: Value::Null,
-        },
-    )
-    .await
-    .expect("ran");
+    let picked = format!("return await page.locator('ref={marked}').getAttribute('href');");
+    let found = run_code(&driver, &picked).await.expect("ran");
     assert_eq!(found.value.as_deref(), Some("https://example.org/"));
     drop(running);
 
@@ -2234,4 +2190,80 @@ async fn a_browser_removed_later_is_replaced_by_the_one_found_next() {
     assert_ne!(next.executable, gone);
     assert!(next.executable.is_file());
     let _ = std::fs::remove_dir_all(&base);
+}
+
+const PAGE_FOR_JS: &str = "data:text/html,<html><head><title>Form</title></head><body>\
+<button onclick=document.title=1+1>Go</button><button>Stop</button><p>a</p><p>b</p></body></html>";
+
+const ORDINARY_JS: &str = r#"
+await new Promise(r => setTimeout(r, 300));
+const a = 1, b = 2;
+const obj = { x: 1, y: 2 };
+const keys = [];
+for (const k in obj) keys.push(k);
+class Counter { constructor(n) { this.n = n; } next() { return ++this.n; } }
+const { p: { q: [, second] } } = { p: { q: [1, 2] }, r: 3, s: 4 };
+const { r, ...rest } = { r: 3, s: 4, t: 5 };
+const merged = [...keys, ...Object.keys(rest)];
+const replaced = 'axxb'.replace(/x/g, 'y');
+const [first, count] = await Promise.all([
+  page.locator('p').first().textContent(),
+  page.locator('p').count(),
+]);
+const title = await page.evaluate(() => document.title);
+await page.getByRole('button', { name: /Go/ }).click();
+console.log('clicked', title, await page.title(), 'at ' + page.url().slice(0, 5));
+return { sum: a + b, keys, next: new Counter(1).next(), second, merged, replaced, first, count, title, after: await page.title() };
+"#;
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn ordinary_javascript_runs_beside_the_page() {
+    let browser = browser();
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go(PAGE_FOR_JS)
+        .await
+        .expect("opened");
+    drop(running);
+    let tools = browser.tools();
+    let result = tools[0]
+        .call(json!({ "code": ORDINARY_JS }))
+        .await
+        .expect("ran");
+    assert!(
+        result.starts_with("clicked Form 2 at data:\nReturned: "),
+        "{result}"
+    );
+    for part in [
+        r#""sum":3"#,
+        r#""keys":["x","y"]"#,
+        r#""next":2"#,
+        r#""second":2"#,
+        r#""merged":["x","y","s","t"]"#,
+        r#""replaced":"ayyb""#,
+        r#""first":"a""#,
+        r#""count":2"#,
+        r#""title":"Form""#,
+        r#""after":"2""#,
+    ] {
+        assert!(result.contains(part), "lacks {part}: {result}");
+    }
+
+    let started = std::time::Instant::now();
+    tools[0]
+        .call(json!({ "code": "while (true) {}" }))
+        .await
+        .expect_err("stopped");
+    assert!(started.elapsed() < Duration::from_secs(15));
+
+    let refused = tools[0]
+        .call(json!({ "code": "await page.$$('a');" }))
+        .await
+        .expect_err("refused");
+    assert!(
+        refused.contains("`page.$$` is not supported here"),
+        "{refused}"
+    );
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
