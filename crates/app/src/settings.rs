@@ -656,7 +656,7 @@ impl Settings {
         if !path.exists() {
             return Ok((Self::default(), BTreeMap::new()));
         }
-        with(path, |connection| {
+        with(path, Use::Reading, |connection| {
             let snapshot = connection
                 .unchecked_transaction()
                 .map_err(|error| error.to_string())?;
@@ -672,7 +672,7 @@ impl Settings {
         path: &Path,
         choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
     ) -> Result<bool, String> {
-        with(path, |connection| {
+        with(path, Use::Writing, |connection| {
             let held = connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|error| error.to_string())?;
@@ -702,7 +702,7 @@ impl Settings {
         name: &str,
         change: impl FnOnce(&mut Self) -> T,
     ) -> Result<T, String> {
-        with(path, |connection| {
+        with(path, Use::Writing, |connection| {
             let held = connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|error| error.to_string())?;
@@ -1137,29 +1137,36 @@ pub(crate) fn kept_at(path: &Path, parts: Value) {
 
 /// A number that changes whenever the settings at `path` change, 0 before any were kept, or
 /// `None` while they cannot be read. It is cheap enough to look at every second, because it reads
-/// on the connection this process keeps open for the file.
+/// on the connection this process keeps open for reading the file.
 pub(crate) fn changes(path: &Path) -> Option<i64> {
     if !path.exists() {
         return Some(0);
     }
-    with(path, |connection| {
+    with(path, Use::Reading, |connection| {
         versioned::changes(connection).map_err(|error| error.to_string())
     })
     .ok()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Use {
+    Reading,
+    Writing,
+}
+
 type Held = Arc<Mutex<Option<Connection>>>;
 
-static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
+static HELD: Mutex<BTreeMap<(PathBuf, Use), Held>> = Mutex::new(BTreeMap::new());
 
 fn with<T>(
     path: &Path,
+    purpose: Use,
     work: impl FnOnce(&mut Connection) -> Result<T, String>,
 ) -> Result<T, String> {
     let held = Arc::clone(
         HELD.lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(path.to_owned())
+            .entry((path.to_owned(), purpose))
             .or_default(),
     );
     let mut connection = held.lock().unwrap_or_else(|poisoned| {
@@ -1255,7 +1262,7 @@ fn write(
     path: &Path,
     work: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
 ) -> Result<(), String> {
-    with(path, |connection| {
+    with(path, Use::Writing, |connection| {
         immediate(connection, |connection| {
             if work(connection)? > 0 {
                 bump(connection)?;

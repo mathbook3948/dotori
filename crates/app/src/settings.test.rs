@@ -1269,6 +1269,38 @@ fn saving_and_looking_keep_the_log_open_instead_of_folding_it_back_each_time() {
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
+#[test]
+fn a_read_does_not_wait_behind_a_writer_waiting_for_another_process() {
+    let path = store("read-beside-waiting-writer");
+    Settings::default().save(&path).expect("saved");
+    let other = Connection::open(&path).expect("another process's connection");
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("another process writes");
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            Settings {
+                pc: Some(PcSettings {
+                    name: Some(String::from("서재")),
+                }),
+                ..Settings::default()
+            }
+            .save_parts(&path, &["pc"])
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+
+        let loaded = Settings::load(&path);
+        let writer_waited = !writer.is_finished();
+        other.execute_batch("COMMIT").expect("the other write ends");
+
+        assert_eq!(loaded.expect("loaded").pc, None);
+        assert!(writer_waited, "the read came back only after the writer");
+        writer.join().expect("joined").expect("saved");
+    });
+    assert!(Settings::load(&path).expect("loaded").pc.is_some());
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
 #[cfg(unix)]
 #[test]
 fn settings_kept_again_after_their_file_was_taken_away_land_in_a_new_file() {
