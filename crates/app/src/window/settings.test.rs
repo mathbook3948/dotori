@@ -2623,6 +2623,32 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("rechoose", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-pcs");
+    click(cx, "invite");
+    let first = view.read_with(cx, |view, cx| view.pcs.read(cx).shown_code());
+
+    view.update(cx, |view, cx| {
+        view.pcs
+            .update(cx, |pcs, cx| pcs.choose_via(crate::peers::Route::Local, cx));
+    });
+    cx.run_until_parked();
+
+    let second = view.read_with(cx, |view, cx| view.pcs.read(cx).shown_code());
+    assert!(
+        second.is_some() && second != first,
+        "a new code for the way chosen"
+    );
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied, second);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("joined", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

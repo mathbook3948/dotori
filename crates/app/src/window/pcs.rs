@@ -209,7 +209,7 @@ impl PcsView {
         Ok(())
     }
 
-    fn choose_via(&mut self, route: Route, cx: &mut Context<Self>) {
+    pub(super) fn choose_via(&mut self, route: Route, cx: &mut Context<Self>) {
         self.via = Some(route);
         if self.invite.is_some() {
             self.make_invite(cx);
@@ -363,12 +363,7 @@ impl PcsView {
     fn ways(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let words = &words().pcs;
         if self.reaches.is_empty() {
-            return self.invite.is_none().then(|| {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(prose(words.reach_unknown))
-            });
+            return None;
         }
         let choosing = self.reaches.len() > 1;
         let picked = peers::picked(self.via, &self.reaches);
@@ -446,7 +441,6 @@ impl PcsView {
             .p_4()
             .rounded_xl()
             .bg(theme.canvas);
-        let ways = self.ways(theme, cx);
         let note = self.note.clone().map(|note| {
             let (color, soft, words) = match note {
                 Ok(words) => (theme.ok, theme.ok_soft, words),
@@ -469,7 +463,6 @@ impl PcsView {
                         .text_color(theme.muted)
                         .child(prose(words.invite_about)),
                 )
-                .children(ways)
                 .children(note)
                 .child(
                     div().flex().child(
@@ -531,7 +524,7 @@ impl PcsView {
                             .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
                     )
                     .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
-                    .children(ways)
+                    .children(self.ways(theme, cx))
                     .children(note)
                     .child(
                         div().flex().child(
@@ -696,11 +689,11 @@ impl Render for PcsView {
                     ),
             )
             .child(section(words.new_pc_section, self.new_pc(&theme, cx)))
-            .child(section(words.linked_section, self.linked(&theme, cx)))
             .child(section(
                 words.this_pc_section,
                 self.this_pc(&theme, window, cx),
             ))
+            .child(section(words.linked_section, self.linked(&theme, cx)))
     }
 }
 
