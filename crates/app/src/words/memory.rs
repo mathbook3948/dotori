@@ -6,8 +6,9 @@ pub(crate) struct Memory {
     /// What the memory part holds, naming the assistant.
     pub(crate) about: fn() -> String,
     pub(crate) search: &'static str,
+    /// The title of the part while it remembers nothing.
     pub(crate) empty: &'static str,
-    /// Where memories come from, naming the assistant.
+    /// Under that title: where memories will come from.
     pub(crate) empty_hint: fn() -> String,
     pub(crate) no_match: &'static str,
     pub(crate) failed: &'static str,
@@ -27,8 +28,8 @@ pub(crate) struct Memory {
 pub(crate) const KOREAN: Memory = Memory {
     about: || String::from("대화에서 알게 된 것들을 모아 뒀어요."),
     search: "기억 검색",
-    empty: "아직 기억이 없어요.",
-    empty_hint: || String::from("대화를 하면 여기에 쌓여요."),
+    empty: "아직 기억이 없어요",
+    empty_hint: || String::from("대화하면서 알게 된 것을 여기에 모아 둘게요."),
     no_match: "찾는 기억이 없어요.",
     failed: "기억을 읽지 못했어요.",
     loading: "불러오는 중이에요.",
@@ -54,8 +55,8 @@ pub(crate) const KOREAN: Memory = Memory {
 pub(crate) const ENGLISH: Memory = Memory {
     about: || format!("What {} learned from your conversations.", identity::name()),
     search: "Search memory",
-    empty: "Nothing is remembered yet.",
-    empty_hint: || format!("Talk to {} and it will gather here.", identity::name()),
+    empty: "Nothing remembered yet",
+    empty_hint: || String::from("What I learn as we talk will gather here."),
     no_match: "No memory matches.",
     failed: "Memory could not be read.",
     loading: "Loading.",
