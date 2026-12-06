@@ -1,4 +1,3 @@
-use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::followed;
 
@@ -6,13 +5,9 @@ use crate::window::identity::followed;
 #[derive(Debug)]
 pub(crate) struct Pcs {
     pub(crate) title: &'static str,
-    /// The caption under the title, which calls the assistant by its name.
-    pub(crate) about: fn() -> String,
     pub(crate) name_title: &'static str,
     pub(crate) name_hint: &'static str,
     pub(crate) reach_title: &'static str,
-    /// Under the reach switch while it is off.
-    pub(crate) reach_about: &'static str,
     /// What a Tailscale address is called beside it.
     pub(crate) tailscale_route: &'static str,
     /// What an address on the local network is called beside it.
@@ -21,8 +16,6 @@ pub(crate) struct Pcs {
     pub(crate) tailscale_about: &'static str,
     /// When to pick an address on the local network for a code.
     pub(crate) local_about: &'static str,
-    pub(crate) new_pc_section: &'static str,
-    pub(crate) invite_about: &'static str,
     pub(crate) make_invite: &'static str,
     /// Under an open code: where it goes and how long it stays open, given the minutes left.
     pub(crate) invite_left: fn(u64) -> String,
@@ -42,23 +35,14 @@ pub(crate) struct Pcs {
 
 pub(crate) const KOREAN: Pcs = Pcs {
     title: "기기 연결",
-    about: || {
-        format!(
-            "다른 PC와 연결하면 어디서 말을 걸어도 같은 {} 같은 기억으로 이어져요. 주고받는 내용은 모두 암호화해요.",
-            identity::called(Particle::With)
-        )
-    },
     name_title: "이름",
     name_hint: "다른 PC에는 이 이름으로 보여요.",
-    reach_title: "다른 PC가 찾아오기",
-    reach_about: "켜 두면 다른 PC가 이 PC로 연결해 올 수 있어요.",
+    reach_title: "다른 PC의 연결 받기",
     tailscale_route: "Tailscale",
     local_route: "같은 네트워크",
-    tailscale_about: "새 PC도 같은 Tailscale에 로그인해 있으면 어디서든 연결돼요.",
-    local_about: "새 PC가 같은 Wi-Fi나 공유기에 있을 때 연결돼요.",
-    new_pc_section: "새 PC 연결",
-    invite_about: "코드를 만들어 새로 설치한 PC의 시작 화면에 붙여 넣으면 이 PC와 연결돼요.",
-    make_invite: "코드 만들기",
+    tailscale_about: "새 PC도 같은 Tailscale에 있으면 어디서든 연결돼요.",
+    local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결돼요.",
+    make_invite: "새 PC 연결",
     invite_left: |minutes| {
         format!("새 PC의 시작 화면에 붙여 넣어 주세요. {minutes}분 동안 한 번만 쓸 수 있어요.")
     },
@@ -80,23 +64,14 @@ pub(crate) const KOREAN: Pcs = Pcs {
 
 pub(crate) const ENGLISH: Pcs = Pcs {
     title: "Devices",
-    about: || {
-        format!(
-            "Connect your other PCs, and {} keeps the same memory wherever you talk. Everything sent between them is encrypted.",
-            identity::name()
-        )
-    },
     name_title: "Name",
     name_hint: "Your other PCs see this name.",
-    reach_title: "Reachable by your other PCs",
-    reach_about: "While on, your other PCs can connect to this one.",
+    reach_title: "Accept connections from your other PCs",
     tailscale_route: "Tailscale",
     local_route: "Local network",
-    tailscale_about: "Works from anywhere when the new PC is signed in to the same Tailscale.",
-    local_about: "Works when the new PC is on the same Wi-Fi or router.",
-    new_pc_section: "Connect a new PC",
-    invite_about: "Create a code and paste it on the start screen of a newly installed PC to connect it with this one.",
-    make_invite: "Create code",
+    tailscale_about: "Works from anywhere when the new PC is on the same Tailscale.",
+    local_about: "Works when the new PC is on the same Wi-Fi.",
+    make_invite: "Connect a new PC",
     invite_left: |minutes| {
         let unit = if minutes == 1 { "minute" } else { "minutes" };
         format!(

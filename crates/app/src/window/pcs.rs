@@ -456,41 +456,33 @@ impl PcsView {
                 .child(prose(&words))
         });
         match &self.invite {
-            None => panel
-                .child(
+            None => div().flex().flex_col().gap_3().children(note).child(
+                div().flex().child(
                     div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(prose(words.invite_about)),
-                )
-                .children(note)
-                .child(
-                    div().flex().child(
-                        div()
-                            .id("invite")
-                            .debug_selector(|| "invite".to_owned())
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .pl_3()
-                            .pr_4()
-                            .py_1p5()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .main_button(theme)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .hover(|button| button.opacity(0.9))
-                            .child(
-                                svg()
-                                    .path(PLUS_ICON)
-                                    .flex_none()
-                                    .size(px(14.))
-                                    .text_color(theme.canvas),
-                            )
-                            .child(words.make_invite)
-                            .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx))),
-                    ),
+                        .id("invite")
+                        .debug_selector(|| "invite".to_owned())
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .pl_3()
+                        .pr_4()
+                        .py_1p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .main_button(theme)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .hover(|button| button.opacity(0.9))
+                        .child(
+                            svg()
+                                .path(PLUS_ICON)
+                                .flex_none()
+                                .size(px(14.))
+                                .text_color(theme.canvas),
+                        )
+                        .child(words.make_invite)
+                        .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx))),
                 ),
+            ),
             Some((code, until)) => {
                 let left = if self.reaches.is_empty() {
                     String::from(words.invite_without_address)
@@ -628,7 +620,7 @@ impl PcsView {
         let name_row = row(
             theme,
             words.name_title,
-            div().child(prose(words.name_hint)),
+            Some(prose(words.name_hint)),
             div()
                 .w(px(220.))
                 .child(input_box(theme, window, cx, "pc-name", &self.name)),
@@ -636,7 +628,7 @@ impl PcsView {
         let reach_row = row(
             theme,
             words.reach_title,
-            div().child(prose(words.reach_about)),
+            None,
             super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
         );
@@ -672,23 +664,11 @@ impl Render for PcsView {
             .gap_6()
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((words.about)()),
-                    ),
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(words.title),
             )
-            .child(section(words.new_pc_section, self.new_pc(&theme, cx)))
+            .child(self.new_pc(&theme, cx))
             .child(section(
                 words.this_pc_section,
                 self.this_pc(&theme, window, cx),
@@ -700,7 +680,7 @@ impl Render for PcsView {
 fn row(
     theme: &Theme,
     title: &'static str,
-    about: gpui::Div,
+    about: Option<gpui::Div>,
     control: impl IntoElement,
 ) -> gpui::Div {
     div()
@@ -716,7 +696,7 @@ fn row(
                 .min_w_0()
                 .gap_1()
                 .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                .child(about.text_xs().text_color(theme.muted)),
+                .children(about.map(|about| about.text_xs().text_color(theme.muted))),
         )
         .child(div().flex_none().child(control))
 }
