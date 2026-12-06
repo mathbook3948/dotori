@@ -50,7 +50,16 @@ async fn initialize_agrees_on_a_version_it_speaks() {
     let unknown = answer(json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}))
         .await
         .expect("a reply");
-    assert_eq!(unknown["result"]["protocolVersion"], VERSIONS[0]);
+    assert_eq!(unknown["result"]["protocolVersion"], "2025-11-25");
+    let modern = answer(
+        json!({"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":MODERN}}),
+    )
+    .await
+    .expect("a reply");
+    assert_eq!(
+        modern["result"]["protocolVersion"], "2025-11-25",
+        "the handshake belongs to the versions before the stateless one"
+    );
 }
 
 #[tokio::test]
@@ -179,4 +188,300 @@ async fn http_needs_the_token_the_path_and_a_local_origin() {
         .await
         .expect("sent");
     assert_eq!(notified.status().as_u16(), 202);
+}
+
+fn modern(id: u64, method: &str, params: Value) -> Value {
+    let mut params = if params.is_null() { json!({}) } else { params };
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "1" },
+    });
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+#[tokio::test]
+async fn the_stateless_version_is_discovered_and_every_result_says_it_is_complete() {
+    let discovered = answer(modern(1, "server/discover", Value::Null))
+        .await
+        .expect("a reply");
+    let result = &discovered["result"];
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["supportedVersions"][0], MODERN);
+    assert_eq!(result["capabilities"]["tools"]["listChanged"], true);
+    assert!(result["ttlMs"].as_u64().is_some());
+    assert_eq!(result["cacheScope"], "private");
+    assert_eq!(
+        result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "dotori"
+    );
+
+    let listed = answer(modern(2, "tools/list", Value::Null))
+        .await
+        .expect("a reply");
+    assert_eq!(listed["result"]["resultType"], "complete");
+    assert_eq!(listed["result"]["tools"][0]["name"], "echo");
+    assert!(listed["result"]["ttlMs"].as_u64().is_some());
+
+    let called = answer(modern(
+        3,
+        "tools/call",
+        json!({ "name": "echo", "arguments": { "text": "안녕" } }),
+    ))
+    .await
+    .expect("a reply");
+    assert_eq!(called["result"]["resultType"], "complete");
+    assert_eq!(called["result"]["content"][0]["text"], "안녕");
+}
+
+#[tokio::test]
+async fn a_stateless_request_without_its_meta_or_with_another_version_is_refused() {
+    let bare = answer(json!({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}))
+        .await
+        .expect("a reply");
+    assert_eq!(bare["error"]["code"], -32602);
+
+    let mut no_capabilities = modern(2, "tools/list", Value::Null);
+    no_capabilities["params"]["_meta"]
+        .as_object_mut()
+        .expect("meta")
+        .remove("io.modelcontextprotocol/clientCapabilities");
+    let refused = answer(no_capabilities).await.expect("a reply");
+    assert_eq!(refused["error"]["code"], -32602);
+
+    let mut later = modern(3, "tools/list", Value::Null);
+    later["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2099-01-01");
+    let refused = answer(later).await.expect("a reply");
+    assert_eq!(refused["error"]["code"], -32022);
+    assert_eq!(refused["error"]["data"]["requested"], "2099-01-01");
+    assert_eq!(refused["error"]["data"]["supported"][0], MODERN);
+}
+
+async fn serving() -> (String, Tools) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let server = server();
+    let tools = server.tools();
+    tokio::spawn(server.serve(listener));
+    (format!("http://{address}{PATH}"), tools)
+}
+
+fn post(url: &str, message: &Value) -> reqwest::RequestBuilder {
+    reqwest::Client::new()
+        .post(url)
+        .bearer_auth("secret")
+        .header("content-type", "application/json")
+        .body(message.to_string())
+}
+
+#[tokio::test]
+async fn the_headers_of_a_stateless_request_must_match_its_body() {
+    let (url, _) = serving().await;
+    let call = modern(
+        1,
+        "tools/call",
+        json!({ "name": "echo", "arguments": { "text": "hi" } }),
+    );
+    let sent = |request: reqwest::RequestBuilder| async move {
+        let response = request.send().await.expect("sent");
+        let status = response.status().as_u16();
+        let body: Value =
+            serde_json::from_str(&response.text().await.expect("text")).unwrap_or(Value::Null);
+        (status, body)
+    };
+
+    let (status, body) = sent(
+        post(&url, &call)
+            .header("mcp-protocol-version", MODERN)
+            .header("mcp-method", "tools/call")
+            .header("mcp-name", "echo"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["result"]["content"][0]["text"], "hi");
+
+    let (status, body) = sent(
+        post(&url, &call)
+            .header("mcp-protocol-version", MODERN)
+            .header("mcp-method", "tools/call")
+            .header("mcp-name", "=?base64?ZWNobw==?="),
+    )
+    .await;
+    assert_eq!(status, 200, "a wrapped name is read for what it carries");
+    assert_eq!(body["result"]["content"][0]["text"], "hi");
+
+    for (version, method, name) in [
+        (None, Some("tools/call"), Some("echo")),
+        (Some(MODERN), None, Some("echo")),
+        (Some(MODERN), Some("tools/list"), Some("echo")),
+        (Some(MODERN), Some("tools/call"), None),
+        (Some(MODERN), Some("tools/call"), Some("other")),
+    ] {
+        let mut request = post(&url, &call);
+        for (header, value) in [
+            ("mcp-protocol-version", version),
+            ("mcp-method", method),
+            ("mcp-name", name),
+        ] {
+            if let Some(value) = value {
+                request = request.header(header, value);
+            }
+        }
+        let (status, body) = sent(request).await;
+        assert_eq!(status, 400, "{version:?} {method:?} {name:?}");
+        assert_eq!(
+            body["error"]["code"], -32020,
+            "{version:?} {method:?} {name:?}"
+        );
+    }
+
+    let (status, body) = sent(
+        post(&url, &modern(2, "resources/list", Value::Null))
+            .header("mcp-protocol-version", MODERN)
+            .header("mcp-method", "resources/list"),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(body["error"]["code"], -32601);
+}
+
+struct Other;
+
+impl Tool for Other {
+    fn name(&self) -> &str {
+        "other"
+    }
+
+    fn description(&self) -> &str {
+        "Does something else."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _: Value) -> ToolFuture<'_> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
+async fn next_message(stream: &mut reqwest::Response, kept: &mut String) -> Value {
+    loop {
+        if let Some(end) = kept.find("\n\n") {
+            let event: String = kept.drain(..end + 2).collect();
+            if let Some(data) = event.trim().strip_prefix("data: ") {
+                return serde_json::from_str(data).expect("json");
+            }
+            continue;
+        }
+        let chunk = time::timeout(Duration::from_secs(5), stream.chunk())
+            .await
+            .expect("in time")
+            .expect("read")
+            .expect("more");
+        kept.push_str(std::str::from_utf8(&chunk).expect("text"));
+    }
+}
+
+#[tokio::test]
+async fn a_listener_hears_when_the_tools_change_and_only_then() {
+    let (url, tools) = serving().await;
+    let mut stream = post(
+        &url,
+        &modern(
+            7,
+            "subscriptions/listen",
+            json!({ "notifications": { "toolsListChanged": true, "promptsListChanged": true } }),
+        ),
+    )
+    .header("mcp-protocol-version", MODERN)
+    .header("mcp-method", "subscriptions/listen")
+    .send()
+    .await
+    .expect("sent");
+    assert_eq!(
+        stream.headers()["content-type"],
+        "text/event-stream",
+        "the answer is a stream"
+    );
+    let mut kept = String::new();
+
+    let acknowledged = next_message(&mut stream, &mut kept).await;
+    assert_eq!(
+        acknowledged["method"],
+        "notifications/subscriptions/acknowledged"
+    );
+    assert_eq!(
+        acknowledged["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+        7
+    );
+    assert_eq!(
+        acknowledged["params"]["notifications"],
+        json!({ "toolsListChanged": true }),
+        "only what the server can tell is granted"
+    );
+
+    tools.replace(vec![Arc::new(Echo)]).await;
+    tools.replace(vec![Arc::new(Echo), Arc::new(Other)]).await;
+    let changed = next_message(&mut stream, &mut kept).await;
+    assert_eq!(changed["method"], "notifications/tools/list_changed");
+    assert_eq!(
+        changed["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+        7
+    );
+    assert!(
+        time::timeout(Duration::from_millis(300), stream.chunk())
+            .await
+            .is_err(),
+        "the same list again says nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_listener_that_asks_for_nothing_the_server_tells_is_answered_and_let_go() {
+    let (url, _) = serving().await;
+    let mut stream = post(
+        &url,
+        &modern(
+            8,
+            "subscriptions/listen",
+            json!({ "notifications": { "promptsListChanged": true } }),
+        ),
+    )
+    .header("mcp-protocol-version", MODERN)
+    .header("mcp-method", "subscriptions/listen")
+    .send()
+    .await
+    .expect("sent");
+    let mut kept = String::new();
+
+    let acknowledged = next_message(&mut stream, &mut kept).await;
+    assert_eq!(acknowledged["params"]["notifications"], json!({}));
+    let ended = next_message(&mut stream, &mut kept).await;
+    assert_eq!(ended["id"], 8);
+    assert_eq!(ended["result"]["resultType"], "complete");
+}
+
+#[tokio::test]
+async fn dotori_relays_its_own_server_in_the_stateless_version() {
+    let (url, _) = serving().await;
+    let mut set = crate::relay::RelaySet::default();
+
+    let failed = set
+        .connect(vec![crate::relay::RelayConfig {
+            name: String::from("self"),
+            reach: crate::relay::Reach::Http {
+                url,
+                auth: crate::relay::Auth::Token(String::from("secret")),
+            },
+        }])
+        .await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    let tools = set.tools();
+    assert_eq!(tools[0].name(), "self__echo");
+    assert_eq!(
+        tools[0].call(json!({ "text": "다시" })).await.as_deref(),
+        Ok("다시")
+    );
 }

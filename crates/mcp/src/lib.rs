@@ -11,6 +11,7 @@ mod chrome;
 pub mod fetch;
 mod installed;
 pub mod memory;
+pub mod oauth;
 mod playwright;
 pub mod relay;
 pub mod screen;

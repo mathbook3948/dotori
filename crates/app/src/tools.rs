@@ -23,10 +23,12 @@ use dotori_mcp::browser::Logins;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::memory::MemorySearch;
 use dotori_mcp::memory::SearchChannel;
+use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use dotori_mcp::screen::Screen;
 use dotori_mcp::server::PATH;
 use dotori_mcp::server::Server;
+use dotori_mcp::server::Tools;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::io::AsyncBufReadExt;
@@ -37,10 +39,10 @@ use tokio::net::TcpListener;
 use tokio::process::Child;
 use tokio::process::Command;
 use tokio::sync::Mutex;
-use tokio::sync::RwLock;
 use tokio::time;
 
 use crate::accounts::VaultAccounts;
+use crate::connector_states;
 use crate::door;
 use crate::door::Door;
 use crate::home::Home;
@@ -136,6 +138,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     for problem in connect_relays(&mut connected, &settings, &vault, &hidden).await {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
+    connector_states::write(&home.connector_states(false), &connected.states());
     let token = door::token()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -187,11 +190,12 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
 async fn connect_relays(
     connected: &mut RelaySet,
     settings: &Settings,
-    vault: &Vault,
+    vault: &Arc<Vault>,
     hidden: &[String],
 ) -> Vec<String> {
     let key = vault::lookup(vault);
-    let (shared, wrong) = settings.relays(&key, false, hidden);
+    let logins: Arc<dyn Store> = Arc::clone(vault) as Arc<dyn Store>;
+    let (shared, wrong) = settings.relays(&key, false, hidden, &logins);
     let failed = connected.connect(shared).await;
     wrong.into_iter().chain(failed).collect()
 }
@@ -206,7 +210,7 @@ struct Relays {
     home: Home,
     vault: Arc<Vault>,
     base: Vec<Arc<dyn Tool>>,
-    shared: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
+    shared: Tools,
     connected: RelaySet,
     seen: Option<Looked>,
 }
@@ -224,15 +228,26 @@ async fn watch_relays(mut relays: Relays) {
         relays.seen = Some(now);
         let hidden = vault::secret_names(&settings, &relays.vault);
         let key = vault::lookup(&relays.vault);
-        let (wanted, wrong) = settings.relays(&key, false, &hidden);
+        let logins: Arc<dyn Store> = Arc::clone(&relays.vault) as Arc<dyn Store>;
+        let (wanted, wrong) = settings.relays(&key, false, &hidden, &logins);
         if relays.connected.retire(&wanted) {
-            *relays.shared.write().await = together(&relays.base, &relays.connected);
+            relays
+                .shared
+                .replace(together(&relays.base, &relays.connected))
+                .await;
         }
         let failed = relays.connected.connect(wanted).await;
+        connector_states::write(
+            &relays.home.connector_states(false),
+            &relays.connected.states(),
+        );
         for problem in wrong.into_iter().chain(failed) {
             eprintln!("dotori: an MCP server is left out: {problem}");
         }
-        *relays.shared.write().await = together(&relays.base, &relays.connected);
+        relays
+            .shared
+            .replace(together(&relays.base, &relays.connected))
+            .await;
     }
 }
 
