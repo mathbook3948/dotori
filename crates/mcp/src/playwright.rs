@@ -12,16 +12,16 @@ use tokio::time;
 
 use crate::browser::Page;
 use crate::fetch;
-use crate::script::run::BoxFuture;
-use crate::script::run::Host;
-use crate::script::run::Native;
-use crate::script::run::Value;
-use crate::script::run::from_json;
-use crate::script::run::function_source;
-use crate::script::run::number;
-use crate::script::run::string;
-use crate::script::run::to_json;
-use crate::script::run::truthy;
+use crate::script::value::BoxFuture;
+use crate::script::value::Host;
+use crate::script::value::Native;
+use crate::script::value::Value;
+use crate::script::value::from_json;
+use crate::script::value::function_source;
+use crate::script::value::number;
+use crate::script::value::string;
+use crate::script::value::to_json;
+use crate::script::value::truthy;
 
 const LOCATOR: &str = include_str!("locator.js");
 const WAIT: Duration = Duration::from_secs(5);
@@ -672,6 +672,16 @@ const LEAVES_PAGE: [&str; 10] = [
     "waitForNavigation",
     "waitForURL",
 ];
+const BUILDS_LOCATOR: [&str; 8] = [
+    "locator",
+    "getByRole",
+    "getByText",
+    "getByLabel",
+    "getByPlaceholder",
+    "getByTestId",
+    "getByAltText",
+    "getByTitle",
+];
 const RUNS_CODE: [&str; 4] = ["evaluate", "evaluateAll", "$eval", "$$eval"];
 
 impl Host for Driver<'_> {
@@ -708,6 +718,14 @@ impl Host for Driver<'_> {
             ("page", "mouse") => Some(native("mouse", Json::Null)),
             _ => None,
         }
+    }
+    fn at_once(&self, this: &Native, method: &str) -> bool {
+        BUILDS_LOCATOR.contains(&method)
+            || match this.kind {
+                "page" => method == "url",
+                "locator" => matches!(method, "first" | "last" | "nth" | "filter"),
+                _ => false,
+            }
     }
 }
 
