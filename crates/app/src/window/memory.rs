@@ -553,7 +553,7 @@ fn nothing_yet(theme: &Theme) -> impl IntoElement {
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .text_color(theme.muted)
-                .child((said.empty_hint)()),
+                .child(said.empty_hint),
         )
 }
 
