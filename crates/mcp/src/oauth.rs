@@ -153,10 +153,13 @@ pub fn canonical(url: &str) -> Result<String, String> {
 }
 
 fn covers(resource: &str, server: &str) -> bool {
+    let address = server
+        .split_once('?')
+        .map_or(server, |(address, _)| address);
     server == resource
-        || server
+        || address
             .strip_prefix(resource)
-            .is_some_and(|rest| rest.starts_with('/'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The well-known addresses of a server's protected resource metadata, the path form first.

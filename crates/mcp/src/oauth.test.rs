@@ -346,6 +346,26 @@ fn a_resource_covers_only_its_own_address_and_the_paths_under_it() {
         "https://mcp.example.com:84",
         "https://mcp.example.com:8443/mcp"
     ));
+    assert!(covers(
+        "https://mcp.example.com/mcp",
+        "https://mcp.example.com/mcp?profile=a"
+    ));
+    assert!(covers(
+        "https://mcp.example.com",
+        "https://mcp.example.com/?profile=a"
+    ));
+    assert!(covers(
+        "https://mcp.example.com/mcp?profile=a",
+        "https://mcp.example.com/mcp?profile=a"
+    ));
+    assert!(!covers(
+        "https://mcp.example.com/mcp?profile=a",
+        "https://mcp.example.com/mcp?profile=b"
+    ));
+    assert!(!covers(
+        "https://mcp.example.com/m",
+        "https://mcp.example.com/mcp?profile=a"
+    ));
 }
 
 #[test]
