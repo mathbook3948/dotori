@@ -1,6 +1,11 @@
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
+use std::collections::HashMap;
+
+use crate::oauth::Credential;
+use crate::oauth::Store;
+
 use super::*;
 
 const FAKE: &str = r#"
@@ -311,7 +316,7 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            token: Some(String::from("sesame")),
+            auth: Auth::Token(String::from("sesame")),
         },
     }])
     .await;
@@ -335,12 +340,12 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url,
-            token: Some(String::from("wrong")),
+            auth: Auth::Token(String::from("wrong")),
         },
     }])
     .await;
     assert!(none.is_empty());
-    assert!(failed[0].contains("401"), "{failed:?}");
+    assert!(failed[0].contains("needs a login"), "{failed:?}");
 }
 
 #[test]
@@ -445,7 +450,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            token: Some(token.to_owned()),
+            auth: Auth::Token(token.to_owned()),
         },
     };
     let mut set = RelaySet::default();
@@ -460,7 +465,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
     );
 
     let failed = set.connect(vec![config("wrong")]).await;
-    assert!(failed[0].contains("401"), "{failed:?}");
+    assert!(failed[0].contains("needs a login"), "{failed:?}");
     let names: Vec<String> = set
         .tools()
         .iter()
@@ -655,7 +660,10 @@ async fn a_stateless_http_server_gets_its_routing_headers_and_a_tool_with_a_bad_
 
     let (tools, failed) = relay(vec![RelayConfig {
         name: String::from("sky"),
-        reach: Reach::Http { url, token: None },
+        reach: Reach::Http {
+            url,
+            auth: Auth::None,
+        },
     }])
     .await;
 
@@ -709,4 +717,182 @@ fn mirrored_headers_follow_only_chains_of_properties() {
     assert!(mirrored(&spaced).is_err());
     let through_one_of = json!({ "type": "object", "oneOf": [{ "properties": { "n": { "type": "string", "x-mcp-header": "N" } } }] });
     assert!(mirrored(&through_one_of).is_err());
+}
+
+#[derive(Default)]
+struct Kept(std::sync::Mutex<HashMap<String, String>>);
+
+impl Store for Kept {
+    fn read(&self, name: &str) -> Option<String> {
+        self.0.lock().expect("unpoisoned").get(name).cloned()
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .insert(name.to_owned(), value.to_owned());
+        Ok(())
+    }
+}
+
+async fn signed_in_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let lower = head.to_ascii_lowercase();
+            let (status, extra, reply) = if lower.starts_with("post /token") {
+                if body.contains("refresh_token=r1") {
+                    (
+                        200,
+                        "",
+                        json!({ "access_token": "fresh", "expires_in": 3600 }).to_string(),
+                    )
+                } else {
+                    (400, "", json!({ "error": "invalid_grant" }).to_string())
+                }
+            } else if !lower.contains("authorization: bearer fresh") {
+                (
+                    401,
+                    "www-authenticate: Bearer scope=\"read\"\r\n",
+                    String::new(),
+                )
+            } else {
+                let message: Value = serde_json::from_str(&body).expect("json");
+                let id = message.get("id").cloned().unwrap_or(Value::Null);
+                let result = match message.get("method").and_then(Value::as_str) {
+                    Some("server/discover") => {
+                        json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "private" })
+                    }
+                    Some("tools/list") => {
+                        json!({ "resultType": "complete", "tools": [{ "name": "inbox", "inputSchema": { "type": "object" } }] })
+                    }
+                    _ => {
+                        json!({ "resultType": "complete", "content": [{ "type": "text", "text": "3 unread" }] })
+                    }
+                };
+                (
+                    200,
+                    "",
+                    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    base
+}
+
+#[tokio::test]
+async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
+    let base = signed_in_server().await;
+    let kept = Arc::new(Kept::default());
+    let stale = Credential {
+        issuer: base.clone(),
+        token_endpoint: format!("{base}/token"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resource: format!("{base}/mcp"),
+        scope: Some(String::from("read")),
+        access_token: String::from("stale"),
+        refresh_token: Some(String::from("r1")),
+        expires_at_ms: None,
+    };
+    kept.write("connector:mail#1", &stale.text()).expect("kept");
+    let config = RelayConfig {
+        name: String::from("mail"),
+        reach: Reach::Http {
+            url: format!("{base}/mcp"),
+            auth: Auth::Login(Login {
+                name: String::from("connector:mail#1"),
+                logins: Arc::clone(&kept) as Arc<dyn Store>,
+            }),
+        },
+    };
+    let mut set = RelaySet::default();
+
+    let failed = set.connect(vec![config]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        set.states(),
+        [(String::from("mail"), State::Connected { tools: 1 })]
+    );
+    assert_eq!(
+        set.tools()[0].call(json!({})).await.expect("called"),
+        "3 unread"
+    );
+    let now = Credential::read(&kept.read("connector:mail#1").expect("kept")).expect("a login");
+    assert_eq!(now.access_token, "fresh");
+    assert_eq!(now.refresh_token.as_deref(), Some("r1"));
+}
+
+#[tokio::test]
+async fn a_server_that_wants_a_login_dotori_lacks_is_marked_so() {
+    let base = signed_in_server().await;
+    let mut set = RelaySet::default();
+
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("mail"),
+            reach: Reach::Http {
+                url: format!("{base}/mcp"),
+                auth: Auth::None,
+            },
+        }])
+        .await;
+
+    assert_eq!(failed.len(), 1);
+    assert_eq!(set.states(), [(String::from("mail"), State::NeedsLogin)]);
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_start_is_marked_failed_without_its_name_again() {
+    let mut set = RelaySet::default();
+
+    set.connect(vec![RelayConfig {
+        name: String::from("ghost"),
+        reach: Reach::Command {
+            program: String::from("/nonexistent/dotori-mcp-ghost"),
+            args: Vec::new(),
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    }])
+    .await;
+
+    let states = set.states();
+    let [(name, State::Failed(why))] = states.as_slice() else {
+        panic!("{states:?}");
+    };
+    assert_eq!(name, "ghost");
+    assert!(why.starts_with("cannot start"), "{why}");
 }

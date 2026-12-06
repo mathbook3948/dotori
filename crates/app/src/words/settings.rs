@@ -196,6 +196,21 @@ pub(crate) struct Settings {
     pub(crate) connector_add: &'static str,
     /// The refusal of a name another connector already has.
     pub(crate) connector_name_taken: fn(&str) -> String,
+    /// What a connector that wants its owner to sign in says under its address.
+    pub(crate) connector_needs_login: &'static str,
+    /// What a connector that could not connect says under its address, with why.
+    pub(crate) connector_failed: fn(&str) -> String,
+    pub(crate) connector_login: &'static str,
+    /// What a connector says while the owner signs in in the browser.
+    pub(crate) connector_logging_in: &'static str,
+    pub(crate) connector_cancel: &'static str,
+    pub(crate) connector_client_id: &'static str,
+    /// The note when a server signs in only an app registered with it beforehand.
+    pub(crate) connector_needs_client_id: &'static str,
+    /// The note when the server asked to sign in to needs no sign-in.
+    pub(crate) connector_no_login: &'static str,
+    /// The note when signing in failed, with why.
+    pub(crate) connector_login_failed: fn(&str) -> String,
     /// The refusal of a connector whose token would be kept under the key name `name`, which a
     /// key or another connector already has.
     pub(crate) vault_title: &'static str,
@@ -399,6 +414,15 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_bad_address: "주소는 http://나 https://로 시작해야 해요",
     connector_add: "추가",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
+    connector_needs_login: "로그인해야 도구를 쓸 수 있어요",
+    connector_failed: |why| format!("연결하지 못했어요. {why}"),
+    connector_login: "로그인",
+    connector_logging_in: "브라우저에서 로그인을 마쳐 주세요",
+    connector_cancel: "취소",
+    connector_client_id: "클라이언트 ID",
+    connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 그 앱의 클라이언트 ID를 넣고 다시 로그인해 주세요.",
+    connector_no_login: "이 서버는 로그인 없이 붙어요",
+    connector_login_failed: |why| format!("로그인하지 못했어요. {why}"),
     vault_title: "금고",
     vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
@@ -594,6 +618,15 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_bad_address: "The address starts with http:// or https://.",
     connector_add: "Add",
     connector_name_taken: |name| format!("`{name}` is already used."),
+    connector_needs_login: "Sign in to use its tools.",
+    connector_failed: |why| format!("Couldn't connect: {why}"),
+    connector_login: "Sign in",
+    connector_logging_in: "Finish signing in in your browser.",
+    connector_cancel: "Cancel",
+    connector_client_id: "Client ID",
+    connector_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID and sign in again.",
+    connector_no_login: "This server connects without signing in.",
+    connector_login_failed: |why| format!("Couldn't sign in: {why}"),
     vault_title: "Vault",
     vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",

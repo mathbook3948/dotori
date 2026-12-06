@@ -1,0 +1,337 @@
+use std::sync::Arc;
+
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+
+use super::*;
+
+type Route = Arc<dyn Fn(&str, &str, &str) -> (u16, String, String) + Send + Sync>;
+
+async fn serve(
+    route: impl Fn(&str, &str, &str, &str) -> (u16, String, String) + Send + Sync + 'static,
+) -> (
+    String,
+    tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let (seen_tx, seen) = tokio::sync::mpsc::unbounded_channel();
+    let route: Route = {
+        let base = base.clone();
+        Arc::new(move |method, path, body| route(&base, method, path, body))
+    };
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0_u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length || n == 0 {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let mut first = head.lines().next().unwrap_or_default().split(' ');
+            let method = first.next().unwrap_or_default().to_owned();
+            let path = first.next().unwrap_or_default().to_owned();
+            let _ = seen_tx.send((format!("{method} {path}"), body.clone()));
+            let (status, headers, reply) = route(&method, &path, &body);
+            let response = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+        }
+    });
+    (base, seen)
+}
+
+fn sign_in(base: &str, method: &str, path: &str, body: &str) -> (u16, String, String) {
+    let none = String::new();
+    match (method, path) {
+        ("POST", "/mcp") => (
+            401,
+            format!(
+                "www-authenticate: Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource/mcp\", scope=\"read\"\r\n"
+            ),
+            none,
+        ),
+        ("GET", "/.well-known/oauth-protected-resource/mcp") => (
+            200,
+            none,
+            json!({ "resource": format!("{base}/mcp"), "authorization_servers": [format!("{base}/auth")], "scopes_supported": ["read", "write"] }).to_string(),
+        ),
+        ("GET", "/.well-known/oauth-authorization-server/auth") => (
+            200,
+            none,
+            json!({
+                "issuer": format!("{base}/auth"),
+                "authorization_endpoint": format!("{base}/auth/authorize"),
+                "token_endpoint": format!("{base}/auth/token"),
+                "registration_endpoint": format!("{base}/auth/register"),
+                "code_challenge_methods_supported": ["S256"],
+                "authorization_response_iss_parameter_supported": true,
+            })
+            .to_string(),
+        ),
+        ("POST", "/auth/register") => (201, none, json!({ "client_id": "c1" }).to_string()),
+        ("POST", "/auth/token") if body.contains("grant_type=authorization_code") => (
+            200,
+            none,
+            json!({ "access_token": "a1", "refresh_token": "r1", "expires_in": 3600, "token_type": "Bearer" }).to_string(),
+        ),
+        ("POST", "/auth/token") if body.contains("refresh_token=r1") => (
+            200,
+            none,
+            json!({ "access_token": "a2", "expires_in": 60, "token_type": "Bearer" }).to_string(),
+        ),
+        ("POST", "/auth/token") => (
+            400,
+            none,
+            json!({ "error": "invalid_grant" }).to_string(),
+        ),
+        _ => (404, none, String::new()),
+    }
+}
+
+fn param(url: &str, key: &str) -> Option<String> {
+    Url::parse(url)
+        .expect("a URL")
+        .query_pairs()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
+}
+
+fn form(body: &str, key: &str) -> Option<String> {
+    Url::parse(&format!("http://form/?{body}"))
+        .expect("a form")
+        .query_pairs()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
+}
+
+#[tokio::test]
+async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_to_the_server() {
+    let (base, mut seen) = serve(sign_in).await;
+    let server = format!("{base}/mcp");
+
+    let started = start(&server, None, None).await.expect("started");
+    let url = started.authorize_url.clone();
+    assert!(url.starts_with(&format!("{base}/auth/authorize?")), "{url}");
+    assert_eq!(param(&url, "client_id").as_deref(), Some("c1"));
+    assert_eq!(
+        param(&url, "code_challenge_method").as_deref(),
+        Some("S256")
+    );
+    assert_eq!(param(&url, "resource"), Some(server.clone()));
+    assert_eq!(param(&url, "scope").as_deref(), Some("read"));
+    let back = param(&url, "redirect_uri").expect("a way back");
+    assert!(back.starts_with("http://127.0.0.1:"), "{back}");
+    let state = param(&url, "state").expect("a state");
+
+    let browser = reqwest::Client::new();
+    let issuer = format!("{base}/auth");
+    let visits = tokio::spawn(async move {
+        let stranger = browser
+            .get(format!("{back}?code=evil&state=other&iss={issuer}"))
+            .send()
+            .await
+            .expect("answered");
+        assert_eq!(stranger.status(), 200);
+        browser
+            .get(format!("{back}?code=good&state={state}&iss={issuer}"))
+            .send()
+            .await
+            .expect("answered")
+            .text()
+            .await
+            .expect("a page")
+    });
+    let credential = started
+        .finish(Duration::from_secs(10), 1_000)
+        .await
+        .expect("signed in");
+    assert!(visits.await.expect("visited").contains("signed in"));
+
+    assert_eq!(credential.access_token, "a1");
+    assert_eq!(credential.refresh_token.as_deref(), Some("r1"));
+    assert_eq!(credential.expires_at_ms, Some(1_000 + 3_600_000));
+    assert_eq!(credential.resource, server);
+    let mut token_body = None;
+    while let Ok((line, body)) = seen.try_recv() {
+        if line == "POST /auth/token" {
+            token_body = Some(body.clone());
+        }
+        if line == "POST /auth/register" {
+            let asked: Value = serde_json::from_str(&body).expect("json");
+            assert_eq!(asked["application_type"], "native");
+        }
+    }
+    let token_body = token_body.expect("the code was traded");
+    assert_eq!(form(&token_body, "code").as_deref(), Some("good"));
+    assert_eq!(form(&token_body, "resource"), Some(server.clone()));
+    let verifier = form(&token_body, "code_verifier").expect("a verifier");
+    assert_eq!(
+        param(&url, "code_challenge"),
+        Some(code_challenge(&verifier))
+    );
+
+    let refreshed = refresh(&credential, 5_000).await.expect("refreshed");
+    assert_eq!(refreshed.access_token, "a2");
+    assert_eq!(refreshed.refresh_token.as_deref(), Some("r1"), "kept");
+    assert_eq!(refreshed.expires_at_ms, Some(65_000));
+    let stale = Credential {
+        refresh_token: Some(String::from("gone")),
+        ..credential
+    };
+    assert!(matches!(
+        refresh(&stale, 5_000).await,
+        Err(RefreshFailed::Refused(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_way_back_from_another_issuer_or_without_one_ends_the_login() {
+    let (base, _seen) = serve(sign_in).await;
+    for iss in [String::from("&iss=https://evil.example"), String::new()] {
+        let started = start(&format!("{base}/mcp"), None, None)
+            .await
+            .expect("started");
+        let back = param(&started.authorize_url, "redirect_uri").expect("a way back");
+        let state = param(&started.authorize_url, "state").expect("a state");
+        tokio::spawn(async move {
+            let _ = reqwest::get(format!("{back}?code=x&state={state}{iss}")).await;
+        });
+        let ended = started.finish(Duration::from_secs(10), 0).await;
+        assert!(ended.is_err(), "{ended:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_answers_without_a_challenge_needs_no_login_and_one_without_pkce_is_refused()
+{
+    let (base, _seen) = serve(|_, method, _, _| match method {
+        "POST" => (200, String::new(), String::from("{}")),
+        _ => (404, String::new(), String::new()),
+    })
+    .await;
+    assert!(matches!(
+        start(&format!("{base}/mcp"), None, None).await,
+        Err(NotStarted::NotNeeded)
+    ));
+
+    let (base, _seen) = serve(|base, method, path, body| {
+        if path.starts_with("/.well-known/oauth-authorization-server") {
+            return (
+                200,
+                String::new(),
+                json!({ "issuer": format!("{base}/auth"), "authorization_endpoint": "x", "token_endpoint": "y" }).to_string(),
+            );
+        }
+        sign_in(base, method, path, body)
+    })
+    .await;
+    let refused = start(&format!("{base}/mcp"), None, None).await;
+    assert!(matches!(&refused, Err(NotStarted::Failed(why)) if why.contains("PKCE")));
+}
+
+#[test]
+fn challenges_read_quoted_and_bare_values() {
+    let read = challenge(
+        r#"Bearer error="insufficient_scope", scope="files:read files:write", resource_metadata="https://a.example/.well-known/oauth-protected-resource", error_description="needs \"more\"""#,
+    )
+    .expect("a bearer challenge");
+    assert_eq!(read.error.as_deref(), Some("insufficient_scope"));
+    assert_eq!(read.scope.as_deref(), Some("files:read files:write"));
+    assert_eq!(
+        read.resource_metadata.as_deref(),
+        Some("https://a.example/.well-known/oauth-protected-resource")
+    );
+    assert_eq!(
+        challenge("bearer realm=OAuth,scope=default").and_then(|read| read.scope),
+        Some(String::from("default"))
+    );
+    assert_eq!(challenge("Basic realm=\"x\""), None);
+}
+
+#[test]
+fn a_resource_is_named_without_fragment_case_or_a_lone_trailing_slash() {
+    assert_eq!(
+        canonical("HTTPS://MCP.Example.com/mcp/#x").as_deref(),
+        Ok("https://mcp.example.com/mcp")
+    );
+    assert_eq!(
+        canonical("https://mcp.example.com/").as_deref(),
+        Ok("https://mcp.example.com")
+    );
+    assert_eq!(
+        canonical("https://mcp.example.com:8443").as_deref(),
+        Ok("https://mcp.example.com:8443")
+    );
+}
+
+#[test]
+fn metadata_is_looked_for_where_mcp_says_in_its_order() {
+    assert_eq!(
+        resource_metadata_urls("https://a.example/public/mcp").expect("urls"),
+        [
+            "https://a.example/.well-known/oauth-protected-resource/public/mcp",
+            "https://a.example/.well-known/oauth-protected-resource",
+        ]
+    );
+    assert_eq!(
+        authorization_metadata_urls("https://auth.example/tenant1").expect("urls"),
+        [
+            "https://auth.example/.well-known/oauth-authorization-server/tenant1",
+            "https://auth.example/.well-known/openid-configuration/tenant1",
+            "https://auth.example/tenant1/.well-known/openid-configuration",
+        ]
+    );
+    assert_eq!(
+        authorization_metadata_urls("https://auth.example").expect("urls"),
+        [
+            "https://auth.example/.well-known/oauth-authorization-server",
+            "https://auth.example/.well-known/openid-configuration",
+        ]
+    );
+}
+
+#[test]
+fn more_permission_keeps_what_the_earlier_login_had() {
+    let more = Challenge {
+        scope: Some(String::from("write")),
+        error: Some(String::from("insufficient_scope")),
+        ..Challenge::default()
+    };
+    assert_eq!(
+        scopes(&more, &[], Some("read write")).as_deref(),
+        Some("write read")
+    );
+    let first = Challenge::default();
+    let listed = [String::from("a"), String::from("b")];
+    assert_eq!(scopes(&first, &listed, None).as_deref(), Some("a b"));
+    assert_eq!(scopes(&first, &[], None), None);
+}
+
+#[test]
+fn the_code_challenge_is_the_unpadded_base64url_sha256_of_the_verifier() {
+    assert_eq!(
+        code_challenge("dBjftJeZ4CVP-mJ92K1fXNuGnnbOJq7YUjTH0zXa5hZr"),
+        "wAKwFG1XRrt-uUDweKpjLVJwgt3utsn5yOXzALA_hPM"
+    );
+}

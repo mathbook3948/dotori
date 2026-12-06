@@ -30,6 +30,10 @@ use tokio::time;
 
 use crate::Tool;
 use crate::ToolFuture;
+use crate::oauth;
+use crate::oauth::Credential;
+use crate::oauth::RefreshFailed;
+use crate::oauth::Store;
 
 /// The stateless revision, asked for first.
 pub const MODERN: &str = "2026-07-28";
@@ -50,6 +54,52 @@ const HEADER_MISMATCH: i64 = -32020;
 const MISSING_CAPABILITY: i64 = -32021;
 const UNSUPPORTED_VERSION: i64 = -32022;
 const NO_METHOD: i64 = -32601;
+const NEEDS_LOGIN: &str = "needs a login";
+
+/// How dotori proves who it is to an HTTP server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Auth {
+    None,
+    /// A token the owner pasted, sent as it is.
+    Token(String),
+    /// An OAuth login kept under a name, refreshed when it runs out.
+    Login(Login),
+}
+
+/// An OAuth login kept in `logins` under `name`. Two are the same when they name the same
+/// login, so a refreshed token does not count as a changed server.
+#[derive(Clone)]
+pub struct Login {
+    pub name: String,
+    pub logins: Arc<dyn Store>,
+}
+
+impl PartialEq for Login {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Login {}
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a relayed server is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    Connected {
+        tools: usize,
+    },
+    /// The server wants the owner to sign in, or to sign in again with more permission.
+    NeedsLogin,
+    Failed(String),
+}
 
 /// How to reach one MCP server made elsewhere. A server started as a command is given `token`,
 /// the one secret it reads, by its variable's name and value, and inherits none of the variables
@@ -58,7 +108,7 @@ const NO_METHOD: i64 = -32601;
 pub enum Reach {
     Http {
         url: String,
-        token: Option<String>,
+        auth: Auth,
     },
     Command {
         program: String,
@@ -109,6 +159,7 @@ impl RelayConfig {
 #[derive(Default)]
 pub struct RelaySet {
     servers: Vec<Connected>,
+    states: Vec<(String, State)>,
 }
 
 struct Connected {
@@ -166,7 +217,20 @@ impl RelaySet {
         }))
         .await;
         let mut failed = Vec::new();
+        self.states.retain(|(name, _)| order.contains(name));
         for (config, result) in tried {
+            let state = match &result {
+                Ok((tools, _)) => State::Connected { tools: tools.len() },
+                Err(error) if error.contains(NEEDS_LOGIN) => State::NeedsLogin,
+                Err(error) => State::Failed(
+                    error
+                        .strip_prefix(&format!("{}: ", config.name))
+                        .unwrap_or(error)
+                        .to_owned(),
+                ),
+            };
+            self.states.retain(|(name, _)| *name != config.name);
+            self.states.push((config.name.clone(), state));
             match result {
                 Ok((tools, skipped)) => {
                     old.retain(|server| server.config.name != config.name);
@@ -193,6 +257,11 @@ impl RelaySet {
         self.servers = kept;
         failed.extend(self.flat().1);
         failed
+    }
+
+    /// How each server in the last `connect` is doing, in no set order.
+    pub fn states(&self) -> Vec<(String, State)> {
+        self.states.clone()
     }
 
     /// The tools of every connected server.
@@ -281,10 +350,12 @@ impl Era {
 enum Failure {
     /// The request never reached the server, so sending it again does no harm.
     Unsent(String),
-    /// An HTTP status other than success, with the JSON-RPC message in its body, if any.
+    /// An HTTP status other than success, with the JSON-RPC message in its body and the
+    /// server's `WWW-Authenticate` challenge, if any.
     Status {
         status: u16,
         body: Option<Value>,
+        challenge: Option<Box<oauth::Challenge>>,
     },
     /// A JSON-RPC error.
     Rpc {
@@ -301,13 +372,40 @@ impl Failure {
     fn say(&self, method: &str) -> String {
         match self {
             Self::Unsent(why) => format!("not delivered: {why}"),
-            Self::Status { status, body } => match body.as_ref().and_then(rpc_error) {
+            Self::Status { .. } if self.wants_login() => {
+                let more = self
+                    .challenge()
+                    .is_some_and(|asked| asked.error.as_deref() == Some("insufficient_scope"));
+                if more {
+                    format!("{method}: the server {NEEDS_LOGIN} with more permission")
+                } else {
+                    format!("{method}: the server {NEEDS_LOGIN}")
+                }
+            }
+            Self::Status { status, body, .. } => match body.as_ref().and_then(rpc_error) {
                 Some((_, message, _)) => format!("answered {status} to {method}: {message}"),
                 None => format!("answered {status} to {method}"),
             },
             Self::Rpc { message, .. } => format!("{method} failed: {message}"),
             Self::Late => format!("gave no answer to {method} in time"),
             Self::Other(why) => why.clone(),
+        }
+    }
+
+    fn challenge(&self) -> Option<&oauth::Challenge> {
+        match self {
+            Self::Status { challenge, .. } => challenge.as_deref(),
+            _ => None,
+        }
+    }
+
+    fn wants_login(&self) -> bool {
+        match self {
+            Self::Status { status: 401, .. } => true,
+            Self::Status { status: 403, .. } => self
+                .challenge()
+                .is_some_and(|asked| asked.error.as_deref() == Some("insufficient_scope")),
+            _ => false,
         }
     }
 
@@ -540,6 +638,7 @@ struct Spec {
 struct Remote {
     config: RelayConfig,
     link: Mutex<Option<Link>>,
+    refreshing: Mutex<()>,
     next: AtomicU64,
     specs: Vec<Spec>,
     skipped: Vec<String>,
@@ -598,6 +697,7 @@ impl Remote {
         let mut remote = Self {
             config,
             link: Mutex::new(None),
+            refreshing: Mutex::new(()),
             next: AtomicU64::new(1),
             specs: Vec::new(),
             skipped: Vec::new(),
@@ -746,8 +846,8 @@ impl Remote {
                 }
             }
             Err(failure @ Failure::Unsent(_)) => return Err(failure.say("server/discover")),
-            Err(Failure::Status { status: 401, .. }) => {
-                return Err(String::from("answered 401 Unauthorized: it needs a login"));
+            Err(failure) if failure.wants_login() => {
+                return Err(failure.say("server/discover"));
             }
             Err(failure) => match failure.modern() {
                 Some((UNSUPPORTED_VERSION, data)) => {
@@ -817,7 +917,21 @@ impl Remote {
                 session,
                 era,
             } => {
-                let request = self.post(client, session.as_deref(), era, method, &message)?;
+                let bearer = match &self.config.reach {
+                    Reach::Http {
+                        auth: Auth::Token(token),
+                        ..
+                    } => Some(token.clone()),
+                    _ => self.kept().map(|kept| kept.access_token),
+                };
+                let request = self.post(
+                    client,
+                    session.as_deref(),
+                    era,
+                    method,
+                    &message,
+                    bearer.as_deref(),
+                )?;
                 request.send().await.map_err(|error| error.to_string())?;
                 Ok(())
             }
@@ -837,8 +951,9 @@ impl Remote {
         era: &Era,
         method: &str,
         message: &Value,
+        bearer: Option<&str>,
     ) -> Result<reqwest::RequestBuilder, String> {
-        let Reach::Http { url, token } = &self.config.reach else {
+        let Reach::Http { url, .. } = &self.config.reach else {
             return Err(String::from("not an HTTP server"));
         };
         let mut request = client
@@ -847,8 +962,8 @@ impl Remote {
             .header(CONTENT_TYPE, "application/json")
             .header(PROTOCOL, era.version())
             .body(message.to_string());
-        if let Some(token) = token {
-            request = request.bearer_auth(token);
+        if let Some(bearer) = bearer {
+            request = request.bearer_auth(bearer);
         }
         if let Some(session) = session {
             request = request.header(SESSION, session);
@@ -907,6 +1022,81 @@ impl Remote {
         headers: Vec<(String, String)>,
         wait: Duration,
     ) -> Result<Value, Failure> {
+        let first = self
+            .exchange_as(method, params.clone(), headers.clone(), wait, false)
+            .await;
+        match first {
+            Err(Failure::Status { status: 401, .. }) if self.refreshable() => {
+                self.exchange_as(method, params, headers, wait, true).await
+            }
+            other => other,
+        }
+    }
+
+    fn login(&self) -> Option<&Login> {
+        match &self.config.reach {
+            Reach::Http {
+                auth: Auth::Login(login),
+                ..
+            } => Some(login),
+            _ => None,
+        }
+    }
+
+    fn kept(&self) -> Option<Credential> {
+        let login = self.login()?;
+        login
+            .logins
+            .read(&login.name)
+            .and_then(|text| Credential::read(&text))
+    }
+
+    fn refreshable(&self) -> bool {
+        self.kept().is_some_and(|kept| kept.refresh_token.is_some())
+    }
+
+    async fn bearer(&self, refresh_now: bool) -> Option<String> {
+        let Reach::Http { auth, .. } = &self.config.reach else {
+            return None;
+        };
+        let login = match auth {
+            Auth::None => return None,
+            Auth::Token(token) => return Some(token.clone()),
+            Auth::Login(login) => login,
+        };
+        let kept = self.kept()?;
+        if !(refresh_now || kept.due(oauth::now_ms())) || kept.refresh_token.is_none() {
+            return Some(kept.access_token);
+        }
+        let _one_at_a_time = self.refreshing.lock().await;
+        let latest = self.kept()?;
+        if latest.access_token != kept.access_token {
+            return Some(latest.access_token);
+        }
+        match oauth::refresh(&latest, oauth::now_ms()).await {
+            Ok(fresh) => {
+                if let Err(error) = login.logins.write(&login.name, &fresh.text()) {
+                    eprintln!(
+                        "dotori: the refreshed login of {} was not kept: {error}",
+                        self.config.name
+                    );
+                }
+                Some(fresh.access_token)
+            }
+            Err(RefreshFailed::Refused(_)) => self.kept().map(|kept| kept.access_token),
+            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token),
+        }
+    }
+
+    async fn exchange_as(
+        &self,
+        method: &str,
+        params: Value,
+        headers: Vec<(String, String)>,
+        wait: Duration,
+        refresh_now: bool,
+    ) -> Result<Value, Failure> {
+        let bearer = self.bearer(refresh_now).await;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut link = self.link.lock().await;
         let Some(open) = link.as_mut() else {
@@ -922,7 +1112,14 @@ impl Remote {
                 era,
             } => {
                 let mut request = self
-                    .post(client, session.as_deref(), era, method, &message)
+                    .post(
+                        client,
+                        session.as_deref(),
+                        era,
+                        method,
+                        &message,
+                        bearer.as_deref(),
+                    )
                     .map_err(Failure::Other)?;
                 for (name, value) in &headers {
                     request = request.header(name.as_str(), value.as_str());
@@ -940,6 +1137,12 @@ impl Remote {
                     }
                 })?;
                 let status = response.status();
+                let challenge = response
+                    .headers()
+                    .get(reqwest::header::WWW_AUTHENTICATE)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(oauth::challenge)
+                    .map(Box::new);
                 if !modern
                     && let Some(given) = response
                         .headers()
@@ -962,13 +1165,19 @@ impl Remote {
                     .to_owned();
                 let found = if kind.starts_with("text/event-stream") {
                     let answer = |request: Value| {
+                        let bearer = bearer.clone();
                         let client = client.clone();
                         let session = session.clone();
                         let era = era.clone();
                         async move {
-                            if let Ok(post) =
-                                self.post(&client, session.as_deref(), &era, "", &request)
-                            {
+                            if let Ok(post) = self.post(
+                                &client,
+                                session.as_deref(),
+                                &era,
+                                "",
+                                &request,
+                                bearer.as_deref(),
+                            ) {
                                 let _ = post.send().await;
                             }
                         }
@@ -985,6 +1194,7 @@ impl Remote {
                     return Err(Failure::Status {
                         status: status.as_u16(),
                         body: found,
+                        challenge,
                     });
                 }
                 found.ok_or_else(|| Failure::Other(format!("gave no answer to {method}")))?
