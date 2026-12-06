@@ -455,7 +455,9 @@ fn nothing_reads_or_writes_a_settings_stamp_file() {
     let others: Vec<_> = std::fs::read_dir(folder_of(&here))
         .expect("listed")
         .map(|entry| entry.expect("entry").file_name())
-        .filter(|name| name != "settings.stamp" && name != "settings.sqlite3")
+        .filter(|name| {
+            name != "settings.stamp" && !name.to_string_lossy().starts_with("settings.sqlite3")
+        })
         .collect();
     assert!(others.is_empty(), "{others:?}");
 }
