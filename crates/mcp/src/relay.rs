@@ -5,12 +5,15 @@
 //! dotori speaks the stateless revision first and falls back to the `initialize` handshake of an
 //! older revision when the server does not know it.
 
+mod asking;
+
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use std::time::Instant;
 
 use base64::Engine as _;
 use reqwest::header::ACCEPT;
@@ -55,6 +58,12 @@ const MISSING_CAPABILITY: i64 = -32021;
 const UNSUPPORTED_VERSION: i64 = -32022;
 const NO_METHOD: i64 = -32601;
 const NEEDS_LOGIN: &str = "needs a login";
+const ANSWER_TOOL: &str = "owner_answered";
+const TASK_WAIT: Duration = Duration::from_secs(10 * 60);
+const TASK_POLL: Duration = Duration::from_secs(2);
+const TASK_POLL_FASTEST: Duration = Duration::from_millis(500);
+const TASK_POLL_SLOWEST: Duration = Duration::from_secs(30);
+const TASKS: &str = "io.modelcontextprotocol/tasks";
 
 /// How dotori proves who it is to an HTTP server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,7 +229,12 @@ impl RelaySet {
         self.states.retain(|(name, _)| order.contains(name));
         for (config, result) in tried {
             let state = match &result {
-                Ok((tools, _)) => State::Connected { tools: tools.len() },
+                Ok((tools, _)) => State::Connected {
+                    tools: tools
+                        .iter()
+                        .filter(|tool| !tool.name().ends_with(ANSWER_TOOL))
+                        .count(),
+                },
                 Err(error) if error.contains(NEEDS_LOGIN) => State::NeedsLogin,
                 Err(error) => State::Failed(
                     error
@@ -297,7 +311,7 @@ async fn connect_one(config: &RelayConfig) -> Result<Connection, String> {
         Ok(Err(error)) => return Err(format!("{name}: {error}")),
         Err(_) => return Err(format!("{name}: did not answer in time")),
     };
-    let tools = remote
+    let mut tools: Vec<Arc<dyn Tool>> = remote
         .specs
         .iter()
         .enumerate()
@@ -308,6 +322,26 @@ async fn connect_one(config: &RelayConfig) -> Result<Connection, String> {
             }) as Arc<dyn Tool>
         })
         .collect();
+    let modern = remote
+        .link
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|link| *link.era() == Era::Modern);
+    if modern
+        && let Some(answer) = relayed_name(name, ANSWER_TOOL)
+        && !tools.iter().any(|tool| tool.name() == answer)
+    {
+        tools.push(Arc::new(Answering {
+            remote: Arc::clone(&remote),
+            name: answer,
+            description: format!(
+                "Sends the owner's answers to a question the `{name}` connector asked in the \
+                 middle of one of its tools, and gives that tool's result. Use it only with what \
+                 the owner said."
+            ),
+        }));
+    }
     let skipped = remote
         .skipped
         .iter()
@@ -454,7 +488,10 @@ fn meta(params: Value) -> Value {
     );
     meta.insert(
         String::from("io.modelcontextprotocol/clientCapabilities"),
-        json!({}),
+        json!({
+            "elicitation": { "form": {}, "url": {} },
+            "extensions": { TASKS: {} },
+        }),
     );
     meta.insert(
         String::from("io.modelcontextprotocol/clientInfo"),
@@ -642,6 +679,7 @@ struct Remote {
     next: AtomicU64,
     specs: Vec<Spec>,
     skipped: Vec<String>,
+    pending: asking::Pending,
 }
 
 enum Link {
@@ -701,6 +739,7 @@ impl Remote {
             next: AtomicU64::new(1),
             specs: Vec::new(),
             skipped: Vec::new(),
+            pending: asking::Pending::default(),
         };
         remote.open().await?;
         let mut listed = Vec::new();
@@ -997,10 +1036,11 @@ impl Remote {
                         params.insert(String::from("requestState"), state);
                     }
                 }
+                Some("input_required" | "task") if method == "tools/call" => return Ok(result),
                 Some("input_required") => {
                     return Err(Failure::Other(format!(
-                        "{method}: the server asks the owner for input, which dotori cannot \
-                         give yet"
+                        "{method}: the server asks the owner for input, which dotori gives only \
+                         to a tool call"
                     )));
                 }
                 Some(other) => {
@@ -1254,23 +1294,32 @@ impl Remote {
     }
 
     async fn call(&self, remote_name: &str, arguments: Value) -> Result<String, String> {
+        self.call_round(remote_name, &arguments, None).await
+    }
+
+    async fn call_round(
+        &self,
+        remote_name: &str,
+        arguments: &Value,
+        answered: Option<(Value, Option<Value>)>,
+    ) -> Result<String, String> {
         let mirrors = self
             .specs
             .iter()
             .find(|spec| spec.remote_name == remote_name)
             .map_or(&[][..], |spec| &spec.headers[..]);
-        let params = json!({ "name": remote_name, "arguments": arguments });
+        let mut params = json!({ "name": remote_name, "arguments": arguments });
+        if let Some((responses, state)) = answered {
+            params["inputResponses"] = responses;
+            if let Some(state) = state {
+                params["requestState"] = state;
+            }
+        }
         let mut headers = Vec::new();
-        if self
-            .link
-            .lock()
-            .await
-            .as_ref()
-            .is_some_and(|link| *link.era() == Era::Modern && matches!(link, Link::Http { .. }))
-        {
+        if self.speaks_modern_http().await {
             headers.push((String::from(NAME), header_value(remote_name)));
             for mirrored in mirrors {
-                if let Some(value) = mirrored_value(&arguments, &mirrored.path) {
+                if let Some(value) = mirrored_value(arguments, &mirrored.path) {
                     headers.push((mirrored.header.clone(), value));
                 }
             }
@@ -1289,12 +1338,179 @@ impl Remote {
             }
             other => other.map_err(|failure| failure.say("tools/call"))?,
         };
-        let text = result_text(&result);
-        if result.get("isError").and_then(Value::as_bool) == Some(true) {
-            return Err(text);
+        match result.get("resultType").and_then(Value::as_str) {
+            Some("input_required") => {
+                let questions = asking::questions(result.get("inputRequests"), &[])?;
+                Ok(self.ask_owner(
+                    remote_name,
+                    arguments,
+                    result.get("requestState").cloned(),
+                    questions,
+                    None,
+                ))
+            }
+            Some("task") => self.follow(remote_name, arguments, result, &[]).await,
+            _ => finished(&result),
         }
-        Ok(text)
     }
+
+    async fn speaks_modern_http(&self) -> bool {
+        self.link
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|link| *link.era() == Era::Modern && matches!(link, Link::Http { .. }))
+    }
+
+    fn ask_owner(
+        &self,
+        remote_name: &str,
+        arguments: &Value,
+        state: Option<Value>,
+        questions: Vec<asking::Question>,
+        task: Option<String>,
+    ) -> String {
+        let tool = relayed_name(&self.config.name, remote_name).unwrap_or_default();
+        let answer_tool = relayed_name(&self.config.name, ANSWER_TOOL).unwrap_or_default();
+        let id = self.pending.put(asking::Asked::new(
+            remote_name,
+            arguments,
+            state,
+            questions.clone(),
+            task,
+        ));
+        asking::told(&self.config.name, &tool, &answer_tool, &id, &questions)
+    }
+
+    async fn follow(
+        &self,
+        remote_name: &str,
+        arguments: &Value,
+        first: Value,
+        answered: &[String],
+    ) -> Result<String, String> {
+        let Some(task_id) = first
+            .get("taskId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
+            return Err(String::from(
+                "tools/call: the server made a task without an id",
+            ));
+        };
+        let headers = vec![(String::from(NAME), header_value(&task_id))];
+        let started = Instant::now();
+        let mut task = first;
+        loop {
+            match task
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("working")
+            {
+                "completed" => return finished(task.get("result").unwrap_or(&Value::Null)),
+                "failed" => {
+                    return Err(task
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("the server's task failed")
+                        .to_owned());
+                }
+                "cancelled" => return Err(String::from("the server cancelled the task")),
+                "input_required" => {
+                    let open = asking::questions(task.get("inputRequests"), answered)?;
+                    if !open.is_empty() {
+                        return Ok(self.ask_owner(
+                            remote_name,
+                            arguments,
+                            None,
+                            open,
+                            Some(task_id),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            if started.elapsed() > TASK_WAIT {
+                let _ = self
+                    .request(
+                        "tasks/cancel",
+                        json!({ "taskId": task_id }),
+                        headers.clone(),
+                    )
+                    .await;
+                return Err(String::from(
+                    "the server's task ran too long, so dotori cancelled it",
+                ));
+            }
+            let every = task
+                .get("pollIntervalMs")
+                .and_then(Value::as_u64)
+                .map_or(TASK_POLL, Duration::from_millis)
+                .clamp(TASK_POLL_FASTEST, TASK_POLL_SLOWEST);
+            time::sleep(every).await;
+            task = self
+                .request("tasks/get", json!({ "taskId": task_id }), headers.clone())
+                .await
+                .map_err(|failure| failure.say("tasks/get"))?;
+        }
+    }
+
+    async fn answered(&self, arguments: &Value) -> Result<String, String> {
+        let id = arguments
+            .get("request")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let Some(asked) = self.pending.take(id) else {
+            return Err(format!(
+                "no question `{id}` waits; it was answered already or waited too long"
+            ));
+        };
+        let answers = arguments.get("answers").cloned().unwrap_or(Value::Null);
+        let responses = match asking::responses(&asked.questions, &answers) {
+            Ok(responses) => responses,
+            Err(why) => {
+                self.pending.put_back(id, asked);
+                return Err(why);
+            }
+        };
+        match &asked.task {
+            Some(task_id) => {
+                let headers = vec![(String::from(NAME), header_value(task_id))];
+                self.request(
+                    "tasks/update",
+                    json!({ "taskId": task_id, "inputResponses": responses }),
+                    headers,
+                )
+                .await
+                .map_err(|failure| failure.say("tasks/update"))?;
+                let keys: Vec<String> =
+                    asked.questions.iter().map(|(key, _)| key.clone()).collect();
+                self.follow(
+                    &asked.remote_name,
+                    &asked.arguments,
+                    json!({ "taskId": task_id, "status": "working" }),
+                    &keys,
+                )
+                .await
+            }
+            None => {
+                self.call_round(
+                    &asked.remote_name,
+                    &asked.arguments,
+                    Some((responses, asked.state.clone())),
+                )
+                .await
+            }
+        }
+    }
+}
+
+fn finished(result: &Value) -> Result<String, String> {
+    let text = result_text(result);
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        return Err(text);
+    }
+    Ok(text)
 }
 
 async fn read_lines(
@@ -1389,6 +1605,44 @@ struct Relayed {
 impl Relayed {
     fn spec(&self) -> &Spec {
         &self.remote.specs[self.at]
+    }
+}
+
+struct Answering {
+    remote: Arc<Remote>,
+    name: String,
+    description: String,
+}
+
+impl Tool for Answering {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn description(&self) -> &str {
+        &self.description
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "request": {
+                    "type": "string",
+                    "description": "The request id dotori gave when the server asked.",
+                },
+                "answers": {
+                    "type": "object",
+                    "description": "For each key the server asked: {\"action\": \"accept\", \"content\": {...}} with the owner's values, or {\"action\": \"decline\"} or {\"action\": \"cancel\"}.",
+                    "additionalProperties": { "type": "object" },
+                },
+            },
+            "required": ["request", "answers"],
+        })
+    }
+
+    fn call(&self, arguments: Value) -> ToolFuture<'_> {
+        Box::pin(async move { self.remote.answered(&arguments).await })
     }
 }
 
