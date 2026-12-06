@@ -167,6 +167,16 @@ impl Home {
         self.root.join("screen.json")
     }
 
+    /// How the relayed MCP servers are doing: those that `asked` the owner, which the daemon
+    /// relays, or the rest, which the MCP server relays.
+    pub(crate) fn connector_states(&self, asked: bool) -> PathBuf {
+        self.root.join(if asked {
+            "connectors-asked.json"
+        } else {
+            "connectors-shared.json"
+        })
+    }
+
     pub(crate) fn door(&self) -> PathBuf {
         self.root.join("door.json")
     }

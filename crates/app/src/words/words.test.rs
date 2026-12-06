@@ -182,6 +182,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "settings.connector_name_taken",
             (settings.connector_name_taken)("mail"),
         ),
+        (
+            "settings.connector_failed",
+            (settings.connector_failed)("the program ended"),
+        ),
+        (
+            "settings.connector_login_failed",
+            (settings.connector_login_failed)("the browser did not come back"),
+        ),
     ];
     said.push(("every string", format!("{words:?}")));
     said

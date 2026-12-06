@@ -25,6 +25,9 @@ use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::Model;
+use dotori_mcp::oauth::Store;
+use dotori_mcp::relay::Auth;
+use dotori_mcp::relay::Login;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
 use dotori_memory::Embedding;
@@ -236,8 +239,10 @@ pub(crate) struct PeerSettings {
 
 /// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
 /// When the owner gave it a token, `token_name` is where the vault keeps it: a name made for this
-/// server on this PC alone, so a server of the same name on another PC never shares it. When it
-/// `ask`s, every call to its tools waits for the owner's OK.
+/// server on this PC alone, so a server of the same name on another PC never shares it. When the
+/// owner signed in to it, `login` is where the vault keeps that OAuth login, and `client_id` is a
+/// client the owner registered for dotori with a server that takes no other. When it `ask`s,
+/// every call to its tools waits for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelaySettings {
@@ -252,6 +257,10 @@ pub(crate) struct RelaySettings {
     pub(crate) ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) token_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) login: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_id: Option<String>,
 }
 
 impl RelaySettings {
@@ -978,12 +987,13 @@ impl Settings {
     /// servers with tools that wait for the owner, which only the daemon relays, so only the
     /// main session reaches them; otherwise the rest, which the shared MCP server relays.
     /// A server started as a command inherits none of the variables in `hidden` and gets only
-    /// its own token.
+    /// its own token. An HTTP server the owner signed in to reads its login from `logins`.
     pub(crate) fn relays(
         &self,
         key: impl Fn(&str) -> Option<String>,
         guarded: bool,
         hidden: &[String],
+        logins: &Arc<dyn Store>,
     ) -> (Vec<RelayConfig>, Vec<String>) {
         let mut chosen = Vec::new();
         let mut wrong = Vec::new();
@@ -1010,7 +1020,14 @@ impl Settings {
             let reach = match (&server.url, &server.command) {
                 (Some(url), None) => Reach::Http {
                     url: url.clone(),
-                    token: token.map(|(_, token)| token),
+                    auth: match (&server.login, token) {
+                        (Some(login), _) => Auth::Login(Login {
+                            name: login.clone(),
+                            logins: Arc::clone(logins),
+                        }),
+                        (_, Some((_, token))) => Auth::Token(token),
+                        _ => Auth::None,
+                    },
                 },
                 (None, Some(command)) => Reach::Command {
                     program: command.clone(),
@@ -1115,7 +1132,13 @@ impl Settings {
 fn token_names<'a>(servers: impl IntoIterator<Item = &'a RelaySettings>) -> Vec<String> {
     servers
         .into_iter()
-        .flat_map(|server| [Some(server.variable()), server.token_name.clone()])
+        .flat_map(|server| {
+            [
+                Some(server.variable()),
+                server.token_name.clone(),
+                server.login.clone(),
+            ]
+        })
         .flatten()
         .collect()
 }
