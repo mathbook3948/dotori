@@ -432,7 +432,7 @@ impl PcsView {
         Some(ways)
     }
 
-    fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let words = &words().pcs;
         let panel = div()
             .flex()
@@ -456,85 +456,61 @@ impl PcsView {
                 .child(prose(&words))
         });
         match &self.invite {
-            None => div().flex().flex_col().gap_3().children(note).child(
-                div().flex().child(
-                    div()
-                        .id("invite")
-                        .debug_selector(|| "invite".to_owned())
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .pl_3()
-                        .pr_4()
-                        .py_1p5()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .main_button(theme)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .hover(|button| button.opacity(0.9))
-                        .child(
-                            svg()
-                                .path(PLUS_ICON)
-                                .flex_none()
-                                .size(px(14.))
-                                .text_color(theme.canvas),
-                        )
-                        .child(words.make_invite)
-                        .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx))),
-                ),
-            ),
+            None => note,
             Some((code, until)) => {
                 let left = if self.reaches.is_empty() {
                     String::from(words.invite_without_address)
                 } else {
                     (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
                 };
-                panel
-                    .child(
-                        div()
-                            .id("copy")
-                            .debug_selector(|| "copy".to_owned())
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_3()
-                            .py_2p5()
-                            .rounded_lg()
-                            .cursor_pointer()
-                            .raised(theme)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(MONO)
-                                    .text_xs()
-                                    .text_color(theme.text)
-                                    .child(code.clone()),
-                            )
-                            .child(copy_mark(theme, self.copied, 16.))
-                            .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
-                    )
-                    .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
-                    .children(self.ways(theme, cx))
-                    .children(note)
-                    .child(
-                        div().flex().child(
+                Some(
+                    panel
+                        .child(
                             div()
-                                .id("revoke")
-                                .debug_selector(|| "revoke".to_owned())
-                                .px_4()
-                                .py_1p5()
-                                .rounded_md()
+                                .id("copy")
+                                .debug_selector(|| "copy".to_owned())
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .px_3()
+                                .py_2p5()
+                                .rounded_lg()
                                 .cursor_pointer()
-                                .bg(theme.bubble)
-                                .text_color(theme.text)
-                                .font_weight(FontWeight::MEDIUM)
-                                .hover(|button| button.bg(theme.selection))
-                                .child(words.cancel_invite)
-                                .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
+                                .raised(theme)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(MONO)
+                                        .text_xs()
+                                        .text_color(theme.text)
+                                        .child(code.clone()),
+                                )
+                                .child(copy_mark(theme, self.copied, 16.))
+                                .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
+                        )
+                        .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
+                        .children(self.ways(theme, cx))
+                        .children(note)
+                        .child(
+                            div().flex().child(
+                                div()
+                                    .id("revoke")
+                                    .debug_selector(|| "revoke".to_owned())
+                                    .px_4()
+                                    .py_1p5()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bubble)
+                                    .text_color(theme.text)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .hover(|button| button.bg(theme.selection))
+                                    .child(words.cancel_invite)
+                                    .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
+                            ),
                         ),
-                    )
+                )
             }
         }
     }
@@ -645,19 +621,48 @@ impl Render for PcsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let words = &words().pcs;
-        let section = |title: &'static str, body: gpui::Div| {
+        let section = |title: &'static str| {
             div()
                 .flex()
-                .flex_col()
-                .gap_2()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .min_h(px(30.))
                 .child(
                     div()
                         .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
-                .child(body)
         };
+        let invite = self.invite.is_none().then(|| {
+            div()
+                .id("invite")
+                .debug_selector(|| "invite".to_owned())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1p5()
+                .pl_2p5()
+                .pr_3()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .bg(theme.bubble)
+                .text_color(theme.text)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .hover(|button| button.bg(theme.selection))
+                .child(
+                    svg()
+                        .path(PLUS_ICON)
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(theme.text),
+                )
+                .child(words.make_invite)
+                .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx)))
+        });
         div()
             .flex()
             .flex_col()
@@ -668,12 +673,23 @@ impl Render for PcsView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words.title),
             )
-            .child(self.new_pc(&theme, cx))
-            .child(section(
-                words.this_pc_section,
-                self.this_pc(&theme, window, cx),
-            ))
-            .child(section(words.linked_section, self.linked(&theme, cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section(words.this_pc_section))
+                    .child(self.this_pc(&theme, window, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section(words.linked_section).children(invite))
+                    .children(self.new_pc(&theme, cx))
+                    .child(self.linked(&theme, cx)),
+            )
     }
 }
 
