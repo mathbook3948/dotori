@@ -158,7 +158,10 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from(title)),
                     appears_transparent: true,
-                    traffic_light_position: Some(point(px(16.), px(12.))),
+                    traffic_light_position: Some(point(
+                        px(chrome::TRAFFIC_LIGHTS.0),
+                        px(chrome::TRAFFIC_LIGHTS.1),
+                    )),
                 }),
                 window_background: WindowBackgroundAppearance::Opaque,
                 window_decorations: Some(WindowDecorations::Client),
