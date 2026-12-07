@@ -6,7 +6,8 @@
 //! it is ready, or why not; this PC says go, and only then does that PC start it. Each side gives
 //! up after a wait on its own clock: this PC records the job failed when no answer comes, and
 //! that PC records it dropped when no go comes. So a job this PC failed never starts there, and
-//! a job that never starts never stays open.
+//! a job that never starts never stays open. That PC waits for the go longer than this PC waits
+//! for the ready, so a go sent just before this PC would have given up still finds the job.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -47,7 +48,8 @@ const REFUSED: &str = "delegate_refused";
 const GO: &str = "delegate_go";
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
-const ANSWER_WAIT: Duration = Duration::from_secs(30);
+const READY_WAIT: Duration = Duration::from_secs(30);
+const GO_WAIT: Duration = Duration::from_secs(60);
 const STOPPED: &str = "stopped by a restart";
 
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
@@ -228,7 +230,7 @@ impl Handoff {
         }
         let handoff = Arc::clone(self);
         tokio::spawn(async move {
-            time::sleep(ANSWER_WAIT).await;
+            time::sleep(READY_WAIT).await;
             if let Some((_, spec)) = handoff.take_asked(&key, ask) {
                 handoff.fail(spec, format!("{name} did not answer in time"));
             }
@@ -342,7 +344,7 @@ impl HandedOff {
                 let handoff = Arc::clone(handoff);
                 let key = heard.key.clone();
                 tokio::spawn(async move {
-                    time::sleep(ANSWER_WAIT).await;
+                    time::sleep(GO_WAIT).await;
                     if let Some(spec) = handoff.take_offered(&key, ask) {
                         handoff.fail(
                             spec,
