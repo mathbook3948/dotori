@@ -45,3 +45,16 @@ fn the_name_changes_with_the_model_and_its_size() {
     assert_eq!(plain, "https://api.example.com/v1 small");
     assert_eq!(sized, "https://api.example.com/v1 small 256");
 }
+
+#[test]
+fn the_api_key_stays_out_of_debug_output() {
+    let config = EmbeddingConfig {
+        base_url: String::from("https://api.example.com/v1"),
+        model: String::from("small"),
+        api_key: Some(Secret::new(String::from("sk-embedding-key"))),
+        dimensions: None,
+    };
+    let text = format!("{config:?}");
+    assert!(text.contains("small"));
+    assert!(!text.contains("sk-embedding-key"));
+}

@@ -1,6 +1,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::params;
 use serde_json::Value;
@@ -298,7 +299,7 @@ pub(super) fn embedded(config: MemoryConfig, base_url: String) -> Arc<Memory> {
     let embedding = EmbeddingConfig {
         base_url,
         model: String::from("test"),
-        api_key: Some(String::from("key")),
+        api_key: Some(Secret::new(String::from("key"))),
         dimensions: None,
     };
     Memory::make(config, Some(Embedding::Api(embedding)))
