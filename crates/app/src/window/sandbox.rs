@@ -21,6 +21,7 @@ use gpui::svg;
 use crate::home::Home;
 use crate::sandbox;
 use crate::sandbox::Failure;
+use crate::window::focus::TabStopExt;
 use crate::window::parts::MONO;
 use crate::window::parts::SHIELD_ICON;
 use crate::window::parts::SHIELD_ON_ICON;
@@ -261,6 +262,7 @@ impl Render for SandboxView {
                 &theme,
                 self.admin.then_some("설치할 때 관리자 확인이 한 번 떠요."),
                 button(&theme, "sandbox-install", "샌드박스 환경 설치", true)
+                    .in_tab_order(&theme)
                     .on_click(cx.listener(|view, _, _, cx| view.install(cx))),
             ),
         });
@@ -315,10 +317,12 @@ impl SandboxView {
                             },
                             false,
                         )
+                        .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
                     )
                     .child(
                         button(theme, "sandbox-retry", "다시 해 보기", true)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.install(cx))),
                     ),
             )

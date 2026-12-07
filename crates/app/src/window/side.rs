@@ -28,6 +28,7 @@ use crate::window::chat::ChatView;
 use crate::window::chat::EDGE;
 use crate::window::chat::TOP_GAP;
 use crate::window::chrome::TOP_HEIGHT;
+use crate::window::focus::TabStopExt;
 use crate::window::memory;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
@@ -276,6 +277,7 @@ fn section(
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted)
         .hover(|title| title.bg(theme.bubble))
+        .in_tab_order(theme)
         .on_click(cx.listener(open))
         .child(
             svg()
@@ -296,6 +298,7 @@ fn section(
             .text_size(px(SMALL.0))
             .line_height(px(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
+            .in_tab_order(theme)
             .on_click(cx.listener(open))
             .child(row)
     });

@@ -75,6 +75,8 @@ use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::chrome::round_button;
+use crate::window::focus::FocusExt;
+use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -330,6 +332,7 @@ impl ChatView {
                         .size(px(18.))
                         .text_color(theme.muted),
                 )
+                .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
         }))
     }
@@ -691,6 +694,7 @@ impl ChatView {
                 .rounded_md()
                 .cursor_pointer()
                 .hover(|copy| copy.bg(theme.bubble))
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     view.copy(n, text.clone(), cx);
                 }));
@@ -1116,6 +1120,7 @@ impl ChatView {
                         .hover(|button| button.bg(theme.bubble))
                 })
                 .child(label)
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     if view.clicked.insert(id) {
                         let _ = view.say.send(FromWindow::Decide { id, ok });
@@ -1165,6 +1170,7 @@ impl ChatView {
                             .size(px(12.))
                             .text_color(theme.muted),
                     )
+                    .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         if view.unfolded.remove(&id).is_none() {
                             view.unfolded.insert(id, Instant::now());
@@ -1327,6 +1333,7 @@ impl ChatView {
                                             .child((words().chat.more_records)(
                                                 count - RECORDS_FIRST,
                                             ))
+                                            .in_tab_order(theme)
                                             .on_click(cx.listener(
                                                 move |view, _: &ClickEvent, _, cx| {
                                                     view.whole.insert(id);
@@ -1369,6 +1376,7 @@ impl ChatView {
                                         .cursor_pointer()
                                         .hover(|more| more.bg(theme.selection))
                                         .child(words().chat.show_whole)
+                                        .in_tab_order(theme)
                                         .on_click(cx.listener(
                                             move |view, _: &ClickEvent, _, cx| {
                                                 view.whole.insert(id);
@@ -1420,6 +1428,7 @@ impl ChatView {
                         .hover(|button| button.bg(theme.selection))
                 })
                 .child(label)
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     match remedy {
                         Remedy::Retry => {
@@ -1459,6 +1468,7 @@ impl ChatView {
                     .size(px(12.))
                     .text_color(theme.muted),
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 view.failure_open = match view.failure_open {
                     Some((at, _)) if at == n => None,
@@ -1706,16 +1716,17 @@ impl ChatView {
                             .child(
                                 button("browser-show", words().chat.show_browser, false)
                                     .bg(theme.canvas)
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                                         view.open_browser(false, cx);
                                     })),
                             )
                             .child(
-                                button("browser-done", words().chat.browser_done, true).on_click(
-                                    cx.listener(|view, _: &ClickEvent, _, cx| {
+                                button("browser-done", words().chat.browser_done, true)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                                         view.close_browser(cx)
-                                    }),
-                                ),
+                                    })),
                             ),
                     )
                     .into_any_element(),
@@ -1798,22 +1809,27 @@ impl ChatView {
                                     .cursor_pointer()
                                     .hover(|link| link.underline())
                                     .child(words().chat.login_in_browser)
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                                         view.open_browser(false, cx);
                                     })),
                             )
-                            .child(button("login-cancel", words().chat.cancel, false).on_click(
-                                move |_, window, cx| {
-                                    cancel.update(cx, |screen, cx| {
-                                        screen.answer_login(None, window, cx);
-                                    });
-                                },
-                            ))
-                            .child(button("login-go", words().chat.log_in, true).on_click(
-                                move |_, window, cx| {
-                                    go.update(cx, |screen, cx| screen.log_in(window, cx));
-                                },
-                            )),
+                            .child(
+                                button("login-cancel", words().chat.cancel, false)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, window, cx| {
+                                        cancel.update(cx, |screen, cx| {
+                                            screen.answer_login(None, window, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                button("login-go", words().chat.log_in, true)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, window, cx| {
+                                        go.update(cx, |screen, cx| screen.log_in(window, cx));
+                                    }),
+                            ),
                     )
                     .into_any_element(),
             );
@@ -1827,6 +1843,7 @@ impl ChatView {
             .overflow_hidden()
             .bg(theme.surface)
             .cursor_pointer()
+            .in_tab_order(theme)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)))
             .children(shown_picture.map(|picture| {
                 img(ImageSource::Render(picture))
@@ -1854,18 +1871,20 @@ impl ChatView {
                                 .text_color(theme.muted)
                                 .child(words().chat.preview_hint),
                         )
-                        .child(button("browser-later", words().chat.later, false).on_click(
-                            cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                view.dismissed = Some(later.clone());
-                                view.screen_changed(cx);
-                            }),
-                        ))
                         .child(
-                            button("browser-open", words().chat.open_browser, true).on_click(
-                                cx.listener(|view, _: &ClickEvent, _, cx| {
+                            button("browser-later", words().chat.later, false)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                                    view.dismissed = Some(later.clone());
+                                    view.screen_changed(cx);
+                                })),
+                        )
+                        .child(
+                            button("browser-open", words().chat.open_browser, true)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                                     view.open_browser(true, cx)
-                                }),
-                            ),
+                                })),
                         ),
                 )
                 .into_any_element(),
@@ -1948,20 +1967,24 @@ impl ChatView {
                     });
                 let checks = checks.into_iter().map(|(at, label, on)| {
                     let screen = self.screen.clone();
-                    div()
-                        .id(("card-check", at))
-                        .debug_selector(move || format!("card-check-{at}"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .child(tick(theme, on))
-                        .child(SharedString::from(label))
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
-                        })
+                    div().flex().child(
+                        div()
+                            .id(("card-check", at))
+                            .debug_selector(move || format!("card-check-{at}"))
+                            .rounded_sm()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .child(tick(theme, on))
+                            .child(SharedString::from(label))
+                            .in_tab_order(theme)
+                            .on_click(move |_, _, cx| {
+                                screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
+                            }),
+                    )
                 });
                 let links = links.into_iter().map(|(at, label)| {
                     let screen = self.screen.clone();
@@ -1975,6 +1998,7 @@ impl ChatView {
                         .cursor_pointer()
                         .hover(|link| link.text_color(theme.text))
                         .child(SharedString::from(label))
+                        .in_tab_order(theme)
                         .on_click(move |_, _, cx| {
                             screen.update(cx, |screen, cx| screen.press_card(at, cx));
                         })
@@ -2052,19 +2076,20 @@ impl ChatView {
                                                 later.bg(theme.bubble).text_color(theme.text)
                                             })
                                             .child(words().chat.later)
+                                            .in_tab_order(theme)
                                             .on_click(move |_, _, cx| {
                                                 later
                                                     .update(cx, |screen, cx| screen.card_later(cx));
                                             }),
                                     )
                                     .child(
-                                        card_button(theme, "card-submit", submit.1, true).on_click(
-                                            move |_, _, cx| {
+                                        card_button(theme, "card-submit", submit.1, true)
+                                            .in_tab_order(theme)
+                                            .on_click(move |_, _, cx| {
                                                 press.update(cx, |screen, cx| {
                                                     screen.press_card(submit_at, cx);
                                                 });
-                                            },
-                                        ),
+                                            }),
                                     ),
                             ),
                     )
@@ -2092,6 +2117,7 @@ impl ChatView {
                             choice
                                 .cursor_pointer()
                                 .child(radio(theme, n == chosen))
+                                .in_tab_order(theme)
                                 .on_click(move |_, _, cx| {
                                     screen.update(cx, |screen, cx| screen.choose_account(n, cx));
                                 })
@@ -2176,6 +2202,7 @@ impl ChatView {
                                 div()
                                     .id("card-trust")
                                     .debug_selector(|| String::from("card-trust"))
+                                    .rounded_sm()
                                     .flex()
                                     .flex_1()
                                     .min_w_0()
@@ -2191,12 +2218,14 @@ impl ChatView {
                                             .min_w_0()
                                             .child(prose(words().chat.stop_asking)),
                                     )
+                                    .in_tab_order(theme)
                                     .on_click(move |_, _, cx| {
                                         trusting.update(cx, |screen, cx| screen.toggle_trust(cx));
                                     }),
                             )
                             .child(
                                 card_button(theme, "card-decline", words().chat.decline, false)
+                                    .in_tab_order(theme)
                                     .on_click(move |_, _, cx| {
                                         decline
                                             .update(cx, |screen, cx| screen.allow_card(false, cx));
@@ -2204,6 +2233,7 @@ impl ChatView {
                             )
                             .child(
                                 card_button(theme, "card-allow", words().chat.log_in, true)
+                                    .in_tab_order(theme)
                                     .on_click(move |_, _, cx| {
                                         allow.update(cx, |screen, cx| screen.allow_card(true, cx));
                                     }),
@@ -2433,6 +2463,7 @@ impl ChatView {
                                     .hover(|send| send.opacity(0.9))
                             })
                             .child("↑")
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx))),
                     ),
             ))
@@ -2612,6 +2643,7 @@ impl Render for ChatView {
             .line_height(px(21.))
             .key_context(CHAT_KEYS)
             .track_focus(&self.keys)
+            .keyboard_root()
             .on_action(cx.listener(Self::submit))
             .capture_action(cx.listener(Self::copy_selection))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {

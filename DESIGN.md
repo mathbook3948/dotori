@@ -241,6 +241,7 @@ spacing:
   turn: 18px
   rise: 6px
   slide: 28px
+  ring: 2px
 tile:
   light: "#FCE8CC"
   dark: "#30241A"
@@ -318,7 +319,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
 - `bubble` is the owner's message. It is a neutral shade of the canvas, never `primary`.
 - The main button is the `text` color filled in, with `canvas` words: warm black in the light look and warm white in the dark. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets and a focused field's line. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
+- `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
@@ -381,6 +382,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Nothing bounces, overshoots or spins without a label. Apart from `motion.working`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
+- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
 - Work that waits on a disk or the network never runs on the thread that draws the window.
 

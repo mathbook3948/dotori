@@ -64,6 +64,8 @@ fn the_sizes_match_design_md() {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }
     assert_eq!(token("rounded", "composer"), format!("{COMPOSER_RADIUS}px"));
+    assert_eq!(token("rounded", "md"), format!("{RING_RADIUS}px"));
+    assert_eq!(token("spacing", "ring"), format!("{RING}px"));
 }
 
 #[test]

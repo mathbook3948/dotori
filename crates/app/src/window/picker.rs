@@ -38,6 +38,7 @@ use tokio::sync::oneshot;
 
 use super::SettingsView;
 use crate::language::Language;
+use crate::window::focus::TabStopExt;
 use crate::window::input::Down;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
@@ -676,7 +677,7 @@ impl SettingsView {
             .flex_none()
             .when(editable && !empty, |chevron| chevron.cursor_pointer())
             .when(editable, |chevron| {
-                chevron.on_click(
+                chevron.in_tab_order(theme).on_click(
                     cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
                 )
             })
@@ -718,7 +719,7 @@ impl SettingsView {
             .child(text)
             .child(chevron)
             .when(!editable, |trigger| {
-                trigger.on_click(
+                trigger.in_tab_order(theme).on_click(
                     cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
                 )
             });
@@ -826,6 +827,7 @@ impl SettingsView {
                             gpui::transparent_black().into()
                         },
                     ))
+                    .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _, _, cx| view.pick(id, value.clone(), cx)))
             });
         deferred(
@@ -1022,6 +1024,7 @@ impl SettingsView {
                         .into_any_element(),
                     None => div().child(action.label).into_any_element(),
                 })
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.open_picker = None;
                     (action.act)(view, cx);
