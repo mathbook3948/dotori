@@ -2376,8 +2376,6 @@ impl ChatView {
                             .flex_1()
                             .min_w_0()
                             .py(px(6.))
-                            .text_size(px(15.))
-                            .line_height(px(22.))
                             .child(self.input.clone()),
                     )
                     .child(
