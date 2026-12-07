@@ -1,3 +1,6 @@
+use dotori_connectors::sandbox::Blocked;
+
+use crate::sandbox::Failure;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -74,6 +77,32 @@ pub(crate) struct Onboarding {
     pub(crate) received: fn(&str) -> String,
     pub(crate) receiving: &'static str,
     pub(crate) set_up_here: &'static str,
+    pub(crate) sandbox_step: &'static str,
+    pub(crate) sandbox_title: &'static str,
+    pub(crate) sandbox_hidden: &'static str,
+    /// Beside what the sandbox hides from the commands.
+    pub(crate) sandbox_hides: &'static str,
+    pub(crate) sandbox_open: &'static str,
+    /// Beside what the commands still use.
+    pub(crate) sandbox_keeps: &'static str,
+    /// Under the sandbox step when setting it up shows an admin prompt.
+    pub(crate) sandbox_admin: &'static str,
+    /// While that prompt waits for the owner.
+    pub(crate) sandbox_allow: &'static str,
+    pub(crate) sandbox_checking: &'static str,
+    pub(crate) sandbox_install: &'static str,
+    pub(crate) sandbox_later: &'static str,
+    pub(crate) sandbox_on: &'static str,
+    pub(crate) sandbox_failed: &'static str,
+    /// Why setting the sandbox up failed.
+    pub(crate) sandbox_failure: fn(Failure) -> String,
+    pub(crate) sandbox_by_hand: &'static str,
+    pub(crate) sandbox_copy: &'static str,
+    pub(crate) sandbox_copied: &'static str,
+    pub(crate) sandbox_retry: &'static str,
+    pub(crate) sandbox_blocked: &'static str,
+    /// Why the commands are refused, and what brings them back.
+    pub(crate) sandbox_blocked_why: fn(Blocked) -> String,
 }
 
 pub(crate) const KOREAN: Onboarding = Onboarding {
@@ -153,6 +182,49 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     received: |name| format!("{name}에서 설정과 키를 받아 왔어요."),
     receiving: "설정과 키를 받고 있어요",
     set_up_here: "여기서 직접 설정하기",
+    sandbox_step: "샌드박스",
+    sandbox_title: "명령을 샌드박스에서 실행할까요?",
+    sandbox_hidden: "금고, 대화 기록, 브라우저 로그인",
+    sandbox_hides: "가려요",
+    sandbox_open: "그 밖의 폴더와 인터넷",
+    sandbox_keeps: "그대로 써요",
+    sandbox_admin: "설치할 때 관리자 확인이 한 번 떠요.",
+    sandbox_allow: "관리자 확인 창에서 허락해 주세요.",
+    sandbox_checking: "샌드박스가 도는지 확인하는 중이에요.",
+    sandbox_install: "설치",
+    sandbox_later: "나중에 할게요",
+    sandbox_on: "샌드박스를 켰어요",
+    sandbox_failed: "설치하지 못했어요",
+    sandbox_failure: |failure| match failure {
+        Failure::Refused => String::from("관리자 확인을 받지 못했어요."),
+        Failure::NoPrompt => String::from("관리자 확인 창을 띄울 수 없었어요."),
+        Failure::NoBubblewrap => String::from("bubblewrap을 설치하지 못했어요."),
+        Failure::NoAppArmor => String::from("AppArmor에 샌드박스를 허락하는 설정을 넣지 못했어요."),
+        Failure::NoNamespaces => {
+            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 샌드박스를 만들 수 없어요.")
+        }
+        Failure::StillOff => String::from("설치는 끝났지만 샌드박스가 아직 돌지 않아요."),
+        Failure::UnsafePlace => format!(
+            "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요.",
+            identity::name()
+        ),
+        Failure::Other => String::from("설치하는 중에 문제가 생겼어요."),
+    },
+    sandbox_by_hand: "다시 해 보거나, 터미널에서 아래 명령을 직접 실행해 주세요.",
+    sandbox_copy: "명령 복사",
+    sandbox_copied: "복사했어요",
+    sandbox_retry: "다시 해 보기",
+    sandbox_blocked: "명령을 실행하지 않고 있어요",
+    sandbox_blocked_why: |blocked| match blocked {
+        Blocked::WorkNotPlain => format!(
+            "{} 폴더 안의 work 폴더가 링크로 바뀌어 있어요. work를 보통 폴더로 되돌리면 다시 실행해요.",
+            identity::name()
+        ),
+        Blocked::Failed => format!(
+            "샌드박스가 이 PC에서 돌지 않아요. {} 다시 켜도 그대로면 알려 주세요.",
+            called(Particle::Object)
+        ),
+    },
 };
 
 pub(crate) const ENGLISH: Onboarding = Onboarding {
@@ -222,4 +294,51 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     received: |name| format!("Got the settings and keys from {name}."),
     receiving: "Getting settings and keys",
     set_up_here: "Set up here instead",
+    sandbox_step: "Sandbox",
+    sandbox_title: "Run commands in a sandbox?",
+    sandbox_hidden: "Vault, chats, browser sign-ins",
+    sandbox_hides: "Hidden",
+    sandbox_open: "Other folders and the internet",
+    sandbox_keeps: "Open as usual",
+    sandbox_admin: "An admin prompt shows once while it installs.",
+    sandbox_allow: "Allow it in the admin prompt.",
+    sandbox_checking: "Checking whether the sandbox runs.",
+    sandbox_install: "Install",
+    sandbox_later: "Maybe later",
+    sandbox_on: "I turned the sandbox on",
+    sandbox_failed: "I couldn't install it",
+    sandbox_failure: |failure| match failure {
+        Failure::Refused => String::from("The admin prompt wasn't allowed."),
+        Failure::NoPrompt => String::from("I couldn't show an admin prompt."),
+        Failure::NoBubblewrap => String::from("I couldn't install bubblewrap."),
+        Failure::NoAppArmor => {
+            String::from("I couldn't add the AppArmor setting that allows the sandbox.")
+        }
+        Failure::NoNamespaces => {
+            String::from("This PC has user namespaces turned off, so it can't make a sandbox.")
+        }
+        Failure::StillOff => {
+            String::from("Installing finished, but the sandbox still doesn't run.")
+        }
+        Failure::UnsafePlace => format!(
+            "Accounts other than admins can change the {} program or a folder above it, so I didn't show the admin prompt.",
+            identity::name()
+        ),
+        Failure::Other => String::from("Something went wrong while installing."),
+    },
+    sandbox_by_hand: "Try again, or run this command in a terminal.",
+    sandbox_copy: "Copy command",
+    sandbox_copied: "Copied",
+    sandbox_retry: "Try again",
+    sandbox_blocked: "I'm not running commands",
+    sandbox_blocked_why: |blocked| match blocked {
+        Blocked::WorkNotPlain => format!(
+            "The work folder inside the {} folder became a link. Make it a plain folder again and I'll run them again.",
+            identity::name()
+        ),
+        Blocked::Failed => format!(
+            "The sandbox doesn't run on this PC. If restarting {} doesn't help, let me know.",
+            identity::name()
+        ),
+    },
 };

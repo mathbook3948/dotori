@@ -214,8 +214,6 @@ impl AssetSource for Assets {
             SharedString::new_static(SETTINGS_ICON),
             SharedString::new_static(CLOSE_ICON),
             SharedString::new_static(MINIMIZE_ICON),
-            SharedString::new_static(SHIELD_ICON),
-            SharedString::new_static(SHIELD_ON_ICON),
             SharedString::new_static(LOCK_ICON),
             SharedString::new_static(BOLT_ICON),
             SharedString::new_static(TRASH_ICON),
@@ -285,10 +283,6 @@ pub(crate) const SETTINGS_ICON: &str = "icons/settings.svg";
 pub(crate) const CLOSE_ICON: &str = "icons/close.svg";
 /// The bar that minimizes such a window.
 pub(crate) const MINIMIZE_ICON: &str = "icons/minimize.svg";
-/// A shield, for what keeps the commands dotori's model runs away from its own files.
-pub(crate) const SHIELD_ICON: &str = "icons/shield.svg";
-/// The shield with a check, for when the sandbox is on.
-pub(crate) const SHIELD_ON_ICON: &str = "icons/shield-on.svg";
 /// The lock that marks what the vault keeps, in the color of its text.
 pub(crate) const LOCK_ICON: &str = "icons/lock.svg";
 /// The bolt that marks an account dotori logs in with without asking.
@@ -385,7 +379,7 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
-const ICONS: [(&str, &str); 47] = [
+const ICONS: [(&str, &str); 45] = [
     (
         SCRIPT_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5"/></svg>"#,
@@ -513,14 +507,6 @@ const ICONS: [(&str, &str); 47] = [
     (
         BOLT_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>"#,
-    ),
-    (
-        SHIELD_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/></svg>"#,
-    ),
-    (
-        SHIELD_ON_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>"#,
     ),
     (
         CLOSE_ICON,

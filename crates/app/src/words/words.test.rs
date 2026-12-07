@@ -1,9 +1,11 @@
+use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
 use super::*;
+use crate::sandbox::Failure as SandboxFailure;
 
 fn hangul(text: &str) -> bool {
     text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
@@ -228,6 +230,27 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.connector_login_failed",
             (settings.connector_login_failed)("the browser did not come back"),
+        ),
+        (
+            "onboarding.sandbox_failure",
+            [
+                SandboxFailure::Refused,
+                SandboxFailure::NoPrompt,
+                SandboxFailure::NoBubblewrap,
+                SandboxFailure::NoAppArmor,
+                SandboxFailure::NoNamespaces,
+                SandboxFailure::StillOff,
+                SandboxFailure::UnsafePlace,
+                SandboxFailure::Other,
+            ]
+            .map(|failure| (onboarding.sandbox_failure)(failure))
+            .join(" "),
+        ),
+        (
+            "onboarding.sandbox_blocked_why",
+            [Blocked::WorkNotPlain, Blocked::Failed]
+                .map(|blocked| (onboarding.sandbox_blocked_why)(blocked))
+                .join(" "),
         ),
     ];
     said.push(("every string", format!("{words:?}")));
