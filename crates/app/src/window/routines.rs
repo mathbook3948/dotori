@@ -91,6 +91,39 @@ impl RoutinesView {
         cx.notify();
     }
 
+    fn list(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let strings = &words().routines;
+        let mut list = div().flex().flex_col();
+        for (n, routine) in self.shown.routines.iter().enumerate() {
+            if n > 0 {
+                list = list.child(div().h(px(1.)).bg(theme.line));
+            }
+            list = list.child(self.row(routine, theme, cx));
+        }
+        for broken in &self.shown.broken {
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .mt_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(theme.danger_soft)
+                    .text_xs()
+                    .child(
+                        div()
+                            .text_color(theme.danger)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child((strings.broken)(&broken.key)),
+                    )
+                    .child(div().text_color(theme.muted).child(prose(&broken.error))),
+            );
+        }
+        list
+    }
+
     fn row(&self, routine: &Routine, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let strings = &words().routines;
         let key = routine.key.clone();
@@ -260,42 +293,9 @@ impl Render for RoutinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let strings = &words().routines;
-        if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
-            return empty_state(&theme, strings.empty, strings.empty_hint)
-                .debug_selector(|| String::from("routines-empty"))
-                .into_any_element();
-        }
-        let mut list = div().flex().flex_col();
-        let routines = self.shown.routines.clone();
-        for (n, routine) in routines.iter().enumerate() {
-            if n > 0 {
-                list = list.child(div().h(px(1.)).bg(theme.line));
-            }
-            list = list.child(self.row(routine, &theme, cx));
-        }
-        for broken in &self.shown.broken {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .mt_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.danger_soft)
-                    .text_xs()
-                    .child(
-                        div()
-                            .text_color(theme.danger)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child((strings.broken)(&broken.key)),
-                    )
-                    .child(div().text_color(theme.muted).child(prose(&broken.error))),
-            );
-        }
         let failed = self.failed.clone().map(|failed| {
             div()
+                .debug_selector(|| String::from("routines-failed"))
                 .px_3()
                 .py_1p5()
                 .rounded_lg()
@@ -304,12 +304,22 @@ impl Render for RoutinesView {
                 .text_xs()
                 .child(prose(&failed))
         });
+        let shown = if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
+            empty_state(&theme, strings.empty, strings.empty_hint)
+                .debug_selector(|| String::from("routines-empty"))
+                .into_any_element()
+        } else {
+            self.list(&theme, cx).into_any_element()
+        };
         div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(list)
+            .child(shown)
             .children(failed)
-            .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "routines.test.rs"]
+mod tests;
