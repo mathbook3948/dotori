@@ -170,6 +170,10 @@ pub enum ToWindow {
     /// connects, whenever it changes, and again every [`STILL`], and never kept in the
     /// conversation.
     Working { busy: bool },
+    /// The titles of the sub-sessions running on this PC, in the order they started. Sent to a
+    /// window when it connects and whenever the list changes, and never kept in the
+    /// conversation.
+    Handed { titles: Vec<String> },
     /// The model could not answer. The owner can try again until something comes after it.
     ModelFailed {
         #[serde(with = "FailureForm")]
@@ -200,6 +204,7 @@ struct Hub {
     next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
+    handed: watch::Sender<Vec<String>>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
@@ -232,6 +237,7 @@ impl AppChannel {
                 next_id: AtomicU64::new(0),
                 browser: watch::channel(None).0,
                 working: watch::channel(false).0,
+                handed: watch::channel(Vec::new()).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
                 retries: Mutex::new(None),
@@ -263,6 +269,11 @@ impl AppChannel {
         self.hub.working.subscribe()
     }
 
+    /// Tells every window the titles of the sub-sessions running here now.
+    pub fn handed_off(&self, titles: Vec<String>) {
+        self.hub.handed.send_replace(titles);
+    }
+
     /// Says that another PC answers now, so whatever the last one was working on is no longer
     /// shown as going on.
     pub fn answerer_changed(&self) {
@@ -282,7 +293,10 @@ impl AppChannel {
         if serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
             !matches!(
                 shown,
-                ToWindow::BrowserAt { .. } | ToWindow::Live | ToWindow::Working { .. }
+                ToWindow::BrowserAt { .. }
+                    | ToWindow::Live
+                    | ToWindow::Working { .. }
+                    | ToWindow::Handed { .. }
             )
         }) {
             self.hub.publish_line(line.to_owned(), None);
@@ -605,6 +619,7 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
     let mut working = hub.working.subscribe();
+    let mut handed = hub.handed.subscribe();
     let sending = async move {
         for line in backlog {
             send(&mut write, &line).await?;
@@ -615,6 +630,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
         }
         let busy = *working.borrow_and_update();
         if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
+            send(&mut write, &line).await?;
+        }
+        let titles = handed.borrow_and_update().clone();
+        if let Ok(line) = serde_json::to_string(&ToWindow::Handed { titles }) {
             send(&mut write, &line).await?;
         }
         if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
@@ -643,6 +662,15 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                     }
                     let busy = *working.borrow_and_update();
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
+                        send(&mut write, &line).await?;
+                    }
+                }
+                changed = handed.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    let titles = handed.borrow_and_update().clone();
+                    if let Ok(line) = serde_json::to_string(&ToWindow::Handed { titles }) {
                         send(&mut write, &line).await?;
                     }
                 }

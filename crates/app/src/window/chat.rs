@@ -156,6 +156,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 /// The chat window: the conversation with dotori and the traffic of every other channel.
 pub(crate) struct ChatView {
     held: Held,
+    handed: Vec<String>,
     _glance: Option<Task<()>>,
     lines: Vec<ToWindow>,
     screen: Entity<ScreenView>,
@@ -374,6 +375,7 @@ impl ChatView {
         });
         Self {
             held: Held::default(),
+            handed: Vec::new(),
             _glance: None,
             lines: Vec::new(),
             screen,
@@ -438,6 +440,7 @@ impl ChatView {
                 self.entered.clear();
                 self.follow = None;
                 self.busy = false;
+                self.handed.clear();
                 self.link = LinkState::Connected;
                 return;
             }
@@ -465,6 +468,7 @@ impl ChatView {
                 self.scroll.scroll_to_bottom();
             }
             ToWindow::Working { busy } => self.busy = busy,
+            ToWindow::Handed { titles } => self.handed = titles,
             event => self.show(event),
         }
     }
@@ -791,6 +795,7 @@ impl ChatView {
             ToWindow::BrowserAt { .. }
             | ToWindow::Live
             | ToWindow::Working { .. }
+            | ToWindow::Handed { .. }
             | ToWindow::Decided { .. }
             | ToWindow::Lapsed { .. }
             | ToWindow::Ran { .. }
@@ -2573,7 +2578,7 @@ impl Render for ChatView {
                     .flex()
                     .children(
                         side::fits(window.viewport_size().width)
-                            .then(|| side::panel(&self.held, &theme, cx))
+                            .then(|| side::panel(&self.held, &self.handed, &theme, cx))
                             .flatten(),
                     )
                     .child(conversation)

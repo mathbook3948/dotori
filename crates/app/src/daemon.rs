@@ -250,6 +250,19 @@ pub(crate) async fn serve(
     let token = door::token()?;
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
     let app = Arc::new(app);
+    {
+        let app = Arc::clone(&app);
+        let mut titles = handoff.titles();
+        tokio::spawn(async move {
+            loop {
+                let running = titles.borrow_and_update().clone();
+                app.handed_off(running);
+                if titles.changed().await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let (rooms, screen_lines) = RoomCards::new(Arc::clone(&app));
     tokio::spawn(room_cards::tap(
         home.clone(),

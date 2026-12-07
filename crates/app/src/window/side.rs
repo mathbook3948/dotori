@@ -116,22 +116,38 @@ impl Keeper {
 }
 
 impl Held {
-    fn nothing(&self) -> bool {
-        self.routines.is_empty() && self.remembered.is_empty()
+    fn nothing(&self, handed: &[String]) -> bool {
+        handed.is_empty() && self.routines.is_empty() && self.remembered.is_empty()
     }
 }
 
 /// The panel, or nothing when there is nothing to say.
 pub(crate) fn panel(
     held: &Held,
+    handed: &[String],
     theme: &Theme,
     cx: &mut Context<ChatView>,
 ) -> Option<Stateful<Div>> {
-    if held.nothing() {
+    if held.nothing(handed) {
         return None;
     }
     let all = &words().chat;
+    let working: Vec<Row> = handed
+        .iter()
+        .map(|title| Row {
+            title: title.clone(),
+            caption: Some(String::from(all.side_working)),
+        })
+        .collect();
     let sections = [
+        section(
+            theme,
+            "side-handed",
+            all.side_handed_off,
+            None,
+            &working,
+            cx,
+        ),
         section(
             theme,
             "side-routines",
