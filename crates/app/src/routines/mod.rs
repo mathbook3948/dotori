@@ -1037,12 +1037,10 @@ pub(crate) struct RoutineChannel {
     app: Arc<dyn AppWindow>,
     record: Arc<dyn RunRecord>,
     running: Arc<Mutex<HashSet<String>>>,
-    bound: Arc<Mutex<HashMap<String, Deliver>>>,
 }
 
-/// Where the routine channel finds a run that this process no longer remembers, such as one from
-/// before a restart or from the PC that ran the main session before: the record, which keeps
-/// every run's message.
+/// Where the routine channel finds where a run's answer goes: the record, which keeps every
+/// run's message on every PC, across restarts and moves of the main session.
 pub(crate) trait RunRecord: Send + Sync {
     /// The message of the newest run in the routine's thread `place`.
     fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>>;
@@ -1070,7 +1068,6 @@ impl RoutineChannel {
             app,
             record,
             running: Arc::default(),
-            bound: Arc::default(),
         }
     }
 
@@ -1105,7 +1102,6 @@ impl RoutineChannel {
             let Some(incoming) = incoming(&routine, slot, None) else {
                 continue;
             };
-            bind(&self.bound, &routine);
             if inbox.push(incoming).await.is_err() {
                 return Err(());
             }
@@ -1127,7 +1123,6 @@ impl RoutineChannel {
         let running = Arc::clone(&self.running);
         let outlets = self.outlets.clone();
         let app = Arc::clone(&self.app);
-        let bound = Arc::clone(&self.bound);
         tokio::spawn(async move {
             let now = Timestamp::now().as_millisecond();
             let source = routines.source(&routine.key);
@@ -1153,7 +1148,6 @@ impl RoutineChannel {
                         if let Some(fired) = checked.fired
                             && let Some(incoming) = incoming(&routine, slot, Some(&fired))
                         {
-                            bind(&bound, &routine);
                             let _ = inbox.push(incoming).await;
                         }
                     }
@@ -1171,13 +1165,6 @@ impl RoutineChannel {
                 .remove(&routine.key);
         });
     }
-}
-
-fn bind(bound: &Mutex<HashMap<String, Deliver>>, routine: &Routine) {
-    bound
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(routine.meta.name.clone(), routine.meta.deliver_to);
 }
 
 async fn run_check(
@@ -1263,22 +1250,13 @@ impl Channel for RoutineChannel {
 
     fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
-            let bound = self
-                .bound
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get(place.as_str())
-                .copied();
-            let deliver = match bound {
-                Some(deliver) => deliver,
-                None => self
-                    .record
-                    .last_run(place.as_str())
-                    .await
-                    .as_deref()
-                    .and_then(delivery)
-                    .map_or(Deliver::Chat, |(deliver, _)| deliver),
-            };
+            let deliver = self
+                .record
+                .last_run(place.as_str())
+                .await
+                .as_deref()
+                .and_then(delivery)
+                .map_or(Deliver::Chat, |(deliver, _)| deliver);
             deliver_to(&self.outlets, deliver, text).await
         })
     }

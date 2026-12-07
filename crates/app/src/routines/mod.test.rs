@@ -849,20 +849,6 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
         desk.sent.try_recv().expect("sent"),
         (Place::new("dm"), String::from("답"))
     );
-
-    desk.channel
-        .bound
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clear();
-    desk.channel
-        .deliver(Place::new("한 번"), String::from("다시"))
-        .await
-        .expect("delivered after a restart");
-    assert_eq!(
-        desk.sent.try_recv().expect("sent from the record"),
-        (Place::new("dm"), String::from("다시"))
-    );
 }
 
 #[test]
