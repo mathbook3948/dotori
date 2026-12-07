@@ -1325,6 +1325,7 @@ fn a_code() -> String {
         addresses: vec![String::from("127.0.0.1:1")],
     }
     .write()
+    .into_inner()
 }
 
 fn joined_laptop(

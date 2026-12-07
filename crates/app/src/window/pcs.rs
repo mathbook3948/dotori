@@ -14,6 +14,7 @@ use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
+use dotori_secret::Secret;
 use gpui::App;
 use gpui::ClipboardItem;
 use gpui::Context;
@@ -61,7 +62,7 @@ pub(crate) struct PcsView {
     seen: Seen,
     reaches: Vec<Reach>,
     via: Option<Route>,
-    invite: Option<(String, u64)>,
+    invite: Option<(Secret<String>, u64)>,
     invited_at: Option<u64>,
     opened_by_code: bool,
     flips: Option<usize>,
@@ -112,7 +113,7 @@ impl PcsView {
 
     #[cfg(test)]
     pub(super) fn shown_code(&self) -> Option<String> {
-        self.invite.as_ref().map(|(code, _)| code.clone())
+        self.invite.as_ref().map(|(code, _)| code.expose().clone())
     }
 
     /// The name typed for this PC, or nothing when the field is empty.
@@ -157,7 +158,7 @@ impl PcsView {
     fn make_invite(&mut self, cx: &mut Context<Self>) {
         match self.issue() {
             Ok(invite) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(invite.0.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(invite.0.expose().clone()));
                 self.invite = Some(invite);
                 self.note = None;
                 self.show_copied(cx);
@@ -167,7 +168,7 @@ impl PcsView {
         cx.notify();
     }
 
-    fn issue(&mut self) -> Result<(String, u64), String> {
+    fn issue(&mut self) -> Result<(Secret<String>, u64), String> {
         let identity = Identity::load_or_make(&self.home.peer_key())?;
         self.reaches = peers::reaches();
         let made = now();
@@ -246,7 +247,7 @@ impl PcsView {
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some((code, _)) = &self.invite {
-            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+            cx.write_to_clipboard(ClipboardItem::new_string(code.expose().clone()));
             self.show_copied(cx);
         }
     }
@@ -492,7 +493,7 @@ impl PcsView {
                                         .font_family(MONO)
                                         .text_xs()
                                         .text_color(theme.text)
-                                        .child(code.clone()),
+                                        .child(code.expose().clone()),
                                 )
                                 .child(copy_mark(theme, self.copied, 16.))
                                 .in_tab_order(theme)

@@ -27,7 +27,7 @@ pub struct McpTools {
     client: Client,
     url: String,
     token: Secret<String>,
-    session: Option<String>,
+    session_id: Option<Secret<String>>,
     version: String,
     specs: Vec<ToolSpec>,
     next_id: AtomicU64,
@@ -45,12 +45,12 @@ impl McpTools {
             client,
             url: url.into(),
             token,
-            session: None,
+            session_id: None,
             version: String::from(VERSION),
             specs: Vec::new(),
             next_id: AtomicU64::new(1),
         };
-        let (reply, session) = tools
+        let (reply, session_id) = tools
             .request(
                 "initialize",
                 json!({
@@ -60,7 +60,7 @@ impl McpTools {
                 }),
             )
             .await?;
-        tools.session = session;
+        tools.session_id = session_id;
         if let Some(version) = reply.get("protocolVersion").and_then(Value::as_str) {
             tools.version = version.to_owned();
         }
@@ -80,7 +80,7 @@ impl McpTools {
         &self,
         method: &str,
         params: Value,
-    ) -> Result<(Value, Option<String>), String> {
+    ) -> Result<(Value, Option<Secret<String>>), String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let response = self
@@ -89,11 +89,11 @@ impl McpTools {
             .await
             .map_err(|error| format!("MCP server unreachable: {error}"))?;
         let status = response.status();
-        let session = response
+        let session_id = response
             .headers()
             .get(SESSION)
             .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
+            .map(Secret::from);
         let kind = response
             .headers()
             .get(CONTENT_TYPE)
@@ -121,7 +121,7 @@ impl McpTools {
             return Err(format!("MCP {method} failed: {detail}"));
         }
         let result = message.get("result").cloned().unwrap_or(Value::Null);
-        Ok((result, session))
+        Ok((result, session_id))
     }
 
     async fn notify(&self, method: &str) -> Result<(), String> {
@@ -149,8 +149,8 @@ impl McpTools {
             .header(CONTENT_TYPE, "application/json")
             .header(PROTOCOL, &self.version)
             .body(body.to_string());
-        if let Some(session) = &self.session {
-            request = request.header(SESSION, session);
+        if let Some(session_id) = &self.session_id {
+            request = request.header(SESSION, session_id.expose());
         }
         request
     }

@@ -278,15 +278,15 @@ pub struct Code {
 }
 
 impl Code {
-    pub fn write(&self) -> String {
+    pub fn write(&self) -> Secret<String> {
         let mut bytes = Vec::with_capacity(KEY + SECRET);
         bytes.extend_from_slice(&self.public_key);
         bytes.extend_from_slice(self.secret.expose());
-        format!(
+        Secret::new(format!(
             "{CODE_START}{}#{}",
             self.addresses.join(","),
             base64url(&bytes)
-        )
+        ))
     }
 
     pub fn read(text: &str) -> Option<Self> {

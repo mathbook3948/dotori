@@ -792,7 +792,7 @@ struct Remote {
 enum Link {
     Http {
         client: reqwest::Client,
-        session: Option<String>,
+        session_id: Option<Secret<String>>,
         era: Era,
     },
     Command {
@@ -812,9 +812,11 @@ impl Link {
 
     fn set_era(&mut self, now: Era) {
         match self {
-            Self::Http { era, session, .. } => {
+            Self::Http {
+                era, session_id, ..
+            } => {
                 *era = now;
-                *session = None;
+                *session_id = None;
             }
             Self::Command { era, .. } => *era = now,
         }
@@ -954,7 +956,7 @@ impl Remote {
                     .timeout(CALL_WAIT)
                     .build()
                     .map_err(|error| error.to_string())?,
-                session: None,
+                session_id: None,
                 era: Era::Modern,
             },
             Reach::Command {
@@ -1082,7 +1084,7 @@ impl Remote {
         match link {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let bearer = match &self.config.reach {
@@ -1094,7 +1096,7 @@ impl Remote {
                 };
                 let request = self.post(
                     client,
-                    session.as_deref(),
+                    session_id.as_ref(),
                     era,
                     method,
                     &message,
@@ -1115,7 +1117,7 @@ impl Remote {
     fn post(
         &self,
         client: &reqwest::Client,
-        session: Option<&str>,
+        session_id: Option<&Secret<String>>,
         era: &Era,
         method: &str,
         message: &Value,
@@ -1133,8 +1135,8 @@ impl Remote {
         if let Some(bearer) = bearer {
             request = request.bearer_auth(bearer);
         }
-        if let Some(session) = session {
-            request = request.header(SESSION, session);
+        if let Some(session_id) = session_id {
+            request = request.header(SESSION, session_id.expose());
         }
         if *era == Era::Modern && !method.is_empty() {
             request = request.header(METHOD, header_value(method));
@@ -1285,13 +1287,13 @@ impl Remote {
         let answer = match open {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let mut request = self
                     .post(
                         client,
-                        session.as_deref(),
+                        session_id.as_ref(),
                         era,
                         method,
                         &message,
@@ -1301,9 +1303,9 @@ impl Remote {
                 for (name, value) in &headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
-                let had_session = session.is_some();
+                let had_session = session_id.is_some();
                 let client = client.clone();
-                let session = session.clone();
+                let session_id = session_id.clone();
                 let era = era.clone();
                 drop(link);
                 let response = request.send().await.map_err(|error| {
@@ -1325,9 +1327,9 @@ impl Remote {
                         .headers()
                         .get(SESSION)
                         .and_then(|value| value.to_str().ok())
-                    && let Some(Link::Http { session, .. }) = self.link.lock().await.as_mut()
+                    && let Some(Link::Http { session_id, .. }) = self.link.lock().await.as_mut()
                 {
-                    *session = Some(given.to_owned());
+                    *session_id = Some(Secret::from(given));
                 }
                 if status == reqwest::StatusCode::NOT_FOUND && had_session {
                     return Err(Failure::Unsent(String::from(
@@ -1344,12 +1346,12 @@ impl Remote {
                     let answer = |request: Value| {
                         let bearer = bearer.clone();
                         let client = client.clone();
-                        let session = session.clone();
+                        let session_id = session_id.clone();
                         let era = era.clone();
                         async move {
                             if let Ok(post) = self.post(
                                 &client,
-                                session.as_deref(),
+                                session_id.as_ref(),
                                 &era,
                                 "",
                                 &request,

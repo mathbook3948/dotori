@@ -91,19 +91,19 @@ fn a_code_reads_back_with_several_addresses_one_or_none() {
             String::from("192.168.0.5:47820"),
         ],
     };
-    let written = code.write();
+    let written = code.write().into_inner();
     assert!(written.starts_with("dotori://100.101.102.103:47820,192.168.0.5:47820#"));
     assert_eq!(Code::read(&format!(" {written}\n")), Some(code.clone()));
     let one = Code {
         addresses: vec![String::from("laptop.tail.ts.net:47820")],
         ..code.clone()
     };
-    assert_eq!(Code::read(&one.write()), Some(one));
+    assert_eq!(Code::read(one.write().expose()), Some(one));
     let bare = Code {
         addresses: Vec::new(),
         ..code
     };
-    assert_eq!(Code::read(&bare.write()), Some(bare));
+    assert_eq!(Code::read(bare.write().expose()), Some(bare));
     assert_eq!(Code::read(written.trim_start_matches("dotori://")), None);
     assert_eq!(Code::read("dotori://10.0.0.1:1#short"), None);
     assert_eq!(Code::read("short"), None);
