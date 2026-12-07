@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Address;
+use dotori_secret::Secret;
 use tokio::io::Lines;
 use tokio::net::tcp::OwnedReadHalf;
 use tokio::net::tcp::OwnedWriteHalf;
@@ -57,7 +58,7 @@ impl Window {
         Self::greet(
             address,
             Hello {
-                token: token.to_owned(),
+                token: Secret::new(token.to_owned()),
                 build: None,
             },
         )
@@ -240,7 +241,7 @@ async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
     let mut window = Window::greet(
         address,
         Hello {
-            token: String::from("secret"),
+            token: Secret::new(String::from("secret")),
             build: Some(build().to_owned()),
         },
     )
@@ -274,7 +275,7 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
     let mut window = Window::greet(
         address,
         Hello {
-            token: String::from("secret"),
+            token: Secret::new(String::from("secret")),
             build: Some(String::from("another")),
         },
     )

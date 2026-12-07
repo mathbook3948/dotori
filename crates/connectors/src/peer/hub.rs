@@ -64,7 +64,7 @@ pub struct HubConfig {
 /// A message from another PC.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heard {
-    pub key: String,
+    pub public_key: String,
     pub device: String,
     pub message: Value,
 }
@@ -230,7 +230,7 @@ impl Hub {
         self.book()
             .peers
             .into_iter()
-            .map(|peer| peer.key)
+            .map(|peer| peer.public_key)
             .filter(|key| *key != self.own)
             .collect()
     }
@@ -240,7 +240,7 @@ impl Hub {
         self.book()
             .removed
             .into_iter()
-            .map(|removed| removed.key)
+            .map(|removed| removed.public_key)
             .collect()
     }
 
@@ -400,7 +400,7 @@ impl Hub {
                 match answered {
                     Ok((_, Start::Join(_))) => {}
                     Ok((line, Start::Link)) => {
-                        let dialer = line.key;
+                        let dialer = line.public_key;
                         hub.take(line, dialer).await;
                     }
                     Err(_) => {}
@@ -414,7 +414,7 @@ impl Hub {
         let peer = Peer {
             device: line.hello.device.clone(),
             name: line.hello.name.clone(),
-            key: hex(&line.key),
+            public_key: hex(&line.public_key),
             address: line.hello.address.clone(),
             since: now(),
         };
@@ -449,28 +449,28 @@ impl Hub {
                 let Some(address) = peer.address.clone() else {
                     continue;
                 };
-                if peer.key == self.own
+                if peer.public_key == self.own
                     || self
                         .lines
                         .lock()
                         .expect("unpoisoned")
-                        .contains_key(&peer.key)
+                        .contains_key(&peer.public_key)
                     || self
                         .redials
                         .lock()
                         .expect("unpoisoned")
-                        .get(&(peer.key.clone(), address.clone()))
+                        .get(&(peer.public_key.clone(), address.clone()))
                         .is_some_and(|redial| redial.at > now)
                     || !self
                         .dialing
                         .lock()
                         .expect("unpoisoned")
-                        .insert(peer.key.clone())
+                        .insert(peer.public_key.clone())
                 {
                     continue;
                 }
                 let hub = Arc::clone(&self);
-                let key = peer.key.clone();
+                let key = peer.public_key.clone();
                 tokio::spawn(async move {
                     if !hub.dial(&key, &address).await {
                         hub.wait_longer(&key, &address);
@@ -520,13 +520,13 @@ impl Hub {
     }
 
     async fn take(self: Arc<Self>, line: Line, dialed_by: [u8; KEY]) {
-        let key = hex(&line.key);
+        let key = hex(&line.public_key);
         if key == self.own {
             return;
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (outbox, outgoing) = wire::outbox();
-        let preferred = self.config.identity.public.min(line.key);
+        let preferred = self.config.identity.public.min(line.public_key);
         {
             let mut lines = self.lines.lock().expect("unpoisoned");
             if let Some(held) = lines.get(&key)
@@ -556,7 +556,7 @@ impl Hub {
         self.mark(&key, true);
         let device = line.hello.device.clone();
         let _ = self.heard.send(Heard {
-            key: key.clone(),
+            public_key: key.clone(),
             device: device.clone(),
             message: json!({ "kind": "linked" }),
         });
@@ -568,7 +568,7 @@ impl Hub {
                 continue;
             }
             let _ = self.heard.send(Heard {
-                key: key.clone(),
+                public_key: key.clone(),
                 device: device.clone(),
                 message,
             });
@@ -672,19 +672,25 @@ pub async fn join(
     book: &std::path::Path,
 ) -> Result<Peer, JoinError> {
     let (stream, address) = first_answer(addresses).await?;
-    let line = wire::dial(stream, identity, &code.key, Start::Join(code.secret), hello)
-        .await
-        .map_err(|error| {
-            JoinError::There(if error.contains("broke") {
-                String::from("the other PC refused the code; make a new one there")
-            } else {
-                error
-            })
-        })?;
+    let line = wire::dial(
+        stream,
+        identity,
+        &code.public_key,
+        Start::Join(code.secret),
+        hello,
+    )
+    .await
+    .map_err(|error| {
+        JoinError::There(if error.contains("broke") {
+            String::from("the other PC refused the code; make a new one there")
+        } else {
+            error
+        })
+    })?;
     let peer = Peer {
         device: line.hello.device.clone(),
         name: line.hello.name.clone(),
-        key: hex(&line.key),
+        public_key: hex(&line.public_key),
         address: Some(address),
         since: now(),
     };

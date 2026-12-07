@@ -104,7 +104,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     hear_all(Arc::clone(&a_copies), a_heard);
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };
@@ -158,7 +158,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
     hear_all(Arc::clone(&a_copies), a_heard);
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };

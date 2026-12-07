@@ -278,7 +278,7 @@ async fn a_private_reply_opens_the_owners_direct_messages_once() {
 
 fn asking_card() -> Card {
     Card {
-        token: String::from("00112233445566778899aabb"),
+        tag: String::from("00112233445566778899aabb"),
         title: String::from("dotori가 이 일을 해도 될지 물어요"),
         rows: vec![(String::from("명령"), String::from("rm <@U9> *a*"))],
         cut: true,
@@ -348,7 +348,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
     assert_eq!(
         pressed,
         Press {
-            token: String::from("00112233445566778899aabb"),
+            tag: String::from("00112233445566778899aabb"),
             button: 1,
             posted: Posted {
                 room: String::from("C1"),

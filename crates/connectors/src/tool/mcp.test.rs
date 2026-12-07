@@ -36,7 +36,9 @@ impl Tool for Echo {
 async fn start() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let address = listener.local_addr().expect("address");
-    tokio::spawn(Server::new("secret", vec![Arc::new(Echo)]).serve(listener));
+    tokio::spawn(
+        Server::new(Secret::new(String::from("secret")), vec![Arc::new(Echo)]).serve(listener),
+    );
     format!("http://{address}{PATH}")
 }
 
@@ -50,7 +52,7 @@ fn call(input: &str) -> ToolCall {
 
 #[tokio::test]
 async fn the_servers_tools_become_specs_and_run() {
-    let tools = McpTools::connect(start().await, "secret")
+    let tools = McpTools::connect(start().await, Secret::new(String::from("secret")))
         .await
         .expect("connected");
     let specs = tools.specs();
@@ -73,7 +75,7 @@ async fn the_servers_tools_become_specs_and_run() {
 
 #[tokio::test]
 async fn a_wrong_token_fails_to_connect() {
-    let refused = McpTools::connect(start().await, "wrong")
+    let refused = McpTools::connect(start().await, Secret::new(String::from("wrong")))
         .await
         .expect_err("refused");
     assert!(refused.contains("401"), "{refused}");

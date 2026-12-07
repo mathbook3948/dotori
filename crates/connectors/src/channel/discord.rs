@@ -22,6 +22,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use reqwest::Client;
@@ -67,9 +68,9 @@ const UNCOUNTED: &str = "this Discord server, whose members could not be counted
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
 /// heard.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DiscordConfig {
-    pub token: String,
+    pub token: Secret<String>,
     pub owner: String,
     pub api_base: String,
 }
@@ -77,19 +78,10 @@ pub struct DiscordConfig {
 impl DiscordConfig {
     pub fn new(token: impl Into<String>, owner: impl Into<String>) -> Self {
         Self {
-            token: token.into(),
+            token: Secret::new(token.into()),
             owner: owner.into(),
             api_base: String::from(API_BASE),
         }
-    }
-}
-
-impl fmt::Debug for DiscordConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DiscordConfig")
-            .field("token", &"<hidden>")
-            .field("owner", &self.owner)
-            .finish_non_exhaustive()
     }
 }
 
@@ -97,7 +89,7 @@ impl fmt::Debug for DiscordConfig {
 pub struct DiscordChannel {
     id: ChannelId,
     owner: String,
-    token: String,
+    token: Secret<String>,
     base: String,
     client: Client,
     direct: Mutex<Option<String>>,
@@ -143,7 +135,7 @@ pub(crate) struct Bot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Clicked {
     pub(crate) id: String,
-    pub(crate) token: String,
+    pub(crate) token: Secret<String>,
     pub(crate) user: String,
     pub(crate) name: String,
     pub(crate) channel: String,
@@ -197,7 +189,7 @@ impl DiscordChannel {
             .client
             .request(method, format!("{}{path}", self.base))
             .timeout(TIMEOUT)
-            .header(AUTHORIZATION, format!("Bot {}", self.token));
+            .header(AUTHORIZATION, format!("Bot {}", self.token.expose()));
         if let Some(body) = body {
             request = request
                 .header(CONTENT_TYPE, "application/json")
@@ -332,12 +324,12 @@ impl DiscordChannel {
             .map_or(Duration::from_secs(40), Duration::from_millis);
         let opening = match session {
             Some(resumed) => json!({ "op": 6, "d": {
-                "token": self.token,
+                "token": self.token.expose(),
                 "session_id": resumed.id,
                 "seq": resumed.seq,
             } }),
             None => json!({ "op": 2, "d": {
-                "token": self.token,
+                "token": self.token.expose(),
                 "intents": INTENTS,
                 "properties": { "os": std::env::consts::OS, "browser": "dotori", "device": "dotori" },
             } }),
@@ -496,7 +488,11 @@ impl DiscordChannel {
                 "allowed_mentions": { "parse": [] },
             } })
         };
-        let path = format!("/interactions/{}/{}/callback", clicked.id, clicked.token);
+        let path = format!(
+            "/interactions/{}/{}/callback",
+            clicked.id,
+            clicked.token.expose()
+        );
         if let Err(Failed::Fatal(detail) | Failed::Passing(detail, _)) = self
             .call_as(
                 Method::POST,
@@ -511,12 +507,12 @@ impl DiscordChannel {
         if !owner {
             return;
         }
-        let Some((token, button)) = card::pressed(&clicked.value) else {
+        let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
         if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
             let _ = presses.send(Press {
-                token,
+                tag,
                 button,
                 posted: Posted {
                     room: clicked.channel,
@@ -723,7 +719,7 @@ pub(crate) fn clicked(interaction: &Value) -> Option<Clicked> {
         .or_else(|| of_user("id"))?;
     Some(Clicked {
         id: text("/id")?.to_owned(),
-        token: text("/token")?.to_owned(),
+        token: Secret::new(text("/token")?.to_owned()),
         user: of_user("id")?.to_owned(),
         name: name.to_owned(),
         channel: text("/message/channel_id")

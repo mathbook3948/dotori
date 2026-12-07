@@ -1,6 +1,5 @@
 //! The tools of an MCP server over Streamable HTTP, as core's toolbox.
 
-use std::fmt;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -10,6 +9,7 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
@@ -22,27 +22,20 @@ const PROTOCOL: &str = "mcp-protocol-version";
 const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// An MCP server's tools. The list is read once when connecting.
+#[derive(Debug)]
 pub struct McpTools {
     client: Client,
     url: String,
-    token: String,
+    token: Secret<String>,
     session: Option<String>,
     version: String,
     specs: Vec<ToolSpec>,
     next_id: AtomicU64,
 }
 
-impl fmt::Debug for McpTools {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("McpTools")
-            .field("url", &self.url)
-            .finish_non_exhaustive()
-    }
-}
-
 impl McpTools {
     /// Starts a session with the server at `url` and reads its tools.
-    pub async fn connect(url: impl Into<String>, token: impl Into<String>) -> Result<Self, String> {
+    pub async fn connect(url: impl Into<String>, token: Secret<String>) -> Result<Self, String> {
         let client = Client::builder()
             .timeout(TIMEOUT)
             .no_proxy()
@@ -51,7 +44,7 @@ impl McpTools {
         let mut tools = Self {
             client,
             url: url.into(),
-            token: token.into(),
+            token,
             session: None,
             version: String::from(VERSION),
             specs: Vec::new(),
@@ -151,7 +144,7 @@ impl McpTools {
         let mut request = self
             .client
             .post(&self.url)
-            .bearer_auth(&self.token)
+            .bearer_auth(self.token.expose())
             .header(ACCEPT, "application/json, text/event-stream")
             .header(CONTENT_TYPE, "application/json")
             .header(PROTOCOL, &self.version)

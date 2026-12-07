@@ -22,6 +22,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::StatusCode;
 use reqwest::header::CONTENT_TYPE;
@@ -57,9 +58,9 @@ const UNCOUNTED: &str = "this Telegram group, whose members could not be counted
 
 /// What the Telegram channel needs. The owner is the one Telegram user id whose messages are
 /// heard.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct TelegramConfig {
-    pub token: String,
+    pub token: Secret<String>,
     pub owner: i64,
     pub api_base: String,
 }
@@ -67,19 +68,10 @@ pub struct TelegramConfig {
 impl TelegramConfig {
     pub fn new(token: impl Into<String>, owner: i64) -> Self {
         Self {
-            token: token.into(),
+            token: Secret::new(token.into()),
             owner,
             api_base: String::from(API_BASE),
         }
-    }
-}
-
-impl fmt::Debug for TelegramConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TelegramConfig")
-            .field("token", &"<hidden>")
-            .field("owner", &self.owner)
-            .finish_non_exhaustive()
     }
 }
 
@@ -87,7 +79,7 @@ impl fmt::Debug for TelegramConfig {
 pub struct TelegramChannel {
     id: ChannelId,
     owner: i64,
-    token: String,
+    token: Secret<String>,
     base: String,
     client: Client,
     owner_name: Mutex<Option<String>>,
@@ -159,7 +151,7 @@ impl TelegramChannel {
     async fn call(&self, method: &str, body: Value, wait: Duration) -> Result<Value, Failed> {
         let response = self
             .client
-            .post(format!("{}/bot{}/{method}", self.base, self.token))
+            .post(format!("{}/bot{}/{method}", self.base, self.token.expose()))
             .timeout(wait)
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_string())
@@ -338,12 +330,12 @@ impl TelegramChannel {
             return;
         };
         *self.owner_name.lock().expect("unpoisoned") = Some(clicked.name.clone());
-        let Some((token, button)) = card::pressed(&clicked.value) else {
+        let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
         if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
             let _ = presses.send(Press {
-                token,
+                tag,
                 button,
                 posted: Posted {
                     room: clicked.chat.to_string(),

@@ -55,7 +55,7 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
     let address = a_hub.listening().expect("listening").to_string();
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };
@@ -120,7 +120,7 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
     let port_no_test_listens_on = String::from("127.0.0.1:1");
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };
@@ -157,7 +157,7 @@ async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
     for joiner in [&b, &c] {
         let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
         let code = Code {
-            key: a.config.identity.public,
+            public_key: a.config.identity.public,
             secret,
             addresses: Vec::new(),
         };
@@ -201,7 +201,7 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
     let address = a_hub.listening().expect("listening").to_string();
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };
@@ -244,7 +244,7 @@ fn approve(book: &Path, other: &Pc, address: Option<String>) {
     kept.approve(Peer {
         device: other.config.device.clone(),
         name: other.config.name.clone(),
-        key: hex(&other.config.identity.public),
+        public_key: hex(&other.config.identity.public),
         address,
         since: now(),
     });
@@ -254,7 +254,7 @@ fn approve(book: &Path, other: &Pc, address: Option<String>) {
 async fn joined(a: &Pc, b: &Pc, address: &str) {
     let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: a.config.identity.public,
+        public_key: a.config.identity.public,
         secret,
         addresses: Vec::new(),
     };

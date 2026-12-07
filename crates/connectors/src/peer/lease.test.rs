@@ -153,7 +153,7 @@ mod linked {
 
         let (_, secret) = Invite::make(&a.invite, now() + 600).expect("invite");
         let code = Code {
-            key: a.identity.public,
+            public_key: a.identity.public,
             secret,
             addresses: Vec::new(),
         };

@@ -13,6 +13,7 @@ use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -49,7 +50,7 @@ const PI_MCP_EXTENSION: &str = r#"export default function (pi) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpAddress {
     pub url: String,
-    pub token: String,
+    pub token: Secret<String>,
 }
 
 /// The MCP server a coding agent connects to. Its address can change when it restarts.
@@ -287,7 +288,7 @@ fn configure_mcp(
     agent: CodingAgent,
     address: &McpAddress,
 ) -> Result<Option<Removed>, String> {
-    command.env(TOKEN_VARIABLE, &address.token);
+    command.env(TOKEN_VARIABLE, address.token.expose());
     match agent {
         CodingAgent::ClaudeCode | CodingAgent::Codex => Ok(None),
         CodingAgent::OpenCode => {

@@ -1,5 +1,3 @@
-use std::fmt;
-
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
@@ -11,6 +9,7 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_secret::Secret;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
@@ -39,9 +38,9 @@ pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
 /// Settings for the Claude API. `new` fills in everything but the key.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct AnthropicConfig {
-    pub api_key: String,
+    pub api_key: Secret<String>,
     pub model: String,
     pub base_url: String,
     pub max_tokens: u32,
@@ -55,7 +54,7 @@ pub struct AnthropicConfig {
 impl AnthropicConfig {
     pub fn new(api_key: impl Into<String>) -> Self {
         Self {
-            api_key: api_key.into(),
+            api_key: Secret::new(api_key.into()),
             model: String::from(DEFAULT_MODEL),
             base_url: String::from("https://api.anthropic.com"),
             max_tokens: DEFAULT_MAX_TOKENS,
@@ -72,19 +71,6 @@ impl AnthropicConfig {
             Some(window) => Room::for_window(window, self.max_tokens),
             None => Room::DEFAULT,
         }
-    }
-}
-
-impl fmt::Debug for AnthropicConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AnthropicConfig")
-            .field("api_key", &"<hidden>")
-            .field("model", &self.model)
-            .field("base_url", &self.base_url)
-            .field("max_tokens", &self.max_tokens)
-            .field("context_window", &self.context_window)
-            .field("effort", &self.effort)
-            .finish_non_exhaustive()
     }
 }
 
@@ -116,7 +102,7 @@ impl Anthropic {
         let request = self
             .client
             .get(url)
-            .header("x-api-key", &self.config.api_key)
+            .header("x-api-key", self.config.api_key.expose())
             .header("anthropic-version", VERSION);
         model_names(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
     }
@@ -141,7 +127,7 @@ impl Anthropic {
         http::send(PROVIDER, self.retry, || {
             self.client
                 .post(&url)
-                .header("x-api-key", &self.config.api_key)
+                .header("x-api-key", self.config.api_key.expose())
                 .header("anthropic-version", VERSION)
                 .header("anthropic-beta", BETAS)
                 .header("content-type", "application/json")
@@ -176,7 +162,7 @@ impl Model for Anthropic {
         let request = self
             .client
             .get(url)
-            .header("x-api-key", &self.config.api_key)
+            .header("x-api-key", self.config.api_key.expose())
             .header("anthropic-version", VERSION);
         Box::pin(http::check(request))
     }
