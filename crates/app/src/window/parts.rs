@@ -358,6 +358,10 @@ pub(crate) const SPINNER_ICON: &str = "icons/spinner.svg";
 pub(crate) const DECLINED_ICON: &str = "icons/declined.svg";
 /// Two sheets, one over the other, for copying what a message says.
 pub(crate) const COPY_ICON: &str = "icons/copy.svg";
+/// An open eye, on a password field that shows dots, to show what was typed.
+pub(crate) const EYE_ICON: &str = "icons/eye.svg";
+/// A struck-out eye, on a password field that shows what was typed, to hide it again.
+pub(crate) const EYE_OFF_ICON: &str = "icons/eye-off.svg";
 /// A small screen with a prompt, for what a call the owner allowed gave.
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
@@ -380,7 +384,7 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
-const ICONS: [(&str, &str); 45] = [
+const ICONS: [(&str, &str); 47] = [
     (
         SCRIPT_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5"/></svg>"#,
@@ -404,6 +408,14 @@ const ICONS: [(&str, &str); 45] = [
     (
         COPY_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>"##,
+    ),
+    (
+        EYE_ICON,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6" fill="black"/></svg>"##,
+    ),
+    (
+        EYE_OFF_ICON,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6" fill="black"/><path d="M4 3.5l16 17"/></svg>"##,
     ),
     (
         DECLINED_ICON,

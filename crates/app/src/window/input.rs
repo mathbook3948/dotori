@@ -46,9 +46,14 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
 use gpui::size;
+use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::window::parts::EYE_ICON;
+use crate::window::parts::EYE_OFF_ICON;
+use crate::window::parts::tip;
 use crate::window::theme::Theme;
+use crate::words::words;
 
 actions!(
     text_input,
@@ -79,6 +84,7 @@ actions!(
 
 const MAX_ROWS: f32 = 8.;
 const DOT: char = '•';
+const EYE_ICON_SIZE: f32 = 16.;
 const MAX_UNDO: usize = 200;
 
 #[derive(Clone)]
@@ -108,6 +114,7 @@ pub(crate) struct TextInput {
     is_selecting: bool,
     multiline: bool,
     masked: bool,
+    revealed: bool,
     locked: bool,
     scroll: ScrollHandle,
     followed: Option<(SharedString, usize, Pixels)>,
@@ -485,6 +492,7 @@ impl TextInput {
             is_selecting: false,
             multiline: false,
             masked: false,
+            revealed: false,
             locked: false,
             scroll: ScrollHandle::new(),
             followed: None,
@@ -495,8 +503,9 @@ impl TextInput {
         }
     }
 
-    /// A field of one line that shows a dot for each character, for a password. It never hands
-    /// the input method the real text.
+    /// A field of one line that shows a dot for each character, for a password, with an eye that
+    /// shows what was typed while the field holds the focus and some text. It never hands the input method the real
+    /// text, nor copies it.
     pub(crate) fn masked(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             masked: true,
@@ -504,8 +513,12 @@ impl TextInput {
         }
     }
 
+    fn dotted(&self) -> bool {
+        self.masked && !self.revealed
+    }
+
     fn shown(&self, index: usize) -> usize {
-        if self.masked {
+        if self.dotted() {
             self.content[..index.min(self.content.len())]
                 .chars()
                 .count()
@@ -516,7 +529,7 @@ impl TextInput {
     }
 
     fn hidden(&self, shown: usize) -> usize {
-        if !self.masked {
+        if !self.dotted() {
             return shown;
         }
         self.content
@@ -590,6 +603,39 @@ impl TextInput {
         self.undo.clear();
         self.redo.clear();
         self.run = None;
+        self.revealed = false;
+    }
+
+    fn eye(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = Theme::of(window);
+        let said = &words().common;
+        let (id, icon, tip_words, ink) = if self.revealed {
+            ("eye-open", EYE_OFF_ICON, said.hide_typed, theme.text)
+        } else {
+            ("eye-shut", EYE_ICON, said.show_typed, theme.muted)
+        };
+        div()
+            .id(id)
+            .debug_selector(|| String::from("field-eye"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(window.line_height())
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|eye| eye.bg(theme.bubble))
+            .child(svg().path(icon).size(px(EYE_ICON_SIZE)).text_color(ink))
+            .tooltip(tip(vec![SharedString::new_static(tip_words)]))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.revealed = !input.revealed;
+                    window.focus(&input.focus_handle);
+                    cx.notify();
+                }),
+            )
     }
 }
 
@@ -867,7 +913,7 @@ impl TextInput {
         let theme = Theme::of(window);
         let (text, color) = if self.content.is_empty() {
             (self.placeholder.clone(), theme.muted.into())
-        } else if self.masked {
+        } else if self.dotted() {
             (
                 SharedString::from(DOT.to_string().repeat(self.content.chars().count())),
                 style.color,
@@ -1098,6 +1144,10 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let held = self.focus_handle.is_focused(window) && window.is_window_active();
+        if self.content.is_empty() || !held {
+            self.revealed = false;
+        }
         let field = div()
             .flex()
             .key_context("TextInput")
@@ -1128,7 +1178,10 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .child(TextElement { input: cx.entity() });
+            .child(TextElement { input: cx.entity() })
+            .when(self.masked && !self.content.is_empty(), |field| {
+                field.gap_1().child(self.eye(window, cx))
+            });
         if !self.multiline {
             return field.into_any_element();
         }
