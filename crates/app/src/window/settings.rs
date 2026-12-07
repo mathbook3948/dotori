@@ -1378,6 +1378,9 @@ impl SettingsView {
             self.sandbox_advance(window, cx);
             return;
         }
+        if self.walk_action(step, cx).is_none() {
+            return;
+        }
         if step == Step::Key {
             let model = self.model_form(cx);
             let checked = self
@@ -1458,29 +1461,34 @@ impl SettingsView {
         self.sandbox = Some(setup);
     }
 
-    fn walks_sandbox(&self, cx: &App) -> bool {
-        self.walk == Some(Step::Sandbox)
-            || self
-                .sandbox
-                .as_ref()
-                .is_some_and(|setup| setup.read(cx).offered)
+    fn walks_sandbox(&self, cx: &App) -> Option<bool> {
+        if self.walk == Some(Step::Sandbox) {
+            return Some(true);
+        }
+        match &self.sandbox {
+            Some(setup) => setup.read(cx).needed,
+            None => Some(false),
+        }
     }
 
     fn step_after(&self, step: Step, cx: &App) -> Option<Step> {
         step.next()
-            .filter(|next| *next != Step::Sandbox || self.walks_sandbox(cx))
+            .filter(|next| *next != Step::Sandbox || self.walks_sandbox(cx) == Some(true))
     }
 
     fn walked_steps(&self, cx: &App) -> Vec<Step> {
         Step::ALL
             .into_iter()
-            .filter(|step| *step != Step::Sandbox || self.walks_sandbox(cx))
+            .filter(|step| *step != Step::Sandbox || self.walks_sandbox(cx) == Some(true))
             .collect()
     }
 
     fn walk_action(&self, step: Step, cx: &App) -> Option<&'static str> {
         let words = &words().onboarding;
         if step != Step::Sandbox {
+            if step.next() == Some(Step::Sandbox) && self.walks_sandbox(cx).is_none() {
+                return None;
+            }
             return Some(match self.step_after(step, cx) {
                 None => words.begin_chat,
                 Some(_) => step.action(),

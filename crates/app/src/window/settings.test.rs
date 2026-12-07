@@ -961,6 +961,64 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("sandbox-checking", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
+    cx.run_until_parked();
+    sandboxed_by(
+        &view,
+        cx,
+        Work {
+            works: |_| Ok(false),
+            set_up: || panic!("nothing is installed"),
+        },
+    );
+    view.update(cx, |view, cx| {
+        if let Some(setup) = &view.sandbox {
+            setup.update(cx, |setup, _| {
+                setup.state = SandboxState::Checking;
+                setup.needed = None;
+            });
+        }
+    });
+    walk_to(&view, cx, Step::Elsewhere);
+    view.update(cx, |view, _| {
+        view.open_chat = |_| panic!("the chat waits for the sandbox check")
+    });
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Elsewhere));
+    assert_ne!(first_run::read(&home.first_run()), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn commands_refused_at_the_first_check_get_the_sandbox_step(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("sandbox-blocked", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
+    cx.run_until_parked();
+    sandboxed_by(
+        &view,
+        cx,
+        Work {
+            works: |_| Err(dotori_connectors::sandbox::Blocked::WorkNotPlain),
+            set_up: || panic!("nothing is installed"),
+        },
+    );
+    walk_to(&view, cx, Step::Elsewhere);
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Sandbox));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("sandbox-later", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

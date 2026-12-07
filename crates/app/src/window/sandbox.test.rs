@@ -25,7 +25,7 @@ fn a_refused_admin_prompt_can_be_tried_again_until_it_turns_on(cx: &mut TestAppC
     cx.run_until_parked();
     setup.read_with(cx, |setup, _| {
         assert_eq!(setup.state, State::Off);
-        assert!(setup.offered);
+        assert_eq!(setup.needed, Some(true));
     });
 
     setup.update(cx, |setup, cx| setup.install(cx));
@@ -50,7 +50,11 @@ fn a_refused_admin_prompt_can_be_tried_again_until_it_turns_on(cx: &mut TestAppC
 
     setup.read_with(cx, |setup, _| {
         assert_eq!(setup.state, State::On);
-        assert!(setup.offered, "the step stays once the owner saw it");
+        assert_eq!(
+            setup.needed,
+            Some(true),
+            "the step stays once the owner saw it"
+        );
     });
 }
 
@@ -82,12 +86,12 @@ fn a_sandbox_already_on_offers_no_step(cx: &mut TestAppContext) {
 
     setup.read_with(cx, |setup, _| {
         assert_eq!(setup.state, State::On);
-        assert!(!setup.offered);
+        assert_eq!(setup.needed, Some(false));
     });
 }
 
 #[gpui::test]
-fn a_sandbox_that_refuses_commands_offers_no_install(cx: &mut TestAppContext) {
+fn a_sandbox_that_refuses_commands_needs_the_step(cx: &mut TestAppContext) {
     let work = Work {
         works: |_| Err(Blocked::WorkNotPlain),
         set_up: || Err(Failure::Other),
@@ -97,6 +101,6 @@ fn a_sandbox_that_refuses_commands_offers_no_install(cx: &mut TestAppContext) {
 
     setup.read_with(cx, |setup, _| {
         assert_eq!(setup.state, State::Blocked(Blocked::WorkNotPlain));
-        assert!(!setup.offered);
+        assert_eq!(setup.needed, Some(true));
     });
 }

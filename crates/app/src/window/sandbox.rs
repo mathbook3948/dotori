@@ -68,8 +68,9 @@ pub(crate) struct SandboxSetup {
     home: Home,
     work: Work,
     pub(crate) state: State,
-    /// Whether the sandbox was ever found off, so the owner has a step to set it up in.
-    pub(crate) offered: bool,
+    /// Whether the owner needs the step, as the first check found: the sandbox off, or commands
+    /// refused. `None` until that check ends.
+    pub(crate) needed: Option<bool>,
     pub(crate) admin: bool,
     pub(crate) copied: bool,
     _refresh: Task<()>,
@@ -99,7 +100,7 @@ impl SandboxSetup {
                     let shown = setup.update(cx, |setup, cx| {
                         if setup.state.waits_for_the_sandbox() {
                             setup.state = setup.state.after(found);
-                            setup.offered |= setup.state == State::Off;
+                            setup.needed.get_or_insert(setup.state != State::On);
                             cx.notify();
                         }
                     });
@@ -114,7 +115,7 @@ impl SandboxSetup {
             home,
             work,
             state: State::Checking,
-            offered: false,
+            needed: None,
             admin: sandbox::needs_admin(),
             copied: false,
             _refresh: refresh,
