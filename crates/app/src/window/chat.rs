@@ -1996,7 +1996,7 @@ impl ChatView {
                                     .text_xs()
                                     .text_color(theme.muted)
                                     .child(lock(theme, 12.))
-                                    .child(SharedString::from(note))
+                                    .child(SharedString::from((words().chat.fill_note)(note)))
                             }))
                             .child(
                                 div()
