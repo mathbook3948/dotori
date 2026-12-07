@@ -1952,11 +1952,11 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
 
     view.read_with(cx, |view, _| {
         assert!(
-            !view.held.routines.is_empty(),
-            "the window holds what it read"
+            view.held.routines.is_empty(),
+            "a window too narrow for the panel reads nothing for it"
         );
     });
-    assert!(cx.debug_bounds("side").is_none(), "but draws no panel");
+    assert!(cx.debug_bounds("side").is_none(), "and draws no panel");
 
     wide(cx);
     assert!(cx.debug_bounds("side").is_some(), "a wide window draws it");
@@ -1972,6 +1972,15 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
         side.left() >= send.right(),
         "clear of the composer in the narrowest window that draws it"
     );
+
+    cx.simulate_resize(gpui::size(px(979.), px(800.)));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.glancing.is_none(),
+            "a narrower window hides the panel and stops reading"
+        );
+    });
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1981,7 +1990,7 @@ fn the_side_panel_is_not_drawn_while_dotori_holds_nothing(cx: &mut TestAppContex
     wide(cx);
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.held, side::Held::default());
+        assert!(view.held.routines.is_empty() && view.held.remembered.is_empty());
     });
     assert!(cx.debug_bounds("side").is_none());
     let _ = std::fs::remove_dir_all(&root);
@@ -1999,7 +2008,6 @@ fn the_side_panel_lists_only_the_parts_that_hold_something(cx: &mut TestAppConte
 
     assert!(cx.debug_bounds("side-routines").is_some());
     assert!(cx.debug_bounds("side-routines-0").is_some());
-    assert!(cx.debug_bounds("side-handed").is_none());
     assert!(cx.debug_bounds("side-memory").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2014,6 +2022,10 @@ fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppCo
 
     click(cx, "side-routines");
     assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(
+        view.read_with(cx, |view, _| view.glancing.is_none()),
+        "the settings hide the panel and stop its reading"
+    );
     assert!(
         cx.debug_bounds("part-routines").is_some(),
         "the routines open"

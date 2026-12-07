@@ -14,6 +14,8 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
 use crate::home::Home;
@@ -217,34 +219,40 @@ impl RoutinesView {
     }
 }
 
-/// When `routine` runs next, in the owner's words: the day, then the time, read in `zone`.
-pub(crate) fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
-    let (day, clock) = next_run_parts(routine, zone, now)?;
-    Some(format!("{day} {clock}"))
+fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    let at = next_at(routine, zone, now)?;
+    let today = now.to_zoned_datetime(zone.clone()).date();
+    Some(format!(
+        "{} {}",
+        coming_day(at.date(), today),
+        (words().routines.clock)(at.hour(), at.minute())
+    ))
 }
 
-/// The day and the time of `next_run`, apart.
-pub(crate) fn next_run_parts(
-    routine: &Routine,
-    zone: &TimeZone,
-    now: Timestamp,
-) -> Option<(String, String)> {
+/// When `routine` runs next, read in `zone`.
+pub(crate) fn next_at(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<DateTime> {
+    let next = routine.next(zone, now)?;
+    Some(
+        Timestamp::from_millisecond(next)
+            .ok()?
+            .to_zoned_datetime(zone.clone())
+            .datetime(),
+    )
+}
+
+/// The day of a coming run as the owner reads it: today, tomorrow, a short date, or the whole
+/// date in another year.
+pub(crate) fn coming_day(day: Date, today: Date) -> String {
     let strings = &words().routines;
-    let at = routine
-        .next(zone, now)
-        .and_then(|next| Timestamp::from_millisecond(next).ok())?
-        .to_zoned_datetime(zone.clone());
-    let today = now.to_zoned_datetime(zone.clone()).date();
-    let day = if at.date() == today {
+    if day == today {
         String::from(strings.today)
-    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == at.date()) {
+    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
         String::from(strings.tomorrow)
-    } else if at.year() == today.year() {
-        (strings.short_day)(at.date())
+    } else if day.year() == today.year() {
+        (strings.short_day)(day)
     } else {
-        format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
-    };
-    Some((day, (strings.clock)(at.hour(), at.minute())))
+        format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
+    }
 }
 
 /// The name a connection goes by, as its own mark spells it.

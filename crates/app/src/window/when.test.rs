@@ -143,4 +143,6 @@ fn each_language_names_the_day_and_the_time_its_own_way() {
         "Monday, November 2"
     );
     assert_eq!((english.clock)(15, 7), "3:07 PM");
+    assert_eq!((korean.clock_apart)(0, 5), ("오전", String::from("12:05")));
+    assert_eq!((english.clock_apart)(15, 7), ("PM", String::from("3:07")));
 }

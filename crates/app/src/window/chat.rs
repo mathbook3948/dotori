@@ -155,8 +155,9 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 /// The chat window: the conversation with dotori and the traffic of every other channel.
 pub(crate) struct ChatView {
+    keeper: Option<Keeper>,
     held: Held,
-    _glance: Option<Task<()>>,
+    glancing: Option<Task<()>>,
     lines: Vec<ToWindow>,
     screen: Entity<ScreenView>,
     link: LinkState,
@@ -237,9 +238,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
-        if let Some(home) = &home {
-            view.glance(Keeper::of(home), cx);
-        }
+        view.keeper = home.as_ref().map(Keeper::of);
         view.home = home;
         if settings_first {
             view.open_settings(None, cx);
@@ -247,23 +246,29 @@ impl ChatView {
         view
     }
 
-    fn glance(&mut self, keeper: Keeper, cx: &mut Context<Self>) {
-        self._glance = Some(cx.spawn(async move |view, cx| {
-            loop {
-                let keeper = keeper.clone();
-                let read = cx.background_spawn(async move { keeper.read() }).await;
-                let kept = view.update(cx, |view, cx| {
-                    if view.held != read {
-                        view.held = read;
-                        cx.notify();
+    fn show_side(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if shown == self.glancing.is_some() {
+            return;
+        }
+        let keeper = self.keeper.clone().filter(|_| shown);
+        self.glancing = keeper.map(|keeper| {
+            cx.spawn(async move |view, cx| {
+                loop {
+                    let keeper = keeper.clone();
+                    let read = cx.background_spawn(async move { keeper.read() }).await;
+                    let kept = view.update(cx, |view, cx| {
+                        if view.held != read {
+                            view.held = read;
+                            cx.notify();
+                        }
+                    });
+                    if kept.is_err() {
+                        return;
                     }
-                });
-                if kept.is_err() {
-                    return;
+                    cx.background_executor().timer(GLANCE_EVERY).await;
                 }
-                cx.background_executor().timer(GLANCE_EVERY).await;
-            }
-        }));
+            })
+        });
     }
 
     /// Shows the settings in this window, at `part` when one is named.
@@ -373,8 +378,9 @@ impl ChatView {
             }
         });
         Self {
+            keeper: None,
             held: Held::default(),
-            _glance: None,
+            glancing: None,
             lines: Vec::new(),
             screen,
             link: LinkState::Opening,
@@ -2478,6 +2484,10 @@ impl Render for ChatView {
             window.request_animation_frame();
         }
         let frame = Frame::of(window);
+        self.show_side(
+            !self.link.splash() && !self.in_settings && side::fits(window.viewport_size().width),
+            cx,
+        );
         if self.link.splash() {
             let starting = !self.shows_buttons();
             return frame
@@ -2573,7 +2583,8 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .children(
-                        side::fits(window.viewport_size().width)
+                        self.glancing
+                            .is_some()
                             .then(|| side::panel(&self.held, &theme, cx))
                             .flatten(),
                     )

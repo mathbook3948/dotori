@@ -39,7 +39,6 @@ fn the_routines_come_soonest_first_and_at_most_three() {
     let held = Keeper::of(&home).read();
 
     assert_eq!(held.routines.len(), 3);
-    assert!(held.routines.iter().all(|row| row.clock.is_some()));
     let routines = Routines::of(&home);
     let now = Timestamp::now();
     let zone = routines.zone();
@@ -52,7 +51,11 @@ fn the_routines_come_soonest_first_and_at_most_three() {
         .collect();
     expected.sort();
     let expected: Vec<_> = expected.into_iter().take(3).map(|(_, name)| name).collect();
-    let said: Vec<_> = held.routines.iter().map(|row| row.title.clone()).collect();
+    let said: Vec<_> = held
+        .routines
+        .iter()
+        .map(|coming| coming.name.clone())
+        .collect();
     assert_eq!(said, expected);
     assert!(held.remembered.is_empty());
     let _ = std::fs::remove_dir_all(&root);
@@ -71,23 +74,36 @@ fn a_paused_routine_is_not_listed() {
 }
 
 #[test]
-fn a_routine_of_today_names_no_day_and_a_later_one_does() {
+fn a_coming_run_is_named_by_its_day_from_today() {
+    let today = jiff::civil::date(2026, 12, 7);
+
+    assert_eq!(coming_day(today, today), words().routines.today);
+    assert_eq!(
+        coming_day(jiff::civil::date(2026, 12, 8), today),
+        words().routines.tomorrow
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2026, 12, 24), today),
+        (words().routines.short_day)(jiff::civil::date(2026, 12, 24))
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2027, 1, 2), today),
+        "2027.01.02"
+    );
+}
+
+#[test]
+fn the_routines_are_read_with_the_day_they_are_read_on() {
     let (home, root) = home("days");
-    let now = Timestamp::now();
+    add(&home, "Soon", "08:00");
     let zone = Routines::of(&home).zone();
-    let hour = now.to_zoned_datetime(zone).hour();
-    let later = format!("{:02}:30", (hour + 1) % 24);
-    add(&home, "Soon", &later);
     let held = Keeper::of(&home).read();
 
-    let row = &held.routines[0];
-    assert_eq!(row.title, "Soon");
-    assert!(row.clock.is_some());
-    assert_eq!(
-        row.day.is_some(),
-        hour == 23,
-        "only past midnight is another day"
-    );
+    assert_eq!(held.today, Timestamp::now().to_zoned_datetime(zone).date());
+    let coming = &held.routines[0];
+    assert_eq!(coming.name, "Soon");
+    assert_eq!((coming.at.hour(), coming.at.minute()), (8, 0));
+    assert!(coming.at.date() >= held.today);
     let _ = std::fs::remove_dir_all(&root);
 }
 

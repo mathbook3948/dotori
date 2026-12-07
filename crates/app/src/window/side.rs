@@ -19,6 +19,8 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::civil::DateTime;
 
 use crate::home::Home;
 use crate::routines::Routines;
@@ -30,7 +32,8 @@ use crate::window::memory;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::prose;
-use crate::window::routines::next_run_parts;
+use crate::window::routines::coming_day;
+use crate::window::routines::next_at;
 use crate::window::settings::Part;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -46,7 +49,7 @@ const GAP: f32 = 8.;
 const PAD: f32 = 8.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
-const BADGE: (f32, f32) = (44., 36.);
+const BADGE: f32 = 44.;
 const FACT_CHARS: usize = 30;
 
 /// Whether a window `width` wide holds the panel and a whole conversation column with its edges.
@@ -54,24 +57,26 @@ pub(crate) fn fits(width: Pixels) -> bool {
     width >= px(SIDEBAR + COLUMN + 2. * EDGE)
 }
 
-/// A row of the panel: a title, and when it is for or from when that is not plain from the row.
-/// `day` is left out for today.
+/// A routine as the panel lists it: its name and when it runs next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Row {
-    pub(crate) title: String,
-    pub(crate) clock: Option<String>,
-    pub(crate) day: Option<String>,
+pub(crate) struct Coming {
+    pub(crate) name: String,
+    pub(crate) at: DateTime,
 }
 
-fn unless_today(day: String) -> Option<String> {
-    (day != words().routines.today).then_some(day)
+/// A fact as the panel lists it: its text on one line and the day it was learned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Learned {
+    pub(crate) text: String,
+    pub(crate) on: Date,
 }
 
-/// What the routines and the memory hold, as the panel lists it.
+/// What the routines and the memory hold, as the panel lists it, read on `today`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Held {
-    pub(crate) routines: Vec<Row>,
-    pub(crate) remembered: Vec<Row>,
+    pub(crate) today: Date,
+    pub(crate) routines: Vec<Coming>,
+    pub(crate) remembered: Vec<Learned>,
 }
 
 /// Reads what the panel lists. It holds the memory it reads, so a read only asks it.
@@ -93,52 +98,41 @@ impl Keeper {
     pub(crate) fn read(&self) -> Held {
         let zone = self.routines.zone();
         let now = Timestamp::now();
-        let today = now.to_zoned_datetime(zone.clone()).date();
-        let mut next: Vec<(i64, Row)> = self
+        let mut routines: Vec<Coming> = self
             .routines
             .list()
             .unwrap_or_default()
             .routines
             .iter()
             .filter_map(|routine| {
-                let at = routine.next(&zone, now)?;
-                let (day, clock) = next_run_parts(routine, &zone, now)?;
-                Some((
-                    at,
-                    Row {
-                        title: routine.meta.name.clone(),
-                        clock: Some(clock),
-                        day: unless_today(day),
-                    },
-                ))
+                Some(Coming {
+                    name: routine.meta.name.clone(),
+                    at: next_at(routine, &zone, now)?,
+                })
             })
             .collect();
-        next.sort_by_key(|(at, _)| *at);
+        routines.sort_by_key(|coming| coming.at);
+        routines.truncate(LISTED);
         let remembered = self
             .memory
             .latest_facts(FACTS as u64)
             .unwrap_or_default()
             .into_iter()
-            .map(|fact| Row {
-                title: fact.text.split_whitespace().collect::<Vec<_>>().join(" "),
-                clock: None,
-                day: Timestamp::from_millisecond(fact.created_ms)
-                    .ok()
-                    .and_then(|at| {
-                        unless_today(day_name(at.to_zoned_datetime(zone.clone()).date(), today))
-                    }),
+            .filter_map(|fact| {
+                Some(Learned {
+                    text: fact.text.split_whitespace().collect::<Vec<_>>().join(" "),
+                    on: Timestamp::from_millisecond(fact.created_ms)
+                        .ok()?
+                        .to_zoned_datetime(zone.clone())
+                        .date(),
+                })
             })
             .collect();
         Held {
-            routines: next.into_iter().take(LISTED).map(|(_, row)| row).collect(),
+            today: now.to_zoned_datetime(zone).date(),
+            routines,
             remembered,
         }
-    }
-}
-
-impl Held {
-    fn nothing(&self) -> bool {
-        self.routines.is_empty() && self.remembered.is_empty()
     }
 }
 
@@ -148,25 +142,74 @@ pub(crate) fn panel(
     theme: &Theme,
     cx: &mut Context<ChatView>,
 ) -> Option<Stateful<Div>> {
-    if held.nothing() {
+    if held.routines.is_empty() && held.remembered.is_empty() {
         return None;
     }
     let all = &words().chat;
+    let today = held.today;
+    let routines = held.routines.iter().map(|coming| {
+        let (half, face) = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+        let day = (coming.at.date() != today).then(|| coming_day(coming.at.date(), today));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        prose(&coming.name)
+                            .max_h(px(2. * SMALL.1))
+                            .overflow_hidden(),
+                    )
+                    .children(day.map(|day| quiet(day, theme))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .items_end()
+                    .w(px(BADGE))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .line_height(px(14.))
+                            .text_color(theme.muted)
+                            .child(half),
+                    )
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(face)),
+            )
+    });
+    let remembered = held.remembered.iter().map(|learned| {
+        let day = (learned.on != today).then(|| day_name(learned.on, today));
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(
+                prose(&cut_at_word(&learned.text, FACT_CHARS))
+                    .max_h(px(4. * SMALL.1))
+                    .overflow_hidden(),
+            )
+            .children(day.map(|day| quiet(day, theme)))
+    });
     let sections = [
         section(
             theme,
-            "side-routines",
-            all.side_routines,
+            ("side-routines", CLOCK_ICON, all.side_routines),
             Part::Routines,
-            &held.routines,
+            routines.collect(),
             cx,
         ),
         section(
             theme,
-            "side-memory",
-            all.side_remembered,
+            ("side-memory", NOTEBOOK_ICON, all.side_remembered),
             Part::Memory,
-            &held.remembered,
+            remembered.collect(),
             cx,
         ),
     ];
@@ -197,12 +240,19 @@ pub(crate) fn panel(
     )
 }
 
+fn quiet(day: String, theme: &Theme) -> Div {
+    div()
+        .truncate()
+        .text_xs()
+        .text_color(theme.muted)
+        .child(day)
+}
+
 fn section(
     theme: &Theme,
-    id: &'static str,
-    heading: &'static str,
+    (id, icon, heading): (&'static str, &'static str, &'static str),
     part: Part,
-    rows: &[Row],
+    rows: Vec<Div>,
     cx: &mut Context<ChatView>,
 ) -> Option<Div> {
     if rows.is_empty() {
@@ -212,7 +262,6 @@ fn section(
         move |view: &mut ChatView, _: &ClickEvent, _: &mut Window, cx: &mut Context<ChatView>| {
             view.open_settings(Some(part), cx)
         };
-    let routines = rows.iter().any(|row| row.clock.is_some());
     let title = div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -230,20 +279,16 @@ fn section(
         .on_click(cx.listener(open))
         .child(
             svg()
-                .path(if routines { CLOCK_ICON } else { NOTEBOOK_ICON })
+                .path(icon)
                 .flex_none()
                 .size(px(13.))
                 .text_color(theme.muted),
         )
         .child(heading);
-    let mut list = div().flex().flex_col().child(title);
-    for (n, row) in rows.iter().enumerate() {
-        let body = div()
+    let rows = rows.into_iter().enumerate().map(|(n, row)| {
+        div()
             .id(SharedString::from(format!("{id}-{n}")))
             .debug_selector(move || format!("{id}-{n}"))
-            .flex()
-            .items_center()
-            .gap(px(10.))
             .px(px(PAD))
             .py(px(4.))
             .rounded(px(MD))
@@ -251,69 +296,10 @@ fn section(
             .text_size(px(SMALL.0))
             .line_height(px(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
-            .on_click(cx.listener(open));
-        let body = match &row.clock {
-            Some(clock) => {
-                let (half, hour) = clock.split_once(' ').unwrap_or(("", clock));
-                body.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(prose(&row.title).max_h(px(2. * SMALL.1)).overflow_hidden())
-                        .children(row.day.clone().map(|day| {
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(day)
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .items_end()
-                        .w(px(BADGE.0))
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .line_height(px(14.))
-                                .text_color(theme.muted)
-                                .child(half.to_owned()),
-                        )
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(hour.to_owned()),
-                        ),
-                )
-            }
-            None => body.items_start().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        prose(&cut_at_word(&row.title, FACT_CHARS))
-                            .max_h(px(4. * SMALL.1))
-                            .overflow_hidden(),
-                    )
-                    .children(row.day.clone().map(|day| {
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(day)
-                    })),
-            ),
-        };
-        list = list.child(body);
-    }
-    Some(list)
+            .on_click(cx.listener(open))
+            .child(row)
+    });
+    Some(div().flex().flex_col().child(title).children(rows))
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {

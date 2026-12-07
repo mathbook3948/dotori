@@ -173,7 +173,7 @@ async fn coverage(memory: &Arc<Memory>, model: String) -> Result<(usize, usize),
     let memory = Arc::clone(memory);
     tokio::task::spawn_blocking(move || {
         let mut state = memory.lock();
-        let Some((graph, _)) = memory.caught_up(&mut state)? else {
+        let Some(graph) = memory.caught_up(&mut state)? else {
             return Ok((0, 0));
         };
         let count = |query: &str| {
