@@ -2571,12 +2571,12 @@ impl Render for ChatView {
                     .min_h_0()
                     .relative()
                     .flex()
+                    .child(conversation)
                     .children(
                         side::fits(window.viewport_size().width)
                             .then(|| side::panel(&self.held, &theme, cx))
                             .flatten(),
                     )
-                    .child(conversation)
                     .child(
                         div()
                             .absolute()

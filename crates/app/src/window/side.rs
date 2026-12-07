@@ -1,5 +1,5 @@
 //! The side panel of the chat window: the routines that run next and the facts dotori
-//! remembered lately. It shows only where the
+//! remembered lately, as a card floating at the window's top right. It shows only where the
 //! window is wide enough that it takes no width from the conversation, and says nothing for a
 //! part with nothing in it.
 
@@ -40,15 +40,14 @@ use crate::window::when::day_name;
 use crate::words::words;
 
 const LISTED: usize = 3;
-const RIGHT: f32 = EDGE / 2.;
-const INNER: f32 = SIDEBAR - EDGE - RIGHT;
+const FACTS: usize = 2;
 const SMALL: (f32, f32) = (13., 18.);
-const GAP: f32 = 16.;
+const GAP: f32 = 8.;
 const PAD: f32 = 8.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
-const BADGE: (f32, f32) = (48., 40.);
-const FACT_CHARS: usize = 44;
+const BADGE: (f32, f32) = (44., 36.);
+const FACT_CHARS: usize = 30;
 
 /// Whether a window `width` wide holds the panel and a whole conversation column with its edges.
 pub(crate) fn fits(width: Pixels) -> bool {
@@ -117,7 +116,7 @@ impl Keeper {
         next.sort_by_key(|(at, _)| *at);
         let remembered = self
             .memory
-            .latest_facts(LISTED as u64)
+            .latest_facts(FACTS as u64)
             .unwrap_or_default()
             .into_iter()
             .map(|fact| Row {
@@ -176,12 +175,11 @@ pub(crate) fn panel(
             .id("side")
             .debug_selector(|| String::from("side"))
             .flex_none()
-            .w(px(SIDEBAR))
+            .w(px(SIDEBAR + 2. * EDGE))
             .h_full()
             .flex()
             .flex_col()
-            .pl(px(EDGE))
-            .pr(px(RIGHT))
+            .px(px(EDGE))
             .pt(px(TOP_HEIGHT + TOP_GAP))
             .pb(px(EDGE))
             .overflow_y_scroll()
@@ -190,7 +188,7 @@ pub(crate) fn panel(
                     .flex()
                     .flex_col()
                     .gap(px(GAP))
-                    .w(px(INNER))
+                    .w(px(SIDEBAR))
                     .p(px(PAD))
                     .rounded(px(XL))
                     .card(theme)
@@ -247,7 +245,7 @@ fn section(
             .items_center()
             .gap(px(10.))
             .px(px(PAD))
-            .py(px(7.))
+            .py(px(4.))
             .rounded(px(MD))
             .cursor_pointer()
             .text_size(px(SMALL.0))

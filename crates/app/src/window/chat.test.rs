@@ -1960,6 +1960,18 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
 
     wide(cx);
     assert!(cx.debug_bounds("side").is_some(), "a wide window draws it");
+
+    cx.simulate_resize(gpui::size(px(980.), px(800.)));
+    cx.run_until_parked();
+    let side = cx
+        .debug_bounds("side")
+        .expect("the narrowest window draws it");
+    let send = cx.debug_bounds("send").expect("the composer");
+    assert_eq!(side.right(), px(980.), "at the window's right edge");
+    assert!(
+        side.left() >= send.right(),
+        "clear of the composer in the narrowest window that draws it"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
