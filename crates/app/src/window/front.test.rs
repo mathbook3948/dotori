@@ -10,54 +10,81 @@ fn home(name: &str) -> Home {
     Home { root }
 }
 
+fn sent(home: &Home, line: &[u8]) -> Vec<u8> {
+    let address = Door::read(&home.windows_front()).expect("address");
+    let target = SocketAddr::from(([127, 0, 0, 1], address.port));
+    let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).expect("connects");
+    stream.write_all(line).expect("writes");
+    let mut reply = Vec::new();
+    let _ = stream.read_to_end(&mut reply);
+    reply
+}
+
 #[test]
-fn another_launch_raises_the_open_window() {
-    let home = home("raises");
-    let (raised, mut told) = mpsc::unbounded_channel();
-    let _front = Front::open(&home, Which::Chat, raised).expect("listens");
+fn another_launch_hands_its_window_to_the_open_process() {
+    let home = home("asks");
+    let (asked, mut told) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
 
-    assert!(raise(&home, Which::Chat));
-    told.blocking_recv().expect("raised");
+    assert!(ask(&home, Which::Settings));
+    assert!(ask(&home, Which::Chat));
 
+    assert_eq!(told.blocking_recv(), Some(Which::Settings));
+    assert_eq!(told.blocking_recv(), Some(Which::Chat));
     let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
-fn a_launch_with_no_window_to_raise_opens_one() {
+fn a_launch_with_no_process_to_ask_opens_its_window_itself() {
     let home = home("none");
 
-    assert!(!raise(&home, Which::Chat));
+    assert!(!ask(&home, Which::Chat));
 
     let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
-fn the_address_goes_when_the_window_closes() {
+fn the_address_goes_when_the_last_window_closes() {
     let home = home("closes");
-    let (raised, _told) = mpsc::unbounded_channel();
-    let front = Front::open(&home, Which::Chat, raised).expect("listens");
-    assert!(home.window_front(Which::Chat.name()).exists());
+    let (asked, _told) = mpsc::unbounded_channel();
+    let front = Front::open(&home, asked).expect("listens");
+    assert!(home.windows_front().exists());
 
     drop(front);
 
-    assert!(!home.window_front(Which::Chat.name()).exists());
+    assert!(!home.windows_front().exists());
     let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
-fn a_launch_that_did_not_read_the_address_does_not_raise_the_window() {
+fn a_launch_that_did_not_read_the_address_gets_no_window() {
     let home = home("token");
-    let (raised, mut told) = mpsc::unbounded_channel();
-    let _front = Front::open(&home, Which::Chat, raised).expect("listens");
-    let address = Door::read(&home.window_front(Which::Chat.name())).expect("address");
+    let (asked, mut told) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
 
-    let target = SocketAddr::from(([127, 0, 0, 1], address.port));
-    let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).expect("connects");
-    stream.write_all(b"not the token\n").expect("writes");
-    let mut reply = Vec::new();
-    let _ = stream.read_to_end(&mut reply);
+    let reply = sent(&home, b"not-the-token chat\n");
 
-    assert!(reply.is_empty(), "the window answers only its own launch");
-    assert!(told.try_recv().is_err(), "the window stays where it is");
+    assert!(
+        reply.is_empty(),
+        "the process answers only its own launches"
+    );
+    assert!(told.try_recv().is_err(), "no window opens");
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn a_launch_that_names_no_window_gets_none() {
+    let home = home("unnamed");
+    let (asked, mut told) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
+    let token = Door::read(&home.windows_front()).expect("address").token;
+
+    let reply = sent(&home, format!("{token} terminal\n").as_bytes());
+
+    assert!(
+        reply.is_empty(),
+        "only a window dotori has can be asked for"
+    );
+    assert!(told.try_recv().is_err(), "no window opens");
     let _ = fs::remove_dir_all(&home.root);
 }

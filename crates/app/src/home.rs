@@ -92,14 +92,14 @@ impl Home {
         self.root.join("daemon.lock")
     }
 
-    /// The lock a window of `name` holds while it is open.
-    pub(crate) fn window_lock(&self, name: &str) -> PathBuf {
-        self.root.join(format!("window-{name}.lock"))
+    /// The lock the process that holds the windows keeps while any window is open.
+    pub(crate) fn windows_lock(&self) -> PathBuf {
+        self.root.join("windows.lock")
     }
 
-    /// Where another launch reaches the window of `name` while it is open. The window writes it.
-    pub(crate) fn window_front(&self, name: &str) -> PathBuf {
-        self.root.join(format!("window-{name}.json"))
+    /// Where another launch reaches the process that holds the windows. That process writes it.
+    pub(crate) fn windows_front(&self) -> PathBuf {
+        self.root.join("windows.json")
     }
 
     /// The pictures the owner gave the assistant, each named by random letters.

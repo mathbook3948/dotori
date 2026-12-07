@@ -216,7 +216,7 @@ pub(crate) struct SettingsView {
     forward: bool,
     checking: Option<Task<()>>,
     check: Check,
-    open_chat: fn(),
+    open_chat: fn(&mut App),
     join: Option<onboarding::JoinScreen>,
     joiner: Joiner,
     section: Section,
@@ -570,6 +570,7 @@ impl ProviderForm {
 }
 
 impl SettingsView {
+    #[cfg(test)]
     pub(crate) fn new(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
         Self::opened(home, settings, None, None, cx)
     }
@@ -803,7 +804,7 @@ impl SettingsView {
             forward: true,
             checking: None,
             check: check_model,
-            open_chat: || crate::tray::open("window"),
+            open_chat: |cx| crate::window::show(crate::window::Which::Chat, cx),
             join: None,
             joiner: join_in_background,
             section: Section::General,
@@ -1463,7 +1464,7 @@ impl SettingsView {
                 }
             }
             None => {
-                (self.open_chat)();
+                (self.open_chat)(cx);
                 window.remove_window();
             }
         }
