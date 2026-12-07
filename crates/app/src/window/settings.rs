@@ -89,6 +89,7 @@ use crate::settings::SubSessionSettings;
 use crate::settings::TELEGRAM_KEY;
 use crate::settings::TelegramForm;
 use crate::settings::WindowSettings;
+use crate::settings::new_provider_id;
 use crate::settings::optional_key;
 use crate::vault;
 use crate::vault::Vault;
@@ -501,6 +502,7 @@ struct Gap {
 }
 
 struct ProviderDraft {
+    id: String,
     label: String,
     kind: RunnerKind,
     command: String,
@@ -642,6 +644,7 @@ impl SettingsView {
         let providers: Vec<ProviderDraft> = entries
             .into_iter()
             .map(|provider| ProviderDraft {
+                id: provider.id,
                 label: provider.label,
                 kind: provider.kind,
                 command: provider
@@ -927,6 +930,7 @@ impl SettingsView {
                 .providers
                 .iter()
                 .map(|provider| ProviderSettings {
+                    id: provider.id.clone(),
                     label: provider.label.clone(),
                     kind: provider.kind,
                     command: command(provider),
@@ -3017,7 +3021,11 @@ impl SettingsView {
         let command = form.command.read(cx).text().trim().to_owned();
         let model = form.model.read(cx).text().trim().to_owned();
         let account = form.account.clone();
+        let id = at
+            .and_then(|at| self.providers.get(at))
+            .map_or_else(new_provider_id, |provider| provider.id.clone());
         let provider = ProviderDraft {
+            id,
             label,
             kind,
             command,

@@ -183,6 +183,7 @@ impl Setup {
                 brief: String::from("찾아 줘"),
                 folder: None,
                 provider: None,
+                pc: None,
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),
         })

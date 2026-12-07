@@ -22,14 +22,15 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
         .search(String::from("회의"), DEFAULT_LIMIT)
         .await
         .expect("searched");
-    let channel = answer(memory).await.expect("listening");
+    let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
+    let channel = answer(memory, browse).await.expect("listening");
     let tool = MemorySearch::new(channel.clone());
 
     let forwarded = tool
         .call(json!({ "query": "회의" }))
         .await
         .expect("searched");
-    let refused = MemorySearch::new(SearchChannel {
+    let refused = MemorySearch::new(DaemonChannel {
         token: String::from("not the token"),
         ..channel
     })

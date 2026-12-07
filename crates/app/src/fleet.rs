@@ -1,0 +1,252 @@
+//! The sub-session providers the main session may name: this PC's and the linked PCs'. Each PC
+//! tells the others only each provider's id, label and kind, when they link and when its
+//! providers change. Accounts, sign-ins, models and commands stay with the PC. What another PC
+//! told is kept only while it stays linked.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+
+use dotori_connectors::peer::hub::Heard;
+use dotori_core::BoxFuture;
+use dotori_core::sub_session::LIST_PROVIDERS;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolSpec;
+use dotori_core::tool::Toolbox;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::main_session::Linked;
+use crate::settings::ProviderSettings;
+use crate::settings::RunnerKind;
+
+const PROVIDERS: &str = "providers";
+
+/// A provider as the PCs tell each other of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Listed {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) kind: RunnerKind,
+}
+
+impl Listed {
+    pub(crate) fn of(provider: &ProviderSettings) -> Self {
+        Self {
+            id: provider.id.clone(),
+            label: provider.label.clone(),
+            kind: provider.kind,
+        }
+    }
+}
+
+/// Where a job naming a provider, or naming none, runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Here,
+    /// On the linked PC with this key.
+    There(String),
+    /// Nowhere, for this reason, which the main session reads.
+    Nowhere(String),
+}
+
+#[derive(Default)]
+pub(crate) struct Fleet {
+    own: Mutex<Vec<Listed>>,
+    others: Mutex<HashMap<String, Vec<Listed>>>,
+    linked: OnceLock<Linked>,
+}
+
+impl Fleet {
+    /// Tells the linked PCs of this PC's providers from now on.
+    pub(crate) fn link(&self, linked: Linked) {
+        let _ = self.linked.set(linked);
+    }
+
+    /// Takes this PC's providers, and tells the linked PCs when they changed.
+    pub(crate) fn set_own(&self, listed: Vec<Listed>) {
+        let mut own = self.own.lock().expect("unpoisoned");
+        if *own == listed {
+            return;
+        }
+        *own = listed;
+        if let Some(linked) = self.linked.get() {
+            linked.hub.broadcast(&message(&own));
+        }
+    }
+
+    /// Sends this PC's providers to a PC that just linked, and keeps the providers another PC
+    /// sent. Says whether `heard` was a list of providers.
+    pub(crate) fn hear(&self, heard: &Heard) -> bool {
+        match heard.message.get("kind").and_then(Value::as_str) {
+            Some("linked") => {
+                if let Some(linked) = self.linked.get() {
+                    let own = self.own.lock().expect("unpoisoned");
+                    linked.hub.send(&heard.key, message(&own));
+                }
+                false
+            }
+            Some(PROVIDERS) => {
+                let listed = heard
+                    .message
+                    .get(PROVIDERS)
+                    .and_then(Value::as_array)
+                    .map(|listed| {
+                        listed
+                            .iter()
+                            .filter_map(|one| serde_json::from_value(one.clone()).ok())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.others
+                    .lock()
+                    .expect("unpoisoned")
+                    .insert(heard.key.clone(), listed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn linked_others(&self) -> Vec<(String, Vec<Listed>)> {
+        let Some(linked) = self.linked.get() else {
+            return Vec::new();
+        };
+        let now: Vec<String> = linked
+            .hub
+            .linked()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        let mut others = self.others.lock().expect("unpoisoned");
+        others.retain(|key, _| now.contains(key));
+        others
+            .iter()
+            .map(|(key, listed)| (key.clone(), listed.clone()))
+            .collect()
+    }
+
+    /// Whether the main session has any provider to name.
+    pub(crate) fn any(&self) -> bool {
+        !self.own.lock().expect("unpoisoned").is_empty()
+            || self
+                .linked_others()
+                .iter()
+                .any(|(_, listed)| !listed.is_empty())
+    }
+
+    /// Where a job naming `provider` runs. Naming none, it runs on this PC's first provider. An
+    /// id two PCs both tell of runs nowhere.
+    pub(crate) fn place(&self, provider: Option<&str>) -> Place {
+        let own = self.own.lock().expect("unpoisoned").clone();
+        let Some(id) = provider else {
+            return if own.is_empty() {
+                Place::Nowhere(String::from(
+                    "this PC has no sub-session provider; call list_providers and name one by its id",
+                ))
+            } else {
+                Place::Here
+            };
+        };
+        let mut found: Vec<Place> = Vec::new();
+        if own.iter().any(|listed| listed.id == id) {
+            found.push(Place::Here);
+        }
+        for (key, listed) in self.linked_others() {
+            if listed.iter().any(|listed| listed.id == id) {
+                found.push(Place::There(key));
+            }
+        }
+        match found.len() {
+            1 => found.remove(0),
+            0 => Place::Nowhere(format!(
+                "no linked PC has a provider with the id `{id}`; call list_providers for the ones there are now"
+            )),
+            _ => Place::Nowhere(format!(
+                "more than one PC claims the provider id `{id}`, so it runs nowhere"
+            )),
+        }
+    }
+
+    /// The key of the PC a job naming `provider` runs on, to write down with the delegation.
+    pub(crate) fn runs_on(&self, provider: Option<&str>) -> Option<String> {
+        let linked = self.linked.get()?;
+        match self.place(provider) {
+            Place::Here => Some(linked.own.clone()),
+            Place::There(key) => Some(key),
+            Place::Nowhere(_) => None,
+        }
+    }
+
+    fn listing(&self) -> Value {
+        let name = |key: &str| self.linked.get().map(|linked| linked.hub.name_of(key));
+        let row = |listed: &Listed, pc: Option<String>, here: bool| {
+            json!({
+                "id": listed.id,
+                "name": listed.label,
+                "kind": listed.kind,
+                "pc": pc,
+                "here": here,
+            })
+        };
+        let own = self.own.lock().expect("unpoisoned").clone();
+        let own_name = self.linked.get().and_then(|linked| name(&linked.own));
+        let mut rows: Vec<Value> = own
+            .iter()
+            .map(|listed| row(listed, own_name.clone(), true))
+            .collect();
+        for (key, listed) in self.linked_others() {
+            rows.extend(listed.iter().map(|listed| row(listed, name(&key), false)));
+        }
+        Value::Array(rows)
+    }
+}
+
+fn message(own: &[Listed]) -> Value {
+    json!({ "kind": PROVIDERS, PROVIDERS: own })
+}
+
+/// The main session's toolbox with `list_providers` added while any provider is there to name.
+pub(crate) struct Listing {
+    pub(crate) fleet: Arc<Fleet>,
+    pub(crate) rest: Arc<dyn Toolbox>,
+}
+
+impl Toolbox for Listing {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut specs = self.rest.specs();
+        if self.fleet.any() {
+            specs.push(ToolSpec {
+                name: String::from(LIST_PROVIDERS),
+                description: String::from(
+                    "Lists the sub-session providers you may hand a job to with `delegate`, on \
+                     the PC you run on (`here`) and on the linked PCs, with each one's id, name, \
+                     kind and PC. A provider may sign in to an account only its PC has. Without \
+                     an id, `delegate` uses the first provider here.",
+                ),
+                input_schema: String::from(r#"{"type":"object","properties":{}}"#),
+            });
+        }
+        specs
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        if call.name == LIST_PROVIDERS {
+            let listing = self.fleet.listing().to_string();
+            return Box::pin(async move { Ok(listing) });
+        }
+        self.rest.run(call)
+    }
+
+    fn waits_for_owner(&self, call: &ToolCall) -> bool {
+        self.rest.waits_for_owner(call)
+    }
+}
+
+#[cfg(test)]
+#[path = "fleet.test.rs"]
+mod tests;

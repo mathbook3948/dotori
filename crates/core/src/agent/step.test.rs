@@ -96,6 +96,7 @@ impl Harness {
             brief: String::from("book a table for two"),
             folder: None,
             provider: None,
+            pc: None,
         })]);
         self.effects
             .iter()
@@ -713,6 +714,7 @@ fn a_failed_model_call_after_a_sub_session_returned_has_no_room() {
         brief: String::from("book a table for two"),
         folder: None,
         provider: None,
+        pc: None,
     })]);
     let sub_session = h
         .effects
@@ -985,6 +987,7 @@ fn sub_session_outcome_joins_the_next_call() {
         brief: String::from("book a table for two"),
         folder: None,
         provider: None,
+        pc: None,
     })]);
     let sub_session = h
         .effects
@@ -1141,6 +1144,7 @@ fn a_tool_call_after_a_sub_session_returned_has_no_room() {
         brief: String::from("book a table for two"),
         folder: None,
         provider: None,
+        pc: None,
     })]);
     let sub_session = h
         .effects

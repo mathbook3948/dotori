@@ -217,6 +217,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         brief: String::from("Do it."),
         folder: None,
         provider: None,
+        pc: None,
     };
     let done = runner.run(spec("hi")).await;
     assert!(
@@ -261,6 +262,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         brief: String::from("b"),
         folder: at.map(|at| at.display().to_string()),
         provider: None,
+        pc: None,
     };
 
     let there = runner.run(spec(Some(&project))).await;
@@ -316,6 +318,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
             brief: String::from("Wait."),
             folder: None,
             provider: None,
+            pc: None,
         })
         .await;
     assert!(
@@ -358,6 +361,7 @@ async fn opencode_and_pi_give_their_last_text() {
                 brief: String::from("b"),
                 folder: None,
                 provider: None,
+                pc: None,
             })
             .await;
         assert!(
@@ -392,6 +396,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
             brief: String::from("b"),
             folder: None,
             provider: None,
+            pc: None,
         })
         .await;
     assert!(

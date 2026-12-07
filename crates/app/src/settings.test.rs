@@ -461,6 +461,7 @@ fn the_sub_session_section_registers_providers() {
         "sub_sessions": {
             "providers": [
                 {
+                    "id": "0192f0c8-0000-7000-8000-000000000001",
                     "label": "Claude",
                     "kind": "claude-code",
                     "command": "/opt/claude",
@@ -468,10 +469,12 @@ fn the_sub_session_section_registers_providers() {
                     "account": "claude-1"
                 },
                 {
+                    "id": "0192f0c8-0000-7000-8000-000000000002",
                     "label": "Pi",
                     "kind": "pi"
                 },
                 {
+                    "id": "0192f0c8-0000-7000-8000-000000000003",
                     "label": "OpenCode",
                     "kind": "opencode",
                     "model": "opencode-go/deepseek-v4.1-flash"
@@ -481,9 +484,9 @@ fn the_sub_session_section_registers_providers() {
     }))
     .expect("parsed");
     let chosen = settings.sub_sessions.expect("a section");
-    assert_eq!(chosen.first_label().as_deref(), Some("Claude"));
     let providers = chosen.effective();
     assert_eq!(providers.len(), 3);
+    assert_eq!(providers[0].id, "0192f0c8-0000-7000-8000-000000000001");
     assert_eq!(providers[0].label, "Claude");
     assert_eq!(providers[0].kind, RunnerKind::ClaudeCode);
     assert_eq!(
@@ -500,6 +503,7 @@ fn the_sub_session_section_registers_providers() {
             "sub_sessions": {
                 "providers": [
                     {
+                        "id": "0192f0c8-0000-7000-8000-000000000004",
                         "label": "x",
                         "kind": "cursor"
                     }
@@ -515,12 +519,6 @@ fn no_registered_provider_means_none() {
     let settings = parse(json!({})).expect("parsed");
     let sessions = settings.sub_sessions.clone().unwrap_or_default();
     assert!(sessions.effective().is_empty());
-    assert_eq!(sessions.first_label(), None);
-    assert!(
-        !settings
-            .main_system()
-            .contains("name one of the owner's providers")
-    );
 }
 
 #[test]
@@ -535,7 +533,7 @@ fn an_old_builtin_loop_provider_is_dropped_when_the_settings_are_read() {
             "default": "내장 루프",
             "providers": [
                 {"label": "내장 루프", "kind": "llm"},
-                {"label": "Claude", "kind": "claude-code"}
+                {"id": "0192f0c8-0000-7000-8000-000000000001", "label": "Claude", "kind": "claude-code"}
             ]
         }
     });
@@ -544,47 +542,6 @@ fn an_old_builtin_loop_provider_is_dropped_when_the_settings_are_read() {
     let sessions = settings.sub_sessions.expect("a section");
     assert_eq!(sessions.effective().len(), 1);
     assert_eq!(sessions.effective()[0].label, "Claude");
-    assert_eq!(sessions.first_label().as_deref(), Some("Claude"));
-}
-
-#[test]
-fn the_main_prompt_names_the_registered_providers() {
-    let quiet = parse(json!({
-        "sub_sessions": {
-            "providers": [
-                {
-                    "label": "Claude",
-                    "kind": "claude-code"
-                }
-            ]
-        }
-    }))
-    .expect("parsed");
-    assert!(
-        !quiet
-            .main_system()
-            .contains("name one of the owner's providers")
-    );
-
-    let named = parse(json!({
-        "sub_sessions": {
-            "providers": [
-                {
-                    "label": "Claude",
-                    "kind": "claude-code"
-                },
-                {
-                    "label": "OpenCode",
-                    "kind": "opencode"
-                }
-            ]
-        }
-    }))
-    .expect("parsed");
-    let prompt = named.main_system();
-    assert!(prompt.contains("`Claude`"));
-    assert!(prompt.contains("`OpenCode`"));
-    assert!(prompt.contains("`Claude` runs it"));
 }
 
 #[test]
@@ -1431,5 +1388,49 @@ fn instructions_a_format_2_file_kept_as_lines_become_one_block_and_the_file_form
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("read");
     assert_eq!(format, VERSION);
+    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+#[test]
+fn providers_kept_before_ids_get_one_each_once_and_keep_it() {
+    let path = store("format-3");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(SCHEMA).expect("made");
+    old.execute(
+        "INSERT INTO parts (name, value) VALUES ('sub_sessions', ?1)",
+        [json!({"providers": [
+            {"label": "Work", "kind": "claude-code", "account": "work"},
+            {"label": "Home", "kind": "codex"}
+        ]})
+        .to_string()],
+    )
+    .expect("kept");
+    old.pragma_update(None, "user_version", 3).expect("marked");
+    drop(old);
+
+    let first = Settings::load(&path).expect("loaded");
+    let again = Settings::load(&path).expect("loaded again");
+
+    let providers = first.sub_sessions.expect("a section").effective();
+    let ids: Vec<&str> = providers
+        .iter()
+        .map(|provider| provider.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    for id in &ids {
+        let parsed = uuid::Uuid::parse_str(id).expect("a uuid");
+        assert_eq!(parsed.get_version_num(), 7);
+    }
+    assert_eq!(providers[0].account.as_deref(), Some("work"));
+    let kept: Vec<String> = again
+        .sub_sessions
+        .expect("a section")
+        .effective()
+        .into_iter()
+        .map(|provider| provider.id)
+        .collect();
+    assert_eq!(kept, ids);
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }

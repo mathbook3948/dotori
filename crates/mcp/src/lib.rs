@@ -8,6 +8,7 @@ pub mod browser;
 pub mod card;
 mod cdp;
 mod chrome;
+pub mod daemon_channel;
 pub mod fetch;
 mod installed;
 pub mod memory;

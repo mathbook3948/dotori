@@ -50,9 +50,6 @@ pub struct AnthropicConfig {
     /// How hard the model thinks, such as `low` or `high`. `None` leaves the API default.
     pub effort: Option<String>,
     pub system: String,
-    /// Whether the model may hand work to a sub-session with `delegate`. A sub-session's own
-    /// model may not.
-    pub delegates: bool,
 }
 
 impl AnthropicConfig {
@@ -65,7 +62,6 @@ impl AnthropicConfig {
             context_window: None,
             effort: None,
             system: String::from(DEFAULT_SYSTEM),
-            delegates: true,
         }
     }
 }
@@ -188,7 +184,7 @@ impl Model for Anthropic {
 
 fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, ModelError> {
     let mut tools = Vec::new();
-    for spec in reply::tools(&request.tools, config.delegates) {
+    for spec in reply::tools(&request.tools) {
         let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
             ModelError::other(format!(
                 "tool `{}` has an invalid input schema: {error}",
