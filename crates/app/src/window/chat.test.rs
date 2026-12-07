@@ -1285,7 +1285,7 @@ fn fill_card() -> serde_json::Value {
             "submit": { "ref": 16, "label": "로그인" },
             "links": [{ "ref": 18, "label": "비밀번호 찾기" }],
             "note": "kept",
-            "keep": { "on": true, "id": null }
+            "keep": { "on": true, "ask_id": null }
         }
     })
 }
@@ -1313,7 +1313,7 @@ fn keeping_the_account_is_the_owners_tick_and_goes_with_the_button(cx: &mut Test
 
     let mut unticked = fill_card();
     unticked["card"]["id"] = serde_json::json!(8);
-    unticked["card"]["keep"] = serde_json::json!({ "on": false, "id": "me@example.com" });
+    unticked["card"]["keep"] = serde_json::json!({ "on": false, "ask_id": null });
     browser_state(&view, cx, &wired, unticked);
     click(cx, "card-submit");
     let left = wired.browser.try_recv().expect("an answer");
@@ -1332,13 +1332,54 @@ fn keeping_the_account_is_the_owners_tick_and_goes_with_the_button(cx: &mut Test
     click(cx, "card-submit");
     let offered_nothing = wired.browser.try_recv().expect("an answer");
 
-    assert_eq!(ticked["keep"], true, "ticked when the card starts ticked");
     assert_eq!(
-        left["keep"], false,
+        ticked["keep"],
+        serde_json::json!({ "id": null }),
+        "ticked when the card starts ticked"
+    );
+    assert!(
+        left["keep"].is_null(),
         "unticked when the card starts unticked"
     );
-    assert_eq!(turned_off["keep"], false, "the owner's tick wins");
-    assert_eq!(offered_nothing["keep"], false);
+    assert!(turned_off["keep"].is_null(), "the owner's tick wins");
+    assert!(offered_nothing["keep"].is_null());
+}
+
+fn password_card(id: u64, ask_id: &str) -> serde_json::Value {
+    let mut card = fill_card();
+    card["card"]["id"] = serde_json::json!(id);
+    card["card"]["fields"] =
+        serde_json::json!([{ "ref": 13, "label": "비밀번호", "kind": "secret" }]);
+    card["card"]["keep"] = serde_json::json!({ "on": true, "ask_id": ask_id });
+    card
+}
+
+#[gpui::test]
+fn a_password_card_keeps_its_account_under_the_id_the_owner_gives(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, password_card(7, "me@example.com"));
+    click(cx, "card-submit");
+    let carried = wired.browser.try_recv().expect("an answer");
+
+    browser_state(&view, cx, &wired, password_card(8, ""));
+    click(cx, "card-keep-id");
+    cx.simulate_input("typed@example.com");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let given = wired.browser.try_recv().expect("an answer");
+
+    assert_eq!(
+        carried["keep"],
+        serde_json::json!({ "id": "me@example.com" }),
+        "the id from the card before stands unless the owner changes it"
+    );
+    assert_eq!(given["id"], 8);
+    assert_eq!(
+        given["keep"],
+        serde_json::json!({ "id": "typed@example.com" }),
+        "enter in the id field presses the card's button"
+    );
 }
 
 #[gpui::test]
@@ -1392,7 +1433,7 @@ fn a_link_on_the_card_sends_nothing_the_owner_typed(cx: &mut TestAppContext) {
     let answered = wired.browser.try_recv().expect("an answer");
     assert_eq!(answered["press"], 18);
     assert_eq!(answered["values"], serde_json::json!([]));
-    assert_eq!(answered["keep"], false, "a link keeps no account");
+    assert!(answered["keep"].is_null(), "a link keeps no account");
     assert!(!answered.to_string().contains("me@example.com"));
 }
 

@@ -2321,7 +2321,12 @@ fn ids(accounts: &KeptHere) -> Vec<(String, Option<String>)> {
 }
 
 impl Watched {
-    async fn press(&mut self, input: Value, values: &[(u64, &str)], keep: bool) -> (Value, String) {
+    async fn press(
+        &mut self,
+        input: Value,
+        values: &[(u64, &str)],
+        keep: Value,
+    ) -> (Value, String) {
         self.read().await;
         let pressing = self.call(FILL, input.clone());
         let card = self.card().await;
@@ -2355,10 +2360,10 @@ async fn keeping_starts_ticked_for_a_new_origin_and_the_owner_decides_it() {
         .press(
             login.clone(),
             &[(1, "me@example.com"), (2, "hunter22!")],
-            true,
+            json!({}),
         )
         .await;
-    assert_eq!(card["keep"], json!({ "on": true, "id": null }));
+    assert_eq!(card["keep"], json!({ "on": true, "ask_id": null }));
     assert!(told.contains("금고에 shop.test 계정을 넣었어요"), "{told}");
     assert_eq!(
         ids(&accounts),
@@ -2375,11 +2380,15 @@ async fn keeping_starts_ticked_for_a_new_origin_and_the_owner_decides_it() {
 
     window.open("https://shop.test/login").await;
     let (card, told) = window
-        .press(login, &[(1, "family@example.com"), (2, "second!")], false)
+        .press(
+            login,
+            &[(1, "family@example.com"), (2, "second!")],
+            Value::Null,
+        )
         .await;
     assert_eq!(
         card["keep"],
-        json!({ "on": false, "id": null }),
+        json!({ "on": false, "ask_id": null }),
         "a vault that keeps an account here starts unticked"
     );
     assert!(told.contains("금고에 넣지 않기로 했어요"), "{told}");
@@ -2409,12 +2418,16 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
         .press(
             card_of(&[(1, "text"), (2, "secret")], 4),
             &[(1, "me@example.com"), (2, "wrong!")],
-            true,
+            json!({}),
         )
         .await;
     window.open("https://shop.test/retry").await;
     let (_, asked_again) = window
-        .press(login.clone(), &[(1, "me@example.com"), (2, "wrong!")], true)
+        .press(
+            login.clone(),
+            &[(1, "me@example.com"), (2, "wrong!")],
+            json!({}),
+        )
         .await;
     assert!(
         stayed.contains("로그인이 끝나지 않은 것 같아")
@@ -2425,13 +2438,21 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
 
     window.open("https://shop.test/two-factor").await;
     let (_, code) = window
-        .press(login.clone(), &[(1, "me@example.com"), (2, "right!")], true)
+        .press(
+            login.clone(),
+            &[(1, "me@example.com"), (2, "right!")],
+            json!({}),
+        )
         .await;
     assert!(code.contains("금고에 shop.test 계정을 넣었어요"), "{code}");
 
     window.open("https://shop.test/app").await;
     let (_, moved) = window
-        .press(login, &[(1, "family@example.com"), (2, "right!")], true)
+        .press(
+            login,
+            &[(1, "family@example.com"), (2, "right!")],
+            json!({}),
+        )
         .await;
     assert!(
         moved.contains("금고에 shop.test 계정을 넣었어요"),
@@ -2459,27 +2480,33 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
 
     window.open("https://other.test/email").await;
     window
-        .press(email.clone(), &[(1, "far@example.com")], false)
+        .press(email.clone(), &[(1, "far@example.com")], Value::Null)
         .await;
     window.open("https://shop.test/password").await;
-    let (elsewhere, _) = window.press(password.clone(), &[(1, "pass!")], false).await;
+    let (elsewhere, _) = window
+        .press(password.clone(), &[(1, "pass!")], Value::Null)
+        .await;
     assert_eq!(
         elsewhere["keep"],
-        json!({ "on": true, "id": null }),
+        json!({ "on": true, "ask_id": "" }),
         "an id typed on another origin does not carry"
     );
 
     window.open("https://shop.test/email").await;
     let (first, _) = window
-        .press(email.clone(), &[(1, "me@example.com")], false)
+        .press(email.clone(), &[(1, "me@example.com")], Value::Null)
         .await;
     assert!(first["keep"].is_null(), "an id alone is no account to keep");
     let (second, told) = window
-        .press(password.clone(), &[(1, "hunter22!")], true)
+        .press(
+            password.clone(),
+            &[(1, "hunter22!")],
+            json!({ "id": "me@example.com" }),
+        )
         .await;
     assert_eq!(
         second["keep"],
-        json!({ "on": true, "id": "me@example.com" })
+        json!({ "on": true, "ask_id": "me@example.com" })
     );
     assert!(told.contains("금고에 shop.test 계정을 넣었어요"), "{told}");
     assert_eq!(
@@ -2492,39 +2519,55 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
 
     window.open("https://shop.test/password").await;
     let (used, _) = window
-        .press(password.clone(), &[(1, "again!")], false)
+        .press(password.clone(), &[(1, "again!")], Value::Null)
         .await;
-    assert!(
-        used["keep"].is_null(),
+    assert_eq!(
+        used["keep"],
+        json!({ "on": false, "ask_id": "" }),
         "a carried id is used once, and the origin keeps an account now"
     );
 
     window.open("https://shop.test/email").await;
     window
-        .press(email, &[(1, "family@example.com")], false)
+        .press(email, &[(1, "family@example.com")], Value::Null)
         .await;
     window.open("https://shop.test/login").await;
     let (own, _) = window
         .press(
             card_of(&[(1, "text"), (2, "secret")], 3),
             &[(1, "kid@example.com"), (2, "kid!")],
-            true,
+            json!({}),
         )
         .await;
-    assert_eq!(own["keep"], json!({ "on": false, "id": null }));
+    assert_eq!(own["keep"], json!({ "on": false, "ask_id": null }));
     window.open("https://shop.test/password").await;
-    let (after, _) = window.press(password, &[(1, "x!")], false).await;
-    assert!(
-        after["keep"].is_null(),
+    let (after, _) = window
+        .press(password.clone(), &[(1, "x!")], Value::Null)
+        .await;
+    assert_eq!(
+        after["keep"],
+        json!({ "on": false, "ask_id": "" }),
         "a card with its own id field drops the carried id"
     );
+
+    window.open("https://shop.test/password").await;
+    let (_, told) = window
+        .press(
+            password,
+            &[(1, "typed!")],
+            json!({ "id": "typed@example.com" }),
+        )
+        .await;
+    assert!(told.contains("금고에 shop.test 계정을 넣었어요"), "{told}");
     let kept: Vec<Option<String>> = ids(&accounts).into_iter().map(|(_, id)| id).collect();
     assert_eq!(
         kept,
         [
             Some(String::from("me@example.com")),
-            Some(String::from("kid@example.com"))
-        ]
+            Some(String::from("kid@example.com")),
+            Some(String::from("typed@example.com"))
+        ],
+        "the id the owner gives on a password card is kept, whoever typed it on the page before"
     );
 }
 

@@ -18,6 +18,7 @@ use gpui::ClickEvent;
 use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
+use gpui::ElementId;
 use gpui::Entity;
 use gpui::FocusHandle;
 use gpui::Focusable;
@@ -1901,88 +1902,73 @@ impl ChatView {
                 let submit_at = submit.0;
                 let inputs: Vec<Entity<TextInput>> =
                     fields.iter().map(|(_, _, input)| input.clone()).collect();
+                let press = {
+                    let screen = self.screen.clone();
+                    move |cx: &mut App| {
+                        screen.update(cx, |screen, cx| screen.press_card(submit_at, cx));
+                    }
+                };
                 let rows = fields
                     .into_iter()
                     .enumerate()
                     .map(|(n, (at, label, input))| {
-                        let focus = input.focus_handle(cx);
-                        let focused = focus.is_focused(window);
                         let next = inputs.get(n + 1).cloned();
-                        let screen = self.screen.clone();
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .on_action(move |_: &Submit, window, cx| match &next {
+                        let press = press.clone();
+                        card_field(
+                            theme,
+                            ElementId::from(("card-field", at)),
+                            format!("card-field-{at}"),
+                            label,
+                            input,
+                            window,
+                            cx,
+                        )
+                        .on_action(move |_: &Submit, window, cx| {
+                            match &next {
                                 Some(next) => window.focus(&next.focus_handle(cx)),
-                                None => {
-                                    screen.update(cx, |screen, cx| screen.press_card(submit_at, cx))
-                                }
-                            })
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(SharedString::from(label)),
-                            )
-                            .child(
-                                div()
-                                    .id(("card-field", at))
-                                    .debug_selector(move || format!("card-field-{at}"))
-                                    .px_3()
-                                    .py_2()
-                                    .rounded_md()
-                                    .bg(theme.canvas)
-                                    .border_1()
-                                    .border_color(if focused {
-                                        theme.primary.into()
-                                    } else {
-                                        gpui::transparent_black()
-                                    })
-                                    .cursor_text()
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        window.focus(&focus);
-                                        cx.stop_propagation();
-                                    })
-                                    .child(input),
-                            )
+                                None => press(cx),
+                            }
+                        })
                     });
                 let checks = checks.into_iter().map(|(at, label, on)| {
                     let screen = self.screen.clone();
-                    div()
-                        .id(("card-check", at))
-                        .debug_selector(move || format!("card-check-{at}"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .child(tick(theme, on))
-                        .child(SharedString::from(label))
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
-                        })
+                    card_tick(
+                        theme,
+                        ElementId::from(("card-check", at)),
+                        format!("card-check-{at}"),
+                        on,
+                        label,
+                    )
+                    .on_click(move |_, _, cx| {
+                        screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
+                    })
                 });
-                let keep = keep.map(|(on, id)| {
+                let keep = keep.map(|keep| {
                     let screen = self.screen.clone();
-                    div()
-                        .id("card-keep")
-                        .debug_selector(|| String::from("card-keep"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .child(tick(theme, on))
-                        .child(SharedString::from((words().chat.keep_account)(
-                            &host,
-                            id.as_deref(),
-                        )))
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.toggle_keep(cx));
-                        })
+                    let tick = card_tick(
+                        theme,
+                        ElementId::from("card-keep"),
+                        String::from("card-keep"),
+                        keep.on,
+                        (words().chat.keep_account)(&host),
+                    )
+                    .on_click(move |_, _, cx| {
+                        screen.update(cx, |screen, cx| screen.toggle_keep(cx));
+                    });
+                    let id = keep.id.filter(|_| keep.on).map(|input| {
+                        let press = press.clone();
+                        card_field(
+                            theme,
+                            ElementId::from("card-keep-id"),
+                            String::from("card-keep-id"),
+                            String::from(words().chat.keep_id),
+                            input,
+                            window,
+                            cx,
+                        )
+                        .on_action(move |_: &Submit, _, cx| press(cx))
+                    });
+                    div().flex().flex_col().gap_2().child(tick).children(id)
                 });
                 let links = links.into_iter().map(|(at, label)| {
                     let screen = self.screen.clone();
@@ -2685,6 +2671,70 @@ fn card_button(
                 .hover(|button| button.bg(theme.bubble))
         })
         .child(label.into())
+}
+
+fn card_field(
+    theme: &Theme,
+    id: ElementId,
+    selector: String,
+    label: String,
+    input: Entity<TextInput>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let focus = input.focus_handle(cx);
+    let focused = focus.is_focused(window);
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(SharedString::from(label)),
+        )
+        .child(
+            div()
+                .id(id)
+                .debug_selector(move || selector)
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(theme.canvas)
+                .border_1()
+                .border_color(if focused {
+                    theme.primary.into()
+                } else {
+                    gpui::transparent_black()
+                })
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.focus(&focus);
+                    cx.stop_propagation();
+                })
+                .child(input),
+        )
+}
+
+fn card_tick(
+    theme: &Theme,
+    id: ElementId,
+    selector: String,
+    on: bool,
+    label: String,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || selector)
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .child(tick(theme, on))
+        .child(SharedString::from(label))
 }
 
 fn tick(theme: &Theme, on: bool) -> Div {

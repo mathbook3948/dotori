@@ -730,7 +730,12 @@ impl Browser {
         waited
     }
 
-    async fn run_card(&self, card: &Checked, steps: Vec<Step>) -> Result<Ran, String> {
+    async fn run_card(
+        &self,
+        card: &Checked,
+        steps: Vec<Step>,
+        logs_in: bool,
+    ) -> Result<Ran, String> {
         if self.owner.lock().await.is_some() {
             return Err(String::from(
                 "the owner is using the browser now, so dotori filled nothing; ask again once they hand it back",
@@ -745,7 +750,8 @@ impl Browser {
         if !typed.is_empty() && done.is_ok() {
             time::sleep(SEAL_WAIT).await;
         }
-        let past_login = !typed.is_empty() && done.is_ok() && past_login(&page, card).await;
+        let past_login =
+            logs_in && !typed.is_empty() && done.is_ok() && past_login(&page, card).await;
         let cleared = if typed.is_empty() {
             Ok(())
         } else {
@@ -944,7 +950,12 @@ impl Browser {
             .take()
             .and_then(|carried| carried.to(&card.origin, Instant::now()));
         let offer = self.offer(&spec, &card.origin, carried);
-        let mut shown = spec.shown(id, &card.host, &card.ticked, offer.as_ref());
+        let mut shown = spec.shown(
+            id,
+            &card.host,
+            &card.ticked,
+            offer.as_ref().map(|(_, offer)| offer),
+        );
         shown["ticket"] = ticket_of(&arguments);
         let (at, values, checks, keep) = match self.wait_card(id, shown).await {
             Waited::Answer(Answer::Press {
@@ -967,7 +978,11 @@ impl Browser {
                 "the window pressed an element the card does not have, so dotori filled nothing",
             ));
         }
-        if !link && let Some(refused) = spec.too_long(&values) {
+        if !link
+            && let Some(refused) = spec
+                .too_long(&values)
+                .or_else(|| keep.as_ref().and_then(card::Keep::too_long))
+        {
             return Err(refused);
         }
         let typed = |at: u64| {
@@ -996,21 +1011,22 @@ impl Browser {
             }
         }
         steps.push(Step::Click(at));
-        let account = match (&offer, link) {
-            (Some(offer), false) => Some(keep.then(|| account_of(&spec, &card, typed, offer))),
-            _ => None,
+        let to_keep = match (offer, keep) {
+            (Some((accounts, _)), Some(keep)) if !link => account_of(&spec, &card, typed, &keep)
+                .map(|account| (accounts, account))
+                .map_err(Keeping::Failed),
+            (Some(_), None) if !link => Err(Keeping::Left),
+            _ => Err(Keeping::Unoffered),
         };
-        let ran = self.run_card(&card, steps).await?;
+        let ran = self.run_card(&card, steps, to_keep.is_ok()).await?;
         if !link && let Some(field) = spec.id_only() {
             *self.carried.lock().expect("unpoisoned") =
                 Carried::new(&card.origin, &typed(field.at), Instant::now());
         }
-        let keeping = match (account, &self.config.accounts) {
-            (None, _) | (_, None) => Keeping::Unoffered,
-            (Some(None), _) => Keeping::Left,
-            (Some(Some(Err(error))), _) => Keeping::Failed(error),
-            (Some(Some(Ok(_))), _) if !ran.past_login => Keeping::Unfinished,
-            (Some(Some(Ok(account))), Some(accounts)) => match accounts.keep(&account) {
+        let keeping = match to_keep {
+            Err(keeping) => keeping,
+            Ok(_) if !ran.past_login => Keeping::Unfinished,
+            Ok((accounts, account)) => match accounts.keep(&account) {
                 Ok(()) => Keeping::Kept(account.site),
                 Err(error) => Keeping::Failed(error),
             },
@@ -1019,12 +1035,18 @@ impl Browser {
         Ok(format!("{told}\n\nThe page now:\n{}", ran.page))
     }
 
-    fn offer(&self, spec: &FillSpec, origin: &str, carried: Option<String>) -> Option<Offer> {
-        let accounts = self.config.accounts.as_ref()?;
+    fn offer(
+        &self,
+        spec: &FillSpec,
+        origin: &str,
+        carried: Option<String>,
+    ) -> Option<(Arc<dyn Accounts>, Offer)> {
+        let accounts = self.config.accounts.clone()?;
         spec.login()?;
         accounts.room(origin).ok()?;
         let kept = accounts.find(origin).ok()?;
-        Offer::of(spec, &kept, carried)
+        let offer = Offer::of(spec, &kept, carried)?;
+        Some((accounts, offer))
     }
 
     async fn log_in(&self, arguments: Value) -> Result<String, String> {
@@ -1076,7 +1098,7 @@ impl Browser {
         }
         steps.push(Step::Type(password, account.password.clone(), true));
         steps.push(Step::Click(spec.submit));
-        let ran = self.run_card(&card, steps).await?;
+        let ran = self.run_card(&card, steps, false).await?;
         Ok(format!(
             "{}\n\nThe page now:\n{}",
             card::logged_in(&account.site, account.id.as_deref(), asked),
@@ -1103,6 +1125,7 @@ impl Browser {
             .run_card(
                 card,
                 vec![Step::Type(at, id.clone(), false), Step::Click(spec.submit)],
+                false,
             )
             .await?;
         Ok(format!(
@@ -2064,7 +2087,7 @@ fn account_of(
     spec: &FillSpec,
     card: &Checked,
     typed: impl Fn(u64) -> String,
-    offer: &Offer,
+    keep: &card::Keep,
 ) -> Result<card::Account, String> {
     let (id_field, secret) = spec.login().ok_or("the card is not a login")?;
     let password = typed(secret.at);
@@ -2073,7 +2096,11 @@ fn account_of(
     }
     let id = match id_field {
         Some(field) => Some((Some(field.label.clone()), typed(field.at))),
-        None => offer.id.clone().map(|id| (None, id)),
+        None => keep
+            .id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .map(|id| (None, id)),
     };
     if id.as_ref().is_some_and(|(_, id)| id.trim().is_empty()) {
         return Err(String::from("the owner left the id empty"));
@@ -2571,10 +2598,11 @@ impl Tool for BrowserTool {
                  and what the owner types goes to the page, never to you. On a login card (one \
                  password field and at most one id field) the owner may choose to keep the account \
                  in the vault for fill_login. A site that asks for the id and the password on two \
-                 screens gets a card for each: the id from the first card is kept with the \
-                 password from the next card on the same origin. The card itself tells the owner \
-                 what happens to what they type, such as that you never see a password or that a \
-                 code is not kept, so leave that out of `title` and `hint`. The owner answers in \
+                 screens gets a card for each: on the password card the owner gives the id to \
+                 keep it under, filled in with the id from the card before on the same origin. \
+                 The card itself tells the owner what happens to what they type, such as that \
+                 you never see a password or that a code is not kept, so leave that out of \
+                 `title` and `hint`. The owner answers in \
                  the chat window on their PC, not on Telegram, Slack or Discord; when they talk to \
                  you there, ask them to do it on their PC. You learn which button or link they \
                  pressed, which fields were filled, and the page after."

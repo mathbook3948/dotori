@@ -228,7 +228,7 @@ impl FillSpec {
             "submit": self.submit,
             "links": self.links,
             "note": self.note(offer.is_some()),
-            "keep": offer.map(|offer| json!({ "on": offer.on, "id": offer.id })),
+            "keep": offer.map(|offer| json!({ "on": offer.on, "ask_id": offer.ask_id })),
         })
     }
 
@@ -259,30 +259,46 @@ impl FillSpec {
     }
 }
 
-/// A card's offer to keep the account it logs in with: ticked or not to begin with, and the id
-/// it keeps when the card has no id field.
+/// A card's offer to keep the account it logs in with: ticked or not to begin with, and, for a
+/// card with no id field, the id the window asks the owner to keep it under, filled in with
+/// the id carried from the card before.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Offer {
     pub(crate) on: bool,
-    pub(crate) id: Option<String>,
+    pub(crate) ask_id: Option<String>,
 }
 
 impl Offer {
     /// What `spec` offers, given the accounts the vault keeps for its origin and the id carried
-    /// from the card before it. A card with only a password field offers to keep an account
-    /// only with a carried id or while the origin has none, so it never adds one without an id
-    /// beside the owner's others. Keeping starts ticked only while the origin has none, so a
+    /// from the card before it. Keeping starts ticked only while the origin has none, so a
     /// password that works is not replaced unless the owner says so.
     pub(crate) fn of(spec: &FillSpec, kept: &[Account], carried: Option<String>) -> Option<Self> {
         let (id_field, _) = spec.login()?;
-        let id = carried.filter(|_| id_field.is_none());
-        if id_field.is_none() && id.is_none() && !kept.is_empty() {
-            return None;
-        }
         Some(Self {
             on: kept.is_empty(),
-            id,
+            ask_id: id_field.is_none().then(|| carried.unwrap_or_default()),
         })
+    }
+}
+
+/// The owner's choice to keep a card's account, with the id they gave in the window for a card
+/// that has no id field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Keep {
+    pub(crate) id: Option<String>,
+}
+
+impl Keep {
+    /// Why the id the owner gave is refused, when it is longer than a field takes.
+    pub(crate) fn too_long(&self) -> Option<String> {
+        self.id
+            .as_ref()
+            .filter(|id| id.chars().count() > MAX_VALUE)
+            .map(|_| {
+                format!(
+                    "the owner typed more than {MAX_VALUE} characters as the id to keep, so dotori filled nothing; ask them to check it"
+                )
+            })
     }
 }
 
@@ -383,7 +399,7 @@ pub(crate) enum Answer {
         at: u64,
         values: Vec<(u64, String)>,
         checks: Vec<(u64, bool)>,
-        keep: bool,
+        keep: Option<Keep>,
     },
     Allow {
         trust: bool,
@@ -409,7 +425,7 @@ impl fmt::Debug for Answer {
                     &values.iter().map(|(at, _)| at).collect::<Vec<_>>(),
                 )
                 .field("checks", checks)
-                .field("keep", keep)
+                .field("keep", &keep.is_some())
                 .finish(),
             Self::Allow { trust, account } => f
                 .debug_struct("Allow")
@@ -470,7 +486,12 @@ pub(crate) fn answer_of(input: &Value) -> Option<(u64, Answer)> {
             at,
             values,
             checks,
-            keep: flag("keep") == Some(true),
+            keep: input
+                .get("keep")
+                .filter(|keep| keep.is_object())
+                .map(|keep| Keep {
+                    id: keep.get("id").and_then(Value::as_str).map(str::to_owned),
+                }),
         },
     ))
 }
@@ -521,6 +542,7 @@ pub(crate) enum Keeping {
     Unfinished,
     /// The account went into the vault under this site name.
     Kept(String),
+    /// The vault refused the account, or the owner left a field empty, for this reason.
     Failed(String),
 }
 

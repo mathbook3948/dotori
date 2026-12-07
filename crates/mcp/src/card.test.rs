@@ -84,18 +84,24 @@ fn keeping_starts_ticked_only_while_the_vault_keeps_no_account_for_the_origin() 
 
     assert_eq!(
         Offer::of(&spec, &[], None),
-        Some(Offer { on: true, id: None })
+        Some(Offer {
+            on: true,
+            ask_id: None
+        })
     );
     assert_eq!(
         Offer::of(&spec, &[kept("me@example.com")], None),
         Some(Offer {
             on: false,
-            id: None
+            ask_id: None
         })
     );
     assert_eq!(
         Offer::of(&spec, &[], Some(String::from("other@example.com"))),
-        Some(Offer { on: true, id: None }),
+        Some(Offer {
+            on: true,
+            ask_id: None
+        }),
         "a card with its own id field keeps the id typed there"
     );
     let shown = spec.shown(
@@ -104,27 +110,36 @@ fn keeping_starts_ticked_only_while_the_vault_keeps_no_account_for_the_origin() 
         &[],
         Some(&Offer {
             on: false,
-            id: None,
+            ask_id: None,
         }),
     );
-    assert_eq!(shown["keep"], json!({ "on": false, "id": null }));
+    assert_eq!(shown["keep"], json!({ "on": false, "ask_id": null }));
 }
 
 #[test]
-fn a_password_card_offers_to_keep_only_with_a_carried_id_or_while_the_origin_has_none() {
+fn a_password_card_asks_the_owner_for_the_id_filled_in_with_the_carried_one() {
     let spec = password_only();
     let has = [kept("me@example.com")];
 
     assert_eq!(
         Offer::of(&spec, &[], None),
-        Some(Offer { on: true, id: None })
+        Some(Offer {
+            on: true,
+            ask_id: Some(String::new())
+        })
     );
-    assert_eq!(Offer::of(&spec, &has, None), None);
+    assert_eq!(
+        Offer::of(&spec, &has, None),
+        Some(Offer {
+            on: false,
+            ask_id: Some(String::new())
+        })
+    );
     assert_eq!(
         Offer::of(&spec, &has, Some(String::from("family@example.com"))),
         Some(Offer {
             on: false,
-            id: Some(String::from("family@example.com"))
+            ask_id: Some(String::from("family@example.com"))
         })
     );
     let not_a_login = FillSpec::parse(&json!({
@@ -314,7 +329,7 @@ fn an_answer_from_the_window_is_read_and_never_printed() {
         "kind": "fill", "id": 4, "press": 16,
         "values": [{ "ref": 12, "value": "me@example.com" }, { "ref": 13, "value": "hunter22" }],
         "checks": [{ "ref": 15, "on": true }],
-        "keep": true
+        "keep": { "id": "me@example.com" }
     }))
     .expect("an answer");
 
@@ -328,12 +343,14 @@ fn an_answer_from_the_window_is_read_and_never_printed() {
                 (13, String::from("hunter22"))
             ],
             checks: vec![(15, true)],
-            keep: true,
+            keep: Some(Keep {
+                id: Some(String::from("me@example.com"))
+            }),
         }
     );
     assert!(matches!(
         answer_of(&json!({ "kind": "fill", "id": 4, "press": 18 })),
-        Some((4, Answer::Press { keep: false, .. }))
+        Some((4, Answer::Press { keep: None, .. }))
     ));
     let printed = format!("{answer:?}");
     assert!(

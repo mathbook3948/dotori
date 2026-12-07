@@ -81,7 +81,7 @@ pub(crate) enum CardShown {
         submit: (u64, String),
         links: Vec<(u64, String)>,
         note: Option<Note>,
-        keep: Option<(bool, Option<String>)>,
+        keep: Option<CardKeep>,
     },
     LogIn {
         id: u64,
@@ -92,6 +92,14 @@ pub(crate) enum CardShown {
         path: String,
         trust: bool,
     },
+}
+
+/// A login card's offer to keep its account: whether the owner has it ticked, and the field for
+/// the id to keep it under when the card has no id field of its own.
+#[derive(Clone)]
+pub(crate) struct CardKeep {
+    pub(crate) on: bool,
+    pub(crate) id: Option<Entity<TextInput>>,
 }
 
 pub(crate) struct ScreenView {
@@ -111,7 +119,7 @@ pub(crate) struct ScreenView {
     card: Option<Value>,
     card_inputs: Vec<(u64, Entity<TextInput>)>,
     card_checks: Vec<(u64, bool)>,
-    card_keep: bool,
+    card_keep: Option<CardKeep>,
     trust: bool,
     chosen: usize,
     answered: Vec<u64>,
@@ -154,7 +162,7 @@ impl ScreenView {
             card: None,
             card_inputs: Vec::new(),
             card_checks: Vec::new(),
-            card_keep: false,
+            card_keep: None,
             trust: false,
             chosen: 0,
             answered: Vec::new(),
@@ -281,15 +289,7 @@ impl ScreenView {
                 note: card
                     .get("note")
                     .and_then(|note| serde_json::from_value(note.clone()).ok()),
-                keep: card
-                    .get("keep")
-                    .filter(|keep| keep.is_object())
-                    .map(|keep| {
-                        (
-                            self.card_keep,
-                            keep.get("id").and_then(Value::as_str).map(str::to_owned),
-                        )
-                    }),
+                keep: self.card_keep.clone(),
             }),
             Some("log_in") => Some(CardShown::LogIn {
                 id,
@@ -323,8 +323,10 @@ impl ScreenView {
 
     /// Turns keeping the card's account in the vault on or off.
     pub(crate) fn toggle_keep(&mut self, cx: &mut Context<Self>) {
-        self.card_keep = !self.card_keep;
-        cx.notify();
+        if let Some(keep) = &mut self.card_keep {
+            keep.on = !keep.on;
+            cx.notify();
+        }
     }
 
     /// Turns "이 계정은 다음부터 묻지 않기" on or off.
@@ -342,7 +344,12 @@ impl ScreenView {
         else {
             return;
         };
-        let keep = at == submit.0 && keep.is_some_and(|(on, _)| on);
+        let keep = match keep {
+            Some(CardKeep { on: true, id }) if at == submit.0 => {
+                json!({ "id": id.map(|id| id.read(cx).text().to_owned()) })
+            }
+            _ => Value::Null,
+        };
         let values: Vec<Value> = if at == submit.0 {
             self.card_inputs
                 .iter()
@@ -410,7 +417,7 @@ impl ScreenView {
         self.card = None;
         self.card_inputs.clear();
         self.card_checks.clear();
-        self.card_keep = false;
+        self.card_keep = None;
         self.trust = false;
         cx.notify();
     }
@@ -464,9 +471,18 @@ impl ScreenView {
                 .collect();
             self.card_keep = card
                 .as_ref()
-                .and_then(|card| card.pointer("/keep/on"))
-                .and_then(Value::as_bool)
-                == Some(true);
+                .and_then(|card| card.get("keep"))
+                .filter(|keep| keep.is_object())
+                .map(|keep| CardKeep {
+                    on: keep.get("on").and_then(Value::as_bool) == Some(true),
+                    id: keep.get("ask_id").and_then(Value::as_str).map(|known| {
+                        cx.new(|cx| {
+                            let mut input = TextInput::new("", cx);
+                            input.set_text(known, cx);
+                            input
+                        })
+                    }),
+                });
             self.trust = false;
             self.chosen = 0;
         }
