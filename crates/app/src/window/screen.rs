@@ -51,6 +51,7 @@ use tokio::sync::mpsc;
 use crate::screen_link::Picture;
 use crate::screen_link::ScreenLink;
 use crate::screen_link::Seen;
+use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
@@ -722,6 +723,7 @@ impl ScreenView {
                             .when(!disabled, |row| {
                                 row.cursor_pointer()
                                     .hover(|row| row.bg(theme.canvas))
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.pick(json!(index), cx)
                                     }))
@@ -766,6 +768,7 @@ impl ScreenView {
                         .main_button(theme)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(words().screen.put)
+                        .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| {
                             let text = view
                                 .typed
@@ -823,6 +826,7 @@ impl ScreenView {
                                 .text_color(theme.muted)
                                 .hover(|cancel| cancel.bg(theme.canvas))
                                 .child(words().screen.close)
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.say(json!({ "kind": "pick", "cancel": true }));
                                     view.picker = None;
@@ -1038,6 +1042,7 @@ impl ScreenView {
                                     .text_color(theme.muted)
                                     .hover(|cancel| cancel.bg(theme.canvas))
                                     .child(words().screen.cancel)
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(|view, _, window, cx| {
                                         view.answer_login(None, window, cx);
                                     })),
@@ -1053,6 +1058,7 @@ impl ScreenView {
                                     .hover(|go| go.opacity(0.9))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(words().screen.log_in)
+                                    .in_tab_order(theme)
                                     .on_click(
                                         cx.listener(|view, _, window, cx| view.log_in(window, cx)),
                                     ),
@@ -1233,11 +1239,13 @@ impl ScreenView {
         };
         let action = match self.mode {
             Mode::Owner => button("done", words().screen.done, true)
+                .in_tab_order(theme)
                 .on_click(cx.listener(Self::done))
                 .into_any_element(),
             Mode::Waiting => div().into_any_element(),
             _ if self.down => div().into_any_element(),
             _ => button("take", words().screen.take, false)
+                .in_tab_order(theme)
                 .on_click(cx.listener(Self::take))
                 .into_any_element(),
         };

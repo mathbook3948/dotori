@@ -25,6 +25,7 @@ use crate::settings::EmbeddingSettings;
 use crate::settings::MemorySettings;
 use crate::settings::Settings;
 use crate::settings::local_model;
+use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
 use crate::window::parts::CHIP_ICON;
 use crate::window::theme::Theme;
@@ -183,6 +184,7 @@ impl SettingsView {
         let option =
             |id: &'static str, label: &'static str, by: SearchBy, cx: &mut Context<Self>| {
                 segment(theme, id.to_owned(), label.into(), self.embedding.by == by)
+                    .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _, _, cx| view.choose_search(by, cx)))
             };
         let fields = div().flex().flex_col().gap_4();

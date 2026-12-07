@@ -1,0 +1,78 @@
+use super::*;
+
+fn spec(title: &str, pc: Option<&str>) -> SubSessionSpec {
+    SubSessionSpec {
+        title: title.to_owned(),
+        brief: String::from("do it"),
+        folder: None,
+        provider: None,
+        pc: pc.map(str::to_owned),
+    }
+}
+
+fn delegated(spec: SubSessionSpec) -> Entry {
+    Entry::Acted {
+        actions: vec![Action::Delegate(spec)],
+        answered: 0,
+        trace: None,
+    }
+}
+
+fn returned(spec: SubSessionSpec) -> Entry {
+    Entry::SubSessionReturned {
+        spec,
+        outcome: SubSessionOutcome::Finished(String::from("done")),
+    }
+}
+
+#[test]
+fn a_delegation_belongs_to_the_pc_it_names_wherever_it_was_recorded() {
+    let marked = vec![
+        (delegated(spec("work", Some("work-pc"))), false),
+        (delegated(spec("home", Some("home-pc"))), true),
+    ];
+
+    assert_eq!(
+        open_here(&marked, Some("work-pc")),
+        [spec("work", Some("work-pc"))]
+    );
+    assert_eq!(
+        open_here(&marked, Some("home-pc")),
+        [spec("home", Some("home-pc"))]
+    );
+}
+
+#[test]
+fn a_delegation_naming_no_pc_belongs_to_the_pc_that_recorded_it() {
+    let marked = vec![
+        (delegated(spec("mine", None)), true),
+        (delegated(spec("theirs", None)), false),
+    ];
+
+    assert_eq!(open_here(&marked, Some("here")), [spec("mine", None)]);
+    assert_eq!(open_here(&marked, None), [spec("mine", None)]);
+}
+
+#[test]
+fn a_result_any_pc_recorded_closes_a_delegation() {
+    let marked = vec![
+        (delegated(spec("work", Some("work-pc"))), false),
+        (delegated(spec("work", Some("work-pc"))), false),
+        (returned(spec("work", Some("work-pc"))), false),
+    ];
+
+    assert_eq!(
+        open_here(&marked, Some("work-pc")),
+        [spec("work", Some("work-pc"))]
+    );
+}
+
+#[test]
+fn a_result_another_pc_recorded_leaves_a_delegation_naming_no_pc_open() {
+    let marked = vec![
+        (delegated(spec("research", None)), true),
+        (returned(spec("research", None)), false),
+    ];
+
+    assert_eq!(open_here(&marked, Some("here")), [spec("research", None)]);
+}

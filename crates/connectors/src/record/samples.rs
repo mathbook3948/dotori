@@ -37,7 +37,8 @@ fn spec() -> SubSessionSpec {
         title: String::from("Build"),
         brief: String::from("Build \"it\"\nnow."),
         folder: Some(String::from("/home/me/project")),
-        provider: None,
+        provider: Some(String::from("0192f0c8-0000-7000-8000-000000000001")),
+        pc: Some(String::from("work-pc-key")),
     }
 }
 

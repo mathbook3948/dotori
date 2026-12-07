@@ -1,5 +1,6 @@
 use dotori_core::conversation::Action;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -110,6 +111,7 @@ fn action_of(call: &Use) -> Result<Action, String> {
                     .provider
                     .map(|provider| provider.trim().to_owned())
                     .filter(|provider| !provider.is_empty()),
+                pc: None,
             }))
         }
         _ => Ok(Action::UseTool(ToolCall {
@@ -138,9 +140,9 @@ pub(crate) fn zone(name: Option<&str>) -> TimeZone {
         .unwrap_or_else(TimeZone::system)
 }
 
-/// The tools the model sees: core's built-in `say` and, when it `delegates`, `delegate`, then
-/// the toolbox's. A toolbox tool that reuses a built-in name is left out.
-pub(crate) fn tools(toolbox: &[ToolSpec], delegates: bool) -> Vec<ToolSpec> {
+/// The tools the model sees: core's built-in `say` and, when the toolbox lists providers,
+/// `delegate`, then the toolbox's. A toolbox tool that reuses a built-in name is left out.
+pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
             name: String::from(SAY),
@@ -169,14 +171,16 @@ pub(crate) fn tools(toolbox: &[ToolSpec], delegates: bool) -> Vec<ToolSpec> {
                  - It takes at most two pages or screenshots and at most one shell command or file \
                  change.\n\
                  Hand off everything else. Once what you do yourself goes past those limits, stop \
-                 and hand off the rest, with what you found so far in the brief.",
+                 and hand off the rest, with what you found so far in the brief.\n\
+                 To run it on another PC or with another provider, call list_providers first and \
+                 name one by its id. The folder is on that provider's PC.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The label of the sub-session provider to use, when the owner registered more than one. Leave it out to use the default provider."}},"required":["title","brief"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out to use the first provider of the PC you run on."}},"required":["title","brief"],"additionalProperties":false}"#,
             ),
         },
     ];
-    if !delegates {
+    if !toolbox.iter().any(|spec| spec.name == LIST_PROVIDERS) {
         tools.retain(|spec| spec.name != DELEGATE);
     }
     tools.extend(

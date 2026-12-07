@@ -1,5 +1,5 @@
-//! Sends the main session's browser tool calls to the PC that holds the browser, so the owner's
-//! logins live in one browser. Other tools run here.
+//! Sends the main session's browser tool calls, and those of the sub-sessions running here, to the
+//! PC that holds the browser, so the owner's logins live in one browser. Other tools run here.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,6 +19,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::browser::CARD_WAIT;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::browser::WAITS_FOR_OWNER;
+use dotori_mcp::daemon_channel::Browse;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -30,6 +31,9 @@ pub(crate) const BROWSER_JOB: &str = "browser";
 const ANSWER_WAIT: Duration = Duration::from_secs(150);
 
 type Waiting = HashMap<u64, (String, oneshot::Sender<Result<String, String>>)>;
+/// Whether the PC with this key runs a delegated job now, as the record shows.
+pub(crate) type RunsJob = Arc<dyn Fn(String) -> BoxFuture<'static, bool> + Send + Sync>;
+const SUB_SESSION: &str = "sub_session";
 
 enum Where<'a> {
     Here,
@@ -42,6 +46,7 @@ pub(crate) struct BrowserRoute {
     local: Arc<dyn Toolbox>,
     owner: Arc<dyn Toolbox>,
     linked: OnceLock<Linked>,
+    runs_job: OnceLock<RunsJob>,
     waiting: Mutex<Waiting>,
     next: AtomicU64,
     running: Mutex<HashMap<(String, u64), tokio::task::AbortHandle>>,
@@ -71,6 +76,7 @@ impl BrowserRoute {
             local,
             owner,
             linked: OnceLock::new(),
+            runs_job: OnceLock::new(),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             running: Mutex::new(HashMap::new()),
@@ -95,7 +101,7 @@ impl BrowserRoute {
     async fn routed(&self, call: ToolCall) -> Result<String, ToolError> {
         match self.browser_pc(&call.name) {
             Where::Here => self.here(call).await,
-            Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call).await,
+            Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, false).await,
             Where::Nowhere => Err(ToolError {
                 detail: String::from(
                     "no PC holds the browser right now; try again in a few seconds",
@@ -104,9 +110,36 @@ impl BrowserRoute {
         }
     }
 
-    /// Starts sending browser calls to other PCs once this PC is linked with them.
-    pub(crate) fn link(&self, linked: Linked) {
+    /// Starts sending browser calls to other PCs once this PC is linked with them, and takes the
+    /// calls of another PC's sub-session while `runs_job` says that PC runs a delegated job.
+    pub(crate) fn link(&self, linked: Linked, runs_job: RunsJob) {
         let _ = self.linked.set(linked);
+        let _ = self.runs_job.set(runs_job);
+    }
+
+    /// Sends a browser call a sub-session here made, through this PC's MCP server, to the PC
+    /// that holds the browser. The MCP server runs the call itself while this PC holds it, so a
+    /// call that finds the browser here has crossed a move and is tried again.
+    pub(crate) async fn for_sub_session(&self, browse: Browse) -> Result<String, String> {
+        let name = browse.name.as_str();
+        if !dotori_mcp::browser::TOOLS.contains(&name) || OWNER_TOOLS.contains(&name) {
+            return Err(format!("`{name}` is not a browser tool a sub-session has"));
+        }
+        let call = ToolCall {
+            id: ToolCallId::new("sub-session"),
+            name: browse.name,
+            input: browse.arguments.to_string(),
+        };
+        match self.browser_pc(&call.name) {
+            Where::Here => Err(String::from("the browser just moved to this PC; try again")),
+            Where::Elsewhere(linked, pc) => self
+                .elsewhere(linked, &pc, call, true)
+                .await
+                .map_err(|error| error.detail),
+            Where::Nowhere => Err(String::from(
+                "no PC holds the browser right now; try again in a few seconds",
+            )),
+        }
     }
 
     fn browser_pc(&self, name: &str) -> Where<'_> {
@@ -132,6 +165,7 @@ impl BrowserRoute {
         linked: &Linked,
         pc: &str,
         call: ToolCall,
+        sub_session: bool,
     ) -> Result<String, ToolError> {
         let wait = if WAITS_FOR_OWNER.contains(&call.name.as_str()) {
             CARD_WAIT + ANSWER_WAIT
@@ -146,7 +180,13 @@ impl BrowserRoute {
             .insert(id, (pc.to_owned(), tx));
         let sent = linked.hub.send(
             pc,
-            json!({ "kind": "tool_call", "id": id, "name": call.name, "input": call.input }),
+            json!({
+                "kind": "tool_call",
+                "id": id,
+                "name": call.name,
+                "input": call.input,
+                SUB_SESSION: sub_session,
+            }),
         );
         let failed = |detail: String| ToolError { detail };
         if !sent {
@@ -246,6 +286,13 @@ impl BrowserRoute {
         }
     }
 
+    async fn runs_job(&self, key: &str) -> bool {
+        match self.runs_job.get() {
+            Some(runs_job) => runs_job(key.to_owned()).await,
+            None => false,
+        }
+    }
+
     async fn answer(&self, heard: Heard) {
         let Some(linked) = self.linked.get() else {
             return;
@@ -256,9 +303,19 @@ impl BrowserRoute {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let sub_session = message
+            .get(SUB_SESSION)
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let result = if !dotori_mcp::browser::TOOLS.contains(&name) {
             Err(String::from("only browser tools are run for another PC"))
-        } else if linked.main_pc().as_deref() != Some(heard.key.as_str()) {
+        } else if sub_session && OWNER_TOOLS.contains(&name) {
+            Err(format!("`{name}` is the main session's alone"))
+        } else if sub_session && !self.runs_job(&heard.key).await {
+            Err(String::from(
+                "only a PC that runs a delegated job may use the browser for a sub-session",
+            ))
+        } else if !sub_session && linked.main_pc().as_deref() != Some(heard.key.as_str()) {
             Err(String::from(
                 "only the PC that runs the main session may use the browser",
             ))

@@ -1,10 +1,16 @@
+use std::sync::Arc;
 use std::sync::Mutex;
 
+use tokio::net::TcpListener;
+
 use super::*;
+use crate::daemon_channel::Browser;
+use crate::daemon_channel::Searcher;
+use crate::daemon_channel::serve;
 
 const TOKEN: &str = "right-token";
 
-async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> SearchChannel {
+async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> DaemonChannel {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
     let port = listener.local_addr().expect("address").port();
     let search: Searcher = Arc::new(move |search: Search| {
@@ -17,24 +23,12 @@ async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> SearchChannel {
             }
         })
     });
-    tokio::spawn(serve(listener, String::from(TOKEN), search));
-    SearchChannel {
+    let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
+    tokio::spawn(serve(listener, String::from(TOKEN), search, browse));
+    DaemonChannel {
         port,
         token: String::from(TOKEN),
     }
-}
-
-async fn raw(port: u16, line: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
-    stream
-        .write_all(format!("{line}\n").as_bytes())
-        .await
-        .expect("sent");
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).await.expect("read");
-    reply
 }
 
 #[tokio::test]
@@ -95,7 +89,7 @@ async fn search_memory_says_when_dotori_cannot_be_reached() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
     let port = listener.local_addr().expect("address").port();
     drop(listener);
-    let tool = MemorySearch::new(SearchChannel {
+    let tool = MemorySearch::new(DaemonChannel {
         port,
         token: String::from(TOKEN),
     });
@@ -109,56 +103,4 @@ async fn search_memory_says_when_dotori_cannot_be_reached() {
         failed.starts_with("memory search cannot reach dotori"),
         "{failed}"
     );
-}
-
-#[tokio::test]
-async fn the_channel_answers_only_the_right_token() {
-    let asked: Arc<Mutex<Vec<Search>>> = Arc::default();
-    let port = channel(Arc::clone(&asked)).await.port;
-
-    let wrong = raw(
-        port,
-        r#"{"token": "wrong-token", "query": "회의", "limit": 10}"#,
-    )
-    .await;
-    let none = raw(port, r#"{"query": "회의", "limit": 10}"#).await;
-    let right = raw(
-        port,
-        &format!(r#"{{"token": "{TOKEN}", "query": "회의", "limit": 10}}"#),
-    )
-    .await;
-
-    assert_eq!(wrong, "");
-    assert_eq!(none, "");
-    assert_eq!(right, "{\"Ok\":\"[record r0001] 회의 x10\"}\n");
-    assert_eq!(asked.lock().expect("held").len(), 1);
-}
-
-#[tokio::test]
-async fn the_channel_takes_nothing_but_a_search() {
-    let asked: Arc<Mutex<Vec<Search>>> = Arc::default();
-    let port = channel(Arc::clone(&asked)).await.port;
-
-    let other = raw(
-        port,
-        &format!(r#"{{"token": "{TOKEN}", "method": "forget", "id": "r0001"}}"#),
-    )
-    .await;
-    let more = raw(
-        port,
-        &format!(r#"{{"token": "{TOKEN}", "query": "회의", "limit": 10, "erase": true}}"#),
-    )
-    .await;
-    let not_json = raw(port, TOKEN).await;
-    let too_many = raw(
-        port,
-        &format!(r#"{{"token": "{TOKEN}", "query": "회의", "limit": 51}}"#),
-    )
-    .await;
-
-    assert_eq!(other, "");
-    assert_eq!(more, "");
-    assert_eq!(not_json, "");
-    assert_eq!(too_many, "{\"Err\":\"`limit` must be from 1 to 50\"}\n");
-    assert!(asked.lock().expect("held").is_empty());
 }

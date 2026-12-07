@@ -3,6 +3,7 @@ mod browser;
 mod chat;
 mod chrome;
 mod event_loop;
+mod focus;
 mod front;
 pub(crate) mod identity;
 mod input;
@@ -140,6 +141,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             }
             cx.bind_keys(input::bindings());
             cx.bind_keys(chat::bindings());
+            focus::install(cx);
             cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
             cx.set_global(Windows::new(home, app_icon::show_on));
             if let Err(error) =

@@ -87,9 +87,9 @@ fn the_request_asks_for_adaptive_thinking_auto_tools_and_default_fallbacks() {
         .iter()
         .map(|t| t["name"].as_str().expect("name"))
         .collect();
-    assert_eq!(names, vec!["say", "delegate", "read_file"]);
+    assert_eq!(names, vec!["say", "read_file"]);
     assert_eq!(
-        body["tools"][2]["input_schema"]["properties"]["path"]["type"],
+        body["tools"][1]["input_schema"]["properties"]["path"]["type"],
         "string"
     );
     assert_eq!(body["messages"][0]["role"], "user");
@@ -400,9 +400,8 @@ fn a_user_turn_that_ends_in_a_tool_result_is_marked_on_the_result() {
 }
 
 #[test]
-fn a_model_that_may_not_delegate_is_not_offered_delegate() {
-    let mut config = AnthropicConfig::new("key");
-    config.delegates = false;
+fn a_model_without_list_providers_is_not_offered_delegate() {
+    let config = AnthropicConfig::new("key");
 
     let body = sent(&config, &request(vec![heard("hi")]));
 

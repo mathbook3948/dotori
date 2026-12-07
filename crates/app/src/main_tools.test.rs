@@ -350,6 +350,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_memory() {
             brief: String::from("b"),
             folder: None,
             provider: None,
+            pc: None,
         },
         outcome: SubSessionOutcome::Finished(String::from("remember this")),
     };
@@ -596,6 +597,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         }))),
         routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
         activity: Activity::new(),
+        fleet: Arc::default(),
     };
     let ask = || ModelRequest {
         conversation: vec![heard(Role::Owner)],

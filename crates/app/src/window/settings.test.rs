@@ -178,6 +178,13 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
         Some(std::path::PathBuf::from("/opt/codex"))
     );
     assert_eq!(section.providers[0].model.as_deref(), Some("gpt-5.1-codex"));
+    let id = section.providers[0].id.clone();
+    assert_eq!(
+        uuid::Uuid::parse_str(&id)
+            .expect("a uuid")
+            .get_version_num(),
+        7
+    );
 
     click(cx, "provider-0");
     settle(cx);
@@ -193,6 +200,7 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
     let section = saved.sub_sessions.expect("a section");
     assert_eq!(section.providers[0].label, "Reviewer 2");
     assert_eq!(section.providers[0].account.as_deref(), Some("codex-1"));
+    assert_eq!(section.providers[0].id, id, "renaming keeps the id");
 
     click(cx, "remove-provider-0");
     let saved = Settings::load(&home.settings()).expect("saved");
@@ -327,6 +335,7 @@ fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext)
             "sub_sessions": {
                 "providers": [
                     {
+                        "id": "0192f0c8-0000-7000-8000-000000000001",
                         "label": "Claude",
                         "kind": "claude-code"
                     }
@@ -1957,6 +1966,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
             "sub_sessions": {
                 "providers": [
                     {
+                        "id": "0192f0c8-0000-7000-8000-000000000002",
                         "label": "Claude",
                         "kind": "claude-code"
                     }
@@ -2262,11 +2272,13 @@ fn claude_account_settings() -> Value {
         "sub_sessions": {
             "providers": [
                 {
+                    "id": "0192f0c8-0000-7000-8000-000000000003",
                     "label": "Claude",
                     "kind": "claude-code",
                     "account": "claude-1"
                 },
                 {
+                    "id": "0192f0c8-0000-7000-8000-000000000004",
                     "label": "Work",
                     "kind": "claude-code",
                     "account": "claude-1"
@@ -2381,9 +2393,9 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
         json!({
             "sub_sessions": {
                 "providers": [
-                    {"label": "A", "kind": "claude-code"},
-                    {"label": "B", "kind": "claude-code"},
-                    {"label": "C", "kind": "claude-code"}
+                    {"id": "0192f0c8-0000-7000-8000-000000000005", "label": "A", "kind": "claude-code"},
+                    {"id": "0192f0c8-0000-7000-8000-000000000006", "label": "B", "kind": "claude-code"},
+                    {"id": "0192f0c8-0000-7000-8000-000000000007", "label": "C", "kind": "claude-code"}
                 ]
             }
         }),
