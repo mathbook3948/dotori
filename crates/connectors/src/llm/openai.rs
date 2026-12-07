@@ -1,4 +1,6 @@
 use std::fmt;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
@@ -31,6 +33,7 @@ use crate::llm::transcript::Turn;
 
 const PROVIDER: &str = "openai-compatible";
 const ASSUMED_MAX_TOKENS: u32 = 16_000;
+const PARALLEL: &str = "parallel_tool_calls";
 
 /// Settings for any server that speaks the OpenAI chat completions API.
 /// The user always picks the address and the model.
@@ -92,6 +95,7 @@ pub struct OpenAi {
     config: OpenAiConfig,
     client: Client,
     retry: Retry,
+    parallel: AtomicBool,
 }
 
 impl OpenAi {
@@ -101,6 +105,7 @@ impl OpenAi {
             config,
             client,
             retry: http::RETRY,
+            parallel: AtomicBool::new(true),
         })
     }
 
@@ -116,7 +121,15 @@ impl OpenAi {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        parse(&self.post(body(&self.config, &request)?).await?)
+        let parallel = self.parallel.load(Ordering::Relaxed);
+        let answer = match self.post(body(&self.config, &request, parallel)?).await {
+            Err(error) if parallel && turns_down_parallel(&error) => {
+                self.parallel.store(false, Ordering::Relaxed);
+                self.post(body(&self.config, &request, false)?).await
+            }
+            answer => answer,
+        };
+        parse(&answer?)
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
@@ -178,7 +191,15 @@ impl Model for OpenAi {
     }
 }
 
-fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelError> {
+fn turns_down_parallel(error: &ModelError) -> bool {
+    error.failure == Failure::Other && error.detail.contains(PARALLEL)
+}
+
+fn body(
+    config: &OpenAiConfig,
+    request: &ModelRequest,
+    parallel: bool,
+) -> Result<String, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools, config.delegates) {
         let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
@@ -212,8 +233,10 @@ fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelEr
         "model": config.model,
         "messages": messages,
         "tools": tools,
-        "parallel_tool_calls": true,
     });
+    if parallel {
+        body[PARALLEL] = json!(true);
+    }
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }
