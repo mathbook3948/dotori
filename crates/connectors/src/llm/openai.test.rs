@@ -254,6 +254,41 @@ fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
 }
 
 #[test]
+fn text_with_no_call_is_marked_unsent_and_the_next_request_says_so() {
+    let text_only = r#"{"choices":[{"message":{"role":"assistant","content":"It mostly stays the same.","tool_calls":[]},"finish_reason":"stop"}]}"#;
+    let reply = parse(text_only).expect("parsed");
+    assert!(reply.unsent);
+
+    let conversation = vec![
+        heard("hi"),
+        Entry::Acted {
+            actions: reply.actions,
+            answered: 1,
+            trace: reply.trace,
+        },
+    ];
+    let messages = &sent(&config(), &request(conversation))["messages"];
+
+    assert_eq!(messages[2]["content"], "It mostly stays the same.");
+    assert_eq!(messages[3]["role"], "user");
+    assert!(
+        messages[3]["content"]
+            .as_str()
+            .expect("text")
+            .contains("Nobody saw")
+    );
+}
+
+#[test]
+fn a_reply_with_a_call_or_no_text_is_not_unsent() {
+    let blank =
+        r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
+
+    assert!(!parse(TOOL_REPLY).expect("parsed").unsent);
+    assert!(!parse(blank).expect("parsed").unsent);
+}
+
+#[test]
 fn an_empty_tool_call_list_is_not_replayed() {
     let message = replayed(
         r#"{"choices":[{"message":{"role":"assistant","content":"ok","tool_calls":[]},"finish_reason":"stop"}]}"#,

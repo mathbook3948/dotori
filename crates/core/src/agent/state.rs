@@ -155,10 +155,13 @@ pub(crate) enum Phase {
     Gathering {
         gather: GatherId,
     },
+    /// `reminded` is set on the call made only to tell the model its text reached no one, so
+    /// text alone a second time ends the turn.
     Thinking {
         call: CallId,
         after: AfterReply,
         answered: usize,
+        reminded: bool,
     },
     /// An owner message waits here too. Tools finish, or time out, before the next call.
     UsingTools {

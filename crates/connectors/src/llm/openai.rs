@@ -355,6 +355,7 @@ struct Choice {
 
 #[derive(Deserialize)]
 struct Message {
+    content: Option<Value>,
     tool_calls: Option<Vec<Call>>,
 }
 
@@ -462,6 +463,7 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
     let choice = choice(text)?;
     let message: Message = serde_json::from_str(choice.message.get()).map_err(unreadable)?;
+    let wrote = matches!(&message.content, Some(Value::String(text)) if !text.trim().is_empty());
     let uses: Vec<Use> = message
         .tool_calls
         .unwrap_or_default()
@@ -476,11 +478,13 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             },
         })
         .collect();
+    let unsent = wrote && uses.is_empty();
     let decided = reply::decide(uses);
     let trace = Trace {
         raw: choice.message,
         ids: decided.ids,
         rejected: decided.rejected,
+        unsent,
     };
     let data = serde_json::to_string(&trace).map_err(|error| {
         ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))
@@ -491,6 +495,7 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             provider: String::from(PROVIDER),
             data,
         }),
+        unsent,
     })
 }
 

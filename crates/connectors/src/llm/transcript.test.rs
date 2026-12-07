@@ -91,6 +91,7 @@ fn trace(provider: &str, raw: &str, ids: &[&str], rejected: &[&str]) -> ModelTra
                 detail: String::from("bad input"),
             })
             .collect(),
+        unsent: false,
     };
     ModelTrace {
         provider: provider.to_owned(),
