@@ -14,6 +14,7 @@ README.md
 crates
 deny.toml
 docs
+guard-tests
 guards
 mise.toml
 rustfmt.toml
