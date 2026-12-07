@@ -328,6 +328,9 @@ impl SettingsView {
         self.context_window.update(cx, |input, cx| {
             input.set_placeholder(SharedString::new_static(said.default_size), cx)
         });
+        self.embedding.dimensions.update(cx, |input, cx| {
+            input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
+        });
     }
 
     fn greeting(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {

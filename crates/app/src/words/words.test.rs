@@ -218,6 +218,55 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     said
 }
 
+fn fixed_strings(words: &Words) -> Vec<(String, String)> {
+    let shown = format!("{words:?}");
+    let mut found = Vec::new();
+    let mut rest = shown.as_str();
+    while let Some(at) = rest.find(": \"") {
+        let name_from = rest[..at]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .map_or(0, |before| before + 1);
+        let name = rest[name_from..at].to_owned();
+        let body = &rest[at + 3..];
+        let mut escaped = false;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            })
+            .map_or(body.len(), |(end, _)| end);
+        found.push((name, body[..end].to_owned()));
+        rest = &body[(end + 1).min(body.len())..];
+    }
+    found
+}
+
+#[test]
+fn no_caption_says_what_an_empty_field_does() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        assert!(
+            fixed_strings(words)
+                .iter()
+                .any(|(name, _)| name == "connector_name_hint"),
+            "the fixed strings are read by name"
+        );
+        let functions = every_function(words)
+            .into_iter()
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let caption = name.ends_with("_hint") || name.ends_with("_about");
+            let empty = text.contains("비워") || text.to_lowercase().contains("empty");
+            assert!(
+                !(caption && empty),
+                "{name} says what an empty field does, which belongs in its placeholder: {text}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_english_strings_carry_no_korean() {
     let english = of(Language::English);

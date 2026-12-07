@@ -34,7 +34,6 @@ pub(super) const SEARCH: &str = "search";
 
 const ADDRESS_EXAMPLE: &str = "https://api.openai.com/v1";
 const MODEL_EXAMPLE: &str = "text-embedding-3-small";
-const DIMENSIONS_EXAMPLE: &str = "1536";
 
 /// Where memory search gets its meaning from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +79,7 @@ impl Search {
             model: field(MODEL_EXAMPLE, chosen.map(|api| api.model.as_str()), cx),
             key,
             dimensions: field(
-                DIMENSIONS_EXAMPLE,
+                "",
                 chosen
                     .and_then(|api| api.dimensions)
                     .map(|size| size.to_string())
@@ -259,7 +258,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.dimensions,
-                    said.dimensions_about,
+                    "",
                     &self.embedding.dimensions,
                     self.alarmed(&self.embedding.dimensions),
                 ))

@@ -4600,7 +4600,17 @@ impl SettingsView {
                 input
             })
         };
-        let token = cx.new(|cx| TextInput::masked("", cx));
+        let token_page = preset.and_then(|preset| preset.token_page);
+        let token = cx.new(|cx| {
+            TextInput::masked(
+                if token_page.is_some() {
+                    ""
+                } else {
+                    words().onboarding.key_optional
+                },
+                cx,
+            )
+        });
         cx.observe(&token, |_, _, cx| cx.notify()).detach();
         let (icon, title) = match preset {
             Some(preset) => (
@@ -4619,7 +4629,7 @@ impl SettingsView {
             token,
             by_program: false,
             ask: preset.is_some_and(|preset| preset.asks),
-            token_page: preset.and_then(|preset| preset.token_page),
+            token_page,
         });
         self.connector_note = None;
         self.connector_bad = None;
@@ -5403,7 +5413,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_address,
-                    said.connector_address_hint,
+                    "",
                     &form.address,
                     self.connector_bad == Some(ConnectorBad::Where),
                 ))
@@ -5470,11 +5480,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_token,
-                    if form.token_page.is_some() {
-                        ""
-                    } else {
-                        said.connector_token_hint
-                    },
+                    "",
                     &form.token,
                     self.connector_bad == Some(ConnectorBad::Token),
                 ))
@@ -5513,22 +5519,10 @@ impl SettingsView {
                         .gap_3()
                         .child(
                             div()
-                                .flex()
-                                .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(said.connector_ask),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .child(said.connector_ask_hint),
-                                ),
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(said.connector_ask),
                         )
                         .child(
                             switch(
