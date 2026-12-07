@@ -12,8 +12,10 @@ pub(crate) struct Routines {
     pub(crate) caption: fn() -> String,
     /// Where the time zone is set, as the words before the link, the link and the words after.
     pub(crate) zone_moved: [&'static str; 3],
+    /// The title of the part while there is no routine.
     pub(crate) empty: &'static str,
-    pub(crate) empty_ask: &'static str,
+    /// Under that title: how to make one.
+    pub(crate) empty_hint: &'static str,
     pub(crate) remove: &'static str,
     /// The word before when a routine runs next.
     pub(crate) next: &'static str,
@@ -142,7 +144,7 @@ pub(crate) const KOREAN: Routines = Routines {
     },
     zone_moved: ["시간대는", "일반", "에서 바꿀 수 있어요."],
     empty: "아직 루틴이 없어요",
-    empty_ask: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요",
+    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요.",
     remove: "지우기",
     next: "다음",
     sent_to: |name| format!("{name}에도 보내요"),
@@ -235,8 +237,8 @@ pub(crate) const ENGLISH: Routines = Routines {
         )
     },
     zone_moved: ["Change the time zone in", "General", "."],
-    empty: "No routines yet.",
-    empty_ask: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
+    empty: "No routines yet",
+    empty_hint: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
     remove: "Remove",
     next: "Next",
     sent_to: |name| format!("Also sent to {name}"),

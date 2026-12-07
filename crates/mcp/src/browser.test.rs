@@ -1300,6 +1300,40 @@ async fn the_owner_fills_a_card_and_the_model_never_sees_what_they_typed() {
     assert!(window.browser.screen.state.lock().expect("unpoisoned")["card"].is_null());
 }
 
+const LEAVING: &str = "<html><body><form method=post action=\"/welcome\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const WELCOME: &str =
+    "<html><head><title>Welcome</title></head><body><h1>Welcome back</h1></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_login_that_leaves_the_page_is_told_as_soon_as_the_next_page_loads() {
+    let mut window = watched(&[("/login", LEAVING), ("/welcome", WELCOME)], None).await;
+    window.open("https://shop.test/login").await;
+    window.read().await;
+
+    let filling = window.call(FILL, bare_card());
+    let card = window.card().await;
+    let pressed = std::time::Instant::now();
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": 3,
+            "values": [{ "ref": 1, "value": "me@example.com" }, { "ref": 2, "value": "hunter22!" }]
+        }))
+        .await;
+    let told = filling.await.expect("joined").expect("filled");
+
+    assert!(
+        pressed.elapsed() < SEAL_WAIT,
+        "told after {:?}",
+        pressed.elapsed()
+    );
+    assert!(told.contains("Welcome back"), "{told}");
+    assert!(!told.contains("hunter22"), "{told}");
+}
+
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_link_on_the_card_is_clicked_and_nothing_is_filled() {
