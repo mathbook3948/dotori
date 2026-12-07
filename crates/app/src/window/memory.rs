@@ -41,13 +41,12 @@ use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
-use crate::window::parts::picture_tile;
+use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::settings::FIELD_RADIUS;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
-use crate::window::tokens::PICTURE;
 use crate::words::words;
 
 const LIST: u64 = 60;
@@ -534,28 +533,7 @@ impl Render for MemoryView {
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {
     let said = &words().memory;
-    div()
-        .debug_selector(|| String::from("memory-empty"))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .py_10()
-        .child(picture_tile(theme, PICTURE, 16.))
-        .child(
-            div()
-                .text_size(px(16.))
-                .line_height(px(24.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(said.empty),
-        )
-        .child(
-            div()
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(theme.muted)
-                .child(said.empty_hint),
-        )
+    empty_state(theme, said.empty, said.empty_hint).debug_selector(|| String::from("memory-empty"))
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
