@@ -311,11 +311,12 @@ fn a_refusal_with_no_call_is_unsent_too() {
 
     assert!(parse(refused).expect("parsed").unsent);
     assert!(parse(refused_part).expect("parsed").unsent);
-    let odd = r#"{"choices":[{"message":{"role":"assistant","content":"hi","refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
+    let odd = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
     assert!(
-        parse(odd)
+        !parse(odd)
             .expect("a refusal of another shape is still read")
-            .unsent
+            .unsent,
+        "a refusal that is not text is not text"
     );
     assert_eq!(
         replayed(refused)["content"],
