@@ -135,7 +135,6 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Div {
-        self.name_the_fields(cx);
         if step == Step::Key {
             self.ask_served_once(cx);
         }
@@ -331,6 +330,16 @@ impl SettingsView {
         self.embedding.dimensions.update(cx, |input, cx| {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
         });
+        if let Some(form) = &self.connector_form {
+            let token = if form.token_page.is_some() {
+                ""
+            } else {
+                words.key_optional
+            };
+            form.token.update(cx, |input, cx| {
+                input.set_placeholder(SharedString::new_static(token), cx)
+            });
+        }
     }
 
     fn greeting(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
