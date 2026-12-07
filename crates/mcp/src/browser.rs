@@ -2489,7 +2489,8 @@ impl Tool for BrowserTool {
                  [n]; a secret field must be a password field. You cannot put values in the card, \
                  and what the owner types goes to the page, never to you. With `keep` and `site`, \
                  the account (one password field and at most one id field) is sealed in the vault \
-                 for fill_login. The owner answers in the chat window on their PC, not on Telegram, \
+                 for fill_login. The card itself tells the owner that you never see a password and \
+                 whether it is kept, so leave that out of `title` and `hint`. The owner answers in the chat window on their PC, not on Telegram, \
                  Slack or Discord; when they talk to you there, ask them to do it on their PC. You \
                  learn which button or link they pressed, which fields were filled, and the page after."
             }
@@ -2541,7 +2542,7 @@ impl Tool for BrowserTool {
                     "type": "object",
                     "properties": {
                         "title": { "type": "string", "description": "The card's title, such as `쿠팡 로그인`." },
-                        "hint": { "type": "string", "description": "One short line under the title, such as `휴대폰으로 받은 인증번호를 적어 주세요`." },
+                        "hint": { "type": "string", "description": "One short line under the title on what to fill or do, such as `휴대폰으로 받은 인증번호를 적어 주세요`. Not who sees the values: the card says that itself." },
                         "site": { "type": "string", "description": "The name the owner knows the site by, such as `쿠팡`. Required with `keep`." },
                         "fields": {
                             "type": "array",
