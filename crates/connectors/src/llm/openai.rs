@@ -271,7 +271,7 @@ fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, Mod
 #[derive(Deserialize)]
 struct Echo {
     content: Option<Value>,
-    refusal: Option<String>,
+    refusal: Option<Value>,
     tool_calls: Option<Value>,
 }
 
@@ -312,7 +312,9 @@ fn turn_messages(turn: Turn) -> Vec<Value> {
                     let tool_calls = echo
                         .tool_calls
                         .filter(|calls| !calls.as_array().is_some_and(Vec::is_empty));
-                    let content = echo.content.or_else(|| echo.refusal.map(Value::from));
+                    let content = echo
+                        .content
+                        .or_else(|| echo.refusal.filter(Value::is_string));
                     match (content, tool_calls) {
                         (Some(content), Some(tool_calls)) => {
                             message["content"] = content;
@@ -358,7 +360,7 @@ struct Choice {
 #[derive(Deserialize)]
 struct Message {
     content: Option<Value>,
-    refusal: Option<String>,
+    refusal: Option<Value>,
     tool_calls: Option<Vec<Call>>,
 }
 
@@ -477,11 +479,7 @@ fn wrote(message: &Message) -> bool {
         Some(Value::Array(parts)) => parts.iter().any(part_said),
         content => said(content.as_ref()),
     };
-    content_said
-        || message
-            .refusal
-            .as_deref()
-            .is_some_and(|refusal| !refusal.trim().is_empty())
+    content_said || said(message.refusal.as_ref())
 }
 
 fn parse(text: &str) -> Result<ModelReply, ModelError> {

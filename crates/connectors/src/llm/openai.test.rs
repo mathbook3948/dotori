@@ -311,6 +311,12 @@ fn a_refusal_with_no_call_is_unsent_too() {
 
     assert!(parse(refused).expect("parsed").unsent);
     assert!(parse(refused_part).expect("parsed").unsent);
+    let odd = r#"{"choices":[{"message":{"role":"assistant","content":"hi","refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
+    assert!(
+        parse(odd)
+            .expect("a refusal of another shape is still read")
+            .unsent
+    );
     assert_eq!(
         replayed(refused)["content"],
         "I can't help with that.",
