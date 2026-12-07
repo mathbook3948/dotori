@@ -157,7 +157,19 @@ pub(crate) fn tools(toolbox: &[ToolSpec], delegates: bool) -> Vec<ToolSpec> {
         ToolSpec {
             name: String::from(DELEGATE),
             description: String::from(
-                "Hand a large job to a sub-session that works on its own. The brief is all it knows.",
+                "Hand a job to a sub-session that works on its own, with the same browser and its \
+                 own shell and files. The brief is all it knows, nobody answers its questions, and \
+                 only its final result comes back.\n\
+                 Do the job yourself only when one of these holds:\n\
+                 - It is a sign-in. The sub-session cannot sign in or ask the owner to fill \
+                 anything, but it uses the browser still signed in, so sign in yourself and hand \
+                 off the rest.\n\
+                 - It needs the owner partway, such as a choice. Ask before or after, and hand off \
+                 the work in between.\n\
+                 - It takes at most two pages or screenshots and at most one shell command or file \
+                 change.\n\
+                 Hand off everything else. Once what you do yourself goes past those limits, stop \
+                 and hand off the rest, with what you found so far in the brief.",
             ),
             input_schema: String::from(
                 r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The label of the sub-session provider to use, when the owner registered more than one. Leave it out to use the default provider."}},"required":["title","brief"],"additionalProperties":false}"#,
