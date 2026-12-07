@@ -20,10 +20,14 @@ use crate::routines::Deliver;
 use crate::routines::Listing;
 use crate::routines::Routine;
 use crate::routines::Routines;
-use crate::window::parts::CLOCK_ICON;
+use crate::window::parts::PAUSE_ICON;
+use crate::window::parts::PLAY_ICON;
+use crate::window::parts::SCRIPT_ICON;
+use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::link_line;
 use crate::window::parts::prose;
+use crate::window::parts::tip;
 use crate::window::settings::GoTo;
 use crate::window::settings::Part;
 use crate::window::theme::Theme;
@@ -31,6 +35,9 @@ use crate::words::words;
 
 const REFRESH: Duration = Duration::from_secs(5);
 const PILL: f32 = 84.;
+const MARK: f32 = 13.;
+const BUTTON: f32 = 28.;
+const BUTTON_ICON: f32 = 15.;
 
 impl gpui::EventEmitter<GoTo> for RoutinesView {}
 
@@ -91,38 +98,29 @@ impl RoutinesView {
         let key = routine.key.clone();
         let on = routine.meta.enabled;
         let (day, clock) = self.next(routine);
-        let delivered = match routine.meta.deliver_to {
-            Deliver::Chat => (None, String::from(strings.in_chat)),
-            other => (channel_icon(other.name()), (strings.sent_to)(brand(other))),
+        let mark = |id: String, icon: &'static str, said: String| {
+            div()
+                .id(SharedString::from(id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .child(svg().path(icon).size(px(MARK)).text_color(theme.muted))
+                .tooltip(tip(vec![SharedString::from(said)]))
         };
-        let mut marks = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .text_xs()
-            .text_color(theme.muted)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .children(
-                        delivered
-                            .0
-                            .map(|icon| svg().path(icon).size(px(12.)).text_color(theme.muted)),
-                    )
-                    .child(delivered.1),
-            );
-        if routine.checks {
-            marks = marks.child(
-                div()
-                    .px_1p5()
-                    .rounded_sm()
-                    .bg(theme.bubble)
-                    .child(strings.checks),
-            );
-        }
+        let delivered = channel_icon(routine.meta.deliver_to.name()).map(|icon| {
+            mark(
+                format!("routine-sent-{key}"),
+                icon,
+                (strings.sent_to)(brand(routine.meta.deliver_to)),
+            )
+        });
+        let checks = routine.checks.then(|| {
+            mark(
+                format!("routine-checks-{key}"),
+                SCRIPT_ICON,
+                String::from(strings.checks),
+            )
+        });
         let error = routine
             .run
             .error
@@ -134,6 +132,31 @@ impl RoutinesView {
                     .text_color(theme.danger)
                     .child(prose(&(strings.check_failed)(&error)))
             });
+        let button = |id: String, icon: &'static str, said: &'static str, danger: bool| {
+            div()
+                .id(SharedString::from(id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(BUTTON))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|button| {
+                    if danger {
+                        button.bg(theme.danger_soft)
+                    } else {
+                        button.bg(theme.bubble)
+                    }
+                })
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(BUTTON_ICON))
+                        .text_color(theme.muted),
+                )
+                .tooltip(tip(vec![SharedString::new_static(said)]))
+        };
         let toggle_key = key.clone();
         div()
             .id(SharedString::from(format!("routine-{key}")))
@@ -165,37 +188,26 @@ impl RoutinesView {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap_1()
+                    .gap_0p5()
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap_2()
+                            .gap_1p5()
                             .child(
                                 div()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if on { theme.text } else { theme.muted })
                                     .child(routine.meta.name.clone()),
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .px_1p5()
-                                    .rounded_sm()
-                                    .bg(theme.bubble)
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(
-                                        svg()
-                                            .path(CLOCK_ICON)
-                                            .size(px(11.))
-                                            .text_color(theme.muted),
-                                    )
-                                    .child(routine.meta.schedule.said()),
-                            ),
+                            .children(delivered)
+                            .children(checks),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(routine.meta.schedule.said()),
                     )
                     .child(
                         div()
@@ -203,7 +215,6 @@ impl RoutinesView {
                             .text_color(theme.muted)
                             .child(prose(&routine.meta.task)),
                     )
-                    .child(marks)
                     .children(error),
             )
             .child(
@@ -211,34 +222,26 @@ impl RoutinesView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap_1()
+                    .gap_0p5()
                     .child(
-                        div()
-                            .id(SharedString::from(format!("routine-turn-{key}")))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .cursor_pointer()
-                            .hover(|turn| turn.bg(theme.bubble).text_color(theme.text))
-                            .child(if on { strings.pause } else { strings.resume })
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.turn(&toggle_key, !on, cx);
-                            })),
+                        button(
+                            format!("routine-turn-{key}"),
+                            if on { PAUSE_ICON } else { PLAY_ICON },
+                            if on { strings.pause } else { strings.resume },
+                            false,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.turn(&toggle_key, !on, cx);
+                        })),
                     )
                     .child(
-                        div()
-                            .id(SharedString::from(format!("routine-remove-{key}")))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .cursor_pointer()
-                            .hover(|remove| remove.bg(theme.danger_soft).text_color(theme.danger))
-                            .child(strings.remove)
-                            .on_click(cx.listener(move |view, _, _, cx| view.remove(&key, cx))),
+                        button(
+                            format!("routine-remove-{key}"),
+                            TRASH_ICON,
+                            strings.remove,
+                            true,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| view.remove(&key, cx))),
                     ),
             )
     }

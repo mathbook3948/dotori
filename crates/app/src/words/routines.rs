@@ -19,11 +19,9 @@ pub(crate) struct Routines {
     pub(crate) resume: &'static str,
     /// The time a paused routine shows in place of when it runs next.
     pub(crate) paused: &'static str,
-    /// Where a routine's results show when it sends them nowhere else.
-    pub(crate) in_chat: &'static str,
     /// Where a routine also sends its results, from the name of the connection.
     pub(crate) sent_to: fn(&str) -> String,
-    /// The mark of a routine that runs a check before it wakes the model.
+    /// What the mark of a routine that runs a check before it wakes the model means.
     pub(crate) checks: &'static str,
     /// Why the last check of a routine failed, from the error.
     pub(crate) check_failed: fn(&str) -> String,
@@ -141,9 +139,8 @@ pub(crate) const KOREAN: Routines = Routines {
     pause: "멈추기",
     resume: "다시 켜기",
     paused: "멈춤",
-    in_chat: "채팅창에 보여요",
     sent_to: |name| format!("{name}에도 보내요"),
-    checks: "조건 확인",
+    checks: "조건을 스크립트로 확인한 뒤에 실행해요",
     check_failed: |error| format!("마지막 확인이 실패했어요: {error}"),
     broken: |key| format!("routines/{key}.js 파일을 읽지 못했어요"),
     every_day: "매일",
@@ -237,9 +234,8 @@ pub(crate) const ENGLISH: Routines = Routines {
     pause: "Pause",
     resume: "Turn on",
     paused: "Paused",
-    in_chat: "Shows in the chat",
     sent_to: |name| format!("Also sent to {name}"),
-    checks: "Checks first",
+    checks: "Runs only when its check script says so",
     check_failed: |error| format!("The last check failed: {error}"),
     broken: |key| format!("Couldn't read routines/{key}.js"),
     every_day: "Every day",

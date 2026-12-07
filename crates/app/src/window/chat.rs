@@ -1018,12 +1018,9 @@ impl ChatView {
                     .child(SharedString::from(place.to_owned())),
             );
             if let Some(deliver) = self.glance.sent.get(place) {
-                head = head
-                    .child(div().w(px(CHANNEL_ICON)))
-                    .children(channel_icon(deliver.name()).map(logo))
-                    .child(SharedString::from((words().chat.also_sent)(&channel_name(
-                        deliver.name(),
-                    ))));
+                head = head.children(channel_icon(deliver.name()).map(logo)).child(
+                    SharedString::from((words().chat.also_sent)(&channel_name(deliver.name()))),
+                );
             }
         } else {
             let at = match room_name(place) {
