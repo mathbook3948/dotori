@@ -7,8 +7,6 @@ pub(crate) struct Settings {
     pub(crate) key_needed: &'static str,
     /// The section of the name, the picture, the theme and the language.
     pub(crate) general: &'static str,
-    /// The section of the sandbox and the vault.
-    pub(crate) safety: &'static str,
     /// The section of the chat model and the embedding model.
     pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
@@ -213,9 +211,9 @@ pub(crate) struct Settings {
     pub(crate) connector_no_login: &'static str,
     /// The note when signing in failed, with why.
     pub(crate) connector_login_failed: fn(&str) -> String,
-    /// The refusal of a connector whose token would be kept under the key name `name`, which a
-    /// key or another connector already has.
+    /// The section of the site accounts dotori keeps in its vault.
     pub(crate) vault_title: &'static str,
+    /// The caption under that section's title.
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
     pub(crate) no_id: &'static str,
@@ -225,7 +223,6 @@ pub(crate) struct Settings {
 pub(crate) const KOREAN: Settings = Settings {
     key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요.",
     general: "일반",
-    safety: "안전",
     models: "모델",
     model_title: "대화 모델",
     model_about: || {
@@ -441,7 +438,6 @@ pub(crate) const KOREAN: Settings = Settings {
 pub(crate) const ENGLISH: Settings = Settings {
     key_needed: "Paste a key to continue.",
     general: "General",
-    safety: "Safety",
     models: "Models",
     model_title: "Chat model",
     model_about: || format!("The model {} thinks and replies with.", identity::name()),

@@ -12,6 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::*;
+use crate::window::sandbox::Work;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -649,7 +650,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         ids,
         [Some("family@mail.com"), Some("minji.example@mail.com")]
     );
-    click(cx, "section-safety");
+    click(cx, "section-vault");
     let name = shown[1].name.clone();
     let selector: &'static str = Box::leak(format!("unlink-{name}").into_boxed_str());
     assert!(
@@ -888,13 +889,128 @@ fn a_channel_left_half_done_does_not_hold_an_earlier_step(cx: &mut TestAppContex
 }
 
 #[test]
-fn the_progress_bar_names_the_three_steps_after_the_greeting() {
+fn the_progress_bar_names_every_step_after_the_greeting() {
     assert_eq!(Step::Welcome.label(), None);
     assert_eq!(
         Step::ALL.iter().filter_map(|step| step.label()).count(),
-        3,
-        "the progress bar counts the three steps after the greeting"
+        4,
+        "the progress bar counts the steps after the greeting"
     );
+}
+
+static SANDBOX_RUNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn sandboxed_by(view: &Entity<SettingsView>, cx: &mut VisualTestContext, work: Work) {
+    view.update(cx, |view, cx| {
+        let home = view.home.clone();
+        let setup = cx.new(|cx| SandboxSetup::with(home, work, cx));
+        view.watch_sandbox(setup, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+
+    SANDBOX_RUNS.store(false, Ordering::SeqCst);
+    let (home, root) = onboarding_home("sandbox-step", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
+    cx.run_until_parked();
+    sandboxed_by(
+        &view,
+        cx,
+        Work {
+            works: |_| Ok(SANDBOX_RUNS.load(Ordering::SeqCst)),
+            set_up: || {
+                SANDBOX_RUNS.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        },
+    );
+    walk_to(&view, cx, Step::Elsewhere);
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.walked_steps(cx)),
+        Step::ALL
+    );
+
+    click(cx, "next");
+    assert_eq!(walked(&view, cx), Some(Step::Sandbox));
+    assert_eq!(
+        first_run::read(&home.first_run()),
+        FirstRun::At(Step::Sandbox)
+    );
+
+    click(cx, "next");
+    assert_eq!(
+        walked(&view, cx),
+        Some(Step::Sandbox),
+        "installing keeps the step"
+    );
+    let state = view.read_with(cx, |view, cx| {
+        view.sandbox.as_ref().map(|setup| setup.read(cx).state)
+    });
+    assert_eq!(state, Some(SandboxState::On));
+
+    view.update(cx, |view, _| view.open_chat = |_| {});
+    click(cx, "next");
+    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("sandbox-later", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
+    cx.run_until_parked();
+    sandboxed_by(
+        &view,
+        cx,
+        Work {
+            works: |_| Ok(false),
+            set_up: || panic!("nothing is installed"),
+        },
+    );
+    walk_to(&view, cx, Step::Sandbox);
+    view.update(cx, |view, _| view.open_chat = |_| {});
+
+    click(cx, "sandbox-later");
+
+    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("sandbox-on", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
+    cx.run_until_parked();
+    sandboxed_by(
+        &view,
+        cx,
+        Work {
+            works: |_| Ok(true),
+            set_up: || panic!("nothing is installed"),
+        },
+    );
+    walk_to(&view, cx, Step::Elsewhere);
+    assert!(
+        !view
+            .read_with(cx, |view, cx| view.walked_steps(cx))
+            .contains(&Step::Sandbox)
+    );
+    view.update(cx, |view, _| view.open_chat = |_| {});
+
+    click(cx, "next");
+
+    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 thread_local! {
@@ -1420,7 +1536,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::Memory => "section-memory",
             Section::Routines => "section-routines",
             Section::Pcs => "section-pcs",
-            Section::Safety => "section-safety",
+            Section::Vault => "section-vault",
         };
         click(cx, selector);
         assert_eq!(view.read_with(cx, |view, _| view.section), section);
@@ -2196,19 +2312,13 @@ fn going_to_any_part_opens_its_section_with_the_part_in_view(cx: &mut TestAppCon
     cx.run_until_parked();
 
     for part in Part::ALL {
-        let shown = view.update(cx, |view, cx| {
-            view.go_to(part, cx);
-            view.shown_parts(cx).contains(&part)
-        });
+        view.update(cx, |view, cx| view.go_to(part, cx));
         glided(cx);
         assert_eq!(
             view.read_with(cx, |view, _| view.section),
             part.section(),
             "{part:?} opens its section"
         );
-        if !shown {
-            continue;
-        }
         let at = cx.debug_bounds(part.id()).expect("the part is drawn");
         let seen = cx.update(|window, _| window.viewport_size().height);
         assert!(

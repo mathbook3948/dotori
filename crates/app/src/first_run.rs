@@ -16,10 +16,19 @@ pub(crate) enum Step {
     Key,
     Look,
     Elsewhere,
+    /// Setting up the sandbox for the commands the model runs, which the window walks only on a
+    /// PC that needs it.
+    Sandbox,
 }
 
 impl Step {
-    pub(crate) const ALL: [Step; 4] = [Step::Welcome, Step::Key, Step::Look, Step::Elsewhere];
+    pub(crate) const ALL: [Step; 5] = [
+        Step::Welcome,
+        Step::Key,
+        Step::Look,
+        Step::Elsewhere,
+        Step::Sandbox,
+    ];
 
     pub(crate) fn position(self) -> usize {
         Self::ALL
@@ -44,6 +53,7 @@ impl Step {
             Step::Key => "key",
             Step::Look => "look",
             Step::Elsewhere => "elsewhere",
+            Step::Sandbox => "sandbox",
         }
     }
 }

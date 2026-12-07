@@ -35,6 +35,7 @@ use super::switch;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::home::Home;
+use crate::sandbox;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
@@ -49,6 +50,8 @@ use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::FOLDER_ICON;
 use crate::window::parts::GLOBE_ICON;
+use crate::window::parts::LOCK_ICON;
+use crate::window::parts::MONO;
 use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
@@ -58,6 +61,7 @@ use crate::window::pcs::Unjoinable;
 use crate::window::pcs::copied_code;
 use crate::window::pcs::join_target;
 use crate::window::pcs::shown_name;
+use crate::window::sandbox::State as SandboxState;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -146,6 +150,7 @@ impl SettingsView {
             Step::Key => self.key_step(theme, window, cx),
             Step::Look => self.look_step(theme, window, cx),
             Step::Elsewhere => self.elsewhere_step(theme, window, cx),
+            Step::Sandbox => self.sandbox_step(theme, cx),
         };
         let from = if self.forward { SLIDE } else { -SLIDE };
         let moving = div().child(body).with_animation(
@@ -198,8 +203,9 @@ impl SettingsView {
         cx: &mut gpui::Context<Self>,
     ) -> Div {
         let now = step.position();
-        let steps = Step::ALL
-            .iter()
+        let steps = self
+            .walked_steps(cx)
+            .into_iter()
             .filter_map(|other| other.label().map(|label| (other.position(), label)))
             .map(|(at, label)| {
                 let current = at == now;
@@ -697,6 +703,7 @@ impl SettingsView {
         fresh.check = self.check;
         fresh.open_chat = self.open_chat;
         fresh.joiner = self.joiner;
+        fresh.sandbox = self.sandbox.take();
         *self = fresh;
         self.step_on(Step::Welcome, window, cx);
         cx.notify();
@@ -1172,6 +1179,173 @@ impl SettingsView {
             .child(div().mt_5().child(channels))
     }
 
+    fn sandbox_can_wait(&self, cx: &App) -> bool {
+        self.sandbox.as_ref().is_some_and(|setup| {
+            matches!(
+                setup.read(cx).state,
+                SandboxState::Off | SandboxState::Failed(_)
+            )
+        })
+    }
+
+    fn sandbox_step(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
+        let words = &words().onboarding;
+        let Some(setup) = self.sandbox.clone() else {
+            return div();
+        };
+        let (state, admin, copied) = {
+            let setup = setup.read(cx);
+            (setup.state, setup.admin, setup.copied)
+        };
+        let row = |icon: &'static str, what: &'static str, how: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3p5()
+                .py_2p5()
+                .child(
+                    svg()
+                        .path(icon)
+                        .flex_none()
+                        .size(px(16.))
+                        .text_color(theme.muted),
+                )
+                .child(div().flex_1().min_w_0().child(what))
+                .child(div().flex_none().text_color(theme.muted).child(how))
+        };
+        let reach = div()
+            .flex()
+            .flex_col()
+            .py_1()
+            .rounded(px(CARD))
+            .bg(theme.canvas)
+            .child(row(LOCK_ICON, words.sandbox_hidden, words.sandbox_hides))
+            .child(row(FOLDER_ICON, words.sandbox_open, words.sandbox_keeps));
+        let quiet = |line: &'static str| {
+            div()
+                .mt_3()
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .text_color(theme.muted)
+                .child(prose(line))
+        };
+        let below = match state {
+            SandboxState::Checking => Some(quiet(words.sandbox_checking)),
+            SandboxState::Off => admin.then(|| quiet(words.sandbox_admin)),
+            SandboxState::Installing => admin.then(|| quiet(words.sandbox_allow)),
+            SandboxState::On => Some(
+                told(theme, theme.ok_soft)
+                    .child(
+                        svg()
+                            .path(CHECK_ICON)
+                            .flex_none()
+                            .size(px(18.))
+                            .text_color(theme.ok),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.ok)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(words.sandbox_on),
+                    ),
+            ),
+            SandboxState::Blocked(blocked) => Some(
+                told(theme, theme.danger_soft).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_color(theme.danger)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(words.sandbox_blocked),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .line_height(px(20.))
+                                .child(prose(&(words.sandbox_blocked_why)(blocked))),
+                        ),
+                ),
+            ),
+            SandboxState::Failed(failure) => Some(
+                told(theme, theme.danger_soft).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(theme.danger)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(words.sandbox_failed),
+                        )
+                        .child(div().text_size(px(13.)).line_height(px(20.)).child(prose(
+                            &format!(
+                                "{} {}",
+                                (words.sandbox_failure)(failure),
+                                words.sandbox_by_hand
+                            ),
+                        )))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .pl_3()
+                                .pr_1()
+                                .py_1()
+                                .rounded(px(FIELD))
+                                .bg(theme.surface)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .font_family(MONO)
+                                        .text_size(px(12.5))
+                                        .line_height(px(19.))
+                                        .child(SharedString::from(sandbox::by_hand())),
+                                )
+                                .child(
+                                    div()
+                                        .id("sandbox-copy")
+                                        .debug_selector(|| "sandbox-copy".to_owned())
+                                        .flex_none()
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .bg(theme.bubble)
+                                        .hover(|copy| copy.bg(theme.selection))
+                                        .child(if copied {
+                                            words.sandbox_copied
+                                        } else {
+                                            words.sandbox_copy
+                                        })
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            setup.update(cx, |setup, cx| setup.copy(cx));
+                                        })),
+                                ),
+                        ),
+                ),
+            ),
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(heading(words.sandbox_title))
+            .child(div().mt_4().child(reach))
+            .children(below)
+    }
+
     fn walk_footer(&self, step: Step, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
         let words = &words().onboarding;
         let joining = self.join.as_ref().map(|join| &join.state);
@@ -1186,7 +1360,10 @@ impl SettingsView {
         };
         let (action, moves_on) = match joining {
             None if self.checking() => (None, false),
-            None => (Some(step.action()), true),
+            None => {
+                let action = self.walk_action(step, cx);
+                (action, action.is_some())
+            }
             Some(Joining::Typing(_)) => {
                 let empty = self
                     .join
@@ -1203,10 +1380,13 @@ impl SettingsView {
             Some(Joining::Joined { ready: false, .. }) => (Some(words.receiving), false),
             Some(Joining::Joined { ready: true, .. }) => (Some(words.begin_chat), true),
         };
-        let under: Option<(&'static str, &'static str, bool)> = match joining {
-            None if step == Step::Welcome => Some(("join-pc", words.join_existing, true)),
+        let under = match joining {
+            None if step == Step::Welcome => Some(("join-pc", words.join_existing, Under::Join)),
+            None if step == Step::Sandbox && self.sandbox_can_wait(cx) => {
+                Some(("sandbox-later", words.sandbox_later, Under::Later))
+            }
             Some(Joining::Joined { ready: false, .. }) => {
-                Some(("set-up-here", words.set_up_here, false))
+                Some(("set-up-here", words.set_up_here, Under::SetUpHere))
             }
             _ => None,
         };
@@ -1274,7 +1454,7 @@ impl SettingsView {
                             .on_click(cx.listener(Self::advance)),
                     ),
             )
-            .children(under.map(|(id, words, opens)| {
+            .children(under.map(|(id, words, under)| {
                 div()
                     .id(id)
                     .debug_selector(move || id.to_owned())
@@ -1286,15 +1466,34 @@ impl SettingsView {
                     .text_color(theme.muted)
                     .cursor_pointer()
                     .child(words)
-                    .on_click(cx.listener(move |view, event, window, cx| {
-                        if opens {
-                            view.open_join(window, cx);
-                        } else {
-                            view.set_up_here(event, window, cx);
-                        }
+                    .on_click(cx.listener(move |view, event, window, cx| match under {
+                        Under::Join => view.open_join(window, cx),
+                        Under::SetUpHere => view.set_up_here(event, window, cx),
+                        Under::Later => view.step_on(Step::Sandbox, window, cx),
                     }))
             }))
     }
+}
+
+#[derive(Clone, Copy)]
+enum Under {
+    Join,
+    SetUpHere,
+    Later,
+}
+
+fn told(theme: &Theme, ground: gpui::Rgba) -> Div {
+    div()
+        .lifted(theme)
+        .w_full()
+        .mt_4()
+        .flex()
+        .items_start()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .rounded(px(CARD))
+        .bg(ground)
 }
 
 fn heading(words: &'static str) -> Div {

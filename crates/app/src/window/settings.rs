@@ -115,6 +115,7 @@ use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
+use crate::window::parts::LOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PI_ICON;
@@ -123,7 +124,6 @@ use crate::window::parts::PLUS_ICON;
 use crate::window::parts::REFRESH_ICON;
 use crate::window::parts::RUNNER_ICON;
 use crate::window::parts::SCREEN_ICON;
-use crate::window::parts::SHIELD_ICON;
 use crate::window::parts::SLIDERS_ICON;
 use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
@@ -137,7 +137,8 @@ use crate::window::pcs::Joiner;
 use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
 use crate::window::routines::RoutinesView;
-use crate::window::sandbox::SandboxView;
+use crate::window::sandbox::SandboxSetup;
+use crate::window::sandbox::State as SandboxState;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -209,8 +210,8 @@ pub(crate) struct SettingsView {
     pcs: Entity<PcsView>,
     routines: Entity<RoutinesView>,
     instructions: instructions::Instructions,
-    sandbox: Entity<SandboxView>,
     walk: Option<Step>,
+    sandbox: Option<Entity<SandboxSetup>>,
     moves: usize,
     slides: HashMap<&'static str, (usize, usize)>,
     forward: bool,
@@ -300,6 +301,7 @@ impl Step {
             Step::Key => &["model"],
             Step::Look => &["assistant"],
             Step::Elsewhere => &["slack", "telegram", "discord"],
+            Step::Sandbox => &[],
         }
     }
 
@@ -310,6 +312,7 @@ impl Step {
             Step::Key => Some(words.key_step),
             Step::Look => Some(words.look_step),
             Step::Elsewhere => Some(words.elsewhere_step),
+            Step::Sandbox => Some(words.sandbox_step),
         }
     }
 
@@ -317,7 +320,6 @@ impl Step {
         let words = &words().onboarding;
         match self {
             Step::Welcome => words.start,
-            Step::Elsewhere => words.begin_chat,
             _ => words.next,
         }
     }
@@ -333,7 +335,7 @@ enum Section {
     Memory,
     Routines,
     Pcs,
-    Safety,
+    Vault,
 }
 
 impl Section {
@@ -346,7 +348,7 @@ impl Section {
         Self::Memory,
         Self::Routines,
         Self::Pcs,
-        Self::Safety,
+        Self::Vault,
     ];
 
     fn id(self) -> &'static str {
@@ -359,7 +361,7 @@ impl Section {
             Self::Memory => "memory",
             Self::Routines => "routines",
             Self::Pcs => "pcs",
-            Self::Safety => "safety",
+            Self::Vault => "vault",
         }
     }
 
@@ -374,7 +376,7 @@ impl Section {
             Self::Memory => all.settings.memory,
             Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
-            Self::Safety => all.settings.safety,
+            Self::Vault => all.settings.vault_title,
         }
     }
 
@@ -388,7 +390,7 @@ impl Section {
             Self::Memory => NOTEBOOK_ICON,
             Self::Routines => CLOCK_ICON,
             Self::Pcs => SCREEN_ICON,
-            Self::Safety => SHIELD_ICON,
+            Self::Vault => LOCK_ICON,
         }
     }
 }
@@ -415,12 +417,11 @@ pub(crate) enum Part {
     Instructions,
     Routines,
     Pcs,
-    Sandbox,
     Vault,
 }
 
 impl Part {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 17] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -437,7 +438,6 @@ impl Part {
         Self::Memory,
         Self::Routines,
         Self::Pcs,
-        Self::Sandbox,
         Self::Vault,
     ];
 
@@ -456,7 +456,7 @@ impl Part {
             Self::Memory => Section::Memory,
             Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
-            Self::Sandbox | Self::Vault => Section::Safety,
+            Self::Vault => Section::Vault,
         }
     }
 
@@ -478,7 +478,6 @@ impl Part {
             Self::Instructions => "part-instructions",
             Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
-            Self::Sandbox => "part-sandbox",
             Self::Vault => "part-vault",
         }
     }
@@ -588,11 +587,18 @@ impl SettingsView {
     /// The settings walked one step at a time, from the step the owner had not finished, or
     /// else from the welcome.
     pub(crate) fn onboarding(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
+        let linux = cfg!(target_os = "linux");
         let step = match first_run::read(&home.first_run()) {
+            FirstRun::At(Step::Sandbox) if !linux => Step::Elsewhere,
             FirstRun::At(step) => step,
             FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
         };
-        Self::opened(home, settings, Some(step), None, cx)
+        let mut view = Self::opened(home.clone(), settings, Some(step), None, cx);
+        if linux {
+            let setup = cx.new(|cx| SandboxSetup::new(home, cx));
+            view.watch_sandbox(setup, cx);
+        }
+        view
     }
 
     fn opened(
@@ -633,10 +639,6 @@ impl SettingsView {
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
         let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
-        let sandbox = {
-            let home = home.clone();
-            cx.new(|cx| SandboxView::new(home, cx))
-        };
         let slack = SlackForm::of(settings.slack.as_ref());
         let sessions = settings.sub_sessions.clone().unwrap_or_default();
         let entries = sessions.effective();
@@ -745,7 +747,6 @@ impl SettingsView {
             pcs,
             routines,
             instructions,
-            sandbox,
             home,
             earlier: settings,
             openai_compatible: form.openai_compatible,
@@ -799,6 +800,7 @@ impl SettingsView {
             gaps: Vec::new(),
             look_saving: None,
             walk,
+            sandbox: None,
             moves: 0,
             slides: HashMap::new(),
             forward: true,
@@ -1372,6 +1374,10 @@ impl SettingsView {
             self.join_advance(window, cx);
             return;
         }
+        if step == Step::Sandbox {
+            self.sandbox_advance(window, cx);
+            return;
+        }
         if step == Step::Key {
             let model = self.model_form(cx);
             let checked = self
@@ -1447,15 +1453,74 @@ impl SettingsView {
         self.checking.is_some()
     }
 
+    pub(crate) fn watch_sandbox(&mut self, setup: Entity<SandboxSetup>, cx: &mut Context<Self>) {
+        cx.observe(&setup, |_, _, cx| cx.notify()).detach();
+        self.sandbox = Some(setup);
+    }
+
+    fn walks_sandbox(&self, cx: &App) -> bool {
+        self.walk == Some(Step::Sandbox)
+            || self
+                .sandbox
+                .as_ref()
+                .is_some_and(|setup| setup.read(cx).offered)
+    }
+
+    fn step_after(&self, step: Step, cx: &App) -> Option<Step> {
+        step.next()
+            .filter(|next| *next != Step::Sandbox || self.walks_sandbox(cx))
+    }
+
+    fn walked_steps(&self, cx: &App) -> Vec<Step> {
+        Step::ALL
+            .into_iter()
+            .filter(|step| *step != Step::Sandbox || self.walks_sandbox(cx))
+            .collect()
+    }
+
+    fn walk_action(&self, step: Step, cx: &App) -> Option<&'static str> {
+        let words = &words().onboarding;
+        if step != Step::Sandbox {
+            return Some(match self.step_after(step, cx) {
+                None => words.begin_chat,
+                Some(_) => step.action(),
+            });
+        }
+        let state = self.sandbox.as_ref().map(|setup| setup.read(cx).state);
+        match state {
+            Some(SandboxState::Checking | SandboxState::Installing) => None,
+            Some(SandboxState::Off) => Some(words.sandbox_install),
+            Some(SandboxState::Failed(_)) => Some(words.sandbox_retry),
+            Some(SandboxState::On | SandboxState::Blocked(_)) | None => Some(words.begin_chat),
+        }
+    }
+
+    fn sandbox_advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(setup) = self.sandbox.clone() else {
+            self.step_on(Step::Sandbox, window, cx);
+            return;
+        };
+        match setup.read(cx).state {
+            SandboxState::Checking | SandboxState::Installing => {}
+            SandboxState::Off | SandboxState::Failed(_) => {
+                setup.update(cx, |setup, cx| setup.install(cx));
+            }
+            SandboxState::On | SandboxState::Blocked(_) => {
+                self.step_on(Step::Sandbox, window, cx);
+            }
+        }
+    }
+
     fn step_on(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        let reached = step.next().map_or(FirstRun::Done, FirstRun::At);
+        let next = self.step_after(step, cx);
+        let reached = next.map_or(FirstRun::Done, FirstRun::At);
         let path = self.home.first_run();
         let recorded = reached == FirstRun::Done || first_run::read(&path) != FirstRun::Done;
         if recorded && let Err(error) = first_run::write(&path, reached) {
             self.note = Some(Note::Failed(SharedString::from(error)));
             return;
         }
-        match step.next() {
+        match next {
             Some(next) => {
                 self.walk = Some(next);
                 self.moves += 1;
@@ -1534,7 +1599,7 @@ impl Render for SettingsView {
                 .into_any_element();
         }
         self.watch_fields(window, cx);
-        self.step_glide(window, cx);
+        self.step_glide(window);
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
@@ -1637,6 +1702,7 @@ impl SettingsView {
         };
         let (about, action) = match self.section {
             Section::Elsewhere => (Some(line(&(said.elsewhere_about)())), None),
+            Section::Vault => (Some(line(said.vault_about)), None),
             Section::Connectors if self.connector_form.is_none() => (
                 Some(line(said.connectors_about)),
                 Some(
@@ -1693,11 +1759,10 @@ impl SettingsView {
             .children(action)
     }
 
-    fn shown_parts(&self, cx: &App) -> Vec<Part> {
+    fn shown_parts(&self) -> Vec<Part> {
         Part::ALL
             .into_iter()
             .filter(|part| part.section() == self.section)
-            .filter(|part| *part != Part::Sandbox || self.sandbox.read(cx).shown())
             .collect()
     }
 
@@ -1707,7 +1772,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.shown_parts(cx)
+        self.shown_parts()
             .into_iter()
             .map(|part| {
                 let block = match part {
@@ -1735,7 +1800,6 @@ impl SettingsView {
                     }
                     Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
-                    Part::Sandbox => self.sandbox.clone().into_any_element(),
                     Part::Vault => self.vault_card(theme, cx).into_any_element(),
                 };
                 div()
@@ -1753,7 +1817,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn step_glide(&mut self, window: &mut Window, cx: &App) {
+    fn step_glide(&mut self, window: &mut Window) {
         let Some(glide) = self.glide else {
             return;
         };
@@ -1766,7 +1830,7 @@ impl SettingsView {
             return;
         };
         let to = self
-            .shown_parts(cx)
+            .shown_parts()
             .iter()
             .position(|shown| *shown == glide.part)
             .and_then(|at| self.scroll.bounds_for_item(at * 2))
@@ -3744,7 +3808,6 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap_3()
-                .px_3()
                 .py_1p5()
                 .child(lock(theme, 16.))
                 .child(
@@ -3766,7 +3829,6 @@ impl SettingsView {
         };
         let empty = |words: &'static str| {
             div()
-                .px_3()
                 .py_1p5()
                 .text_xs()
                 .text_color(theme.muted)
@@ -3825,29 +3887,7 @@ impl SettingsView {
                 })
                 .collect()
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words().settings.vault_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(prose(words().settings.vault_about)),
-                    ),
-            )
-            .child(div().flex().flex_col().gap_0p5().children(site_rows))
+        div().flex().flex_col().gap_0p5().children(site_rows)
     }
 
     fn secret_field(

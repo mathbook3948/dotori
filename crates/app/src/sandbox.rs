@@ -1,7 +1,7 @@
 //! `dotori sandbox install`, which sets Linux up for the sandbox the shell commands of dotori's
 //! model run in: bubblewrap, and on a system that keeps user namespaces from ordinary programs, a
 //! copy of it at a fixed path with an AppArmor profile that lets that copy make them. It runs as
-//! root, from the settings window through `pkexec` or by hand with `sudo`.
+//! root, from the onboarding window through `pkexec` or by hand with `sudo`.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ const MANAGERS: [(&str, &[&str]); 4] = [
 ];
 
 /// Why the sandbox could not be set up. `dotori sandbox install` ends with the code of its
-/// failure, so the settings window can say what went wrong.
+/// failure, so the onboarding window can say what went wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     /// The owner did not allow it in the admin prompt.
@@ -74,24 +74,6 @@ impl Failure {
             .iter()
             .find(|(failure, _)| *failure == self)
             .map_or(1, |(_, code)| *code)
-    }
-
-    /// What the settings window says about it.
-    pub(crate) fn sentence(self) -> &'static str {
-        match self {
-            Self::Refused => "관리자 확인을 받지 못했어요.",
-            Self::NoPrompt => "관리자 확인 창을 띄울 수 없었어요.",
-            Self::NoBubblewrap => "bubblewrap을 설치하지 못했어요.",
-            Self::NoAppArmor => "AppArmor에 샌드박스를 허락하는 설정을 넣지 못했어요.",
-            Self::NoNamespaces => {
-                "이 PC는 사용자 네임스페이스가 꺼져 있어서 샌드박스를 만들 수 없어요."
-            }
-            Self::StillOff => "설치는 끝났지만 샌드박스가 아직 돌지 않아요.",
-            Self::UnsafePlace => {
-                "dotori 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요."
-            }
-            Self::Other => "설치하는 중에 문제가 생겼어요.",
-        }
     }
 }
 

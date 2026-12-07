@@ -22,9 +22,10 @@ fn each_state_reads_back_as_it_was_written() {
 }
 
 #[test]
-fn the_steps_run_from_the_greeting_to_the_other_places() {
+fn the_steps_run_from_the_greeting_to_the_sandbox() {
     assert_eq!(Step::Welcome.previous(), None);
     assert_eq!(Step::Welcome.next(), Some(Step::Key));
     assert_eq!(Step::Look.next(), Some(Step::Elsewhere));
-    assert_eq!(Step::Elsewhere.next(), None);
+    assert_eq!(Step::Elsewhere.next(), Some(Step::Sandbox));
+    assert_eq!(Step::Sandbox.next(), None);
 }
