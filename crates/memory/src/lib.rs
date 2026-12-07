@@ -256,11 +256,36 @@ impl Memory {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn caught_up<'a>(
+    fn caught_up<'a>(&self, state: &'a mut State) -> Result<Option<&'a Graph>, String> {
+        self.open(state)?;
+        let writes = !self.config.read_only && matches!(state.part, Part::Writes(_));
+        if writes {
+            self.load_words(state);
+        }
+        let erased = match (&state.graph, &state.part) {
+            (Some(graph), Part::Writes(writer)) if writes => {
+                catch_up(graph, &self.config.record, &state.analyzer, writer).map_err(|error| {
+                    format!("memory could not catch up with the record: {error}")
+                })?
+            }
+            _ => false,
+        };
+        if erased {
+            self.compacted(state)?;
+        }
+        Ok(state.graph.as_ref())
+    }
+
+    fn worded<'a>(
         &self,
         state: &'a mut State,
     ) -> Result<Option<(&'a Graph, &'a Analyzer)>, String> {
-        self.open(state)?;
+        self.load_words(state);
+        self.caught_up(state)?;
+        Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
+    }
+
+    fn load_words(&self, state: &mut State) {
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed
             && dictionary::ready(&self.config.dictionaries)
@@ -273,18 +298,6 @@ impl Memory {
                 }
             }
         }
-        let erased = match (&state.graph, &state.part) {
-            (Some(graph), Part::Writes(writer)) if !self.config.read_only => {
-                catch_up(graph, &self.config.record, &state.analyzer, writer).map_err(|error| {
-                    format!("memory could not catch up with the record: {error}")
-                })?
-            }
-            _ => false,
-        };
-        if erased {
-            self.compacted(state)?;
-        }
-        Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
     }
 
     fn compacted(&self, state: &mut State) -> Result<(), String> {
@@ -320,7 +333,7 @@ impl Memory {
         if state.part == Part::Follows {
             return Err(String::from(NOT_WRITER));
         }
-        self.caught_up(state)?
+        self.worded(state)?
             .ok_or_else(|| String::from("the memory graph is not open"))
     }
 
@@ -335,7 +348,7 @@ impl Memory {
             if let Err(error) = memory.redo(&mut state) {
                 eprintln!("dotori: memory waits to write what another graph lost: {error}");
             }
-            let Some((graph, _)) = memory.caught_up(&mut state)? else {
+            let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok((Vec::new(), Vec::new(), None));
             };
             let Some(model) = wanted else {
@@ -452,7 +465,7 @@ impl Memory {
         limit: u64,
         meaning: Option<Meaning>,
     ) -> Result<Option<Ranked>, String> {
-        let Some((graph, analyzer)) = self.caught_up(state)? else {
+        let Some((graph, analyzer)) = self.worded(state)? else {
             return Ok(None);
         };
         if graph.no_records()? {

@@ -120,6 +120,29 @@ fn nothing_recorded_yet_is_not_an_error() {
 }
 
 #[test]
+fn memory_only_read_loads_the_dictionary_when_it_searches_and_not_when_it_lists() {
+    let writer = config();
+    record(&writer, &[("heard", Some("민지"), Some("회의"))]);
+    memory(writer.clone())
+        .found("회의", 10, None)
+        .expect("searched");
+    let folder = dictionary::path(&writer.dictionaries);
+    std::fs::create_dir_all(&folder).expect("made");
+    std::fs::write(folder.join("metadata.json"), "{}").expect("written");
+    let reader = Memory::read_only(writer);
+    let tried = || reader.lock().dictionary_failed;
+
+    reader.latest_facts(5).expect("listed");
+    reader.overview().expect("counted");
+    assert!(!tried(), "listing leaves the dictionary alone");
+
+    reader
+        .search_facts_by_words("회의", 5)
+        .expect("searched with the plain split");
+    assert!(tried(), "searching loads the dictionary");
+}
+
+#[test]
 fn a_query_of_only_symbols_is_refused() {
     let config = config();
     record(&config, &[("heard", Some("민지"), Some("안녕"))]);

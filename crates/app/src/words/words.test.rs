@@ -168,6 +168,15 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .map(|(hour, minute)| (routines.clock)(hour, minute))
                 .join(" "),
         ),
+        (
+            "routines.clock_apart",
+            [(0, 5), (12, 0), (15, 7)]
+                .map(|(hour, minute)| {
+                    let (half, face) = (routines.clock_apart)(hour, minute);
+                    format!("{half}|{face}")
+                })
+                .join(" "),
+        ),
         ("screen.agent", (screen.agent)()),
         ("screen.owner", (screen.owner)()),
         ("screen.idle", (screen.idle)()),
