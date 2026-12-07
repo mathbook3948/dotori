@@ -219,6 +219,16 @@ impl RoutinesView {
 
 /// When `routine` runs next, in the owner's words: the day, then the time, read in `zone`.
 pub(crate) fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    let (day, clock) = next_run_parts(routine, zone, now)?;
+    Some(format!("{day} {clock}"))
+}
+
+/// The day and the time of `next_run`, apart.
+pub(crate) fn next_run_parts(
+    routine: &Routine,
+    zone: &TimeZone,
+    now: Timestamp,
+) -> Option<(String, String)> {
     let strings = &words().routines;
     let at = routine
         .next(zone, now)
@@ -234,7 +244,7 @@ pub(crate) fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Op
     } else {
         format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
     };
-    Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
+    Some((day, (strings.clock)(at.hour(), at.minute())))
 }
 
 /// The name a connection goes by, as its own mark spells it.

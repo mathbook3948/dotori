@@ -2013,3 +2013,27 @@ fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppCo
     assert!(cx.debug_bounds("part-memory").is_some(), "the memory opens");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_row_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
+    a_morning_routine(&home);
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+
+    click(cx, "side-routines-0");
+    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(
+        cx.debug_bounds("part-routines").is_some(),
+        "a routine opens the routines"
+    );
+
+    click(cx, "back-to-chat");
+    click(cx, "side-memory-0");
+    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(
+        cx.debug_bounds("part-memory").is_some(),
+        "a fact opens the memory"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

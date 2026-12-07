@@ -39,7 +39,7 @@ fn the_routines_come_soonest_first_and_at_most_three() {
     let held = Keeper::of(&home).read();
 
     assert_eq!(held.routines.len(), 3);
-    assert!(held.routines.iter().all(|row| row.caption.is_some()));
+    assert!(held.routines.iter().all(|row| row.clock.is_some()));
     let routines = Routines::of(&home);
     let now = Timestamp::now();
     let zone = routines.zone();
@@ -68,4 +68,33 @@ fn a_paused_routine_is_not_listed() {
 
     assert!(Keeper::of(&home).read().routines.is_empty());
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_routine_of_today_names_no_day_and_a_later_one_does() {
+    let (home, root) = home("days");
+    let now = Timestamp::now();
+    let zone = Routines::of(&home).zone();
+    let hour = now.to_zoned_datetime(zone).hour();
+    let later = format!("{:02}:30", (hour + 1) % 24);
+    add(&home, "Soon", &later);
+    let held = Keeper::of(&home).read();
+
+    let row = &held.routines[0];
+    assert_eq!(row.title, "Soon");
+    assert!(row.clock.is_some());
+    assert_eq!(
+        row.day.is_some(),
+        hour == 23,
+        "only past midnight is another day"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_long_fact_is_cut_after_a_whole_word_with_an_ellipsis() {
+    assert_eq!(cut_at_word("짧은 글", 10), "짧은 글");
+    let cut = cut_at_word("one two three four five six", 12);
+    assert_eq!(cut, "one two…");
+    assert!(cut.chars().count() <= 13);
 }
