@@ -1216,7 +1216,7 @@ impl Remote {
         login
             .logins
             .read(&login.name)
-            .and_then(|text| Credential::read(&text))
+            .and_then(|text| Credential::read(text.expose()))
     }
 
     fn refreshable(&self) -> bool {

@@ -41,3 +41,12 @@ fn expose_gives_back_the_value() {
     assert_eq!(secret.expose(), "hunter2");
     assert_eq!(secret.into_inner(), "hunter2");
 }
+
+#[test]
+fn a_text_and_a_copy_value_convert_and_copy_freely() {
+    let text: Secret<String> = "hunter2".into();
+    assert_eq!(text.expose(), "hunter2");
+    let bytes = Secret::new([1u8; 4]);
+    let again = bytes;
+    assert_eq!(bytes.expose(), again.expose());
+}

@@ -1179,7 +1179,7 @@ async fn watched(
         .await
         .expect("bound");
     let port = listener.local_addr().expect("address").port();
-    tokio::spawn(screen.serve(listener, String::from("token")));
+    tokio::spawn(screen.serve(listener, Secret::new(String::from("token"))));
     let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .expect("connected");

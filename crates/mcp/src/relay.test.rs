@@ -744,8 +744,13 @@ fn mirrored_headers_follow_only_chains_of_properties() {
 struct Kept(std::sync::Mutex<HashMap<String, String>>);
 
 impl Store for Kept {
-    fn read(&self, name: &str) -> Option<String> {
-        self.0.lock().expect("unpoisoned").get(name).cloned()
+    fn read(&self, name: &str) -> Option<Secret<String>> {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .get(name)
+            .cloned()
+            .map(Secret::new)
     }
 
     fn write(&self, name: &str, value: &str) -> Result<(), String> {
@@ -871,7 +876,8 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         set.tools()[0].call(json!({})).await.expect("called"),
         "3 unread"
     );
-    let now = Credential::read(&kept.read("connector:mail#1").expect("kept")).expect("a login");
+    let now =
+        Credential::read(kept.read("connector:mail#1").expect("kept").expose()).expect("a login");
     assert_eq!(now.access_token.expose(), "fresh");
     assert_eq!(now.refresh_token, Some(Secret::new(String::from("r1"))));
 }

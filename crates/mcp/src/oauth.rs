@@ -27,7 +27,7 @@ const REQUEST_LONGEST: usize = 16 * 1024;
 /// Where a login is kept. dotori keeps it in its vault; refreshed tokens are written back so
 /// that every process and PC that uses the server sees them.
 pub trait Store: Send + Sync {
-    fn read(&self, name: &str) -> Option<String>;
+    fn read(&self, name: &str) -> Option<Secret<String>>;
     fn write(&self, name: &str, value: &str) -> Result<(), String>;
 }
 
