@@ -822,7 +822,7 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         token_endpoint: format!("{base}/token"),
         client_id: String::from("c1"),
         client_secret: None,
-        resource: format!("{base}/mcp"),
+        resources: vec![format!("{base}/mcp")],
         scope: Some(String::from("read")),
         access_token: String::from("stale"),
         refresh_token: Some(String::from("r1")),

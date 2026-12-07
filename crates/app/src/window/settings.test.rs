@@ -4139,7 +4139,7 @@ fn signed_in_credential(token: &str) -> Credential {
         token_endpoint: String::from("https://auth.example/token"),
         client_id: String::from("dotori"),
         client_secret: None,
-        resource: String::from("https://notes.example/mcp"),
+        resources: vec![String::from("https://notes.example/mcp")],
         scope: None,
         access_token: token.to_owned(),
         refresh_token: Some(String::from("again")),

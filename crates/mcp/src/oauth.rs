@@ -97,7 +97,7 @@ pub fn now_ms() -> i64 {
         })
 }
 
-/// A login to one server, kept as JSON.
+/// A login to one or several servers of one authorization server, kept as JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub issuer: String,
@@ -105,7 +105,7 @@ pub struct Credential {
     pub client_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
-    pub resource: String,
+    pub resources: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
     pub access_token: String,
@@ -268,7 +268,7 @@ pub struct Started {
     token_endpoint: String,
     client_id: String,
     client_secret: Option<String>,
-    resource: String,
+    resources: Vec<String>,
     scope: Option<String>,
 }
 
@@ -310,20 +310,49 @@ impl std::fmt::Display for NotStarted {
     }
 }
 
-/// Asks the server how to sign in to it and readies the browser's way back. `earlier` is the
-/// login kept now, whose token tells a server that wants more permission what it already has.
-/// `client_id` is a client the owner registered for dotori, if any.
-pub async fn start(
+/// A client the owner registered for dotori.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnClient {
+    pub id: String,
+    pub secret: Option<String>,
+}
+
+/// What a login is asked for.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wanted<'a> {
+    /// The login kept now, whose token tells a server that wants more permission what it
+    /// already has.
+    pub earlier: Option<&'a Credential>,
+    /// A client the owner registered for dotori, if any.
+    pub client: Option<&'a OwnClient>,
+    /// The scope to ask for, when the owner's connector names it.
+    pub scope: Option<&'a str>,
+}
+
+const ISSUER_PARAMETERS: &[(&str, &[(&str, &str)])] = &[(
+    "https://accounts.google.com",
+    &[("access_type", "offline"), ("prompt", "consent")],
+)];
+
+fn issuer_parameters(issuer: &str) -> &'static [(&'static str, &'static str)] {
+    ISSUER_PARAMETERS
+        .iter()
+        .find(|(known, _)| canonical(issuer).is_ok_and(|issuer| issuer == *known))
+        .map_or(&[], |(_, parameters)| parameters)
+}
+
+struct Found {
+    resource: String,
+    issuer: String,
+    scope: Option<String>,
+}
+
+async fn protected_resource(
+    client: &reqwest::Client,
     server: &str,
     earlier: Option<&Credential>,
-    client_id: Option<&str>,
-) -> Result<Started, NotStarted> {
+) -> Result<Found, NotStarted> {
     let failed = NotStarted::Failed;
-    let client = reqwest::Client::builder()
-        .timeout(FETCH_WAIT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|error| failed(error.to_string()))?;
     let mut probe = client
         .post(server)
         .header(
@@ -352,31 +381,34 @@ pub async fn start(
         .send()
         .await
         .map_err(|error| failed(format!("the server did not answer: {error}")))?;
+    let status = probed.status().as_u16();
     let asked = probed
         .headers()
         .get(WWW_AUTHENTICATE)
         .and_then(|value| value.to_str().ok())
         .and_then(challenge);
-    let status = probed.status().as_u16();
-    let challenge = match (status, asked) {
-        (401 | 403, Some(asked)) => asked,
-        (401, None) => Challenge::default(),
-        _ if earlier.is_none() => return Err(NotStarted::NotNeeded),
-        _ => Challenge::default(),
-    };
+    let refused = matches!(status, 401 | 403);
+    let challenge = asked.unwrap_or_default();
     let resource_urls = match &challenge.resource_metadata {
         Some(url) => vec![url.clone()],
         None => resource_metadata_urls(server).map_err(failed)?,
     };
     let mut protected = None;
     for url in &resource_urls {
-        if let Some(found) = fetch_json(&client, url).await {
+        if let Some(found) = fetch_json(client, url).await {
             protected = Some(found);
             break;
         }
     }
-    let protected = protected
-        .ok_or_else(|| failed(String::from("the server does not say where to sign in")))?;
+    let protected = match protected {
+        Some(protected) => protected,
+        None if refused => {
+            return Err(failed(String::from(
+                "the server does not say where to sign in",
+            )));
+        }
+        None => return Err(NotStarted::NotNeeded),
+    };
     let canonical_server = canonical(server).map_err(failed)?;
     let resource = match protected.get("resource").and_then(Value::as_str) {
         Some(named) => {
@@ -394,18 +426,75 @@ pub async fn start(
         .into_iter()
         .next()
         .ok_or_else(|| failed(String::from("the server names no authorization server")))?;
+    let supported = strings(&protected, "scopes_supported");
+    let scope = scopes(
+        &challenge,
+        &supported,
+        earlier.and_then(|earlier| earlier.scope.as_deref()),
+    );
+    Ok(Found {
+        resource,
+        issuer,
+        scope,
+    })
+}
+
+fn joined(scopes: impl Iterator<Item = String>) -> Option<String> {
+    let mut all: Vec<String> = Vec::new();
+    for scope in scopes.flat_map(|scope| {
+        scope
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    }) {
+        if !all.contains(&scope) {
+            all.push(scope);
+        }
+    }
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// Asks the servers of one connector how to sign in to them and readies the browser's way
+/// back. One sign-in covers all of them, so they must name the same authorization server.
+pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, NotStarted> {
+    let failed = NotStarted::Failed;
+    let client = reqwest::Client::builder()
+        .timeout(FETCH_WAIT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| failed(error.to_string()))?;
+    let mut found: Vec<Found> = Vec::new();
+    for server in servers {
+        found.push(protected_resource(&client, server, wanted.earlier).await?);
+    }
+    let first = found
+        .first()
+        .ok_or_else(|| failed(String::from("there is no server to sign in to")))?;
+    let named = canonical(&first.issuer).map_err(failed)?;
+    for other in &found {
+        if canonical(&other.issuer).map_err(failed)? != named {
+            return Err(failed(format!(
+                "the servers name different authorization servers: {} and {}",
+                first.issuer, other.issuer
+            )));
+        }
+    }
+    let issuer_url = first.issuer.clone();
     let mut metadata = None;
-    for url in authorization_metadata_urls(&issuer).map_err(failed)? {
+    for url in authorization_metadata_urls(&issuer_url).map_err(failed)? {
         if let Some(found) = fetch_json(&client, &url).await {
             metadata = Some(found);
             break;
         }
     }
     let metadata =
-        metadata.ok_or_else(|| failed(format!("{issuer} does not describe its sign-in")))?;
-    if metadata.get("issuer").and_then(Value::as_str) != Some(issuer.as_str()) {
-        return Err(failed(format!("{issuer} describes another issuer")));
-    }
+        metadata.ok_or_else(|| failed(format!("{issuer_url} does not describe its sign-in")))?;
+    let issuer = match metadata.get("issuer").and_then(Value::as_str) {
+        Some(described) if canonical(described).as_deref() == Ok(named.as_str()) => {
+            described.to_owned()
+        }
+        _ => return Err(failed(format!("{issuer_url} describes another issuer"))),
+    };
     if !strings(&metadata, "code_challenge_methods_supported")
         .iter()
         .any(|method| method == "S256")
@@ -425,11 +514,11 @@ pub async fn start(
         .get("authorization_response_iss_parameter_supported")
         .and_then(Value::as_bool)
         == Some(true);
-    let scope = scopes(
-        &challenge,
-        &strings(&protected, "scopes_supported"),
-        earlier.and_then(|earlier| earlier.scope.as_deref()),
-    );
+    let scope = match wanted.scope {
+        Some(given) => joined(std::iter::once(given.to_owned())),
+        None => joined(found.iter().filter_map(|server| server.scope.clone())),
+    };
+    let resources: Vec<String> = found.iter().map(|server| server.resource.clone()).collect();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|error| failed(format!("no port for the browser to come back to: {error}")))?;
@@ -438,8 +527,8 @@ pub async fn start(
         .map_err(|error| failed(error.to_string()))?
         .port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-    let (client_id, client_secret) = match client_id {
-        Some(given) => (given.to_owned(), None),
+    let (client_id, client_secret) = match wanted.client {
+        Some(own) => (own.id.clone(), own.secret.clone()),
         None => {
             let registration = metadata
                 .get("registration_endpoint")
@@ -462,10 +551,15 @@ pub async fn start(
             .append_pair("redirect_uri", &redirect_uri)
             .append_pair("code_challenge", &code_challenge(&verifier))
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", &state)
-            .append_pair("resource", &resource);
+            .append_pair("state", &state);
+        for resource in &resources {
+            query.append_pair("resource", resource);
+        }
         if let Some(scope) = &scope {
             query.append_pair("scope", scope);
+        }
+        for (key, value) in issuer_parameters(&issuer) {
+            query.append_pair(key, value);
         }
     }
     Ok(Started {
@@ -481,7 +575,7 @@ pub async fn start(
         token_endpoint,
         client_id,
         client_secret,
-        resource,
+        resources,
         scope,
     })
 }
@@ -556,8 +650,12 @@ impl Started {
             ("redirect_uri", self.redirect_uri.clone()),
             ("client_id", self.client_id.clone()),
             ("code_verifier", self.verifier.clone()),
-            ("resource", self.resource.clone()),
         ];
+        form.extend(
+            self.resources
+                .iter()
+                .map(|resource| ("resource", resource.clone())),
+        );
         if let Some(secret) = &self.client_secret {
             form.push(("client_secret", secret.clone()));
         }
@@ -572,7 +670,7 @@ impl Started {
                 token_endpoint: self.token_endpoint,
                 client_id: self.client_id,
                 client_secret: self.client_secret,
-                resource: self.resource,
+                resources: self.resources,
                 scope: self.scope,
                 access_token: String::new(),
                 refresh_token: None,
@@ -740,8 +838,13 @@ pub async fn refresh(credential: &Credential, now_ms: i64) -> Result<Credential,
         ("grant_type", String::from("refresh_token")),
         ("refresh_token", refresh_token.clone()),
         ("client_id", credential.client_id.clone()),
-        ("resource", credential.resource.clone()),
     ];
+    form.extend(
+        credential
+            .resources
+            .iter()
+            .map(|resource| ("resource", resource.clone())),
+    );
     if let Some(secret) = &credential.client_secret {
         form.push(("client_secret", secret.clone()));
     }

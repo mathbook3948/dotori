@@ -4904,7 +4904,16 @@ impl SettingsView {
         let (stop, stopped) = oneshot::channel::<()>();
         let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
         let signing_in = async move {
-            let started = oauth::start(&url, earlier.as_ref(), client_id.as_deref()).await?;
+            let own = client_id.map(|id| oauth::OwnClient { id, secret: None });
+            let started = oauth::start(
+                &[url],
+                oauth::Wanted {
+                    earlier: earlier.as_ref(),
+                    client: own.as_ref(),
+                    scope: None,
+                },
+            )
+            .await?;
             let _ = opened.send(started.authorize_url.clone());
             started
                 .finish(CONNECTOR_LOGIN_WAIT, oauth::now_ms())
