@@ -4,7 +4,7 @@
 
 mod chat;
 mod common;
-mod connectors;
+pub(crate) mod connectors;
 mod memory;
 mod onboarding;
 mod pcs;
@@ -25,7 +25,7 @@ pub(crate) struct Words {
     pub(crate) pcs: pcs::Pcs,
     pub(crate) screen: screen::Screen,
     pub(crate) routines: routines::Routines,
-    pub(crate) connectors: [connectors::Preset; 3],
+    pub(crate) connectors: connectors::Abouts,
     pub(crate) memory: memory::Memory,
 }
 

@@ -777,6 +777,86 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
 }
 
 #[test]
+fn a_connector_of_parts_is_one_server_per_part_under_one_login_and_one_ask() {
+    let settings = parse(json!({"mcp": [{
+        "name": "google",
+        "parts": [
+            {"name": "gmail", "url": "https://gmailmcp.example/mcp/v1"},
+            {"name": "calendar", "url": "https://calendarmcp.example/mcp/v1"}
+        ],
+        "login": "connector:google#1",
+        "client_id": "mine.apps",
+        "client_secret_name": "connector:google#2",
+        "scope": "mail calendar",
+        "ask": true
+    }]}))
+    .expect("parsed");
+
+    let (chosen, wrong) = settings.relays(|_| None, true, &[], &no_logins());
+
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let names: Vec<&str> = chosen.iter().map(|config| config.name.as_str()).collect();
+    assert_eq!(names, ["google_gmail", "google_calendar"]);
+    let login = Auth::Login(Login {
+        name: String::from("connector:google#1"),
+        logins: no_logins(),
+    });
+    assert_eq!(
+        chosen[1].reach,
+        Reach::Http {
+            url: String::from("https://calendarmcp.example/mcp/v1"),
+            auth: login,
+        }
+    );
+    assert!(
+        settings
+            .relays(|_| None, false, &[], &no_logins())
+            .0
+            .is_empty()
+    );
+    let asked = settings.asked();
+    assert!(asked.needs("google_gmail__send_message"));
+    assert!(asked.needs("google_calendar__create_event"));
+    assert!(!asked.needs("google__x"));
+    assert_eq!(kept("parts", &settings), settings);
+    let secrets = settings.secret_names();
+    assert!(secrets.contains(&String::from("connector:google#2")));
+    assert!(secrets.contains(&String::from("connector:google#1")));
+}
+
+#[test]
+fn a_part_whose_expanded_name_another_connector_has_is_left_out_and_named() {
+    let settings = parse(json!({"mcp": [
+        {"name": "google", "parts": [{"name": "gmail", "url": "https://a.example/mcp"}]},
+        {"name": "google_gmail", "url": "https://b.example/mcp"},
+        {"name": "both", "url": "https://c.example/mcp", "parts": [{"name": "x", "url": "https://d.example/mcp"}]}
+    ]}))
+    .expect("parsed");
+
+    let (chosen, wrong) = settings.relays(|_| None, false, &[], &no_logins());
+
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].name, "google_gmail");
+    assert_eq!(
+        chosen[0].reach,
+        Reach::Http {
+            url: String::from("https://a.example/mcp"),
+            auth: Auth::None
+        }
+    );
+    assert!(
+        wrong
+            .iter()
+            .any(|why| why.starts_with("google_gmail") && why.contains("already has this name")),
+        "{wrong:?}"
+    );
+    assert!(
+        wrong.iter().any(|why| why.starts_with("both: give either")),
+        "{wrong:?}"
+    );
+}
+
+#[test]
 fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
     let settings =
         parse(json!({"slack": {"owner": "U1"}, "telegram": {"owner": 42}})).expect("parsed");

@@ -305,6 +305,7 @@ pub(crate) async fn serve(
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
     connector_states::write(&home.connector_states(true), &connected.states());
+    let _states_follower = connector_states::follow(home.connector_states(true), connected.watch());
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }

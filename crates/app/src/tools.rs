@@ -149,6 +149,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     connector_states::write(&home.connector_states(false), &connected.states());
+    let _states_follower =
+        connector_states::follow(home.connector_states(false), connected.watch());
     let token = door::token()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await

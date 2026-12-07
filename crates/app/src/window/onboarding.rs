@@ -338,7 +338,7 @@ impl SettingsView {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
         });
         if let Some(form) = &self.connector_form {
-            let token = if form.token_page.is_some() {
+            let token = if form.page().is_some() {
                 ""
             } else {
                 words.key_optional

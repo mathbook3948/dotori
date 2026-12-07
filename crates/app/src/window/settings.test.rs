@@ -2732,6 +2732,13 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn preset_named(name: &str) -> usize {
+    PRESETS
+        .iter()
+        .position(|preset| preset.name == name)
+        .expect("a preset of that name")
+}
+
 fn fill_connector(
     view: &Entity<SettingsView>,
     cx: &mut VisualTestContext,
@@ -3009,6 +3016,58 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_the_vault(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-clears",
+        json!({
+            "mcp": [{
+                "name": "google",
+                "parts": [
+                    {"name": "gmail", "url": "https://a.example/mcp"},
+                    {"name": "calendar", "url": "https://b.example/mcp"}
+                ],
+                "token_name": "connector:google#t",
+                "login": "connector:google#l",
+                "client_id": "mine.apps",
+                "client_secret_name": "connector:google#s"
+            }]
+        }),
+    );
+    let vault = Vault::new(&root);
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        vault.set(name, "kept", 1).expect("kept");
+    }
+    vault.set("connector:other#l", "kept", 1).expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.remove_connector("google", cx));
+
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        assert_eq!(vault.get(name).expect("read"), None, "{name}");
+    }
+    assert!(vault.get("connector:other#l").expect("read").is_some());
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     cx: &mut TestAppContext,
 ) {
@@ -3020,7 +3079,9 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
-    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| {
+        view.begin_connector(Some(preset_named("github")), cx)
+    });
     view.update(cx, |view, cx| view.add_connector(cx));
     assert!(
         Settings::load(&home.settings())
@@ -3116,8 +3177,18 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         })
     };
 
-    assert!(asks(&view, cx, Some(0)), "GitHub asks first");
-    assert!(!asks(&view, cx, Some(1)), "Firecrawl reads only");
+    for name in ["google", "kakao", "notion", "github"] {
+        assert!(
+            asks(&view, cx, Some(preset_named(name))),
+            "{name} asks first"
+        );
+    }
+    for name in ["todoist", "firecrawl", "context7"] {
+        assert!(
+            !asks(&view, cx, Some(preset_named(name))),
+            "{name} does not ask first"
+        );
+    }
     assert!(!asks(&view, cx, None), "a connector of the owner's own");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3249,7 +3320,9 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
-    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| {
+        view.begin_connector(Some(preset_named("github")), cx)
+    });
     view.update(cx, |view, cx| view.add_connector(cx));
 
     assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
@@ -3357,21 +3430,24 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
         let github = cx.debug_bounds("preset-github").expect("github");
-        let firecrawl = cx.debug_bounds("preset-firecrawl").expect("firecrawl");
-        let context7 = cx.debug_bounds("preset-context7").expect("context7");
-        assert_eq!(github.size.width, firecrawl.size.width, "width at {width}");
-        assert_eq!(
-            github.size.width, context7.size.width,
-            "context7 width at {width}"
-        );
-        assert_eq!(
-            github.size.height, firecrawl.size.height,
-            "height at {width}"
-        );
-        assert_eq!(
-            github.size.height, context7.size.height,
-            "context7 height at {width}"
-        );
+        for name in [
+            "preset-google",
+            "preset-kakao",
+            "preset-notion",
+            "preset-todoist",
+            "preset-firecrawl",
+            "preset-context7",
+        ] {
+            let card = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(
+                github.size.width, card.size.width,
+                "{name} width at {width}"
+            );
+            assert_eq!(
+                github.size.height, card.size.height,
+                "{name} height at {width}"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -4139,7 +4215,7 @@ fn signed_in_credential(token: &str) -> Credential {
         token_endpoint: String::from("https://auth.example/token"),
         client_id: String::from("dotori"),
         client_secret: None,
-        resource: String::from("https://notes.example/mcp"),
+        resources: vec![String::from("https://notes.example/mcp")],
         scope: None,
         access_token: token.to_owned(),
         refresh_token: Some(String::from("again")),
@@ -4242,7 +4318,10 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
         view.login_connector("notes", cx);
         view.signed_in(
             "notes",
-            Some(String::from("typed")),
+            Some(oauth::OwnClient {
+                id: String::from("typed"),
+                secret: Some(String::from("shh")),
+            }),
             Ok(signed_in_credential("new")),
             cx,
         );
@@ -4252,6 +4331,11 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
     let kept = saved.mcp[0].login.clone().expect("a login");
     assert_ne!(kept, "connector:notes#old");
     assert_eq!(saved.mcp[0].client_id.as_deref(), Some("typed"));
+    let secret = saved.mcp[0]
+        .client_secret_name
+        .clone()
+        .expect("the secret has a name");
+    assert_eq!(vault.get(&secret).expect("read").as_deref(), Some("shh"));
     let credential = vault
         .get(&kept)
         .expect("read")
@@ -4260,11 +4344,177 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
     assert_eq!(credential.access_token, "new");
     assert_eq!(vault.get("connector:notes#old").expect("read"), None);
 
+    view.update(cx, |view, cx| {
+        view.login_connector("notes", cx);
+        view.signed_in(
+            "notes",
+            Some(oauth::OwnClient {
+                id: String::from("typed"),
+                secret: Some(String::from("newer")),
+            }),
+            Ok(signed_in_credential("newest")),
+            cx,
+        );
+    });
+    assert_eq!(
+        vault.get(&secret).expect("read"),
+        None,
+        "a new secret lets the earlier one go"
+    );
+
     view.update(cx, |view, cx| view.remove_connector("notes", cx));
     assert_eq!(
         vault.get(&kept).expect("read"),
         None,
         "removing the connector lets its login go"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_google_form_saves_its_parts_scope_client_and_secret_and_starts_the_sign_in(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-google", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click(cx, "preset-google");
+    let typed =
+        |view: &Entity<SettingsView>, cx: &mut VisualTestContext, id: &str, secret: &str| {
+            view.update(cx, |view, cx| {
+                let form = view.connector_form.as_mut().expect("the fields");
+                form.client_id
+                    .update(cx, |input, cx| input.set_text(id, cx));
+                form.client_secret
+                    .update(cx, |input, cx| input.set_text(secret, cx));
+            });
+        };
+    assert!(
+        cx.debug_bounds("connector-token-page").is_some(),
+        "the form links to the page where the client is made"
+    );
+    assert!(
+        cx.debug_bounds("connector-kind-address").is_none(),
+        "a sign-in made in the browser has no token to choose how to reach"
+    );
+
+    typed(&view, cx, "mine.apps.googleusercontent.com", "");
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty(),
+        "Google takes the secret too"
+    );
+    assert!(
+        view.read_with(cx, |view, _| view.connector_bad
+            == Some(ConnectorBad::Client)),
+        "the client fields are marked"
+    );
+
+    typed(&view, cx, "mine.apps.googleusercontent.com", "shh");
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    let google = &saved.mcp[0];
+    assert_eq!(google.name, "google");
+    assert_eq!(google.url, None);
+    assert_eq!(google.parts.len(), 8);
+    assert_eq!(
+        google.client_id.as_deref(),
+        Some("mine.apps.googleusercontent.com")
+    );
+    assert!(
+        google.scope.as_deref().is_some_and(
+            |scope| scope.contains("auth/gmail.modify") && scope.contains("auth/tasks")
+        )
+    );
+    assert!(google.ask, "Google starts asking");
+    assert_eq!(google.token_name, None);
+    let secret = google.client_secret_name.clone().expect("a secret name");
+    assert_eq!(
+        Vault::new(&root).get(&secret).expect("read").as_deref(),
+        Some("shh")
+    );
+    assert!(
+        view.read_with(cx, |view, _| view
+            .connector_login
+            .as_ref()
+            .is_some_and(|login| login.name == "google")),
+        "adding it starts the sign-in"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-parts-card",
+        json!({ "mcp": [{
+            "name": "google",
+            "parts": [
+                {"name": "gmail", "url": "https://a.example/mcp"},
+                {"name": "calendar", "url": "https://b.example/mcp"},
+                {"name": "drive", "url": "https://c.example/mcp"}
+            ]
+        }] }),
+    );
+    connector_states::write(
+        &home.connector_states(true),
+        &[
+            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (String::from("google_calendar"), State::NeedsLogin),
+            (
+                String::from("google_drive"),
+                State::Failed(String::from("down")),
+            ),
+        ],
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    assert!(
+        cx.debug_bounds("connector-login-google").is_some(),
+        "a part that needs a login makes the one card offer the sign-in"
+    );
+    assert!(cx.debug_bounds("connector-login-google_gmail").is_none());
+    assert!(cx.debug_bounds("forget-connector-google").is_some());
+
+    connector_states::write(
+        &home.connector_states(true),
+        &[
+            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (
+                String::from("google_calendar"),
+                State::Connected { tools: 2 },
+            ),
+            (
+                String::from("google_drive"),
+                State::Failed(String::from("down")),
+            ),
+        ],
+    );
+    view.update(cx, |view, cx| {
+        view.connector_states = connector_states::read(&home);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("connector-login-google").is_none(),
+        "a failed part is shown, not signed in again"
+    );
+
+    view.update(cx, |view, cx| view.remove_connector("google", cx));
+    assert!(
+        view.read_with(cx, |view, _| view.connector_states.is_empty()),
+        "removing it clears the states of every part"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

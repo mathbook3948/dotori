@@ -200,6 +200,12 @@ pub(crate) struct Settings {
     pub(crate) connector_logging_in: &'static str,
     pub(crate) connector_cancel: &'static str,
     pub(crate) connector_client_id: &'static str,
+    pub(crate) connector_client_secret: &'static str,
+    /// What the client secret field of a sign-in that may need none says while it is empty.
+    pub(crate) connector_client_secret_optional: &'static str,
+    /// The refusal of a connector the owner signs in to with a client of their own, given
+    /// without that client.
+    pub(crate) connector_needs_own_client: &'static str,
     /// The note when a server signs in only an app registered with it beforehand.
     pub(crate) connector_needs_client_id: &'static str,
     /// The note when the server asked to sign in to needs no sign-in.
@@ -416,6 +422,9 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_logging_in: "브라우저에서 로그인을 마쳐 주세요",
     connector_cancel: "취소",
     connector_client_id: "클라이언트 ID",
+    connector_client_secret: "클라이언트 보안 비밀",
+    connector_client_secret_optional: "없으면 비워 둬요",
+    connector_needs_own_client: "클라이언트 ID와 보안 비밀을 넣어 주세요",
     connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 그 앱의 클라이언트 ID를 넣고 다시 로그인해 주세요.",
     connector_no_login: "이 서버는 로그인 없이 붙어요",
     connector_login_failed: |why| format!("로그인하지 못했어요. {why}"),
@@ -621,6 +630,9 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_logging_in: "Finish signing in in your browser.",
     connector_cancel: "Cancel",
     connector_client_id: "Client ID",
+    connector_client_secret: "Client secret",
+    connector_client_secret_optional: "Leave empty if it has none",
+    connector_needs_own_client: "Enter the client ID and secret.",
     connector_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID and sign in again.",
     connector_no_login: "This server connects without signing in.",
     connector_login_failed: |why| format!("Couldn't sign in: {why}"),

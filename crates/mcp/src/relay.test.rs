@@ -195,7 +195,9 @@ async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_i
             hidden_env: Vec::new(),
         },
     };
-    let remote = Remote::connect(config).await.expect("connected");
+    let remote = Remote::connect(config, States::default())
+        .await
+        .expect("connected");
 
     let died = remote.call("quit", json!({})).await.expect_err("died");
     let again = remote.call("echo", json!({})).await.expect("restarted");
@@ -274,7 +276,14 @@ async fn http_server(
                 }
             };
             let _ = seen_tx.send(head.clone());
-            let message: Value = serde_json::from_str(&body).expect("json");
+            let Ok(message) = serde_json::from_str::<Value>(&body) else {
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .await;
+                continue;
+            };
             let authorized = head
                 .to_ascii_lowercase()
                 .contains(&format!("authorization: bearer {token}"));
@@ -619,7 +628,14 @@ async fn modern_http_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<S
                 }
             };
             let _ = seen_tx.send(head.clone());
-            let message: Value = serde_json::from_str(&body).expect("json");
+            let Ok(message) = serde_json::from_str::<Value>(&body) else {
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .await;
+                continue;
+            };
             let id = message.get("id").cloned().unwrap_or(Value::Null);
             let reply = match message.get("method").and_then(Value::as_str) {
                 Some("initialize") => (
@@ -822,7 +838,7 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         token_endpoint: format!("{base}/token"),
         client_id: String::from("c1"),
         client_secret: None,
-        resource: format!("{base}/mcp"),
+        resources: vec![format!("{base}/mcp")],
         scope: Some(String::from("read")),
         access_token: String::from("stale"),
         refresh_token: Some(String::from("r1")),
@@ -935,7 +951,14 @@ async fn scripted(
                     }
                 }
             };
-            let message: Value = serde_json::from_str(&body).expect("json");
+            let Ok(message) = serde_json::from_str::<Value>(&body) else {
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .await;
+                continue;
+            };
             let id = message.get("id").cloned().unwrap_or(Value::Null);
             let reply = match message.get("method").and_then(Value::as_str) {
                 Some("server/discover") => {
@@ -1144,4 +1167,159 @@ async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task(
     );
     assert!(update["params"].get("requestState").is_none());
     assert!(head.contains("mcp-name: t1"), "{head}");
+}
+
+async fn google_like_server(publishes: bool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let address = base.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let (status, extra, reply) = if head
+                .starts_with("GET /.well-known/oauth-protected-resource/mcp ")
+            {
+                if publishes {
+                    (
+                        200,
+                        String::new(),
+                        json!({ "resource": format!("{address}/mcp"), "authorization_servers": ["https://auth.example/"] }).to_string(),
+                    )
+                } else {
+                    (404, String::new(), String::new())
+                }
+            } else if let Ok(message) = serde_json::from_str::<Value>(&body) {
+                let id = message.get("id").cloned().unwrap_or(Value::Null);
+                match message.get("method").and_then(Value::as_str) {
+                    Some("server/discover") => (400, String::new(), String::from("{}")),
+                    Some("initialize") => (
+                        200,
+                        String::new(),
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": "2025-11-25", "capabilities": {}, "serverInfo": { "name": "x", "version": "1" } } }).to_string(),
+                    ),
+                    Some("tools/list") => (
+                        200,
+                        String::new(),
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": [{ "name": "inbox", "inputSchema": { "type": "object" } }] } }).to_string(),
+                    ),
+                    Some("tools/call") => (
+                        401,
+                        format!("www-authenticate: Bearer resource_metadata=\"{address}/.well-known/oauth-protected-resource/mcp\"\r\n"),
+                        String::new(),
+                    ),
+                    _ => (202, String::new(), String::new()),
+                }
+            } else {
+                (404, String::new(), String::new())
+            };
+            let response = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    base
+}
+
+fn http_config(base: &str, auth: Auth) -> RelayConfig {
+    RelayConfig {
+        name: String::from("google_gmail"),
+        reach: Reach::Http {
+            url: format!("{base}/mcp"),
+            auth,
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_lists_tools_freely_but_publishes_a_sign_in_needs_a_login_and_offers_no_tools()
+ {
+    let base = google_like_server(true).await;
+    let mut set = RelaySet::default();
+
+    set.connect(vec![http_config(&base, Auth::None)]).await;
+
+    assert_eq!(
+        set.states(),
+        [(String::from("google_gmail"), State::NeedsLogin)]
+    );
+    assert!(set.tools().is_empty());
+
+    let open = google_like_server(false).await;
+    let mut set = RelaySet::default();
+    set.connect(vec![http_config(&open, Auth::None)]).await;
+    assert_eq!(
+        set.states(),
+        [(String::from("google_gmail"), State::Connected { tools: 1 })]
+    );
+}
+
+#[tokio::test]
+async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_needs_login_and_tells_the_watchers()
+ {
+    let base = google_like_server(false).await;
+    let kept = Arc::new(Kept::default());
+    let early = Credential {
+        issuer: String::from("https://auth.example"),
+        token_endpoint: String::from("https://auth.example/token"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resources: vec![format!("{base}/mcp")],
+        scope: None,
+        access_token: String::from("revoked"),
+        refresh_token: None,
+        expires_at_ms: None,
+    };
+    kept.write("connector:g#1", &early.text()).expect("kept");
+    let login = Auth::Login(Login {
+        name: String::from("connector:g#1"),
+        logins: Arc::clone(&kept) as Arc<dyn Store>,
+    });
+    let mut set = RelaySet::default();
+    let mut changes = set.watch().subscribe();
+    set.connect(vec![http_config(&base, login)]).await;
+    assert_eq!(
+        set.states(),
+        [(String::from("google_gmail"), State::Connected { tools: 1 })]
+    );
+    changes.borrow_and_update();
+
+    let told = set.tools()[0].call(json!({})).await;
+
+    assert!(told.expect_err("turned away").contains("needs a login"));
+    assert_eq!(
+        set.states(),
+        [(String::from("google_gmail"), State::NeedsLogin)]
+    );
+    time::timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .expect("told in time")
+        .expect("open");
+    assert_eq!(
+        set.watch().get(),
+        [(String::from("google_gmail"), State::NeedsLogin)]
+    );
 }
