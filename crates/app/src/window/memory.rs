@@ -326,11 +326,14 @@ impl MemoryView {
                     .min_w_0()
                     .text_size(px(15.))
                     .line_height(px(24.))
-                    .map(|text| match head_line(&fact.text, chosen, budget) {
-                        HeadLine::Whole => text
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(prose(&fact.text)),
-                        HeadLine::Clipped(line) => text.truncate().child(SharedString::from(line)),
+                    .map(|text| {
+                        if chosen {
+                            text.font_weight(FontWeight::MEDIUM)
+                                .child(prose(&fact.text))
+                        } else {
+                            text.truncate()
+                                .child(SharedString::from(one_line(&fact.text, budget)))
+                        }
                     }),
             )
             .child(
@@ -677,20 +680,6 @@ fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInp
 
 fn one_line_budget(window: &Window) -> f32 {
     (f32::from(window.viewport_size().width) - 390.).max(160.)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum HeadLine {
-    Whole,
-    Clipped(String),
-}
-
-fn head_line(text: &str, chosen: bool, budget: f32) -> HeadLine {
-    if chosen {
-        HeadLine::Whole
-    } else {
-        HeadLine::Clipped(one_line(text, budget))
-    }
 }
 
 fn one_line(text: &str, budget: f32) -> String {
