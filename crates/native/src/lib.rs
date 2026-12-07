@@ -4,6 +4,8 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use std::time::Duration;
+
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
@@ -49,7 +51,7 @@ pub fn set_window_icon(
 pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos_dock::set_icon(png)
+        macos_app::set_icon(png)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -58,15 +60,27 @@ pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Keeps the app out of the Dock and the app switcher on macOS, so that it shows only in the menu
-/// bar. It must be called on the main thread once the app has started. Elsewhere it does nothing.
-pub fn keep_out_of_dock() -> Result<(), String> {
+/// Runs the operating system's event loop on this thread for an app that has no windows and shows
+/// only in the tray, calling `tick` about every `every` until it returns false. On macOS this must
+/// be the main thread, and the app is kept out of the Dock and the app switcher from before it
+/// starts. On Windows the loop also ends when the system asks the thread to quit, and elsewhere it
+/// only calls `tick`, since the tray needs no event loop there.
+pub fn run_tray_loop(every: Duration, tick: impl FnMut() -> bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos_dock::keep_out()
+        macos_app::run_tray_loop(every, tick)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
+        windows_loop::run(every, tick);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let mut tick = tick;
+        while tick() {
+            std::thread::sleep(every);
+        }
         Ok(())
     }
 }
@@ -87,13 +101,19 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-mod macos_dock {
+mod macos_app {
+    use std::time::Duration;
+
     use objc2::AnyThread;
     use objc2::MainThreadMarker;
+    use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSApplication;
     use objc2_app_kit::NSApplicationActivationPolicy;
+    use objc2_app_kit::NSEventMask;
     use objc2_app_kit::NSImage;
     use objc2_foundation::NSData;
+    use objc2_foundation::NSDate;
+    use objc2_foundation::NSDefaultRunLoopMode;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -116,11 +136,35 @@ mod macos_dock {
         Ok(())
     }
 
-    pub(super) fn keep_out() -> Result<(), String> {
-        if app()?.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
-            Ok(())
-        } else {
-            Err(String::from("macOS keeps the app in the Dock"))
+    pub(super) fn run_tray_loop(
+        every: Duration,
+        mut tick: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let app = app()?;
+        if !app.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
+            return Err(String::from("macOS keeps the app in the Dock"));
+        }
+        app.finishLaunching();
+        // ast-grep-ignore
+        // SAFETY: NSDefaultRunLoopMode is a constant string AppKit sets up before any code runs.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        loop {
+            let going = autoreleasepool(|_| {
+                let mut until = NSDate::dateWithTimeIntervalSinceNow(every.as_secs_f64());
+                while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                    NSEventMask::Any,
+                    Some(&until),
+                    mode,
+                    true,
+                ) {
+                    app.sendEvent(&event);
+                    until = NSDate::distantPast();
+                }
+                tick()
+            });
+            if !going {
+                return Ok(());
+            }
         }
     }
 }
@@ -148,6 +192,46 @@ mod windows_text {
             .ok()
             .filter(|written| *written > 0)?;
         Some(String::from_utf16_lossy(&text[..written.min(wide)]))
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_loop {
+    use std::time::Duration;
+
+    use windows::Win32::UI::WindowsAndMessaging::DispatchMessageW;
+    use windows::Win32::UI::WindowsAndMessaging::MSG;
+    use windows::Win32::UI::WindowsAndMessaging::MsgWaitForMultipleObjects;
+    use windows::Win32::UI::WindowsAndMessaging::PM_REMOVE;
+    use windows::Win32::UI::WindowsAndMessaging::PeekMessageW;
+    use windows::Win32::UI::WindowsAndMessaging::QS_ALLINPUT;
+    use windows::Win32::UI::WindowsAndMessaging::TranslateMessage;
+    use windows::Win32::UI::WindowsAndMessaging::WM_QUIT;
+
+    pub(super) fn run(every: Duration, mut tick: impl FnMut() -> bool) {
+        let wait = u32::try_from(every.as_millis()).unwrap_or(u32::MAX);
+        let mut message = MSG::default();
+        loop {
+            // ast-grep-ignore
+            // SAFETY: with no handles the call only waits for this thread's messages or the time.
+            let _ = unsafe { MsgWaitForMultipleObjects(None, false, wait, QS_ALLINPUT) };
+            // ast-grep-ignore
+            // SAFETY: `message` is a live MSG the call fills, for any window of this thread.
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if message.message == WM_QUIT {
+                    return;
+                }
+                // ast-grep-ignore
+                // SAFETY: `message` was just filled by PeekMessageW on this thread.
+                let _ = unsafe { TranslateMessage(&message) };
+                // ast-grep-ignore
+                // SAFETY: `message` was just filled by PeekMessageW on this thread.
+                unsafe { DispatchMessageW(&message) };
+            }
+            if !tick() {
+                return;
+            }
+        }
     }
 }
 

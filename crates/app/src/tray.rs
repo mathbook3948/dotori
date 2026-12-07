@@ -1,26 +1,18 @@
 //! The tray icon that dotori runs with its daemon. Windows open as processes of their own, and
 //! quitting from the tray stops the daemon.
 
-use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::panic;
 use std::path::PathBuf;
-use std::process;
 use std::process::Command;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-use gpui::App;
-use gpui::Application;
-use gpui::AsyncApp;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use tray_icon::Icon;
 use tray_icon::TrayIcon;
 use tray_icon::TrayIconBuilder;
@@ -33,20 +25,20 @@ use crate::home::Home;
 use crate::language;
 use crate::language::Language;
 use crate::window::app_icon;
-use crate::window::event_loop;
 use crate::window::identity;
 use crate::words::words;
 
 const POLL: Duration = Duration::from_millis(100);
 const ICON_SIZE: u32 = 32;
 
-/// Runs the tray on this thread and the daemon on the workers of `runtime`, which this thread
-/// stays out of. Either one ending ends both. Without a display it does not start.
+/// Runs the tray on this thread and the daemon on the workers of `runtime`. Either one ending ends
+/// both. The tray needs no GPUI, so this process never becomes a windowed app. Without a display
+/// it does not start.
 pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
-    event_loop::may_start_here()?;
-    let Some(application) = application() else {
+    #[cfg(target_os = "linux")]
+    if gpui::guess_compositor() == "Headless" {
         return Err(String::from("dotori needs a desktop, and none was found"));
-    };
+    }
     let (quit, quitting) = oneshot::channel::<()>();
     let ready = Arc::new(AtomicBool::new(false));
     let daemon_ready = Arc::clone(&ready);
@@ -61,36 +53,25 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
             let _ = quitting.await;
         },
     ));
-    let quit = Rc::new(RefCell::new(Some(quit)));
-    application.run(move |cx: &mut App| {
-        if let Err(error) = dotori_native::keep_out_of_dock() {
-            eprintln!("dotori: the tray shows in the Dock too: {error}");
-        }
-        let on_quit = Rc::clone(&quit);
-        cx.on_app_quit(move |_| {
-            if let Some(quit) = on_quit.borrow_mut().take() {
-                let _ = quit.send(());
-                let _ = fs::remove_file(&door);
-            }
-            async {}
-        })
-        .detach();
-        cx.spawn(async move |cx| watch(daemon, ready, onboarding, quit, cx).await)
-            .detach();
-    });
-    Ok(())
-}
-
-fn application() -> Option<Application> {
-    #[cfg(target_os = "linux")]
-    if gpui::guess_compositor() == "Headless" {
-        return None;
+    let mut watch = Watch {
+        ready,
+        onboarding,
+        quit: Some(quit),
+        shown: None,
+        tried: false,
+    };
+    let looped = dotori_native::run_tray_loop(POLL, || !daemon.is_finished() && watch.tick());
+    drop(watch.shown.take());
+    if let Some(quit) = watch.quit.take()
+        && !daemon.is_finished()
+    {
+        let _ = quit.send(());
+        let _ = fs::remove_file(&door);
     }
-    let previous = panic::take_hook();
-    panic::set_hook(Box::new(|_| {}));
-    let started = panic::catch_unwind(Application::new);
-    panic::set_hook(previous);
-    started.ok()
+    let stopped = runtime
+        .block_on(daemon)
+        .unwrap_or_else(|error| Err(error.to_string()));
+    looped.and(stopped)
 }
 
 struct Items {
@@ -130,44 +111,29 @@ impl Items {
     }
 }
 
-async fn watch(
-    daemon: JoinHandle<Result<(), String>>,
+struct Watch {
     ready: Arc<AtomicBool>,
     onboarding: Arc<AtomicBool>,
-    quit: Rc<RefCell<Option<oneshot::Sender<()>>>>,
-    cx: &mut AsyncApp,
-) {
-    let mut shown = None;
-    let mut tried = false;
-    loop {
-        cx.background_executor().timer(POLL).await;
-        if daemon.is_finished() {
-            let stopped = match daemon.await {
-                Ok(stopped) => stopped,
-                Err(error) => Err(error.to_string()),
-            };
-            drop(shown);
-            if let Err(error) = stopped {
-                eprintln!("dotori: {error}");
-                process::exit(1);
-            }
-            quit.borrow_mut().take();
-            let _ = cx.update(|cx| cx.quit());
-            return;
-        }
-        let walking = onboarding.load(Ordering::SeqCst);
-        if !tried && (ready.load(Ordering::SeqCst) || walking) {
-            tried = true;
+    quit: Option<oneshot::Sender<()>>,
+    shown: Option<(TrayIcon, Items)>,
+    tried: bool,
+}
+
+impl Watch {
+    fn tick(&mut self) -> bool {
+        let walking = self.onboarding.load(Ordering::SeqCst);
+        if !self.tried && (self.ready.load(Ordering::SeqCst) || walking) {
+            self.tried = true;
             if walking {
                 open("onboarding");
             }
             match tray() {
-                Ok(made) => shown = Some(made),
+                Ok(made) => self.shown = Some(made),
                 Err(error) => eprintln!("dotori: no tray icon: {error}"),
             }
         }
-        let Some((tray, items)) = &mut shown else {
-            continue;
+        let Some((tray, items)) = &mut self.shown else {
+            return true;
         };
         items.follow(tray);
         while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -176,12 +142,13 @@ async fn watch(
             } else if event.id == *items.settings.id() {
                 open("settings");
             } else if event.id == *items.quit.id()
-                && let Some(quit) = quit.borrow_mut().take()
+                && let Some(quit) = self.quit.take()
             {
                 items.quit.set_enabled(false);
                 let _ = quit.send(());
             }
         }
+        true
     }
 }
 
