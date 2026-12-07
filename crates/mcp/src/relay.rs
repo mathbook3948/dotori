@@ -211,9 +211,16 @@ pub enum Reach {
     Command {
         program: String,
         args: Vec<String>,
-        token: Option<(String, Secret<String>)>,
+        token: Option<GivenToken>,
         hidden_env: Vec<String>,
     },
+}
+
+/// The one secret a server started as a command reads, and the environment variable it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenToken {
+    pub variable: String,
+    pub value: Secret<String>,
 }
 
 /// One server to relay. Every tool it lists for the model is relayed.
@@ -960,8 +967,8 @@ impl Remote {
                 for hidden in hidden_env {
                     command.env_remove(hidden);
                 }
-                if let Some((name, value)) = token {
-                    command.env(name, value.expose());
+                if let Some(given) = token {
+                    command.env(&given.variable, given.value.expose());
                 }
                 let mut child = command
                     .args(args)

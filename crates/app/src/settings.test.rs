@@ -1106,7 +1106,10 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
         Reach::Command {
             program: String::from("notes-mcp"),
             args: Vec::new(),
-            token: Some((String::from("MY_NOTES_TOKEN"), Secret::from("t"))),
+            token: Some(GivenToken {
+                variable: String::from("MY_NOTES_TOKEN"),
+                value: Secret::from("t"),
+            }),
             hidden_env: hidden,
         }
     );

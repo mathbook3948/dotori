@@ -27,6 +27,7 @@ use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::Model;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
+use dotori_mcp::relay::GivenToken;
 use dotori_mcp::relay::Login;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
@@ -1045,7 +1046,10 @@ impl Settings {
                 .token_name
                 .as_deref()
                 .and_then(&key)
-                .map(|token| (server.variable(), token));
+                .map(|value| GivenToken {
+                    variable: server.variable(),
+                    value,
+                });
             for (name, url) in server.servers() {
                 if named.contains(&name) {
                     if server.ask == guarded {
@@ -1065,7 +1069,7 @@ impl Settings {
                                 name: login.clone(),
                                 logins: Arc::clone(logins),
                             }),
-                            (_, Some((_, token))) => Auth::Token(token),
+                            (_, Some(given)) => Auth::Token(given.value),
                             _ => Auth::None,
                         },
                     },

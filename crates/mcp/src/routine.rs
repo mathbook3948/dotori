@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use serde_json::Map;
 use serde_json::Value as Json;
 use serde_json::json;
@@ -197,7 +198,7 @@ impl Host for Routine<'_> {
                             let value = value
                                 .as_str()
                                 .map_or_else(|| value.to_string(), str::to_owned);
-                            (name.clone(), value)
+                            (name.clone(), Secret::new(value))
                         })
                         .collect()
                 })
@@ -221,7 +222,7 @@ impl Host for Routine<'_> {
             let headers: Map<String, Json> = answer
                 .headers
                 .into_iter()
-                .map(|(name, value)| (name, json!(value)))
+                .map(|(name, value)| (name, json!(value.into_inner())))
                 .collect();
             Ok(object(vec![
                 (

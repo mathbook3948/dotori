@@ -136,10 +136,10 @@ async fn a_command_server_gets_its_own_token_and_none_of_the_hidden_variables() 
         reach: Reach::Command {
             program: python,
             args: vec![String::from("-c"), String::from(SHOWS_ENV)],
-            token: Some((
-                String::from("DOTORI_GIVEN"),
-                Secret::new(String::from("given")),
-            )),
+            token: Some(GivenToken {
+                variable: String::from("DOTORI_GIVEN"),
+                value: Secret::new(String::from("given")),
+            }),
             hidden_env: vec![String::from("CARGO_PKG_NAME")],
         },
     };
@@ -1342,10 +1342,10 @@ fn tokens_stay_out_of_debug_output() {
     let command = Reach::Command {
         program: String::from("server"),
         args: Vec::new(),
-        token: Some((
-            String::from("SERVER_TOKEN"),
-            Secret::new(String::from("given-token-value")),
-        )),
+        token: Some(GivenToken {
+            variable: String::from("SERVER_TOKEN"),
+            value: Secret::new(String::from("given-token-value")),
+        }),
         hidden_env: Vec::new(),
     };
     let shown = format!("{http:?} {command:?}");
