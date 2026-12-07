@@ -326,9 +326,15 @@ impl MemoryView {
                     .min_w_0()
                     .text_size(px(15.))
                     .line_height(px(24.))
-                    .truncate()
-                    .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
-                    .child(SharedString::from(one_line(&fact.text, budget))),
+                    .map(|text| {
+                        if chosen {
+                            text.font_weight(FontWeight::MEDIUM)
+                                .child(prose(&fact.text))
+                        } else {
+                            text.truncate()
+                                .child(SharedString::from(one_line(&fact.text, budget)))
+                        }
+                    }),
             )
             .child(
                 div()
