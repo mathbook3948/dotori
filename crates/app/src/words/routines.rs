@@ -142,9 +142,9 @@ pub(crate) const KOREAN: Routines = Routines {
             called(Particle::Subject)
         )
     },
-    zone_moved: ["시간대는", "일반", "에서 바꿀 수 있어요."],
+    zone_moved: ["시간대를 바꾸려면", "일반", "을 열어 보세요."],
     empty: "아직 루틴이 없어요",
-    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요.",
+    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요.",
     remove: "지우기",
     next: "다음",
     sent_to: |name| format!("{name}에도 보내요"),
@@ -224,7 +224,7 @@ pub(crate) const KOREAN: Routines = Routines {
     sender: "예약",
     stopped: |name, times| {
         format!(
-            "\"{name}\" 루틴의 확인 스크립트가 {times}번 연달아 실패해서 루틴을 멈췄어요. 설정의 루틴에서 이유를 보고 다시 켤 수 있어요."
+            "\"{name}\" 루틴의 확인 스크립트가 {times}번 연달아 실패해서 루틴을 멈췄어요. 설정의 루틴에서 이유를 보고 다시 켜 보세요."
         )
     },
 };
@@ -332,7 +332,7 @@ pub(crate) const ENGLISH: Routines = Routines {
     sender: "Schedule",
     stopped: |name, times| {
         format!(
-            "The check of the \"{name}\" routine failed {times} times in a row, so I paused it. You can see why and turn it back on in Settings, under Routines."
+            "The check of the \"{name}\" routine failed {times} times in a row, so I paused it. See why and turn it back on in Settings, under Routines."
         )
     },
 };

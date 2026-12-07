@@ -81,7 +81,6 @@ use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
-use crate::window::identity::ends_closed;
 use crate::window::input::Copy;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
@@ -2281,13 +2280,13 @@ impl ChatView {
                 .text_color(theme.muted)
                 .child(words)
         };
-        let pressed = |label: &str| format!("{label}{} 눌렀어요", object(label));
+        let chat = &words().chat;
         let shown = match shown {
             Shown::Pressed {
                 pressed: label,
                 link: true,
                 ..
-            } => aside(pressed(&label)),
+            } => aside((chat.pressed)(&label)),
             Shown::Pressed {
                 title,
                 pressed: label,
@@ -2296,25 +2295,25 @@ impl ChatView {
                 kept,
                 ..
             } => {
-                let words = if filled.is_empty() {
-                    pressed(&label)
+                let said = if filled.is_empty() {
+                    (chat.pressed)(&label)
                 } else if codes {
-                    String::from("인증번호를 넣었어요")
+                    String::from(chat.code_entered)
                 } else {
-                    format!("{title} 정보를 넣었어요")
+                    (chat.filled)(&title)
                 };
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(chip(words))
+                    .child(chip(said))
                     .children(kept.map(|site| {
                         div()
                             .flex()
                             .flex_col()
                             .gap_3()
                             .child(
-                                chip(format!("{site} 연동")).child(
+                                chip((chat.linked_site)(&site)).child(
                                     div()
                                         .flex_none()
                                         .px_2p5()
@@ -2324,7 +2323,7 @@ impl ChatView {
                                         .text_color(theme.ok)
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .child("연동됨"),
+                                        .child(chat.linked),
                                 ),
                             )
                             .child(
@@ -2333,14 +2332,14 @@ impl ChatView {
                                     .justify_center()
                                     .text_xs()
                                     .text_color(theme.muted)
-                                    .child("연동은 설정의 금고에서 언제든 끊을 수 있어요"),
+                                    .child(chat.unlink_in_vault),
                             )
                     }))
             }
-            Shown::Closed { lapsed: false, .. } => aside(String::from("나중에 하기로 했어요")),
-            Shown::Closed { title, .. } => aside(format!("{title} 카드는 답이 없어서 닫았어요")),
-            Shown::LoggedIn { site } => chip(format!("금고의 {site} 계정으로 로그인했어요")),
-            Shown::Declined { site } => aside(format!("{site} 로그인을 거절했어요")),
+            Shown::Closed { lapsed: false, .. } => aside(String::from(chat.chose_later)),
+            Shown::Closed { title, .. } => aside((chat.lapsed)(&title)),
+            Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
+            Shown::Declined { site } => aside((chat.login_declined)(&site)),
         };
         shown.pb(px(TURN_SPACE))
     }
@@ -2801,10 +2800,6 @@ fn radio(theme: &Theme, on: bool) -> Div {
                 .bg(theme.surface)
         })
         .when(!on, |radio| radio.bg(theme.bubble))
-}
-
-fn object(word: &str) -> &'static str {
-    if ends_closed(word) { "을" } else { "를" }
 }
 
 fn turning(progress: f32) -> Transformation {

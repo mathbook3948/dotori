@@ -4,6 +4,7 @@ use dotori_mcp::card::Note;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
+use crate::window::identity::followed;
 
 /// Strings of the chat window.
 #[derive(Debug)]
@@ -145,12 +146,28 @@ pub(crate) struct Chat {
     pub(crate) side_routines: &'static str,
     /// The heading of the side panel's newest remembered facts.
     pub(crate) side_remembered: &'static str,
+    /// What an answered card says the owner pressed, given the button's label.
+    pub(crate) pressed: fn(&str) -> String,
+    pub(crate) code_entered: &'static str,
+    /// What an answered card says the owner filled in, given the card's title.
+    pub(crate) filled: fn(&str) -> String,
+    /// The chip of a site whose account the owner kept in the vault, given the site.
+    pub(crate) linked_site: fn(&str) -> String,
+    pub(crate) linked: &'static str,
+    pub(crate) unlink_in_vault: &'static str,
+    pub(crate) chose_later: &'static str,
+    /// What a card closed for lack of an answer says, given its title.
+    pub(crate) lapsed: fn(&str) -> String,
+    /// What a login with a kept account says, given the site.
+    pub(crate) logged_in_with_kept: fn(&str) -> String,
+    /// What a declined login says, given the site.
+    pub(crate) login_declined: fn(&str) -> String,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
     back: "대화",
     declined: "거절했어요",
-    expired: "이제 할 수 없어요. 다시 부탁해 주세요",
+    expired: "이제 할 수 없어요. 다시 부탁해 보세요",
     decline: "거절",
     allow: "허락",
     asking: |subject| format!("{subject} 이 일을 해도 될지 물어요"),
@@ -180,7 +197,7 @@ pub(crate) const KOREAN: Chat = Chat {
     later: "나중에",
     open_browser: "브라우저 열기",
     could_not_start: "켜지 못했어요",
-    open_again: "앱을 다시 열어 주세요",
+    open_again: "앱을 다시 열어 보세요",
     closed: || {
         format!(
             "{} 연결을 끊었어요. 다시 연결하고 있어요",
@@ -196,7 +213,7 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     other_build: || {
         format!(
-            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 주세요",
+            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 보세요",
             called(Particle::Subject)
         )
     },
@@ -249,10 +266,10 @@ pub(crate) const KOREAN: Chat = Chat {
     failure_reason: |failure| match failure {
         Failure::Key => "모델 서버가 키를 받지 않았어요. 설정에서 키를 다시 넣어 주세요.",
         Failure::Missing => {
-            "모델 서버가 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 주세요."
+            "모델 서버가 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 보세요."
         }
-        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요.",
-        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
+        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요.",
+        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 보세요.",
         Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요.",
         Failure::Other => "모델 서버가 요청을 받지 않았어요.",
     },
@@ -261,10 +278,10 @@ pub(crate) const KOREAN: Chat = Chat {
             Some("모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요.")
         }
         Failure::Missing => Some(
-            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 주세요.",
+            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 보세요.",
         ),
         Failure::Other => {
-            Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 볼 수 있어요.")
+            Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 확인해 보세요.")
         }
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -301,6 +318,16 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_id: "저장할 아이디",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
+    pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
+    code_entered: "인증번호를 넣었어요",
+    filled: |title| format!("{title} 정보를 넣었어요"),
+    linked_site: |site| format!("{site} 연동"),
+    linked: "연동됨",
+    unlink_in_vault: "연동은 설정의 금고에서 언제든 끊을 수 있어요",
+    chose_later: "나중에 하기로 했어요",
+    lapsed: |title| format!("{title} 카드는 답이 없어서 닫았어요"),
+    logged_in_with_kept: |site| format!("금고의 {site} 계정으로 로그인했어요"),
+    login_declined: |site| format!("{site} 로그인을 거절했어요"),
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -417,7 +444,7 @@ pub(crate) const ENGLISH: Chat = Chat {
             "The model server couldn't find this model or address. Check the address and model name in the settings window on your PC.",
         ),
         Failure::Other => Some(
-            "The model server didn't accept the request. You can see why in the chat window on your PC.",
+            "The model server didn't accept the request. See why in the chat window on your PC.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -464,4 +491,14 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_id: "ID to save",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
+    pressed: |label| format!("You selected {label}"),
+    code_entered: "You entered the code",
+    filled: |title| format!("You filled in {title}"),
+    linked_site: |site| format!("{site} account"),
+    linked: "Linked",
+    unlink_in_vault: "It stays linked until you unlink it in Settings, under Vault.",
+    chose_later: "You chose to do this later",
+    lapsed: |title| format!("I closed the {title} card because it got no answer"),
+    logged_in_with_kept: |site| format!("I logged in with your {site} account from the vault"),
+    login_declined: |site| format!("You declined the {site} login"),
 };

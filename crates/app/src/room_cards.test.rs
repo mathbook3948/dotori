@@ -389,13 +389,13 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
     desk.app.lapsed(7);
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 주세요"
+        "이제 할 수 없어요. 다시 부탁해 보세요"
     );
     desk.cards.lapse_calls();
     let (posted, _, said) = desk.settled().await;
     assert_eq!(
         (posted.message.as_str(), said.as_str()),
-        ("2", "이제 할 수 없어요. 다시 부탁해 주세요")
+        ("2", "이제 할 수 없어요. 다시 부탁해 보세요")
     );
 }
 
@@ -427,7 +427,7 @@ async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_d
     let (posted, card, said) = desk.settled().await;
     assert_eq!(posted.message, "9");
     assert_eq!(card, None);
-    assert_eq!(said, "이제 할 수 없어요. 다시 부탁해 주세요");
+    assert_eq!(said, "이제 할 수 없어요. 다시 부탁해 보세요");
 }
 
 struct Ran;
@@ -617,7 +617,7 @@ async fn a_log_in_card_that_waited_too_long_says_it_can_no_longer_be_done() {
 
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 주세요"
+        "이제 할 수 없어요. 다시 부탁해 보세요"
     );
 }
 
@@ -813,7 +813,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
     let mut settled = [desk.settled().await, desk.settled().await];
     settled.sort_by(|one, other| one.0.message.cmp(&other.0.message));
     assert_eq!(settled[0].2, "김민지 님이 허락했어요");
-    assert_eq!(settled[1].2, "이제 할 수 없어요. 다시 부탁해 주세요");
+    assert_eq!(settled[1].2, "이제 할 수 없어요. 다시 부탁해 보세요");
     time::sleep(Duration::from_millis(50)).await;
     assert!(
         desk.seen.settles.try_recv().is_err(),
@@ -841,7 +841,7 @@ async fn a_failure_goes_to_the_room_the_owner_spoke_in_with_a_button_to_try_agai
     assert_eq!(card.title, "답하지 못했어요");
     assert_eq!(
         card.notes,
-        ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 주세요."]
+        ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요."]
     );
     assert_eq!(labels(&card), ["다시 시도"]);
     assert!(card.buttons[0].primary);
