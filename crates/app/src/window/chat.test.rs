@@ -1507,7 +1507,10 @@ fn wired_at_home<'a>(cx: &'a mut TestAppContext, name: &str) -> AtHome<'a> {
     let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
+    wired_in(cx, Home { root: root.clone() }, root)
+}
+
+fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf) -> AtHome<'a> {
     let (updates, updates_rx) = mpsc::unbounded_channel();
     let (say, said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
@@ -1525,6 +1528,7 @@ fn wired_at_home<'a>(cx: &'a mut TestAppContext, name: &str) -> AtHome<'a> {
             cx,
         )
     });
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
     updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
     AtHome {
@@ -1908,4 +1912,104 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
         cx.debug_bounds("also-sent-5").is_some(),
         "even without a run before it"
     );
+}
+
+fn a_morning_routine(home: &Home) {
+    let routines = crate::routines::Routines::of(home);
+    let draft = routines
+        .draft_add(
+            &serde_json::json!({
+                "name": "Morning",
+                "schedule": { "at": "08:00" },
+                "task": "Say hi"
+            }),
+            0,
+        )
+        .expect("a routine");
+    routines.save(&draft, 0).expect("saved");
+}
+
+fn wide(cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(px(1400.), px(800.)));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
+    cx: &mut TestAppContext,
+) {
+    let root = std::env::temp_dir().join(format!("dotori-chat-narrow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    a_morning_routine(&home);
+    let AtHome {
+        view,
+        cx,
+        updates: _updates,
+        ..
+    } = wired_in(cx, home, root.clone());
+
+    view.read_with(cx, |view, _| {
+        assert!(
+            !view.held.routines.is_empty(),
+            "the window holds what it read"
+        );
+    });
+    assert!(cx.debug_bounds("side").is_none(), "but draws no panel");
+
+    wide(cx);
+    assert!(cx.debug_bounds("side").is_some(), "a wide window draws it");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_side_panel_is_not_drawn_while_dotori_holds_nothing(cx: &mut TestAppContext) {
+    let AtHome { view, cx, root, .. } = wired_at_home(cx, "side-empty");
+    wide(cx);
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.held, side::Held::default());
+    });
+    assert!(cx.debug_bounds("side").is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_side_panel_lists_only_the_parts_that_hold_something(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("dotori-chat-side-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    a_morning_routine(&home);
+    let AtHome { cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+
+    assert!(cx.debug_bounds("side-routines").is_some());
+    assert!(cx.debug_bounds("side-routines-0").is_some());
+    assert!(cx.debug_bounds("side-handed").is_none());
+    assert!(cx.debug_bounds("side-memory").is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("side-memory");
+    a_morning_routine(&home);
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+    assert!(cx.debug_bounds("side-memory-0").is_some());
+
+    click(cx, "side-routines");
+    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(
+        cx.debug_bounds("part-routines").is_some(),
+        "the routines open"
+    );
+
+    click(cx, "back-to-chat");
+    click(cx, "side-memory");
+    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(cx.debug_bounds("part-memory").is_some(), "the memory opens");
+    let _ = std::fs::remove_dir_all(&root);
 }

@@ -114,6 +114,9 @@ use crate::window::select::Selection;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;
 use crate::window::settings::SettingsView;
+use crate::window::side;
+use crate::window::side::Held;
+use crate::window::side::Keeper;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -139,10 +142,11 @@ const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
-const EDGE: f32 = 20.;
-const TOP_GAP: f32 = 4.;
+pub(super) const EDGE: f32 = 20.;
+pub(super) const TOP_GAP: f32 = 4.;
 const BOTTOM_GAP: f32 = 4.;
 const WORKING_ROW: f32 = 40.;
+const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// The keys of the chat window: copying what the owner selected in the conversation.
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -151,6 +155,8 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 /// The chat window: the conversation with dotori and the traffic of every other channel.
 pub(crate) struct ChatView {
+    held: Held,
+    _glance: Option<Task<()>>,
     lines: Vec<ToWindow>,
     screen: Entity<ScreenView>,
     link: LinkState,
@@ -231,11 +237,33 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
+        if let Some(home) = &home {
+            view.glance(Keeper::of(home), cx);
+        }
         view.home = home;
         if settings_first {
             view.open_settings(None, cx);
         }
         view
+    }
+
+    fn glance(&mut self, keeper: Keeper, cx: &mut Context<Self>) {
+        self._glance = Some(cx.spawn(async move |view, cx| {
+            loop {
+                let keeper = keeper.clone();
+                let read = cx.background_spawn(async move { keeper.read() }).await;
+                let kept = view.update(cx, |view, cx| {
+                    if view.held != read {
+                        view.held = read;
+                        cx.notify();
+                    }
+                });
+                if kept.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(GLANCE_EVERY).await;
+            }
+        }));
     }
 
     /// Shows the settings in this window, at `part` when one is named.
@@ -345,6 +373,8 @@ impl ChatView {
             }
         });
         Self {
+            held: Held::default(),
+            _glance: None,
             lines: Vec::new(),
             screen,
             link: LinkState::Opening,
@@ -2541,6 +2571,11 @@ impl Render for ChatView {
                     .min_h_0()
                     .relative()
                     .flex()
+                    .children(
+                        side::fits(window.viewport_size().width)
+                            .then(|| side::panel(&self.held, &theme, cx))
+                            .flatten(),
+                    )
                     .child(conversation)
                     .child(
                         div()

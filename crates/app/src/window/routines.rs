@@ -118,8 +118,7 @@ impl RoutinesView {
                 String::from(strings.checks),
             )
         });
-        let next = self
-            .next(routine)
+        let next = next_run(routine, &self.zone, Timestamp::now())
             .filter(|_| on && !routine.meta.schedule.once())
             .map(|when| {
                 div()
@@ -216,26 +215,26 @@ impl RoutinesView {
             .child(remove)
             .child(turn)
     }
+}
 
-    fn next(&self, routine: &Routine) -> Option<String> {
-        let strings = &words().routines;
-        let now = Timestamp::now();
-        let at = routine
-            .next(&self.zone, now)
-            .and_then(|next| Timestamp::from_millisecond(next).ok())?
-            .to_zoned_datetime(self.zone.clone());
-        let today = now.to_zoned_datetime(self.zone.clone()).date();
-        let day = if at.date() == today {
-            String::from(strings.today)
-        } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == at.date()) {
-            String::from(strings.tomorrow)
-        } else if at.year() == today.year() {
-            (strings.short_day)(at.date())
-        } else {
-            format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
-        };
-        Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
-    }
+/// When `routine` runs next, in the owner's words: the day, then the time, read in `zone`.
+pub(crate) fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    let strings = &words().routines;
+    let at = routine
+        .next(zone, now)
+        .and_then(|next| Timestamp::from_millisecond(next).ok())?
+        .to_zoned_datetime(zone.clone());
+    let today = now.to_zoned_datetime(zone.clone()).date();
+    let day = if at.date() == today {
+        String::from(strings.today)
+    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == at.date()) {
+        String::from(strings.tomorrow)
+    } else if at.year() == today.year() {
+        (strings.short_day)(at.date())
+    } else {
+        format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
+    };
+    Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
 }
 
 /// The name a connection goes by, as its own mark spells it.

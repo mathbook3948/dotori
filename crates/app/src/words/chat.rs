@@ -134,6 +134,10 @@ pub(crate) struct Chat {
     pub(crate) without_id: &'static str,
     /// Where a chat room's owner picks from the accounts left, naming the assistant's window.
     pub(crate) rest_on_pc: fn() -> String,
+    /// The heading of the side panel's routines that run next.
+    pub(crate) side_routines: &'static str,
+    /// The heading of the side panel's newest remembered facts.
+    pub(crate) side_remembered: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -279,6 +283,8 @@ pub(crate) const KOREAN: Chat = Chat {
     log_in_without_id: "아이디 없는 계정으로 로그인",
     without_id: "아이디 없이",
     rest_on_pc: || format!("나머지는 PC의 {} 창에서 골라 주세요", identity::name()),
+    side_routines: "다음 루틴",
+    side_remembered: "최근 기억",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -431,4 +437,6 @@ pub(crate) const ENGLISH: Chat = Chat {
             identity::name()
         )
     },
+    side_routines: "Next routines",
+    side_remembered: "Remembered lately",
 };

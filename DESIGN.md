@@ -345,6 +345,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, and each onboarding step in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
+- A side panel beside the conversation shows only in a window wide enough for it and a whole conversation column with its `spacing.xl` edges: at least `size.sidebar` + `size.column` + 2 × `spacing.xl`. In a narrower window it is not drawn, and it comes and goes without motion.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
 - The owner's message is a `bubble` on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
 - Everything on dotori's side of the conversation, replies, cards, results and other channels' lines, starts at the left edge of the conversation column.
