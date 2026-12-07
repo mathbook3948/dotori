@@ -28,9 +28,18 @@ use crate::window::theme::Theme;
 
 const RESIZE_MARGIN: f32 = 6.;
 const MAC: bool = cfg!(target_os = "macos");
-const TOP_LEFT: f32 = if MAC { 80. } else { 12. };
-/// The height of the strip at the top of a window.
-pub(crate) const TOP_HEIGHT: f32 = if MAC { 40. } else { 52. };
+const ROUND_BUTTON_SIDE: f32 = 36.;
+const BUTTON_INSET: f32 = 8.;
+const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
+const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
+/// The height of the strip at the top of a window, with its buttons as far from the window's top
+/// as from its side.
+pub(crate) const TOP_HEIGHT: f32 =
+    STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + ROUND_BUTTON_SIDE;
+const MAC_SYSTEM_BUTTON_HEIGHT: f32 = 14.;
+/// Where macOS draws its close, minimize and zoom buttons: on the center line of the strip's
+/// buttons.
+pub(crate) const TRAFFIC_LIGHTS: (f32, f32) = (16., (TOP_HEIGHT - MAC_SYSTEM_BUTTON_HEIGHT) / 2.);
 
 /// How the OS frames a window: whether dotori draws the frame itself, and which edges sit
 /// against the screen or another window.
@@ -99,7 +108,6 @@ impl Frame {
         middle: impl IntoElement,
     ) -> Div {
         let (drawn, tiling, maximized) = (self.drawn, self.tiling, self.maximized);
-        let edge = if MAC { 0. } else { RESIZE_MARGIN };
         let (before, after) = if MAC {
             (None, Some(button))
         } else {
@@ -108,8 +116,8 @@ impl Frame {
         div()
             .flex_none()
             .h(px(TOP_HEIGHT))
-            .pt(px(edge))
-            .px(px(edge))
+            .pt(px(STRIP_RESIZE_EDGE))
+            .px(px(STRIP_RESIZE_EDGE))
             .child(
                 div()
                     .size_full()
@@ -117,8 +125,8 @@ impl Frame {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pl(px(TOP_LEFT - edge))
-                    .pr(px(12. - edge))
+                    .pl(px(TOP_LEFT - STRIP_RESIZE_EDGE))
+                    .pr(px(BUTTON_INSET - STRIP_RESIZE_EDGE))
                     .child(
                         div()
                             .id("top")
@@ -168,7 +176,7 @@ pub(crate) fn round_button(id: &'static str, theme: &Theme) -> Stateful<Div> {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(36.))
+        .size(px(ROUND_BUTTON_SIDE))
         .rounded_full()
         .card(theme)
         .cursor_pointer()

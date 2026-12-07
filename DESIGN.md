@@ -342,7 +342,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Layout
 
-- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status.
+- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, and each onboarding step in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
