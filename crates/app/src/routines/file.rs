@@ -172,9 +172,24 @@ pub(crate) fn with_meta(source: &str, meta: &Meta) -> Result<String, String> {
     ))
 }
 
-/// Whether the file has a check for the daemon to run.
+/// Whether the file declares a check for the daemon to run: a line after `meta` that starts
+/// `async function check(` or `function check(`. Text inside `meta`, such as a task that names a
+/// check, is not one.
 pub(crate) fn has_check(source: &str) -> bool {
-    source.contains("function check")
+    let after = meta_literal(source).map_or(0, |(_, span)| span.1);
+    source[after..].lines().any(declares_check)
+}
+
+fn declares_check(line: &str) -> bool {
+    let line = line.trim_start();
+    let line = line
+        .strip_prefix("async")
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .map_or(line, str::trim_start);
+    line.strip_prefix("function")
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .and_then(|rest| rest.trim_start().strip_prefix("check"))
+        .is_some_and(|rest| rest.trim_start().starts_with('('))
 }
 
 /// The file name, without `.js`, for a routine named `name`: its letters and digits, with

@@ -13,6 +13,7 @@
 mod file;
 pub(crate) mod schedule;
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -396,11 +397,8 @@ impl Routines {
         let mut meta = Meta::parse(&Value::Object(self.dated(fields, now_ms)))?;
         meta.enabled = true;
         let check = input.get("check").and_then(Value::as_str);
-        self.allowed(
-            &meta,
-            check.is_some_and(|check| !check.trim().is_empty()),
-            now_ms,
-        )?;
+        let source = file::write(&meta, check);
+        self.allowed(&meta, checks(&source, check)?, now_ms)?;
         let listing = self.list()?;
         if listing.routines.len() + listing.broken.len() >= MAX_ROUTINES {
             return Err(format!(
@@ -420,7 +418,7 @@ impl Routines {
         Ok(Draft {
             key: self.free_key(&meta.name, None)?,
             was: None,
-            source: file::write(&meta, check),
+            source,
             meta,
         })
     }
@@ -445,13 +443,12 @@ impl Routines {
             }
         }
         let meta = Meta::parse(&Value::Object(self.dated(fields, now_ms)))?;
-        let source = self.source(&routine.key)?;
         let new_check = input.get("check").and_then(Value::as_str);
-        let checks = match new_check {
-            Some(check) => !check.trim().is_empty(),
-            None => routine.checks,
+        let source = match new_check {
+            Some(check) => file::write(&meta, Some(check)),
+            None => file::with_meta(&self.source(&routine.key)?, &meta)?,
         };
-        self.allowed(&meta, checks, now_ms)?;
+        self.allowed(&meta, checks(&source, new_check)?, now_ms)?;
         if meta.name != routine.meta.name
             && self
                 .list()?
@@ -464,10 +461,6 @@ impl Routines {
                 meta.name
             ));
         }
-        let source = match new_check {
-            Some(check) => file::write(&meta, Some(check)),
-            None => file::with_meta(&source, &meta)?,
-        };
         let key = if meta.name == routine.meta.name {
             routine.key.clone()
         } else {
@@ -780,6 +773,17 @@ impl Routines {
     }
 }
 
+fn checks(source: &str, given: Option<&str>) -> Result<bool, String> {
+    let checks = file::has_check(source);
+    if !checks && given.is_some_and(|check| !check.trim().is_empty()) {
+        return Err(String::from(
+            "`check` declares `async function check({ fetch, state, now })` at the start of a \
+             line; nothing was saved",
+        ));
+    }
+    Ok(checks)
+}
+
 fn join(ours: Option<&Run>, theirs: &Run, newer: bool) -> Run {
     let Some(ours) = ours else {
         return theirs.clone();
@@ -802,13 +806,13 @@ fn keep_in_step(
     connection: &Connection,
     files: &[FileCopy],
     now_ms: i64,
-) -> rusqlite::Result<(std::collections::HashMap<String, Run>, bool)> {
+) -> rusqlite::Result<(HashMap<String, Run>, bool)> {
     let mut runs = all_runs(connection)?;
     let prints: Vec<(String, String)> = files
         .iter()
         .map(|found| (found.key.clone(), fingerprint(&found.source)))
         .collect();
-    let kept: std::collections::HashMap<String, String> = connection
+    let kept: HashMap<String, String> = connection
         .prepare("SELECT key, fingerprint FROM runs")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
@@ -859,7 +863,7 @@ fn keep_in_step(
     Ok((runs, made))
 }
 
-fn all_runs(connection: &Connection) -> rusqlite::Result<std::collections::HashMap<String, Run>> {
+fn all_runs(connection: &Connection) -> rusqlite::Result<HashMap<String, Run>> {
     connection
         .prepare("SELECT key, since_ms, fired_ms, checked_ms, failures, error, state FROM runs")?
         .query_map([], |row| {
@@ -1046,6 +1050,7 @@ pub(crate) struct RoutineChannel {
     outlets: Vec<Arc<dyn Cards>>,
     app: Arc<dyn AppWindow>,
     running: Arc<Mutex<HashSet<String>>>,
+    bound: Arc<Mutex<HashMap<String, Deliver>>>,
 }
 
 impl RoutineChannel {
@@ -1062,6 +1067,7 @@ impl RoutineChannel {
             outlets,
             app,
             running: Arc::default(),
+            bound: Arc::default(),
         }
     }
 
@@ -1096,6 +1102,7 @@ impl RoutineChannel {
             let Some(incoming) = incoming(&routine, slot, None) else {
                 continue;
             };
+            bind(&self.bound, &routine);
             if inbox.push(incoming).await.is_err() {
                 return Err(());
             }
@@ -1117,6 +1124,7 @@ impl RoutineChannel {
         let running = Arc::clone(&self.running);
         let outlets = self.outlets.clone();
         let app = Arc::clone(&self.app);
+        let bound = Arc::clone(&self.bound);
         tokio::spawn(async move {
             let now = Timestamp::now().as_millisecond();
             let source = routines.source(&routine.key);
@@ -1142,6 +1150,7 @@ impl RoutineChannel {
                         if let Some(fired) = checked.fired
                             && let Some(incoming) = incoming(&routine, slot, Some(&fired))
                         {
+                            bind(&bound, &routine);
                             let _ = inbox.push(incoming).await;
                         }
                     }
@@ -1159,6 +1168,13 @@ impl RoutineChannel {
                 .remove(&routine.key);
         });
     }
+}
+
+fn bind(bound: &Mutex<HashMap<String, Deliver>>, routine: &Routine) {
+    bound
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(routine.meta.name.clone(), routine.meta.deliver_to);
 }
 
 async fn run_check(
@@ -1240,17 +1256,26 @@ impl Channel for RoutineChannel {
 
     fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
-            let deliver = self
-                .routines
-                .list()
-                .ok()
-                .and_then(|listing| {
-                    listing
-                        .routines
-                        .into_iter()
-                        .find(|routine| routine.meta.name == place.as_str())
-                })
-                .map_or(Deliver::Chat, |routine| routine.meta.deliver_to);
+            let bound = self
+                .bound
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(place.as_str())
+                .copied();
+            let deliver = match bound {
+                Some(deliver) => deliver,
+                None => self
+                    .routines
+                    .list()
+                    .ok()
+                    .and_then(|listing| {
+                        listing
+                            .routines
+                            .into_iter()
+                            .find(|routine| routine.meta.name == place.as_str())
+                    })
+                    .map_or(Deliver::Chat, |routine| routine.meta.deliver_to),
+            };
             deliver_to(&self.outlets, deliver, text).await
         })
     }

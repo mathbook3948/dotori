@@ -777,3 +777,83 @@ async fn a_check_is_tried_before_it_is_saved() {
     let failed = try_check("async function check() { throw new Error('no'); }", &NoWeb).await;
     assert!(failed.expect_err("failed").contains("nothing was saved"));
 }
+
+#[tokio::test]
+async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() {
+    let mut desk = Desk::new(Vec::new());
+    let due = (Timestamp::now() - jiff::SignedDuration::from_mins(5))
+        .to_zoned_datetime(desk.routines.zone());
+    let meta = Meta::parse(&json!({
+        "name": "한 번",
+        "schedule": {
+            "date": due.date().to_string(),
+            "at": format!("{:02}:{:02}", due.hour(), due.minute()),
+        },
+        "task": "a",
+        "deliver_to": "telegram",
+    }))
+    .expect("meta");
+    std::fs::create_dir_all(&desk.routines.folder).expect("folder");
+    std::fs::write(desk.routines.path_of("한-번"), file::write(&meta, None)).expect("written");
+    desk.routines.list().expect("listed");
+    desk.again();
+
+    desk.look().await;
+    assert_eq!(
+        desk.pushed.try_recv().expect("pushed").place.as_str(),
+        "한 번"
+    );
+    assert!(desk.routines.find("한 번").is_err(), "its file is gone");
+    desk.channel
+        .deliver(Place::new("한 번"), String::from("답"))
+        .await
+        .expect("delivered");
+
+    assert_eq!(
+        desk.sent.try_recv().expect("sent"),
+        (Place::new("dm"), String::from("답"))
+    );
+}
+
+#[test]
+fn a_check_is_a_declared_function_and_not_words_in_the_task() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+    let input = |task: &str, check: Option<&str>| {
+        let mut input = json!({ "name": "가격", "schedule": { "every_minutes": 5 }, "task": task });
+        if let Some(check) = check {
+            input["check"] = json!(check);
+        }
+        input
+    };
+
+    let draft = routines
+        .draft_add(
+            &json!({ "name": "회의", "schedule": { "at": "08:00" }, "task": "function check(x) 설명해 줘" }),
+            now,
+        )
+        .expect("a plain routine");
+    assert!(draft.check().is_none());
+    assert!(
+        routines
+            .draft_add(&input("가격", Some("const check = async () => 1;")), now)
+            .expect_err("not declared")
+            .contains("async function check")
+    );
+    assert!(
+        routines
+            .draft_add(&input("가격 function check() 봐 줘", None), now)
+            .expect_err("no check")
+            .contains("at most every 30 minutes")
+    );
+    assert!(
+        routines
+            .draft_add(
+                &input("가격", Some("async function check() { return 1; }")),
+                now
+            )
+            .expect("a check")
+            .check()
+            .is_some()
+    );
+}
