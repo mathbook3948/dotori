@@ -126,6 +126,8 @@ struct SpecForm {
     folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pc: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -274,6 +276,7 @@ fn spec_form(spec: &SubSessionSpec) -> SpecForm {
         brief: spec.brief.clone(),
         folder: spec.folder.clone(),
         provider: spec.provider.clone(),
+        pc: spec.pc.clone(),
     }
 }
 
@@ -389,6 +392,7 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
         brief: form.brief,
         folder: form.folder,
         provider: form.provider,
+        pc: form.pc,
     }
 }
 

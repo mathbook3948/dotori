@@ -68,6 +68,7 @@ mod linked {
     use dotori_connectors::peer::Code;
     use dotori_connectors::peer::Identity;
     use dotori_connectors::peer::Invite;
+    use dotori_connectors::peer::hex;
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::join;
@@ -111,20 +112,27 @@ mod linked {
         wanted: &[&str],
         local: &'static str,
     ) -> (Arc<BrowserRoute>, Linked) {
-        start_with(config, wanted, Arc::new(Named(local))).await
+        start_with(config, wanted, Arc::new(Named(local)), None).await
     }
 
     async fn start_with(
         config: HubConfig,
         wanted: &[&str],
         local: Arc<dyn Toolbox>,
+        running_job: Option<String>,
     ) -> (Arc<BrowserRoute>, Linked) {
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let own = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
         let linked = Linked { hub, keeper, own };
         let route = BrowserRoute::new(Arc::clone(&local), local);
-        route.link(linked.clone());
+        route.link(
+            linked.clone(),
+            Arc::new(move |key: String| {
+                let runs = running_job.as_deref() == Some(key.as_str());
+                Box::pin(async move { runs })
+            }),
+        );
         {
             let linked = linked.clone();
             let route = Arc::clone(&route);
@@ -229,6 +237,7 @@ mod linked {
             b_config.clone(),
             &[BROWSER_JOB],
             Arc::new(Slow(Arc::clone(&acted))),
+            None,
         )
         .await;
         let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
@@ -277,6 +286,84 @@ mod linked {
             "b stopped the call"
         );
         assert!(b_route.running.lock().expect("unpoisoned").is_empty());
+    }
+
+    async fn browser_on_b(name: &str, b_runs_a_job: bool) -> (Arc<BrowserRoute>, Linked) {
+        let b_config = config(&format!("{name}-b"), true);
+        let a_config = config(&format!("{name}-a"), false);
+        let a_key = hex(&a_config.identity.public);
+        let (_, b) = start_with(
+            b_config.clone(),
+            &[BROWSER_JOB],
+            Arc::new(Named("B")),
+            b_runs_a_job.then_some(a_key),
+        )
+        .await;
+        let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
+        let code = Code {
+            key: b_config.identity.public,
+            secret,
+            addresses: Vec::new(),
+        };
+        let hello = Hello {
+            device: format!("{name}-a"),
+            name: format!("{name}-a"),
+            address: None,
+        };
+        let address = b.hub.listening().expect("listening").to_string();
+        join(
+            &a_config.identity,
+            &hello,
+            &code,
+            std::slice::from_ref(&address),
+            &a_config.book,
+        )
+        .await
+        .expect("joined");
+        let (a_route, a) = start(a_config, &[], "A").await;
+        let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
+        let b_key = b.own.clone();
+        time::timeout(
+            Duration::from_secs(30),
+            holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
+        )
+        .await
+        .expect("a learns b holds the browser in time")
+        .expect("watched");
+        (a_route, a)
+    }
+
+    fn browse(name: &str) -> Browse {
+        Browse {
+            name: name.to_owned(),
+            arguments: json!({ "code": "1" }),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sub_sessions_browser_call_runs_on_the_browsers_pc_while_its_pc_runs_a_job() {
+        let (a_route, _a) = browser_on_b("relay", true).await;
+
+        let ran = a_route.for_sub_session(browse("run_in_browser")).await;
+        let owner_only = a_route.for_sub_session(browse("fill")).await;
+
+        assert_eq!(
+            ran,
+            Ok(String::from(r#"B ran run_in_browser with {"code":"1"}"#))
+        );
+        assert!(owner_only.is_err(), "{owner_only:?}");
+    }
+
+    #[tokio::test]
+    async fn a_sub_sessions_browser_call_from_a_pc_running_no_job_is_refused() {
+        let (a_route, _a) = browser_on_b("no-job", false).await;
+
+        let refused = a_route
+            .for_sub_session(browse("run_in_browser"))
+            .await
+            .expect_err("refused");
+
+        assert!(refused.contains("delegated job"), "{refused}");
     }
 }
 

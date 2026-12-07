@@ -2,13 +2,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use super::*;
+use crate::fleet::Listed;
 
 fn spec(title: &str) -> SubSessionSpec {
     SubSessionSpec {
         title: title.to_owned(),
         brief: String::from("do it"),
         folder: Some(String::from("/home/me/project")),
-        provider: Some(String::from("Codex")),
+        provider: None,
+        pc: None,
     }
 }
 
@@ -29,6 +31,16 @@ impl SubSessionRunner for Broken {
     fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
         Box::pin(async move { panic!("the runner broke") })
     }
+}
+
+fn fleet() -> Arc<Fleet> {
+    let fleet = Fleet::default();
+    fleet.set_own(vec![Listed {
+        id: String::from("0192f0c8-0000-7000-8000-000000000001"),
+        label: String::from("Codex"),
+        kind: crate::settings::RunnerKind::Codex,
+    }]);
+    Arc::new(fleet)
 }
 
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -59,7 +71,11 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
 async fn a_finished_result_stays_counted_as_running_until_someone_takes_it() {
     let handoff = Arc::new(Handoff::default());
     let finished = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Quick(Arc::clone(&finished))));
+    let runner = HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Quick(Arc::clone(&finished))),
+        fleet(),
+    );
 
     let waiting = runner.run(spec("quick"));
     until("the work", || finished.load(Ordering::SeqCst)).await;
@@ -82,7 +98,11 @@ async fn the_next_sub_session_runs_on_the_runner_swapped_in() {
     let handoff = Arc::new(Handoff::default());
     let first = Arc::new(AtomicBool::new(false));
     let second = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Quick(Arc::clone(&first))));
+    let runner = HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Quick(Arc::clone(&first))),
+        fleet(),
+    );
 
     let _first = runner.run(spec("first"));
     until("the first runner", || first.load(Ordering::SeqCst)).await;
@@ -97,7 +117,7 @@ async fn the_next_sub_session_runs_on_the_runner_swapped_in() {
 #[tokio::test]
 async fn a_runner_that_breaks_still_ends_with_a_result() {
     let handoff = Arc::new(Handoff::default());
-    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Broken));
+    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Broken), fleet());
 
     let _waiting = runner.run(spec("broken"));
 
@@ -124,7 +144,11 @@ impl SubSessionRunner for Slow {
 async fn quitting_stops_the_work_itself() {
     let handoff = Arc::new(Handoff::default());
     let finished = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Slow(Arc::clone(&finished))));
+    let runner = HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Slow(Arc::clone(&finished))),
+        fleet(),
+    );
 
     let _waiting = runner.run(spec("slow"));
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -134,4 +158,265 @@ async fn quitting_stops_the_work_itself() {
 
     assert!(!finished.load(Ordering::SeqCst), "the work stopped");
     assert!(handoff.running().is_empty());
+}
+
+#[tokio::test]
+async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
+    let folder = std::env::temp_dir().join(format!("dotori-close-open-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let store = dotori_connectors::record::jsonl::JsonlStore::new(folder.join("record.jsonl"));
+    let named = |title: &str, pc: &str| SubSessionSpec {
+        pc: Some(pc.to_owned()),
+        ..spec(title)
+    };
+    let at = SystemTime::now();
+    store
+        .append(vec![Record {
+            at,
+            entry: Entry::Acted {
+                actions: vec![
+                    dotori_core::conversation::Action::Delegate(named("mine", "me")),
+                    dotori_core::conversation::Action::Delegate(named("theirs", "other")),
+                ],
+                answered: 0,
+                trace: None,
+            },
+        }])
+        .await
+        .expect("kept");
+
+    Handoff::close_open(&store, "me").await.expect("closed");
+    Handoff::close_open(&store, "me")
+        .await
+        .expect("closed again");
+
+    let closed: Vec<SubSessionSpec> = store
+        .load()
+        .await
+        .expect("loaded")
+        .into_iter()
+        .filter_map(|record| match record.entry {
+            Entry::SubSessionReturned { spec, .. } => Some(spec),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closed, [named("mine", "me")]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+mod linked {
+    use std::path::PathBuf;
+
+    use dotori_connectors::peer::Code;
+    use dotori_connectors::peer::Identity;
+    use dotori_connectors::peer::Invite;
+    use dotori_connectors::peer::hub::Hub;
+    use dotori_connectors::peer::hub::HubConfig;
+    use dotori_connectors::peer::hub::join;
+    use dotori_connectors::peer::lease::Keeper;
+    use dotori_connectors::peer::now;
+    use dotori_connectors::peer::wire::Hello;
+    use dotori_connectors::record::jsonl::JsonlStore;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::fleet::Place;
+
+    const WORK: &str = "0192f0c8-0000-7000-8000-00000000000a";
+
+    struct On(&'static str);
+
+    impl SubSessionRunner for On {
+        fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+            Box::pin(
+                async move { SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)) },
+            )
+        }
+    }
+
+    struct Pc {
+        linked: Linked,
+        fleet: Arc<Fleet>,
+        runner: Arc<HandedOff>,
+        returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionOutcome)>,
+        folder: PathBuf,
+    }
+
+    fn config(name: &str, listen: bool) -> (HubConfig, PathBuf) {
+        let folder: PathBuf =
+            std::env::temp_dir().join(format!("dotori-handoff-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let config = HubConfig {
+            identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+            device: name.to_owned(),
+            name: name.to_owned(),
+            address: None,
+            listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
+            book: folder.join("peers.json"),
+            invite: folder.join("invite.json"),
+            seen: folder.join("peers-seen.json"),
+        };
+        (config, folder)
+    }
+
+    async fn start(
+        (config, folder): (HubConfig, PathBuf),
+        wanted: &[&str],
+        own: Vec<Listed>,
+        runs: &'static str,
+    ) -> Pc {
+        let (hub, mut heard) = Hub::start(config).await.expect("started");
+        let key = hub.own().to_owned();
+        let keeper = Keeper::start(Arc::clone(&hub), key.clone(), wanted);
+        let linked = Linked {
+            hub,
+            keeper,
+            own: key,
+        };
+        let handoff = Arc::new(Handoff::default());
+        let fleet = Arc::new(Fleet::default());
+        fleet.set_own(own);
+        let runner = Arc::new(HandedOff::new(
+            Arc::clone(&handoff),
+            Arc::new(On(runs)),
+            Arc::clone(&fleet),
+        ));
+        handoff.link(
+            linked.clone(),
+            Arc::new(JsonlStore::new(folder.join("record.jsonl"))),
+        );
+        fleet.link(linked.clone());
+        let (returned_tx, returned) = mpsc::unbounded_channel();
+        {
+            let linked = linked.clone();
+            let fleet = Arc::clone(&fleet);
+            let runner = Arc::clone(&runner);
+            tokio::spawn(async move {
+                while let Some(heard) = heard.recv().await {
+                    linked.keeper.hear(&heard);
+                    if fleet.hear(&heard) || runner.hear(&heard) {
+                        continue;
+                    }
+                    if let Some(result) = super::heard(&heard.message) {
+                        let _ = returned_tx.send(result);
+                    }
+                }
+            });
+        }
+        Pc {
+            linked,
+            fleet,
+            runner,
+            returned,
+            folder,
+        }
+    }
+
+    async fn pair(a: &str, b: &str) -> (Pc, Pc) {
+        let b_config = config(b, true);
+        let a_config = config(a, false);
+        let work = Listed {
+            id: String::from(WORK),
+            label: String::from("Work"),
+            kind: crate::settings::RunnerKind::ClaudeCode,
+        };
+        let b_pc = start(b_config.clone(), &[], vec![work], "work").await;
+        let (_, secret) = Invite::make(&b_config.0.invite, now() + 600).expect("invite");
+        let code = Code {
+            key: b_config.0.identity.public,
+            secret,
+            addresses: Vec::new(),
+        };
+        let hello = Hello {
+            device: a.to_owned(),
+            name: a.to_owned(),
+            address: None,
+        };
+        let address = b_pc.linked.hub.listening().expect("listening").to_string();
+        join(
+            &a_config.0.identity,
+            &hello,
+            &code,
+            std::slice::from_ref(&address),
+            &a_config.0.book,
+        )
+        .await
+        .expect("joined");
+        let a_pc = start(a_config, &["main"], Vec::new(), "home").await;
+        let mut holder = b_pc.linked.keeper.watch("main").expect("watched");
+        let a_key = a_pc.linked.own.clone();
+        time::timeout(
+            Duration::from_secs(30),
+            holder.wait_for(|holder| holder.as_deref() == Some(a_key.as_str())),
+        )
+        .await
+        .expect("b learns a runs the main session in time")
+        .expect("watched");
+        let b_key = b_pc.linked.own.clone();
+        until("a learns b's providers", || {
+            a_pc.fleet.place(Some(WORK)) == Place::There(b_key.clone())
+        })
+        .await;
+        (a_pc, b_pc)
+    }
+
+    #[tokio::test]
+    async fn a_job_for_another_pcs_provider_runs_there_and_its_result_comes_back() {
+        let (mut a, b) = pair("give-a", "give-b").await;
+        let job = SubSessionSpec {
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("report")
+        };
+
+        drop(a.runner.run(job.clone()));
+        let (spec, outcome) = time::timeout(Duration::from_secs(30), a.returned.recv())
+            .await
+            .expect("the result comes back in time")
+            .expect("a result");
+
+        assert_eq!(spec, job);
+        assert!(matches!(outcome, SubSessionOutcome::Finished(text) if text == "report on work"));
+        let kept = JsonlStore::new(b.folder.join("record.jsonl"))
+            .load()
+            .await
+            .expect("loaded");
+        assert!(
+            kept.iter()
+                .any(|record| matches!(&record.entry, Entry::SubSessionReturned { spec, .. } if *spec == job)),
+            "the PC that ran it recorded the result"
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn an_offer_from_a_pc_not_running_the_main_session_is_refused() {
+        let (a, b) = pair("refuse-a", "refuse-b").await;
+        let job = SubSessionSpec {
+            provider: Some(String::from(WORK)),
+            ..spec("sneaky")
+        };
+        let ask = 99;
+        let heard = Heard {
+            key: String::from("not-the-main-pc"),
+            device: String::from("stranger"),
+            message: json!({ "kind": OFFER, "ask": ask, "spec": spec_json(&job) }),
+        };
+
+        assert!(b.runner.hear(&heard));
+
+        assert!(
+            b.runner
+                .handoff
+                .offered
+                .lock()
+                .expect("unpoisoned")
+                .is_empty(),
+            "nothing waits for a go"
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
 }

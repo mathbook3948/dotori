@@ -19,6 +19,7 @@ use crate::id::ExternalMessageId;
 use crate::runtime::Wiring;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::sub_session::open_here;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 
@@ -41,22 +42,22 @@ pub(crate) struct AgentState {
 impl AgentState {
     /// Resumes a conversation loaded from the raw record. Threads are interned again in
     /// arrival order, so every recorded `ThreadRef` points at the same place, and recent
-    /// message ids are seen again. Work this PC started that was running when it stopped never
+    /// message ids are seen again. Work this PC ran that was running when it stopped never
     /// returns, so it gets a result that says so, appended after the loaded entries. Each entry
-    /// comes with whether this PC made it; work another PC started, and results another PC
-    /// recorded, are left to that PC. Sub-sessions in `running` still run here and are not
-    /// closed.
+    /// comes with whether this PC made it; tools another PC started are left to that PC, and so
+    /// are sub-sessions another PC runs, as `open_here` tells. Sub-sessions in `running` still
+    /// run here and are not closed.
     pub(crate) fn resume(
         wiring: Wiring,
         seen_capacity: NonZeroUsize,
         marked: Vec<(Entry, bool)>,
         running: Vec<SubSessionSpec>,
+        pc: Option<&str>,
     ) -> Self {
         let mut state = Self::new(wiring, seen_capacity);
         let mut tools = Vec::new();
-        let mut delegated = Vec::new();
+        let mut delegated = open_here(&marked, pc);
         for (entry, mine) in &marked {
-            let mine = *mine;
             match entry {
                 Entry::Heard { message, .. } => {
                     state.threads.intern(message.address.clone());
@@ -65,22 +66,15 @@ impl AgentState {
                         message: message.id.clone(),
                     });
                 }
-                Entry::Acted { actions, .. } if mine => {
+                Entry::Acted { actions, .. } if *mine => {
                     for action in actions {
-                        match action {
-                            Action::UseTool(call) => tools.push(call.id.clone()),
-                            Action::Delegate(spec) => delegated.push(spec.clone()),
-                            Action::Say { .. } => {}
+                        if let Action::UseTool(call) = action {
+                            tools.push(call.id.clone());
                         }
                     }
                 }
-                Entry::ToolReturned { call, .. } if mine => {
+                Entry::ToolReturned { call, .. } if *mine => {
                     tools.retain(|running| running != call);
-                }
-                Entry::SubSessionReturned { spec, .. } if mine => {
-                    if let Some(index) = delegated.iter().position(|running| running == spec) {
-                        delegated.remove(index);
-                    }
                 }
                 _ => {}
             }

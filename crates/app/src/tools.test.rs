@@ -81,7 +81,7 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
             specs: std::sync::Mutex::new(tools.specs()),
             owner_specs: std::sync::Mutex::new(owner.specs()),
             running: Mutex::new(running),
-            search: SearchChannel {
+            daemon: DaemonChannel {
                 port: 0,
                 token: String::new(),
             },

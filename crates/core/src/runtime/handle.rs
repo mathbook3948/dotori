@@ -37,15 +37,18 @@ impl Agent {
     /// Validates the wiring, resumes the conversation from the raw record, then starts the
     /// agent loop and every channel on the current tokio runtime.
     pub async fn spawn(config: AgentConfig, ports: Ports) -> Result<Self, SpawnError> {
-        Self::spawn_continuing(config, ports, Vec::new()).await
+        Self::spawn_continuing(config, ports, Vec::new(), None).await
     }
 
     /// Like `spawn`, with `running` the sub-sessions this process still runs from before, which
-    /// resume leaves open for their results to arrive through `returns`.
+    /// resume leaves open for their results to arrive through `returns`. `pc` is this PC's key:
+    /// resume closes as stopped only the open delegations that name it as the PC running them,
+    /// or that name none and were recorded here.
     pub async fn spawn_continuing(
         config: AgentConfig,
         ports: Ports,
         running: Vec<SubSessionSpec>,
+        pc: Option<String>,
     ) -> Result<Self, SpawnError> {
         let wiring = validate(&ports).map_err(SpawnError::Config)?;
         let records = caught(|| ports.records.load_marked())
@@ -57,7 +60,8 @@ impl Agent {
             .into_iter()
             .map(|marked| (marked.record.entry, marked.here))
             .collect();
-        let state = AgentState::resume(wiring, config.seen_capacity, marked, running);
+        let state =
+            AgentState::resume(wiring, config.seen_capacity, marked, running, pc.as_deref());
         let (tx, rx) = mpsc::channel(config.queue_capacity.get());
         let acks = Acks::default();
         let shell = Shell::start(

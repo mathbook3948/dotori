@@ -811,6 +811,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
                 brief: String::from("look"),
                 folder: None,
                 provider: None,
+                pc: None,
             },
             outcome: SubSessionOutcome::Finished(String::from("All good.")),
         },
@@ -872,6 +873,7 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
                 brief: String::new(),
                 folder: None,
                 provider: None,
+                pc: None,
             },
             outcome: SubSessionOutcome::Failed(long.clone()),
         },
@@ -903,6 +905,7 @@ fn a_summary_input_clips_what_dotori_could_not_run_or_start() {
             brief: long,
             folder: None,
             provider: None,
+            pc: None,
         })),
     ];
 

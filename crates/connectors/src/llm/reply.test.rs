@@ -101,12 +101,21 @@ fn built_in_tools_come_first_and_win_a_name_clash() {
         },
     ];
 
-    let names: Vec<String> = tools(&toolbox, true).into_iter().map(|t| t.name).collect();
-    let undelegating: Vec<String> = tools(&toolbox, false).into_iter().map(|t| t.name).collect();
+    let undelegating: Vec<String> = tools(&toolbox).into_iter().map(|t| t.name).collect();
+    let mut listing = toolbox.clone();
+    listing.push(ToolSpec {
+        name: String::from(LIST_PROVIDERS),
+        description: String::from("Lists."),
+        input_schema: String::from("{}"),
+    });
+    let names: Vec<String> = tools(&listing).into_iter().map(|t| t.name).collect();
 
-    assert_eq!(names, vec!["say", "delegate", "read_file"]);
+    assert_eq!(
+        names,
+        vec!["say", "delegate", "read_file", "list_providers"]
+    );
     assert_eq!(undelegating, vec!["say", "read_file"]);
-    for spec in tools(&[], true) {
+    for spec in tools(&listing) {
         serde_json::from_str::<serde_json::Value>(&spec.input_schema).expect("valid schema");
     }
 }

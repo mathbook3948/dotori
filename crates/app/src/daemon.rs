@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
@@ -6,6 +7,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::Duration;
+use std::time::Instant;
 
 use tokio::sync::mpsc;
 use tokio::time;
@@ -30,6 +32,7 @@ use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
+use dotori_core::conversation::Entry;
 use dotori_core::llm::Model;
 use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
@@ -40,10 +43,13 @@ use dotori_core::runtime::Ports;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::sub_session::open_here;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
+use dotori_mcp::daemon_channel::Browse;
+use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use serde_json::json;
@@ -51,6 +57,7 @@ use serde_json::json;
 use crate::accounts::LinkedSites;
 use crate::browser_route::BROWSER_JOB;
 use crate::browser_route::BrowserRoute;
+use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
@@ -69,6 +76,9 @@ use crate::extraction::Timing;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
+use crate::fleet::Fleet;
+use crate::fleet::Listed;
+use crate::fleet::Listing;
 use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::greeting;
@@ -135,6 +145,7 @@ const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 const PICTURE_EVERY: u32 = 4;
 const ADDRESS_EVERY: u32 = 6;
+const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 const REBIND_TRIES: u32 = 20;
 const REBIND_WAIT: Duration = Duration::from_millis(50);
 
@@ -192,8 +203,22 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
-    let (memory, search) = memory_search::start(&home, &vault, &settings, peers.is_some()).await?;
-    let shared = match tools::SharedTools::start(search).await {
+    let routed: Arc<OnceLock<Arc<BrowserRoute>>> = Arc::default();
+    let browse: Browser = {
+        let routed = Arc::clone(&routed);
+        Arc::new(move |browse: Browse| {
+            let routed = Arc::clone(&routed);
+            Box::pin(async move {
+                match routed.get() {
+                    Some(route) => route.for_sub_session(browse).await,
+                    None => Err(String::from("dotori is still starting; try again")),
+                }
+            })
+        })
+    };
+    let (memory, channel) =
+        memory_search::start(&home, &vault, &settings, peers.is_some(), browse).await?;
+    let shared = match tools::SharedTools::start(channel).await {
         Ok(tools) => Some(Arc::new(tools)),
         Err(error) => {
             eprintln!("dotori: no shared tools: {error}");
@@ -205,16 +230,25 @@ pub(crate) async fn serve(
         None => Arc::new(NoTools),
     };
     let handoff = Arc::new(Handoff::default());
+    let fleet = Arc::new(Fleet::default());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();
+        let fleet = Arc::clone(&fleet);
         move |settings: &Settings| -> Arc<dyn SubSessionRunner> {
+            let providers = settings
+                .sub_sessions
+                .clone()
+                .unwrap_or_default()
+                .effective();
+            fleet.set_own(providers.iter().map(Listed::of).collect());
             chosen_sub_sessions(&home, settings, shared.clone())
         }
     };
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         build_sub_sessions(&settings),
+        Arc::clone(&fleet),
     ));
     let records = open_record(&home).await?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
@@ -236,6 +270,7 @@ pub(crate) async fn serve(
         recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
+        fleet: Arc::clone(&fleet),
     });
     let extraction = Extraction::new(
         Arc::clone(&memory),
@@ -247,6 +282,7 @@ pub(crate) async fn serve(
         None => Arc::new(NoTools),
     };
     let browser = BrowserRoute::new(toolbox, owner);
+    let _ = routed.set(Arc::clone(&browser));
     let token = door::token()?;
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
     let app = Arc::new(app);
@@ -446,8 +482,12 @@ pub(crate) async fn serve(
         ));
     }
     if let Some(linked) = &linked {
-        browser.link(linked.clone());
+        if let Err(error) = Handoff::close_open(records.as_ref(), &linked.own).await {
+            eprintln!("dotori: the jobs this PC ran before it stopped stay open: {error}");
+        }
+        browser.link(linked.clone(), runs_job(Arc::clone(&records)));
         handoff.link(linked.clone(), Arc::clone(&records));
+        fleet.link(linked.clone());
     }
     write_job(&home.jobs(), BROWSER_JOB, linked.is_none());
     write_job(&home.jobs(), "linked", linked.is_some());
@@ -570,9 +610,14 @@ pub(crate) async fn serve(
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
         let handoff = Arc::clone(&handoff);
+        let fleet = Arc::clone(&fleet);
+        let sub_sessions = Arc::clone(&sub_sessions);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
+                if fleet.hear(&heard) || sub_sessions.hear(&heard) {
+                    continue;
+                }
                 if let Some(decision) = confirm::heard(&heard) {
                     let _ = decide_tx.send((decision, true));
                     continue;
@@ -705,14 +750,18 @@ pub(crate) async fn serve(
             channels,
             model: Arc::clone(&model),
             toolbox: Arc::new(FencedTools {
-                tools: Arc::clone(&toolbox),
+                tools: Arc::new(Listing {
+                    fleet: Arc::clone(&fleet),
+                    rest: Arc::clone(&toolbox),
+                }),
                 linked: linked.clone(),
             }),
             sub_sessions: Arc::clone(&sub_sessions) as Arc<dyn SubSessionRunner>,
             records: Arc::clone(&records),
         };
         asking.lapse_waiting();
-        let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running())
+        let own = linked.as_ref().map(|linked| linked.own.clone());
+        let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running(), own)
             .await
             .map_err(|error| error.to_string())?;
         handoff.serve(Some(agent.returns()));
@@ -1045,7 +1094,7 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
 
 #[derive(Debug)]
 struct Provider {
-    label: String,
+    id: String,
     kind: RunnerKind,
     command: Option<PathBuf>,
     model: Option<String>,
@@ -1065,31 +1114,21 @@ impl Providers {
     }
 
     fn entry_for<'a>(entries: &'a [Provider], asked: Option<&str>) -> Result<&'a Provider, String> {
-        if let Some(asked) = asked {
-            return entries
+        match asked {
+            Some(asked) => entries
                 .iter()
-                .find(|provider| provider.label.eq_ignore_ascii_case(asked))
+                .find(|provider| provider.id == asked)
                 .ok_or_else(|| {
-                    if entries.is_empty() {
-                        return format!(
-                            "there is no sub-session provider called `{asked}`; no provider is registered"
-                        );
-                    }
-                    let labels: Vec<&str> = entries
-                        .iter()
-                        .map(|provider| provider.label.as_str())
-                        .collect();
                     format!(
-                        "there is no sub-session provider called `{asked}`; the providers are: {}",
-                        labels.join(", ")
+                        "this PC has no sub-session provider with the id `{asked}`; call list_providers for the ones there are"
                     )
-                });
+                }),
+            None => entries.first().ok_or_else(|| {
+                String::from(
+                    "no sub-session provider is registered; add one in the settings window before handing out a job",
+                )
+            }),
         }
-        entries.first().ok_or_else(|| {
-            String::from(
-                "no sub-session provider is registered; add one in the settings window before handing out a job",
-            )
-        })
     }
 
     async fn work(&self, spec: SubSessionSpec) -> SubSessionOutcome {
@@ -1131,6 +1170,41 @@ impl SubSessionRunner for Providers {
     }
 }
 
+fn runs_job(records: Arc<dyn RecordStore>) -> RunsJob {
+    let confirmed: Arc<Mutex<HashMap<String, Instant>>> = Arc::default();
+    Arc::new(move |key: String| {
+        let records = Arc::clone(&records);
+        let confirmed = Arc::clone(&confirmed);
+        Box::pin(async move {
+            let fresh = confirmed
+                .lock()
+                .expect("unpoisoned")
+                .get(&key)
+                .is_some_and(|at| at.elapsed() < JOB_SEEN_FOR);
+            if fresh {
+                return true;
+            }
+            let Ok(marked) = records.load_marked().await else {
+                return false;
+            };
+            let marked: Vec<(Entry, bool)> = marked
+                .into_iter()
+                .map(|marked| (marked.record.entry, marked.here))
+                .collect();
+            let runs = open_here(&marked, Some(&key))
+                .iter()
+                .any(|spec| spec.pc.as_deref() == Some(key.as_str()));
+            let mut confirmed = confirmed.lock().expect("unpoisoned");
+            if runs {
+                confirmed.insert(key, Instant::now());
+            } else {
+                confirmed.remove(&key);
+            }
+            runs
+        })
+    })
+}
+
 fn chosen_sub_sessions(
     home: &Home,
     settings: &Settings,
@@ -1141,7 +1215,7 @@ fn chosen_sub_sessions(
         .effective()
         .into_iter()
         .map(|provider| Provider {
-            label: provider.label,
+            id: provider.id,
             kind: provider.kind,
             command: provider.command,
             model: provider.model,

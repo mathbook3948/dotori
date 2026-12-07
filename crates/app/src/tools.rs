@@ -1,4 +1,4 @@
-//! The MCP server process. The daemon starts it as a child, hands it the search channel as the
+//! The MCP server process. The daemon starts it as a child, hands it the daemon's channel as the
 //! first line of its input, reads its address from the first line it prints, and stops it by
 //! closing its input.
 
@@ -20,9 +20,10 @@ use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
 use dotori_mcp::browser::Logins;
+use dotori_mcp::daemon_channel::DaemonChannel;
+use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::memory::MemorySearch;
-use dotori_mcp::memory::SearchChannel;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use dotori_mcp::screen::Screen;
@@ -86,8 +87,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .read_line(&mut first)
         .await
         .map_err(|error| error.to_string())?;
-    let search: SearchChannel = serde_json::from_str(first.trim())
-        .map_err(|error| format!("the daemon gave no search channel: {error}"))?;
+    let daemon: DaemonChannel = serde_json::from_str(first.trim())
+        .map_err(|error| format!("the daemon gave no channel: {error}"))?;
     let vault = Arc::new(Vault::new(&home.root));
     let relayed_at = live::looked(&home.settings(), &vault);
     let settings = Settings::load(&home.settings())?;
@@ -130,8 +131,17 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     screen_door.write(&home.screen())?;
     tokio::spawn(screen.serve(shown, screen_door.token));
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(WebFetch::new()?)];
-    base.extend(browser.tools().into_iter().map(Arc::from));
-    base.push(Arc::new(MemorySearch::new(search)));
+    let jobs = home.jobs();
+    let here: Arc<dyn Fn() -> bool + Send + Sync> =
+        Arc::new(move || holds_job(&jobs, "browser") || !holds_job(&jobs, "linked"));
+    base.extend(browser.tools().into_iter().map(|tool| {
+        Arc::new(ThroughDaemon {
+            tool: Arc::from(tool),
+            channel: daemon.clone(),
+            here: Arc::clone(&here),
+        }) as Arc<dyn Tool>
+    }));
+    base.push(Arc::new(MemorySearch::new(daemon)));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();
@@ -257,7 +267,7 @@ pub(crate) struct SharedTools {
     specs: std::sync::Mutex<Vec<ToolSpec>>,
     owner_specs: std::sync::Mutex<Vec<ToolSpec>>,
     running: Mutex<Running>,
-    search: SearchChannel,
+    daemon: DaemonChannel,
 }
 
 struct Running {
@@ -302,14 +312,14 @@ impl fmt::Debug for SharedTools {
 }
 
 impl SharedTools {
-    /// Starts `dotori mcp`, which reaches memory on `search`, and again with it after a crash.
-    pub(crate) async fn start(search: SearchChannel) -> Result<Self, String> {
-        let running = launch(&search).await?;
+    /// Starts `dotori mcp`, which reaches the daemon on `daemon`, and again with it after a crash.
+    pub(crate) async fn start(daemon: DaemonChannel) -> Result<Self, String> {
+        let running = launch(&daemon).await?;
         Ok(Self {
             specs: std::sync::Mutex::new(running.tools.specs()),
             owner_specs: std::sync::Mutex::new(running.owner.specs()),
             running: Mutex::new(running),
-            search,
+            daemon,
         })
     }
 
@@ -352,7 +362,7 @@ impl SharedTools {
     async fn current(&self) -> Result<(Arc<McpTools>, McpAddress, Arc<McpTools>), String> {
         let mut running = self.running.lock().await;
         if !matches!(running.child.try_wait(), Ok(None)) {
-            *running = launch(&self.search).await.map_err(|error| {
+            *running = launch(&self.daemon).await.map_err(|error| {
                 format!("the tool server stopped and did not start again: {error}")
             })?;
         }
@@ -391,7 +401,7 @@ impl Toolbox for SharedTools {
     }
 }
 
-async fn launch(search: &SearchChannel) -> Result<Running, String> {
+async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
     if cfg!(test) {
         return Err(String::from("tests never start the MCP server"));
     }
@@ -402,13 +412,13 @@ async fn launch(search: &SearchChannel) -> Result<Running, String> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot start the MCP server: {error}"))?;
-    let mut line = serde_json::to_string(search).map_err(|error| error.to_string())?;
+    let mut line = serde_json::to_string(daemon).map_err(|error| error.to_string())?;
     line.push('\n');
     let input = child.stdin.as_mut().ok_or("the MCP server has no input")?;
     input
         .write_all(line.as_bytes())
         .await
-        .map_err(|error| format!("cannot hand the MCP server its search channel: {error}"))?;
+        .map_err(|error| format!("cannot hand the MCP server the daemon's channel: {error}"))?;
     input.flush().await.map_err(|error| error.to_string())?;
     let stdout = child.stdout.take().ok_or("the MCP server has no output")?;
     let mut reader = BufReader::new(stdout);

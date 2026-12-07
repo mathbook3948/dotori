@@ -49,9 +49,6 @@ pub struct OpenAiConfig {
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
     pub system: String,
-    /// Whether the model may hand work to a sub-session with `delegate`. A sub-session's own
-    /// model may not.
-    pub delegates: bool,
 }
 
 impl OpenAiConfig {
@@ -63,7 +60,6 @@ impl OpenAiConfig {
             max_tokens: None,
             context_window: None,
             system: String::from(DEFAULT_SYSTEM),
-            delegates: true,
         }
     }
 }
@@ -201,7 +197,7 @@ fn body(
     parallel: bool,
 ) -> Result<String, ModelError> {
     let mut tools = Vec::new();
-    for spec in reply::tools(&request.tools, config.delegates) {
+    for spec in reply::tools(&request.tools) {
         let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
             ModelError::other(format!(
                 "tool `{}` has an invalid input schema: {error}",

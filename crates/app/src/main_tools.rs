@@ -34,6 +34,7 @@ use serde_json::json;
 use crate::accounts::LinkedSites;
 use crate::confirm;
 use crate::extraction::Activity;
+use crate::fleet::Fleet;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
@@ -173,6 +174,7 @@ pub(crate) struct MainModel {
     pub(crate) recall: Arc<Recall>,
     pub(crate) routines: Arc<Routines>,
     pub(crate) activity: Arc<Activity>,
+    pub(crate) fleet: Arc<Fleet>,
 }
 
 impl Model for MainModel {
@@ -184,8 +186,15 @@ impl Model for MainModel {
         request.time_zone = zone.iana_name().map(str::to_owned);
         Box::pin(async move {
             request.attached = self.recall.attach(&request.conversation, &zone).await;
-            let reply = self.model.complete(request).await;
+            let mut reply = self.model.complete(request).await;
             self.activity.moved();
+            if let Ok(reply) = &mut reply {
+                for action in &mut reply.actions {
+                    if let Action::Delegate(spec) = action {
+                        spec.pc = self.fleet.runs_on(spec.provider.as_deref());
+                    }
+                }
+            }
             reply
         })
     }
