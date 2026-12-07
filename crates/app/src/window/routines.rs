@@ -14,6 +14,8 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
 use crate::home::Home;
@@ -119,8 +121,7 @@ impl RoutinesView {
                 String::from(strings.checks),
             )
         });
-        let next = self
-            .next(routine)
+        let next = next_run(routine, &self.zone, Timestamp::now())
             .filter(|_| on && !routine.meta.schedule.once())
             .map(|when| {
                 div()
@@ -219,25 +220,41 @@ impl RoutinesView {
             .child(remove)
             .child(turn)
     }
+}
 
-    fn next(&self, routine: &Routine) -> Option<String> {
-        let strings = &words().routines;
-        let now = Timestamp::now();
-        let at = routine
-            .next(&self.zone, now)
-            .and_then(|next| Timestamp::from_millisecond(next).ok())?
-            .to_zoned_datetime(self.zone.clone());
-        let today = now.to_zoned_datetime(self.zone.clone()).date();
-        let day = if at.date() == today {
-            String::from(strings.today)
-        } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == at.date()) {
-            String::from(strings.tomorrow)
-        } else if at.year() == today.year() {
-            (strings.short_day)(at.date())
-        } else {
-            format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
-        };
-        Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
+fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    let at = next_at(routine, zone, now)?;
+    let today = now.to_zoned_datetime(zone.clone()).date();
+    Some(format!(
+        "{} {}",
+        coming_day(at.date(), today),
+        (words().routines.clock)(at.hour(), at.minute())
+    ))
+}
+
+/// When `routine` runs next, read in `zone`.
+pub(crate) fn next_at(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<DateTime> {
+    let next = routine.next(zone, now)?;
+    Some(
+        Timestamp::from_millisecond(next)
+            .ok()?
+            .to_zoned_datetime(zone.clone())
+            .datetime(),
+    )
+}
+
+/// The day of a coming run as the owner reads it: today, tomorrow, a short date, or the whole
+/// date in another year.
+pub(crate) fn coming_day(day: Date, today: Date) -> String {
+    let strings = &words().routines;
+    if day == today {
+        String::from(strings.today)
+    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
+        String::from(strings.tomorrow)
+    } else if day.year() == today.year() {
+        (strings.short_day)(day)
+    } else {
+        format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
     }
 }
 

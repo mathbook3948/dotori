@@ -18,6 +18,7 @@ mod sandbox;
 mod screen;
 mod select;
 mod settings;
+mod side;
 mod skeleton;
 mod surface;
 mod theme;

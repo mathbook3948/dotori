@@ -40,7 +40,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let Some((graph, _)) = memory.caught_up(&mut state)? else {
+            let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok(Vec::new());
             };
             let found = graph.execute(

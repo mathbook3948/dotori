@@ -39,10 +39,7 @@ fn a_login_card_is_read_with_what_each_element_must_be() {
             (19, Role::Link)
         ]
     );
-    assert_eq!(
-        spec.note(),
-        Some("비밀번호는 금고에 안전하게 보관돼요. 대화하는 AI는 비밀번호를 보지 못해요.")
-    );
+    assert_eq!(spec.note(), Some(Note::Kept));
 }
 
 #[test]
@@ -118,8 +115,8 @@ fn each_card_says_what_happens_to_what_the_owner_types() {
     }))
     .expect("read");
 
-    assert_eq!(code.note(), Some("인증번호는 보관하지 않아요."));
-    assert_eq!(reset.note(), Some("대화하는 AI는 비밀번호를 보지 못해요."));
+    assert_eq!(code.note(), Some(Note::Code));
+    assert_eq!(reset.note(), Some(Note::Secret));
     assert_eq!(
         forgot.note(),
         None,
