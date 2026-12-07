@@ -679,7 +679,6 @@ fn one_line_budget(window: &Window) -> f32 {
     (f32::from(window.viewport_size().width) - 390.).max(160.)
 }
 
-/// How an opened fact reads its whole text, while the rest give a window-wide line of it.
 #[derive(Debug, PartialEq, Eq)]
 enum HeadLine {
     Whole,
