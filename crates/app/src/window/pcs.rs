@@ -133,7 +133,12 @@ impl PcsView {
         }
         if let Some(at) = self.invited_at
             && let Some(joined) = book.peers.iter().find(|peer| {
-                peer.since >= at && !self.book.peers.iter().any(|known| known.key == peer.key)
+                peer.since >= at
+                    && !self
+                        .book
+                        .peers
+                        .iter()
+                        .any(|known| known.public_key == peer.public_key)
             })
         {
             self.invited_at = None;
@@ -169,7 +174,7 @@ impl PcsView {
         let until = made + INVITE_OPEN;
         let (_, secret) = Invite::make(&self.home.invite(), until)?;
         let code = Code {
-            key: identity.public,
+            public_key: identity.public,
             secret,
             addresses: peers::offered(self.via, &self.reaches),
         };
@@ -532,7 +537,7 @@ impl PcsView {
             );
         }
         for peer in &self.book.peers {
-            let seen = self.seen.peers.get(&peer.key);
+            let seen = self.seen.peers.get(&peer.public_key);
             let linked = seen.is_some_and(|seen| seen.linked);
             let state = match seen {
                 Some(seen) if seen.linked => String::from(words.connected),
@@ -540,10 +545,10 @@ impl PcsView {
                 None => String::from(words.never_connected),
             };
             let name = shown_name(&peer.name, &peer.device);
-            let key = peer.key.clone();
+            let key = peer.public_key.clone();
             list = list.child(
                 div()
-                    .id(SharedString::from(format!("pc-{}", peer.key)))
+                    .id(SharedString::from(format!("pc-{}", peer.public_key)))
                     .flex()
                     .items_center()
                     .gap_3()
@@ -584,7 +589,7 @@ impl PcsView {
                     .child(
                         icon_button(
                             theme,
-                            SharedString::from(format!("remove-{}", peer.key)),
+                            SharedString::from(format!("remove-{}", peer.public_key)),
                             trash(theme),
                             true,
                         )

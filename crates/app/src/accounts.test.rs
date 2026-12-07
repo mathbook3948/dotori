@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_secret::Secret;
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -37,7 +39,7 @@ fn coupang() -> Account {
         id_label: Some(String::from("아이디(이메일)")),
         id: Some(String::from("minji.example@mail.com")),
         password_label: String::from("비밀번호"),
-        password: String::from("hunter22!"),
+        password: Secret::from("hunter22!"),
         trusted: false,
         page: Some(String::from("/login")),
         kept_ms: 0,
@@ -47,7 +49,7 @@ fn coupang() -> Account {
 fn second() -> Account {
     Account {
         id: Some(String::from("family@mail.com")),
-        password: String::from("other-pass"),
+        password: Secret::from("other-pass"),
         ..coupang()
     }
 }
@@ -93,7 +95,7 @@ fn a_second_id_adds_an_account_and_the_same_id_replaces_it() {
     accounts.keep(&second()).expect("kept");
     accounts
         .keep(&Account {
-            password: String::from("changed!"),
+            password: Secret::from("changed!"),
             ..coupang()
         })
         .expect("kept");
@@ -105,7 +107,7 @@ fn a_second_id_adds_an_account_and_the_same_id_replaces_it() {
         vec![
             second(),
             Account {
-                password: String::from("changed!"),
+                password: Secret::from("changed!"),
                 ..coupang()
             }
         ]
@@ -255,12 +257,12 @@ fn a_full_vault_keeps_no_new_account() {
 fn two_copies_of_one_account_read_as_the_later_one() {
     let accounts = accounts(&folder());
     let older = Account {
-        password: String::from("older"),
+        password: Secret::from("older"),
         kept_ms: 10,
         ..coupang()
     };
     let newer = Account {
-        password: String::from("newer"),
+        password: Secret::from("newer"),
         kept_ms: 20,
         ..coupang()
     };

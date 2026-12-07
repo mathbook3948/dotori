@@ -52,9 +52,9 @@ pub struct AnthropicConfig {
 }
 
 impl AnthropicConfig {
-    pub fn new(api_key: impl Into<String>) -> Self {
+    pub fn new(api_key: impl Into<Secret<String>>) -> Self {
         Self {
-            api_key: Secret::new(api_key.into()),
+            api_key: api_key.into(),
             model: String::from(DEFAULT_MODEL),
             base_url: String::from("https://api.anthropic.com"),
             max_tokens: DEFAULT_MAX_TOKENS,

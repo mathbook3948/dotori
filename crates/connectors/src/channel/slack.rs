@@ -72,13 +72,13 @@ pub struct SlackConfig {
 
 impl SlackConfig {
     pub fn new(
-        app_token: impl Into<String>,
-        bot_token: impl Into<String>,
+        app_token: impl Into<Secret<String>>,
+        bot_token: impl Into<Secret<String>>,
         owner: impl Into<String>,
     ) -> Self {
         Self {
-            app_token: Secret::new(app_token.into()),
-            bot_token: Secret::new(bot_token.into()),
+            app_token: app_token.into(),
+            bot_token: bot_token.into(),
             owner: owner.into(),
             api_base: String::from(API_BASE),
         }

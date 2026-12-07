@@ -15,7 +15,7 @@ pub(crate) fn name(path: &Path) -> Result<String, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(format!("{}: {error}", path.display())),
     }
-    let chosen = door::token()?;
+    let chosen = door::random_hex()?;
     replace(path, chosen.as_bytes(), OpenOptions::new())?;
     Ok(chosen)
 }

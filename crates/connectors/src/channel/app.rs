@@ -216,14 +216,14 @@ pub struct Published {
 
 impl AppChannel {
     /// Listens on a free port of 127.0.0.1 and returns it, so the daemon can tell windows.
-    pub fn bind(token: impl Into<String>) -> io::Result<(Self, SocketAddr)> {
+    pub fn bind(token: Secret<String>) -> io::Result<(Self, SocketAddr)> {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let (live, _) = broadcast::channel(LIVE);
         let channel = Self {
             id: ChannelId::parse(APP).map_err(|error| io::Error::other(error.to_string()))?,
-            token: Secret::new(token.into()),
+            token,
             build: build().to_owned(),
             still: STILL,
             listener: Mutex::new(Some(listener)),

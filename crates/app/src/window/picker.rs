@@ -13,6 +13,7 @@ use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::CheckError;
+use dotori_secret::Secret;
 use gpui::App;
 use gpui::Bounds;
 use gpui::Corner;
@@ -99,7 +100,7 @@ pub(super) enum Served {
 pub(super) struct Asked {
     pub(super) openai_compatible: bool,
     pub(super) address: String,
-    pub(super) key: Option<String>,
+    pub(super) key: Option<Secret<String>>,
 }
 
 type Listed = Result<Vec<(String, String)>, CheckError>;
@@ -1203,7 +1204,7 @@ impl SettingsView {
         let key = if typed_key.is_empty() {
             crate::vault::lookup(&self.vault)(self.api_key_name())
         } else {
-            Some(typed_key)
+            Some(Secret::new(typed_key))
         };
         if !openai_compatible && key.is_none() {
             self.served = Served::NoKey;

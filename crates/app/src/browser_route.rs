@@ -237,7 +237,7 @@ impl BrowserRoute {
                 let route = Arc::clone(self);
                 let call = heard.clone();
                 let task = tokio::spawn(async move {
-                    let key = (call.key.clone(), id);
+                    let key = (call.public_key.clone(), id);
                     route.answer(call).await;
                     route.running.lock().expect("unpoisoned").remove(&key);
                 });
@@ -245,7 +245,7 @@ impl BrowserRoute {
                     self.running
                         .lock()
                         .expect("unpoisoned")
-                        .insert((heard.key.clone(), id), task.abort_handle());
+                        .insert((heard.public_key.clone(), id), task.abort_handle());
                 }
                 true
             }
@@ -255,7 +255,7 @@ impl BrowserRoute {
                         .running
                         .lock()
                         .expect("unpoisoned")
-                        .remove(&(heard.key.clone(), id))
+                        .remove(&(heard.public_key.clone(), id))
                 {
                     task.abort();
                 }
@@ -275,7 +275,9 @@ impl BrowserRoute {
                         .to_owned()),
                 };
                 let mut waiting = self.waiting.lock().expect("unpoisoned");
-                if waiting.get(&id).is_some_and(|(pc, _)| *pc == heard.key)
+                if waiting
+                    .get(&id)
+                    .is_some_and(|(pc, _)| *pc == heard.public_key)
                     && let Some((_, waiter)) = waiting.remove(&id)
                 {
                     let _ = waiter.send(result);
@@ -311,11 +313,11 @@ impl BrowserRoute {
             Err(String::from("only browser tools are run for another PC"))
         } else if sub_session && OWNER_TOOLS.contains(&name) {
             Err(format!("`{name}` is the main session's alone"))
-        } else if sub_session && !self.runs_job(&heard.key).await {
+        } else if sub_session && !self.runs_job(&heard.public_key).await {
             Err(String::from(
                 "only a PC that runs a delegated job may use the browser for a sub-session",
             ))
-        } else if !sub_session && linked.main_pc().as_deref() != Some(heard.key.as_str()) {
+        } else if !sub_session && linked.main_pc().as_deref() != Some(heard.public_key.as_str()) {
             Err(String::from(
                 "only the PC that runs the main session may use the browser",
             ))
@@ -339,7 +341,7 @@ impl BrowserRoute {
             Ok(result) => json!({ "kind": "tool_result", "id": id, "result": result }),
             Err(error) => json!({ "kind": "tool_result", "id": id, "error": error }),
         };
-        linked.hub.send(&heard.key, reply);
+        linked.hub.send(&heard.public_key, reply);
     }
 }
 

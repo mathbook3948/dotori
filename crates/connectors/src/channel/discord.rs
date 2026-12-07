@@ -76,9 +76,9 @@ pub struct DiscordConfig {
 }
 
 impl DiscordConfig {
-    pub fn new(token: impl Into<String>, owner: impl Into<String>) -> Self {
+    pub fn new(token: impl Into<Secret<String>>, owner: impl Into<String>) -> Self {
         Self {
-            token: Secret::new(token.into()),
+            token: token.into(),
             owner: owner.into(),
             api_base: String::from(API_BASE),
         }

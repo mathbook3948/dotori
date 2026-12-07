@@ -1,6 +1,8 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_secret::Secret;
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -19,7 +21,7 @@ fn vault(folder: &Path) -> Vault {
 fn copy(name: &str, value: Option<&str>, changed_ms: i64) -> SecretCopy {
     SecretCopy {
         name: name.to_owned(),
-        value: value.map(str::to_owned),
+        value: value.map(Secret::from),
         changed_ms,
     }
 }
@@ -34,7 +36,7 @@ fn a_kept_key_reads_back_and_is_not_in_the_file_as_written() {
         .expect("kept");
 
     assert_eq!(
-        vault.get("ANTHROPIC_API_KEY").expect("read").as_deref(),
+        vault.get("ANTHROPIC_API_KEY").expect("read").shown(),
         Some("sk-ant-secret-1234")
     );
     assert_eq!(vault.names().expect("names"), vec!["ANTHROPIC_API_KEY"]);
@@ -62,7 +64,7 @@ fn another_dotori_on_the_same_files_reads_the_same_keys() {
     let again = vault(&folder);
 
     assert_eq!(
-        again.get("SLACK_BOT_TOKEN").expect("read").as_deref(),
+        again.get("SLACK_BOT_TOKEN").expect("read").shown(),
         Some("xoxb-1")
     );
     let _ = std::fs::remove_dir_all(&folder);
@@ -139,8 +141,8 @@ fn a_lost_key_lets_the_owner_give_keys_again_and_the_other_pcs_refill_the_rest()
             .take(&there_vault.copy().expect("copy"), 40)
             .expect("took")
     );
-    assert_eq!(here_vault.get("A").expect("read").as_deref(), Some("one"));
-    assert_eq!(here_vault.get("B").expect("read").as_deref(), Some("two"));
+    assert_eq!(here_vault.get("A").expect("read").shown(), Some("one"));
+    assert_eq!(here_vault.get("B").expect("read").shown(), Some("two"));
     let _ = std::fs::remove_dir_all(&here);
     let _ = std::fs::remove_dir_all(&there);
 }
@@ -166,7 +168,7 @@ fn a_removed_key_goes_from_every_pc() {
             .take(&here_vault.copy().expect("copy"), 20)
             .expect("took")
     );
-    assert_eq!(there_vault.get("A").expect("read").as_deref(), Some("one"));
+    assert_eq!(there_vault.get("A").expect("read").shown(), Some("one"));
 
     here_vault.remove("A", 20).expect("removed");
     assert!(
@@ -205,8 +207,8 @@ fn each_key_goes_by_its_own_time() {
         .expect("took");
 
     assert!(took);
-    assert_eq!(vault.get("A").expect("read").as_deref(), Some("mine"));
-    assert_eq!(vault.get("B").expect("read").as_deref(), Some("newest"));
+    assert_eq!(vault.get("A").expect("read").shown(), Some("mine"));
+    assert_eq!(vault.get("B").expect("read").shown(), Some("newest"));
     assert!(!vault.take(&vault.copy().expect("copy"), 50).expect("took"));
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -253,7 +255,7 @@ fn a_key_is_read_from_the_vault_whatever_the_environment_holds() {
     let vault = vault(&folder);
     vault.set("PATH", "from the vault", 10).expect("kept");
 
-    assert_eq!(lookup(&vault)("PATH").as_deref(), Some("from the vault"));
+    assert_eq!(lookup(&vault)("PATH").shown(), Some("from the vault"));
     assert_eq!(lookup(&vault)("ANOTHER"), None);
     let _ = std::fs::remove_dir_all(&folder);
 }

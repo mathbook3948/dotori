@@ -26,6 +26,7 @@ use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_memory::Memory;
+use dotori_secret::Secret;
 use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
@@ -239,7 +240,7 @@ fn channels_of(settings: &Settings, vault: &Vault) -> Vec<(&'static str, u64)> {
         let mut hasher = DefaultHasher::new();
         shown.hash(&mut hasher);
         for key in keys {
-            lookup(key).hash(&mut hasher);
+            lookup(key).as_ref().map(Secret::expose).hash(&mut hasher);
         }
         hasher.finish()
     };

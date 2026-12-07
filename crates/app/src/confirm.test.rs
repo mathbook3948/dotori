@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicUsize;
 
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::tool::ToolCallId;
+use dotori_secret::Secret;
 
 use super::*;
 use crate::settings::Settings;
@@ -25,7 +26,7 @@ fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
     }))
     .expect("settings");
     let counting = Arc::new(Counting(AtomicUsize::new(0)));
-    let (app, _) = AppChannel::bind("token").expect("bound");
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
     let app = Arc::new(app);
     let asking = Asking::new(
         settings.asked(),
@@ -139,7 +140,7 @@ async fn a_declined_call_never_runs() {
 #[test]
 fn a_decision_passed_on_by_another_pc_reads_back() {
     let from = |message: Value| Heard {
-        key: String::from("k"),
+        public_key: String::from("k"),
         device: String::from("d"),
         message,
     };

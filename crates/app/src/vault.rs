@@ -28,6 +28,7 @@ use chacha20poly1305::XNonce;
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::aead::Payload;
 use dotori_connectors::peer::hub::Heard;
+use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
@@ -85,7 +86,7 @@ type Key = [u8; KEY_BYTES];
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SecretCopy {
     pub(crate) name: String,
-    pub(crate) value: Option<String>,
+    pub(crate) value: Option<Secret<String>>,
     pub(crate) changed_ms: i64,
 }
 
@@ -110,7 +111,7 @@ pub(crate) struct Vault {
     key_file: PathBuf,
     lock_file: PathBuf,
     held: Mutex<Option<Connection>>,
-    key: Mutex<Option<Key>>,
+    key: Mutex<Option<Secret<Key>>>,
 }
 
 impl Vault {
@@ -147,7 +148,7 @@ impl Vault {
     }
 
     /// The value kept under `name`, if there is one.
-    pub(crate) fn get(&self, name: &str) -> Result<Option<String>, String> {
+    pub(crate) fn get(&self, name: &str) -> Result<Option<Secret<String>>, String> {
         if !self.path.exists() {
             return Ok(None);
         }
@@ -165,7 +166,7 @@ impl Vault {
             return Ok(None);
         };
         let key = self.key(Make::Never)?;
-        open(&key, name, &sealed).map(Some)
+        open(&key, name, &sealed).map(|value| Some(Secret::new(value)))
     }
 
     /// Whether one more name fits in the vault.
@@ -270,7 +271,7 @@ impl Vault {
             .into_iter()
             .filter_map(|(name, sealed, changed_ms)| {
                 let value = match (sealed, &key) {
-                    (Some(sealed), Some(key)) => Some(open(key, &name, &sealed).ok()?),
+                    (Some(sealed), Some(key)) => Some(Secret::new(open(key, &name, &sealed).ok()?)),
                     _ => None,
                 };
                 Some(SecretCopy {
@@ -290,9 +291,10 @@ impl Vault {
             .iter()
             .filter(|copy| copy.changed_ms > 0 && copy.changed_ms <= latest)
             .filter(|copy| {
-                copy.value
-                    .as_ref()
-                    .is_none_or(|value| !value.trim().is_empty() && value.len() <= MAX_VALUE)
+                copy.value.as_ref().is_none_or(|value| {
+                    let value = value.expose();
+                    !value.trim().is_empty() && value.len() <= MAX_VALUE
+                })
             })
             .filter_map(|copy| Some((checked_name(&copy.name).ok()?, copy)))
             .take(usize::try_from(MAX_SECRETS).unwrap_or(usize::MAX))
@@ -308,7 +310,7 @@ impl Vault {
         let sealed = wanted
             .iter()
             .map(|(name, copy)| match (&copy.value, &key) {
-                (Some(value), Some(key)) => seal(key, name, value.trim()).map(Some),
+                (Some(value), Some(key)) => seal(key, name, value.expose().trim()).map(Some),
                 _ => Ok(None),
             })
             .collect::<Result<Vec<Option<Vec<u8>>>, String>>()?;
@@ -336,7 +338,8 @@ impl Vault {
 
     fn key(&self, make: Make) -> Result<Key, String> {
         let mut held = self.key.lock().expect("unpoisoned");
-        if let Some(key) = *held {
+        if let Some(kept) = *held {
+            let key = *kept.expose();
             if self.confirmed(&key)? {
                 return Ok(key);
             }
@@ -351,7 +354,7 @@ impl Vault {
                 found?
             }
         };
-        *held = Some(key);
+        *held = Some(Secret::new(key));
         Ok(key)
     }
 
@@ -633,7 +636,7 @@ pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
 }
 
 impl dotori_mcp::oauth::Store for Vault {
-    fn read(&self, name: &str) -> Option<String> {
+    fn read(&self, name: &str) -> Option<Secret<String>> {
         lookup(self)(name)
     }
 
@@ -643,7 +646,7 @@ impl dotori_mcp::oauth::Store for Vault {
 }
 
 /// Reads a key or token from the vault by the name it is kept under.
-pub(crate) fn lookup(vault: &Vault) -> impl Fn(&str) -> Option<String> + '_ {
+pub(crate) fn lookup(vault: &Vault) -> impl Fn(&str) -> Option<Secret<String>> + '_ {
     move |name| match vault.get(name) {
         Ok(value) => value,
         Err(error) => {
@@ -661,7 +664,7 @@ pub(crate) fn hear(vault: &Arc<Vault>, linked: &Linked, heard: &Heard) {
     }
     let vault = Arc::clone(vault);
     let hub = linked.hub.clone();
-    let to = heard.key.clone();
+    let to = heard.public_key.clone();
     tokio::task::spawn_blocking(move || match vault.copy() {
         Ok(copies) if !copies.is_empty() => {
             hub.send(&to, message(&copies));
@@ -737,6 +740,18 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(crate) trait Shown {
+    fn shown(&self) -> Option<&str>;
+}
+
+#[cfg(test)]
+impl Shown for Option<Secret<String>> {
+    fn shown(&self) -> Option<&str> {
+        self.as_ref().map(|secret| secret.expose().as_str())
+    }
 }
 
 #[cfg(test)]

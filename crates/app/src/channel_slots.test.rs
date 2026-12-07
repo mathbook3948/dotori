@@ -32,11 +32,11 @@ impl Chat {
         })
     }
 
-    fn press(&self, token: &str) {
+    fn press(&self, tag: &str) {
         let presses = self.presses.lock().expect("unpoisoned");
         let presses = presses.as_ref().expect("someone listens");
         let _ = presses.send(Press {
-            token: token.to_owned(),
+            tag: tag.to_owned(),
             button: 0,
             posted: Posted {
                 room: String::from("C1"),
@@ -202,10 +202,10 @@ async fn presses_reach_the_room_cards_from_whichever_channel_the_slot_holds() {
     let first = Chat::new("first", &said, &runs);
     slots.fill(&[Arc::clone(&first) as Arc<dyn Cards>], &[SLACK]);
     first.press("a");
-    assert_eq!(next(&mut presses).await.token, "a");
+    assert_eq!(next(&mut presses).await.tag, "a");
 
     let second = Chat::new("second", &said, &runs);
     slots.fill(&[Arc::clone(&second) as Arc<dyn Cards>], &[SLACK]);
     second.press("b");
-    assert_eq!(next(&mut presses).await.token, "b");
+    assert_eq!(next(&mut presses).await.tag, "b");
 }

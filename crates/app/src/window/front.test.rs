@@ -126,7 +126,7 @@ fn a_launch_that_names_no_window_gets_none() {
     let _front = Front::open(&home, asked).expect("listens");
     let token = Door::read(&home.windows_front()).expect("address").token;
 
-    let reply = sent(&home, format!("{token} terminal\n").as_bytes());
+    let reply = sent(&home, format!("{} terminal\n", token.expose()).as_bytes());
 
     assert!(
         reply.is_empty(),

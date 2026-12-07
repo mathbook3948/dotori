@@ -116,7 +116,7 @@ fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Ask>)
         let Some((token, name)) = line.split_once(' ') else {
             continue;
         };
-        if token != address.token {
+        if token != address.token.expose() {
             continue;
         }
         let Some(which) = Which::named(name) else {
@@ -146,7 +146,7 @@ fn call(address: &Door, which: Which) -> Option<Shown> {
     stream.set_write_timeout(Some(CALL_WAIT)).ok()?;
     stream.set_read_timeout(Some(ANSWER_WAIT)).ok()?;
     stream
-        .write_all(format!("{} {}\n", address.token, which.name()).as_bytes())
+        .write_all(format!("{} {}\n", address.token.expose(), which.name()).as_bytes())
         .ok()?;
     match read_line(&mut stream)?.as_str() {
         "ok" => Some(Shown::Yes),

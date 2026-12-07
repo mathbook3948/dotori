@@ -37,7 +37,8 @@ async fn start_telling_every(
     SocketAddr,
     mpsc::UnboundedReceiver<Incoming>,
 ) {
-    let (mut channel, address) = AppChannel::bind("secret").expect("bound");
+    let (mut channel, address) =
+        AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
     channel.still = still;
     let channel = Arc::new(channel);
     let (tx, rx) = mpsc::unbounded_channel();
@@ -339,7 +340,8 @@ async fn an_endless_hello_is_hung_up_on() {
 
 #[test]
 fn the_token_never_shows_in_debug_output() {
-    let (channel, _address) = AppChannel::bind("sk-window-token").expect("bound");
+    let (channel, _address) =
+        AppChannel::bind(Secret::new(String::from("sk-window-token"))).expect("bound");
 
     assert!(!format!("{channel:?}").contains("sk-window-token"));
 }

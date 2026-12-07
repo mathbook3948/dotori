@@ -2,6 +2,7 @@ use dotori_mcp::Tool;
 use dotori_mcp::memory::DEFAULT_LIMIT;
 use dotori_mcp::memory::MemorySearch;
 use dotori_memory::HITS;
+use dotori_secret::Secret;
 use serde_json::json;
 
 use super::*;
@@ -31,7 +32,7 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
         .await
         .expect("searched");
     let refused = MemorySearch::new(DaemonChannel {
-        token: String::from("not the token"),
+        token: Secret::from("not the token"),
         ..channel
     })
     .call(json!({ "query": "회의" }))

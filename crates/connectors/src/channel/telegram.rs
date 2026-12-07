@@ -66,9 +66,9 @@ pub struct TelegramConfig {
 }
 
 impl TelegramConfig {
-    pub fn new(token: impl Into<String>, owner: i64) -> Self {
+    pub fn new(token: impl Into<Secret<String>>, owner: i64) -> Self {
         Self {
-            token: Secret::new(token.into()),
+            token: token.into(),
             owner,
             api_base: String::from(API_BASE),
         }

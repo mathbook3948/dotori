@@ -76,7 +76,7 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
 fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
     let fleet = Fleet::default();
     let heard = Heard {
-        key: String::from("work-pc"),
+        public_key: String::from("work-pc"),
         device: String::from("work"),
         message: json!({
             "kind": "providers",
