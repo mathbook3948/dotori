@@ -67,13 +67,23 @@ const TASK_POLL_SLOWEST: Duration = Duration::from_secs(30);
 const TASKS: &str = "io.modelcontextprotocol/tasks";
 
 /// How dotori proves who it is to an HTTP server.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Auth {
     None,
     /// A token the owner pasted, sent as it is.
     Token(String),
     /// An OAuth login kept under a name, refreshed when it runs out.
     Login(Login),
+}
+
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Token(_) => f.write_str("Token(..)"),
+            Self::Login(login) => f.debug_tuple("Login").field(login).finish(),
+        }
+    }
 }
 
 /// An OAuth login kept in `logins` under `name`. Two are the same when they name the same
@@ -201,7 +211,7 @@ impl States {
 /// How to reach one MCP server made elsewhere. A server started as a command is given `token`,
 /// the one secret it reads, by its variable's name and value, and inherits none of the variables
 /// in `hidden_env`, such as every other secret.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Reach {
     Http {
         url: String,
@@ -213,6 +223,30 @@ pub enum Reach {
         token: Option<(String, String)>,
         hidden_env: Vec<String>,
     },
+}
+
+impl std::fmt::Debug for Reach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Http { url, auth } => f
+                .debug_struct("Http")
+                .field("url", url)
+                .field("auth", auth)
+                .finish(),
+            Self::Command {
+                program,
+                args,
+                token,
+                hidden_env,
+            } => f
+                .debug_struct("Command")
+                .field("program", program)
+                .field("args", args)
+                .field("token", &token.as_ref().map(|(variable, _)| variable))
+                .field("hidden_env", hidden_env)
+                .finish(),
+        }
+    }
 }
 
 /// One server to relay. Every tool it lists for the model is relayed.

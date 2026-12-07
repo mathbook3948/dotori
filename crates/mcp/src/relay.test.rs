@@ -1323,3 +1323,24 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
         [(String::from("google_gmail"), State::NeedsLogin)]
     );
 }
+
+#[test]
+fn tokens_stay_out_of_debug_output() {
+    let http = Reach::Http {
+        url: String::from("https://server.example/mcp"),
+        auth: Auth::Token(String::from("pasted-token-value")),
+    };
+    let command = Reach::Command {
+        program: String::from("server"),
+        args: Vec::new(),
+        token: Some((
+            String::from("SERVER_TOKEN"),
+            String::from("given-token-value"),
+        )),
+        hidden_env: Vec::new(),
+    };
+    let shown = format!("{http:?} {command:?}");
+    assert!(!shown.contains("pasted-token-value"), "{shown}");
+    assert!(!shown.contains("given-token-value"), "{shown}");
+    assert!(shown.contains("SERVER_TOKEN"), "{shown}");
+}
