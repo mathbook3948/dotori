@@ -50,6 +50,8 @@ mod words;
 use std::env;
 use std::process::ExitCode;
 
+use tokio::runtime::Runtime;
+
 use crate::home::Home;
 
 #[global_allocator]
@@ -58,8 +60,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     dotori_connectors::channel::app::build();
     let command = env::args().nth(1);
     if command.as_deref() == Some("sandbox") {
@@ -71,9 +72,9 @@ async fn main() -> ExitCode {
     };
     let result = match command.as_deref() {
         #[cfg(debug_assertions)]
-        None if env::var_os("DOTORI_TEST_WITHOUT_TRAY").is_some() => daemon::run(home).await,
-        None => tray::run(home).await,
-        Some("mcp") => tools::serve(home).await,
+        None if env::var_os("DOTORI_TEST_WITHOUT_TRAY").is_some() => on_runtime(daemon::run(home)),
+        None => runtime().and_then(|runtime| tray::run(home, &runtime)),
+        Some("mcp") => on_runtime(tools::serve(home)),
         Some("window") => {
             daemon::keep_to_itself();
             window::run(home, window::Which::Chat)
@@ -86,14 +87,22 @@ async fn main() -> ExitCode {
             daemon::keep_to_itself();
             window::run(home, window::Which::Onboarding)
         }
-        Some("memory") => memory_cli::run(home, env::args().skip(2).collect()).await,
-        Some("search-eval") => search_eval::run(home, env::args().nth(2)).await,
+        Some("memory") => on_runtime(memory_cli::run(home, env::args().skip(2).collect())),
+        Some("search-eval") => on_runtime(search_eval::run(home, env::args().nth(2))),
         Some(_) => return fail(USAGE),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&error),
     }
+}
+
+fn runtime() -> Result<Runtime, String> {
+    Runtime::new().map_err(|error| format!("cannot start the async runtime: {error}"))
+}
+
+fn on_runtime(work: impl Future<Output = Result<(), String>>) -> Result<(), String> {
+    runtime()?.block_on(work)
 }
 
 fn fail(error: &str) -> ExitCode {

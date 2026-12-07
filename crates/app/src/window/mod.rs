@@ -2,6 +2,7 @@ pub(crate) mod app_icon;
 mod browser;
 mod chat;
 mod chrome;
+pub(crate) mod event_loop;
 mod front;
 pub(crate) mod identity;
 mod input;
@@ -96,6 +97,7 @@ impl Which {
 }
 
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
+    event_loop::may_start_here()?;
     let lock = home.window_lock(which.name());
     let window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
         Some(taken) => Some(taken),

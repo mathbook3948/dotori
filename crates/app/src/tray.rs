@@ -18,6 +18,7 @@ use std::time::Duration;
 use gpui::App;
 use gpui::Application;
 use gpui::AsyncApp;
+use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tray_icon::Icon;
@@ -32,15 +33,17 @@ use crate::home::Home;
 use crate::language;
 use crate::language::Language;
 use crate::window::app_icon;
+use crate::window::event_loop;
 use crate::window::identity;
 use crate::words::words;
 
 const POLL: Duration = Duration::from_millis(100);
 const ICON_SIZE: u32 = 32;
 
-/// Runs the tray on this thread and the daemon on the runtime's workers. Either one ending ends
-/// both. Without a display it does not start.
-pub(crate) async fn run(home: Home) -> Result<(), String> {
+/// Runs the tray on this thread and the daemon on the workers of `runtime`, which this thread
+/// stays out of. Either one ending ends both. Without a display it does not start.
+pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
+    event_loop::may_start_here()?;
     let Some(application) = application() else {
         return Err(String::from("dotori needs a desktop, and none was found"));
     };
@@ -50,7 +53,7 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
     let onboarding = Arc::new(AtomicBool::new(false));
     let daemon_onboarding = Arc::clone(&onboarding);
     let door = home.door();
-    let daemon = tokio::spawn(daemon::serve(
+    let daemon = runtime.spawn(daemon::serve(
         home,
         Some(move || daemon_onboarding.store(true, Ordering::SeqCst)),
         move || daemon_ready.store(true, Ordering::SeqCst),
