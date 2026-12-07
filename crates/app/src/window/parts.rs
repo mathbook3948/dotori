@@ -37,6 +37,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
+use crate::window::tokens;
 use crate::window::tokens::TOOLTIP;
 
 /// The assistant's picture: the one the owner gave it, cut round, or else dotori's acorn in the
@@ -81,6 +82,33 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .bg(theme.tile())
         .lifted(theme)
         .child(shown)
+}
+
+/// A part with nothing in it yet: the assistant's picture, a title, and under it one line on
+/// how the part fills. Every part that starts empty says so this way.
+pub(crate) fn empty_state(theme: &Theme, title: &'static str, hint: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_3()
+        .py_10()
+        .child(picture_tile(theme, tokens::PICTURE, 16.))
+        .child(
+            div()
+                .text_size(px(16.))
+                .line_height(px(24.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(theme.muted)
+                .text_center()
+                .child(hint),
+        )
 }
 
 /// How long a copy button shows its check after copying.

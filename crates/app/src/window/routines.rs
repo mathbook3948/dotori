@@ -24,6 +24,7 @@ use crate::routines::Routines;
 use crate::window::parts::SCRIPT_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
+use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::parts::tip;
 use crate::window::settings::switch;
@@ -259,21 +260,12 @@ impl Render for RoutinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let strings = &words().routines;
-        let mut list = div().flex().flex_col();
         if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .py_4()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(strings.empty)
-                    .child(strings.empty_ask),
-            );
+            return empty_state(&theme, strings.empty, strings.empty_hint)
+                .debug_selector(|| String::from("routines-empty"))
+                .into_any_element();
         }
+        let mut list = div().flex().flex_col();
         let routines = self.shown.routines.clone();
         for (n, routine) in routines.iter().enumerate() {
             if n > 0 {
@@ -312,6 +304,12 @@ impl Render for RoutinesView {
                 .text_xs()
                 .child(prose(&failed))
         });
-        div().flex().flex_col().gap_4().child(list).children(failed)
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(list)
+            .children(failed)
+            .into_any_element()
     }
 }
