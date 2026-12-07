@@ -79,6 +79,7 @@ use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
 use crate::settings::ProviderSettings;
+use crate::settings::RelayPart;
 use crate::settings::RelaySettings;
 use crate::settings::RunnerKind;
 use crate::settings::SLACK_APP_KEY;
@@ -149,6 +150,10 @@ use crate::window::surface::hairline;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::SIDEBAR;
+use crate::words::connectors::PRESETS;
+use crate::words::connectors::Preset;
+use crate::words::connectors::SignIn;
+use crate::words::connectors::Via;
 use crate::words::words;
 use dotori_connectors::channel::app::FromWindow;
 
@@ -251,9 +256,14 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
+struct ClientFields {
+    id: Entity<TextInput>,
+    secret: Entity<TextInput>,
+}
+
 struct ConnectorLogin {
     name: String,
-    asks_client_id: Option<Entity<TextInput>>,
+    asks_client: Option<ClientFields>,
     url: Option<String>,
     _stop: Option<oneshot::Sender<()>>,
     _tasks: Vec<Task<()>>,
@@ -272,9 +282,35 @@ struct ConnectorForm {
     program: Entity<TextInput>,
     args: Entity<TextInput>,
     token: Entity<TextInput>,
+    client_id: Entity<TextInput>,
+    client_secret: Entity<TextInput>,
     by_program: bool,
     ask: bool,
-    token_page: Option<&'static str>,
+}
+
+impl ConnectorForm {
+    fn preset(&self) -> Option<&'static Preset> {
+        self.preset.map(|at| &PRESETS[at])
+    }
+
+    fn sign_in(&self) -> Option<&'static SignIn> {
+        self.preset().map(|preset| &preset.sign_in)
+    }
+
+    fn asks_token(&self) -> bool {
+        matches!(self.sign_in(), None | Some(SignIn::Token { .. }))
+    }
+
+    fn page(&self) -> Option<&'static str> {
+        match self.sign_in()? {
+            SignIn::Token { page } | SignIn::OwnClient { page, .. } => Some(page),
+            SignIn::Registers => None,
+        }
+    }
+
+    fn has_address(&self) -> bool {
+        !matches!(self.preset().map(|preset| &preset.via), Some(Via::Parts(_)))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -282,6 +318,7 @@ enum ConnectorBad {
     Name,
     Where,
     Token,
+    Client,
 }
 
 const ALL_PARTS: [&str; 9] = [
@@ -4673,7 +4710,7 @@ fn assistant_named(
 
 impl SettingsView {
     fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
-        let preset = at.map(|at| &words().connectors[at]);
+        let preset = at.map(|at| &PRESETS[at]);
         let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx);
@@ -4683,19 +4720,28 @@ impl SettingsView {
                 input
             })
         };
-        let token_page = preset.and_then(|preset| preset.token_page);
-        let token = cx.new(|cx| TextInput::masked("", cx));
-        cx.observe(&token, |_, _, cx| cx.notify()).detach();
+        let address = preset.and_then(|preset| match preset.via {
+            Via::Address(address) => Some(address),
+            Via::Parts(_) => None,
+        });
+        let masked = |cx: &mut Context<Self>| {
+            let input = cx.new(|cx| TextInput::masked("", cx));
+            cx.observe(&input, |_, _, cx| cx.notify()).detach();
+            input
+        };
+        let token = masked(cx);
+        let client_secret = masked(cx);
         self.connector_form = Some(ConnectorForm {
             preset: at,
             name: field(cx, "", preset.map(|preset| preset.name)),
-            address: field(cx, "https://example.com", preset.map(|preset| preset.url)),
+            address: field(cx, "https://example.com", address),
             program: field(cx, "", None),
             args: field(cx, "", None),
             token,
+            client_id: field(cx, "", None),
+            client_secret,
             by_program: false,
             ask: preset.is_some_and(|preset| preset.asks),
-            token_page,
         });
         self.connector_note = None;
         self.connector_bad = None;
@@ -4733,9 +4779,28 @@ impl SettingsView {
         let program = read(&form.program);
         let args = read(&form.args);
         let token = read(&form.token);
+        let client_id = read(&form.client_id);
+        let client_secret = read(&form.client_secret);
         let by_program = form.by_program;
         let ask = form.ask;
-        let token_page = form.token_page;
+        let sign_in = form.sign_in();
+        let own_scope = match sign_in {
+            Some(SignIn::OwnClient { scope, .. }) => Some(*scope),
+            _ => None,
+        };
+        let needs_token = matches!(sign_in, Some(SignIn::Token { .. }));
+        let logs_in = matches!(sign_in, Some(SignIn::Registers | SignIn::OwnClient { .. }));
+        let reaches_parts = form.preset().map(|preset| &preset.via);
+        let parts: Vec<RelayPart> = match reaches_parts {
+            Some(Via::Parts(parts)) => parts
+                .iter()
+                .map(|(name, url)| RelayPart {
+                    name: (*name).to_owned(),
+                    url: (*url).to_owned(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         if name.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
@@ -4768,54 +4833,76 @@ impl SettingsView {
                 cx,
             );
         }
-        if !by_program && !connector_address_fits(&address) {
+        if !by_program && parts.is_empty() && !connector_address_fits(&address) {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_bad_address),
                 cx,
             );
         }
-        if token_page.is_some() && token.is_empty() {
+        if needs_token && token.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Token),
                 SharedString::from(said.connector_needs_token),
                 cx,
             );
         }
-        let kept = if token.is_empty() {
-            Ok(None)
-        } else {
-            connector_token_name(&name).and_then(|kept| {
-                self.vault.set(&kept, &token, now_ms())?;
-                Ok(Some(kept))
-            })
-        };
-        let kept = match kept {
-            Ok(kept) => kept,
-            Err(error) => {
-                return self.refuse_connector(
-                    Some(ConnectorBad::Token),
-                    SharedString::from(vault_failed(true, &error)),
-                    cx,
-                );
+        if own_scope.is_some() && (client_id.is_empty() || client_secret.is_empty()) {
+            return self.refuse_connector(
+                Some(ConnectorBad::Client),
+                SharedString::from(said.connector_needs_own_client),
+                cx,
+            );
+        }
+        let mut kept = Vec::new();
+        for (text, bad) in [
+            (&token, ConnectorBad::Token),
+            (&client_secret, ConnectorBad::Client),
+        ] {
+            let stored = if text.is_empty() {
+                Ok(None)
+            } else {
+                connector_token_name(&name).and_then(|stored| {
+                    self.vault.set(&stored, text, now_ms())?;
+                    Ok(Some(stored))
+                })
+            };
+            match stored {
+                Ok(stored) => kept.push(stored),
+                Err(error) => {
+                    for stored in kept.iter().flatten() {
+                        let _ = self.vault.remove(stored, now_ms());
+                    }
+                    return self.refuse_connector(
+                        Some(bad),
+                        SharedString::from(vault_failed(true, &error)),
+                        cx,
+                    );
+                }
             }
-        };
+        }
+        let secret_name = kept.pop().flatten();
+        let token_name = kept.pop().flatten();
         fresh.mcp.push(RelaySettings {
-            name,
-            url: (!by_program).then_some(address),
+            name: name.clone(),
+            url: (!by_program && parts.is_empty()).then_some(address),
             command: by_program.then_some(program),
+            parts,
             args: if by_program {
                 args.split_whitespace().map(str::to_owned).collect()
             } else {
                 Vec::new()
             },
             ask,
-            token_name: kept.clone(),
+            token_name: token_name.clone(),
+            client_id: (!client_id.is_empty()).then_some(client_id),
+            client_secret_name: secret_name.clone(),
+            scope: own_scope.map(str::to_owned),
             ..RelaySettings::default()
         });
         if let Err(error) = self.save_connectors(&fresh.mcp) {
-            if let Some(kept) = &kept {
-                let _ = self.vault.remove(kept, now_ms());
+            for stored in [&token_name, &secret_name].into_iter().flatten() {
+                let _ = self.vault.remove(stored, now_ms());
             }
             self.kept = self.vault.names().unwrap_or_default();
             return self.refuse_connector(None, SharedString::from(error), cx);
@@ -4826,6 +4913,9 @@ impl SettingsView {
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
         self.kept = self.vault.names().unwrap_or_default();
+        if logs_in {
+            self.login_connector(&name, cx);
+        }
         cx.notify();
     }
 
@@ -4839,7 +4929,9 @@ impl SettingsView {
         self.connector_note = match gone {
             Ok((fresh, gone)) => {
                 self.connectors = fresh.mcp;
-                self.connector_states.remove(name);
+                if let Some(server) = &gone {
+                    self.forget_states(server);
+                }
                 if self
                     .connector_said
                     .as_ref()
@@ -4874,18 +4966,27 @@ impl SettingsView {
             return;
         }
         let scope = server.scope.clone();
-        let stored_secret = server
-            .client_secret_name
-            .as_deref()
-            .and_then(|kept| self.vault.get(kept).ok().flatten());
-        let typed_id = self
+        let typed = self
             .connector_login
             .as_ref()
             .filter(|login| login.name == name)
-            .and_then(|login| login.asks_client_id.as_ref())
-            .map(|input| input.read(cx).text().trim().to_owned())
-            .filter(|typed| !typed.is_empty());
-        let client_id = typed_id.clone().or_else(|| server.client_id.clone());
+            .and_then(|login| login.asks_client.as_ref())
+            .and_then(|fields| {
+                let id = fields.id.read(cx).text().trim().to_owned();
+                let secret = fields.secret.read(cx).text().trim().to_owned();
+                (!id.is_empty()).then(|| oauth::OwnClient {
+                    id,
+                    secret: (!secret.is_empty()).then_some(secret),
+                })
+            });
+        let own = typed.clone().or_else(|| {
+            let id = server.client_id.clone()?;
+            let secret = server
+                .client_secret_name
+                .as_deref()
+                .and_then(|kept| self.vault.get(kept).ok().flatten());
+            Some(oauth::OwnClient { id, secret })
+        });
         let earlier = server
             .login
             .as_deref()
@@ -4896,7 +4997,7 @@ impl SettingsView {
         if cfg!(test) {
             self.connector_login = Some(ConnectorLogin {
                 name: name.to_owned(),
-                asks_client_id: None,
+                asks_client: None,
                 url: None,
                 _stop: None,
                 _tasks: Vec::new(),
@@ -4908,10 +5009,6 @@ impl SettingsView {
         let (stop, stopped) = oneshot::channel::<()>();
         let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
         let signing_in = async move {
-            let own = client_id.map(|id| oauth::OwnClient {
-                id,
-                secret: stored_secret,
-            });
             let started = oauth::start(
                 &urls,
                 oauth::Wanted {
@@ -4964,11 +5061,11 @@ impl SettingsView {
             let Ok(done) = signing.await else {
                 return;
             };
-            let _ = view.update(cx, |view, cx| view.signed_in(&signer, typed_id, done, cx));
+            let _ = view.update(cx, |view, cx| view.signed_in(&signer, typed, done, cx));
         });
         self.connector_login = Some(ConnectorLogin {
             name: name.to_owned(),
-            asks_client_id: None,
+            asks_client: None,
             url: None,
             _stop: Some(stop),
             _tasks: vec![opener, task],
@@ -4984,7 +5081,7 @@ impl SettingsView {
     fn signed_in(
         &mut self,
         name: &str,
-        client_id: Option<String>,
+        client: Option<oauth::OwnClient>,
         done: Result<Credential, NotStarted>,
         cx: &mut Context<Self>,
     ) {
@@ -4999,10 +5096,11 @@ impl SettingsView {
         let credential = match done {
             Ok(credential) => credential,
             Err(NotStarted::NeedsClientId) => {
-                let input = cx.new(|cx| TextInput::new("", cx));
+                let id = cx.new(|cx| TextInput::new("", cx));
+                let secret = cx.new(|cx| TextInput::masked("", cx));
                 self.connector_login = Some(ConnectorLogin {
                     name: name.to_owned(),
-                    asks_client_id: Some(input),
+                    asks_client: Some(ClientFields { id, secret }),
                     url: None,
                     _stop: None,
                     _tasks: Vec::new(),
@@ -5041,29 +5139,46 @@ impl SettingsView {
             Ok(kept)
         });
         let saved = kept.and_then(|kept| {
+            let secret = match client.as_ref().and_then(|client| client.secret.as_deref()) {
+                Some(secret) => {
+                    let stored = connector_token_name(name)?;
+                    if let Err(error) = self.vault.set(&stored, secret, now_ms()) {
+                        let _ = self.vault.remove(&kept, now_ms());
+                        return Err(error.to_string());
+                    }
+                    Some(stored)
+                }
+                None => None,
+            };
+            let discard = |names: &[&Option<String>]| {
+                for stored in names.iter().copied().flatten() {
+                    let _ = self.vault.remove(stored, now_ms());
+                }
+            };
             let mut fresh = Settings::load(&self.home.settings())?;
             let Some(server) = fresh.mcp.iter_mut().find(|server| server.name == name) else {
-                let _ = self.vault.remove(&kept, now_ms());
+                discard(&[&Some(kept), &secret]);
                 return Err(String::from("the connector was removed meanwhile"));
             };
             let earlier = server.login.replace(kept.clone());
-            if client_id.is_some() {
-                server.client_id = client_id;
-            }
+            let earlier_secret = client.map(|client| {
+                server.client_id = Some(client.id);
+                std::mem::replace(&mut server.client_secret_name, secret.clone())
+            });
             if let Err(error) = self.save_connectors(&fresh.mcp) {
-                let _ = self.vault.remove(&kept, now_ms());
+                discard(&[&Some(kept), &secret]);
                 return Err(error);
             }
-            if let Some(earlier) = earlier {
-                let _ = self.vault.remove(&earlier, now_ms());
-            }
+            discard(&[&earlier, &earlier_secret.flatten()]);
             Ok(fresh)
         });
         self.connector_login = None;
         match saved {
             Ok(fresh) => {
+                for server in fresh.mcp.iter().filter(|server| server.name == name) {
+                    self.forget_states(server);
+                }
                 self.connectors = fresh.mcp;
-                self.connector_states.remove(name);
             }
             Err(error) => {
                 self.connector_said = Some(ConnectorSaid {
@@ -5075,6 +5190,12 @@ impl SettingsView {
         }
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
+    }
+
+    fn forget_states(&mut self, server: &RelaySettings) {
+        for (name, _) in server.servers() {
+            self.connector_states.remove(&name);
+        }
     }
 
     fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {
@@ -5121,7 +5242,8 @@ impl SettingsView {
                 .child(svg().path(icon).size(px(side / 2.)).text_color(theme.text))
         };
         let mut cards: Vec<AnyElement> = Vec::new();
-        for (at, preset) in words().connectors.iter().enumerate() {
+        for (at, preset) in PRESETS.iter().enumerate() {
+            let about = words().connectors[at];
             if self
                 .connectors
                 .iter()
@@ -5163,7 +5285,7 @@ impl SettingsView {
                                 .text_xs()
                                 .line_height(px(18.))
                                 .text_color(theme.muted)
-                                .child(preset.about),
+                                .child(about),
                         ),
                 )
                 .child(
@@ -5189,10 +5311,14 @@ impl SettingsView {
                     }
                     (Some(program), _) => program.clone(),
                     (None, Some(url)) => url.clone(),
-                    (None, None) => String::new(),
+                    (None, None) => server
+                        .parts
+                        .iter()
+                        .map(|part| part.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 };
-                let mark = words()
-                    .connectors
+                let mark = PRESETS
                     .iter()
                     .find(|preset| preset.name == server.name)
                     .map_or(PLUG_ICON, |preset| preset.icon);
@@ -5200,8 +5326,13 @@ impl SettingsView {
                     .connector_login
                     .as_ref()
                     .filter(|login| login.name == server.name);
-                let waiting = login.is_some_and(|login| login.asks_client_id.is_none());
-                let state = self.connector_states.get(&server.name);
+                let waiting = login.is_some_and(|login| login.asks_client.is_none());
+                let state = worst_state(
+                    server
+                        .servers()
+                        .iter()
+                        .filter_map(|(part, _)| self.connector_states.get(part)),
+                );
                 let state_line = if waiting {
                     Some(
                         div()
@@ -5240,7 +5371,7 @@ impl SettingsView {
                         _ => None,
                     }
                 };
-                let can_login = server.url.is_some()
+                let can_login = !server.addresses().is_empty()
                     && login.is_none()
                     && matches!(state, Some(State::NeedsLogin));
                 let button = if waiting {
@@ -5316,7 +5447,7 @@ impl SettingsView {
                             ),
                     );
                 }
-                if let Some(input) = login.and_then(|login| login.asks_client_id.as_ref()) {
+                if let Some(fields) = login.and_then(|login| login.asks_client.as_ref()) {
                     has_below = true;
                     let signing = name.clone();
                     below = below
@@ -5326,7 +5457,16 @@ impl SettingsView {
                             cx,
                             said.connector_client_id,
                             "",
-                            input,
+                            &fields.id,
+                            false,
+                        ))
+                        .child(field_ringed(
+                            theme,
+                            window,
+                            cx,
+                            said.connector_client_secret,
+                            said.connector_client_secret_optional,
+                            &fields.secret,
                             false,
                         ))
                         .child(
@@ -5449,7 +5589,7 @@ impl SettingsView {
                 .children(mine_rows)
         });
         let form = self.connector_form.as_ref().map(|form| {
-            let (icon, title) = match form.preset.map(|at| &words().connectors[at]) {
+            let (icon, title) = match form.preset() {
                 Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
                 None => (PLUG_ICON, said.add_connector.to_owned()),
             };
@@ -5559,7 +5699,7 @@ impl SettingsView {
                     &form.name,
                     self.connector_bad == Some(ConnectorBad::Name),
                 ))
-                .child(
+                .children(form.asks_token().then(|| {
                     div()
                         .flex()
                         .flex_col()
@@ -5569,19 +5709,48 @@ impl SettingsView {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(said.connector_kind),
                         )
-                        .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program])),
+                        .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program]))
+                }))
+                .children(form.has_address().then_some(where_))
+                .children(form.asks_token().then(|| {
+                    field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        said.connector_token,
+                        "",
+                        &form.token,
+                        self.connector_bad == Some(ConnectorBad::Token),
+                    )
+                }))
+                .children(
+                    matches!(form.sign_in(), Some(SignIn::OwnClient { .. })).then(|| {
+                        let bad = self.connector_bad == Some(ConnectorBad::Client);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2p5()
+                            .child(field_ringed(
+                                theme,
+                                window,
+                                cx,
+                                said.connector_client_id,
+                                "",
+                                &form.client_id,
+                                bad,
+                            ))
+                            .child(field_ringed(
+                                theme,
+                                window,
+                                cx,
+                                said.connector_client_secret,
+                                "",
+                                &form.client_secret,
+                                bad,
+                            ))
+                    }),
                 )
-                .child(where_)
-                .child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.connector_token,
-                    "",
-                    &form.token,
-                    self.connector_bad == Some(ConnectorBad::Token),
-                ))
-                .children(form.token_page.map(|page| {
+                .children(form.page().map(|page| {
                     let shown = page
                         .trim_start_matches("https://")
                         .trim_start_matches("http://")
@@ -5690,6 +5859,14 @@ impl SettingsView {
                 )
             })
     }
+}
+
+fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State> {
+    states.max_by_key(|state| match state {
+        State::NeedsLogin => 2,
+        State::Failed(_) => 1,
+        State::Connected { .. } => 0,
+    })
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
