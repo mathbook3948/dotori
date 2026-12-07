@@ -259,29 +259,6 @@ fn section(
                     div()
                         .flex()
                         .flex_col()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .w(px(BADGE.0))
-                        .h(px(BADGE.1))
-                        .rounded(px(MD))
-                        .bg(theme.tile())
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .line_height(px(14.))
-                                .child(half.to_owned()),
-                        )
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(hour.to_owned()),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
                         .flex_1()
                         .min_w_0()
                         .child(prose(&row.title).max_h(px(2. * SMALL.1)).overflow_hidden())
@@ -292,6 +269,26 @@ fn section(
                                 .text_color(theme.muted)
                                 .child(day)
                         })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .items_end()
+                        .w(px(BADGE.0))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .line_height(px(14.))
+                                .text_color(theme.muted)
+                                .child(half.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(hour.to_owned()),
+                        ),
                 )
             }
             None => body.items_start().child(
