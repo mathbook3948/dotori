@@ -52,13 +52,20 @@ fn a_dock_icon_that_is_no_png_is_refused_where_macos_has_a_dock() {
 }
 
 #[test]
-fn keeping_out_of_the_dock_is_refused_off_the_main_thread_where_macos_has_a_dock() {
-    let kept = std::thread::spawn(keep_out_of_dock)
-        .join()
-        .expect("the thread ends");
+fn the_tray_loop_ticks_until_told_to_stop_and_refuses_off_the_main_thread_on_macos() {
+    let ran = std::thread::spawn(|| {
+        let mut ticks = 0;
+        run_tray_loop(std::time::Duration::from_millis(1), || {
+            ticks += 1;
+            ticks < 3
+        })
+        .map(|()| ticks)
+    })
+    .join()
+    .expect("the thread ends");
     if cfg!(target_os = "macos") {
-        assert!(kept.is_err(), "only the main thread may change the Dock");
+        assert!(ran.is_err(), "only the main thread may run the macOS loop");
     } else {
-        assert!(kept.is_ok(), "nothing to do here");
+        assert_eq!(ran, Ok(3));
     }
 }

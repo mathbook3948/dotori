@@ -583,7 +583,7 @@ impl SettingsView {
                     cx.notify();
                     return;
                 }
-                (self.open_chat)();
+                (self.open_chat)(cx);
                 window.remove_window();
                 return;
             }
