@@ -20,6 +20,7 @@ use tokio::time;
 
 const EARLY_MS: i64 = 60_000;
 const FETCH_WAIT: Duration = Duration::from_secs(20);
+const PUBLISH_WAIT: Duration = Duration::from_secs(5);
 const REQUEST_LONGEST: usize = 16 * 1024;
 
 /// Where a login is kept. dotori keeps it in its vault; refreshed tokens are written back so
@@ -308,6 +309,29 @@ impl std::fmt::Display for NotStarted {
             Self::Failed(why) => f.write_str(why),
         }
     }
+}
+
+/// Whether a server publishes where to sign in, which says it takes a login even when it
+/// answers without one.
+pub async fn publishes_login(server: &str) -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(PUBLISH_WAIT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return false;
+    };
+    let Ok(urls) = resource_metadata_urls(server) else {
+        return false;
+    };
+    for url in &urls {
+        if let Some(found) = fetch_json(&client, url).await
+            && !strings(&found, "authorization_servers").is_empty()
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// A client the owner registered for dotori.

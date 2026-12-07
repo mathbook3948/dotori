@@ -4,8 +4,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use dotori_mcp::relay::State;
+use dotori_mcp::relay::States;
 use serde_json::Value;
 use serde_json::json;
 
@@ -29,6 +31,17 @@ pub(crate) fn write(path: &Path, states: &[(String, State)]) {
     if let Err(error) = std::fs::write(&fresh, text).and_then(|()| std::fs::rename(&fresh, path)) {
         eprintln!("dotori: how the MCP servers are doing was not kept: {error}");
     }
+}
+
+/// Rewrites `path` whenever `states` change, so a login a server turns away during a tool call
+/// shows in the settings window without waiting for the next connect.
+pub(crate) fn follow(path: PathBuf, states: States) -> tokio::task::JoinHandle<()> {
+    let mut changes = states.subscribe();
+    tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            write(&path, &states.get());
+        }
+    })
 }
 
 /// Every server's state the relaying processes wrote, by the server's name.
