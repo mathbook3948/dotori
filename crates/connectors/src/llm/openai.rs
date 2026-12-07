@@ -271,6 +271,7 @@ fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, Mod
 #[derive(Deserialize)]
 struct Echo {
     content: Option<Value>,
+    refusal: Option<String>,
     tool_calls: Option<Value>,
 }
 
@@ -311,7 +312,8 @@ fn turn_messages(turn: Turn) -> Vec<Value> {
                     let tool_calls = echo
                         .tool_calls
                         .filter(|calls| !calls.as_array().is_some_and(Vec::is_empty));
-                    match (echo.content, tool_calls) {
+                    let content = echo.content.or_else(|| echo.refusal.map(Value::from));
+                    match (content, tool_calls) {
                         (Some(content), Some(tool_calls)) => {
                             message["content"] = content;
                             message["tool_calls"] = tool_calls;
@@ -356,6 +358,7 @@ struct Choice {
 #[derive(Deserialize)]
 struct Message {
     content: Option<Value>,
+    refusal: Option<String>,
     tool_calls: Option<Vec<Call>>,
 }
 
@@ -460,18 +463,31 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
         })
 }
 
-fn wrote(content: &Value) -> bool {
-    let said = |text: &Value| text.as_str().is_some_and(|text| !text.trim().is_empty());
-    match content {
-        Value::Array(parts) => parts.iter().any(|part| part.get("text").is_some_and(said)),
-        text => said(text),
-    }
+fn wrote(message: &Message) -> bool {
+    let said = |text: Option<&Value>| {
+        text.and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let part_said = |part: &Value| match part.get("type").and_then(Value::as_str) {
+        Some("text" | "output_text") => said(part.get("text")),
+        Some("refusal") => said(part.get("refusal")),
+        _ => false,
+    };
+    let content_said = match &message.content {
+        Some(Value::Array(parts)) => parts.iter().any(part_said),
+        content => said(content.as_ref()),
+    };
+    content_said
+        || message
+            .refusal
+            .as_deref()
+            .is_some_and(|refusal| !refusal.trim().is_empty())
 }
 
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
     let choice = choice(text)?;
     let message: Message = serde_json::from_str(choice.message.get()).map_err(unreadable)?;
-    let wrote = message.content.as_ref().is_some_and(wrote);
+    let wrote = wrote(&message);
     let uses: Vec<Use> = message
         .tool_calls
         .unwrap_or_default()

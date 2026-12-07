@@ -297,6 +297,25 @@ fn text_given_as_content_parts_counts_as_text() {
         "text in content parts is text too"
     );
     assert!(!parse(blank_parts).expect("parsed").unsent);
+    let thinking = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"thinking","text":"Let me think."}]},"finish_reason":"stop"}]}"#;
+    assert!(
+        !parse(thinking).expect("parsed").unsent,
+        "only text parts are text"
+    );
+}
+
+#[test]
+fn a_refusal_with_no_call_is_unsent_too() {
+    let refused = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#;
+    let refused_part = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]},"finish_reason":"stop"}]}"#;
+
+    assert!(parse(refused).expect("parsed").unsent);
+    assert!(parse(refused_part).expect("parsed").unsent);
+    assert_eq!(
+        replayed(refused)["content"],
+        "I can't help with that.",
+        "the model reads back what it refused with"
+    );
 }
 
 #[test]
