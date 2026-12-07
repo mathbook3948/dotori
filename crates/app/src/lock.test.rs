@@ -43,3 +43,21 @@ fn a_lock_let_go_soon_is_taken_within_the_wait() {
     letting_go.join().expect("let go");
     assert!(second.is_some());
 }
+
+#[test]
+fn a_lock_waited_for_is_taken_once_its_holder_lets_go() {
+    let path = std::env::temp_dir()
+        .join(format!("dotori-lock-wait-{}", std::process::id()))
+        .join("windows.lock");
+    let _ = fs::remove_file(&path);
+    let held = Exclusive::take(&path).expect("taken");
+    let letting_go = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        drop(held);
+    });
+
+    let waited = Exclusive::take_when_free(&path);
+
+    assert!(waited.is_ok(), "the lock comes free once its holder ends");
+    letting_go.join().expect("the holder ends");
+}

@@ -46,6 +46,14 @@ impl Exclusive {
         }
     }
 
+    /// Takes the lock, waiting for as long as another process holds it.
+    pub(crate) fn take_when_free(path: &Path) -> Result<Self, String> {
+        let file = open(path)?;
+        file.lock()
+            .map_err(|error| format!("cannot wait for {}: {error}", path.display()))?;
+        Ok(Self { _file: file })
+    }
+
     /// Whether a process holds the lock right now.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
         if !path.exists() {

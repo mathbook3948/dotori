@@ -62,6 +62,7 @@ use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
 use crate::window::front::Front;
+use crate::window::front::Shown;
 use crate::window::identity::Identity;
 use crate::window::parts::Assets;
 use crate::window::parts::FONT_FILES;
@@ -111,13 +112,17 @@ impl Which {
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     event_loop::may_start_here()?;
     let lock = home.windows_lock();
-    let windows_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-        Some(taken) => Some(taken),
-        None if front::ask(&home, which) => None,
-        None => Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?,
-    };
-    let Some(_windows_lock) = windows_lock else {
-        return Ok(());
+    let _windows_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+        Some(taken) => taken,
+        None => match front::ask(&home, which) {
+            Some(Shown::Yes) => return Ok(()),
+            Some(Shown::Failed) => return Err(format!("cannot open the {} window", which.name())),
+            Some(Shown::Closing) => Exclusive::take_when_free(&lock)?,
+            None => match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+                Some(taken) => taken,
+                None => return Err(String::from("the windows do not answer")),
+            },
+        },
     };
     let (asked, mut asks) = mpsc::unbounded_channel();
     let mut reachable = Front::open(&home, asked)
@@ -156,7 +161,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             cx.spawn(async move |cx| {
                 while let Some(ask) = asks.recv().await {
                     let which = ask.which;
-                    let shown = cx.update(|cx| show(which, cx)).unwrap_or(false);
+                    let shown = cx.update(|cx| show(which, cx)).unwrap_or(Shown::Closing);
                     ask.answer(shown);
                 }
             })
@@ -169,11 +174,9 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
-                let left = cx.windows();
-                if left.is_empty() {
-                    cx.quit();
+                if closed(cx) {
+                    cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
                 }
-                cx.update_global(|windows: &mut Windows, _| windows.keep_only(&left));
             })
             .detach();
         });
@@ -184,24 +187,30 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
 }
 
 /// Shows the window of `which` in this process: brings it to the front if it is open, or else
-/// opens it. Tells whether it shows.
-pub(crate) fn show(which: Which, cx: &mut App) -> bool {
+/// opens it. Once the last window has closed the process is ending, and it opens none.
+pub(crate) fn show(which: Which, cx: &mut App) -> Shown {
     if !cx.has_global::<Windows>() {
-        return false;
+        return Shown::Failed;
     }
     match cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
-        Ok(()) => true,
+        Ok(shown) => shown,
         Err(error) => {
             eprintln!("dotori: cannot open a window: {error}");
-            false
+            Shown::Failed
         }
     }
+}
+
+fn closed(cx: &mut App) -> bool {
+    let left = cx.windows();
+    cx.update_global(|windows: &mut Windows, _| windows.keep_only(&left))
 }
 
 struct Windows {
     home: Home,
     open: HashMap<Which, AnyWindowHandle>,
     dress: fn(&Window),
+    closing: bool,
 }
 
 impl Global for Windows {}
@@ -212,14 +221,20 @@ impl Windows {
             home,
             open: HashMap::new(),
             dress,
+            closing: false,
         }
     }
 
-    fn keep_only(&mut self, left: &[AnyWindowHandle]) {
+    fn keep_only(&mut self, left: &[AnyWindowHandle]) -> bool {
         self.open.retain(|_, handle| left.contains(handle));
+        self.closing = left.is_empty();
+        self.closing
     }
 
-    fn show(&mut self, which: Which, cx: &mut App) -> Result<(), String> {
+    fn show(&mut self, which: Which, cx: &mut App) -> Result<Shown, String> {
+        if self.closing {
+            return Ok(Shown::Closing);
+        }
         let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
         let raised = self.open.get(&which).is_some_and(|handle| {
             handle
@@ -232,14 +247,14 @@ impl Windows {
                 .is_ok()
         });
         if raised {
-            return Ok(());
+            return Ok(Shown::Yes);
         }
         let handle = self.open_window(which, unseen, cx)?;
         self.open.insert(which, handle);
         if !unseen {
             cx.activate(true);
         }
-        Ok(())
+        Ok(Shown::Yes)
     }
 
     fn open_window(

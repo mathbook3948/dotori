@@ -20,13 +20,16 @@ fn sent(home: &Home, line: &[u8]) -> Vec<u8> {
     reply
 }
 
-fn showing(mut asks: mpsc::UnboundedReceiver<Ask>, shown: bool) -> std_mpsc::Receiver<Which> {
+fn showing(
+    mut asks: mpsc::UnboundedReceiver<Ask>,
+    answer: Option<Shown>,
+) -> std_mpsc::Receiver<Which> {
     let (asked, heard) = std_mpsc::channel();
     thread::spawn(move || {
         while let Some(ask) = asks.blocking_recv() {
             let _ = asked.send(ask.which);
-            if shown {
-                ask.answer(true);
+            if let Some(shown) = answer {
+                ask.answer(shown);
             }
         }
     });
@@ -38,10 +41,10 @@ fn another_launch_hands_its_window_to_the_open_process() {
     let home = home("asks");
     let (asked, asks) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
-    let heard = showing(asks, true);
+    let heard = showing(asks, Some(Shown::Yes));
 
-    assert!(ask(&home, Which::Settings));
-    assert!(ask(&home, Which::Chat));
+    assert_eq!(ask(&home, Which::Settings), Some(Shown::Yes));
+    assert_eq!(ask(&home, Which::Chat), Some(Shown::Yes));
 
     assert_eq!(
         heard.try_iter().collect::<Vec<_>>(),
@@ -51,17 +54,29 @@ fn another_launch_hands_its_window_to_the_open_process() {
 }
 
 #[test]
-fn a_launch_whose_window_never_shows_is_not_told_it_did() {
-    let home = home("unshown");
+fn a_process_ending_with_its_last_window_tells_the_launch_so() {
+    let home = home("closing");
     let (asked, asks) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
-    let heard = showing(asks, false);
+    let _heard = showing(asks, Some(Shown::Closing));
 
-    assert!(
-        !ask(&home, Which::Chat),
-        "a process that ends before showing the window leaves the launch to open it"
+    assert_eq!(ask(&home, Which::Chat), Some(Shown::Closing));
+
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn an_ask_the_process_drops_unanswered_means_it_is_ending() {
+    let home = home("dropped");
+    let (asked, asks) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
+    let _heard = showing(asks, None);
+
+    assert_eq!(
+        ask(&home, Which::Chat),
+        Some(Shown::Closing),
+        "a process that drops the ask never tells the launch a window shows"
     );
-    assert_eq!(heard.try_iter().next(), Some(Which::Chat));
 
     let _ = fs::remove_dir_all(&home.root);
 }
@@ -70,7 +85,7 @@ fn a_launch_whose_window_never_shows_is_not_told_it_did() {
 fn a_launch_with_no_process_to_ask_opens_its_window_itself() {
     let home = home("none");
 
-    assert!(!ask(&home, Which::Chat));
+    assert_eq!(ask(&home, Which::Chat), None);
 
     let _ = fs::remove_dir_all(&home.root);
 }

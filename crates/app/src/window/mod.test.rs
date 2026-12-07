@@ -39,3 +39,29 @@ fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     assert_eq!(cx.update(|cx| cx.windows().len()), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestAppContext) {
+    let root = std::env::temp_dir().join(format!("dotori-closing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let home = Home { root: root.clone() };
+    cx.update(|cx| {
+        cx.set_global(Windows::new(home, |_| {}));
+        assert_eq!(show(Which::Chat, cx), Shown::Yes);
+    });
+    cx.run_until_parked();
+
+    let window = cx.update(|cx| cx.windows()[0]);
+    window
+        .update(cx, |_, window, _| window.remove_window())
+        .expect("the chat is open");
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert!(closed(cx), "no window is left");
+        assert_eq!(show(Which::Settings, cx), Shown::Closing);
+        assert!(cx.windows().is_empty(), "the ending process opened nothing");
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
