@@ -48,7 +48,7 @@ fn routine(meta: Value) -> Routine {
     meta["name"] = json!("아침 브리핑");
     meta["task"] = json!("오늘 일정 알려줘");
     Routine {
-        key: String::from("아침-브리핑"),
+        stem: String::from("아침-브리핑"),
         meta: Meta::parse(&meta).expect("meta"),
         checks: false,
         run: Run::default(),
@@ -143,13 +143,13 @@ fn a_routine_is_a_file_that_is_added_edited_and_removed() {
 
     assert!(!path.exists());
     let edited = routines.find("출근 브리핑").expect("found");
-    assert_eq!(edited.key, "출근-브리핑");
+    assert_eq!(edited.stem, "출근-브리핑");
     assert_eq!(edited.meta.task, "오늘 일정 알려줘");
     assert_eq!(edited.meta.deliver_to, Deliver::Telegram);
     assert_eq!(edited.meta.schedule.to_json(), json!({ "at": ["07:30"] }));
 
     routines
-        .set_enabled(&edited.key, false, now)
+        .set_enabled(&edited.stem, false, now)
         .expect("paused");
     assert!(!routines.find("출근 브리핑").expect("found").meta.enabled);
     assert!(routines.listed().contains("; paused"));
@@ -274,7 +274,7 @@ fn a_file_changed_by_hand_starts_again_and_a_broken_one_is_listed() {
     assert_eq!(listing.routines[0].run.since_ms, 900);
     assert_eq!(listing.routines[0].run.fired_ms, 5_000);
     assert_eq!(listing.broken.len(), 1);
-    assert_eq!(listing.broken[0].key, "깨진");
+    assert_eq!(listing.broken[0].stem, "깨진");
     assert!(
         routines
             .listed()
@@ -372,7 +372,7 @@ fn a_file_from_another_pc_cannot_climb_out_of_the_folder() {
     let copy = RoutinesCopy {
         defined_ms: 10,
         files: vec![FileCopy {
-            key: String::from("../escape"),
+            stem: String::from("../escape"),
             source: String::from("const meta = {};"),
         }],
         runs: Vec::new(),
@@ -906,7 +906,7 @@ fn a_busy_file_without_a_check_is_not_a_routine_however_it_came() {
     let copy = RoutinesCopy {
         defined_ms: Timestamp::now().as_millisecond() + 60_000,
         files: vec![FileCopy {
-            key: String::from("다른-pc"),
+            stem: String::from("다른-pc"),
             source: String::from(
                 "const meta = { name: '다른 PC', schedule: { every_minutes: 5 }, task: 'b' };\n",
             ),

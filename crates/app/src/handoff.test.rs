@@ -324,7 +324,7 @@ mod linked {
         let b_pc = start(b_config.clone(), &[], vec![work], "work").await;
         let (_, secret) = Invite::make(&b_config.0.invite, now() + 600).expect("invite");
         let code = Code {
-            key: b_config.0.identity.public,
+            public_key: b_config.0.identity.public,
             secret,
             addresses: Vec::new(),
         };
@@ -400,7 +400,7 @@ mod linked {
         };
         let ask = 99;
         let heard = Heard {
-            key: String::from("not-the-main-pc"),
+            public_key: String::from("not-the-main-pc"),
             device: String::from("stranger"),
             message: json!({ "kind": OFFER, "ask": ask, "spec": spec_json(&job) }),
         };

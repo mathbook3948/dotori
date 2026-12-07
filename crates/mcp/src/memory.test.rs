@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use dotori_secret::Secret;
 use tokio::net::TcpListener;
 
 use super::*;
@@ -24,10 +25,15 @@ async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> DaemonChannel {
         })
     });
     let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
-    tokio::spawn(serve(listener, String::from(TOKEN), search, browse));
+    tokio::spawn(serve(
+        listener,
+        Secret::new(String::from(TOKEN)),
+        search,
+        browse,
+    ));
     DaemonChannel {
         port,
-        token: String::from(TOKEN),
+        token: Secret::new(String::from(TOKEN)),
     }
 }
 
@@ -91,7 +97,7 @@ async fn search_memory_says_when_dotori_cannot_be_reached() {
     drop(listener);
     let tool = MemorySearch::new(DaemonChannel {
         port,
-        token: String::from(TOKEN),
+        token: Secret::new(String::from(TOKEN)),
     });
 
     let failed = tool

@@ -26,7 +26,7 @@ impl Tool for Named {
 
 async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress) {
     let server = Server::new(
-        "secret",
+        Secret::from("secret"),
         names
             .iter()
             .map(|name| Arc::new(Named(name)) as Arc<dyn Tool>)
@@ -39,7 +39,7 @@ async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress)
         listener.local_addr().expect("address").port()
     );
     tokio::spawn(server.serve(listener));
-    let connected = McpTools::connect(url.clone(), "secret")
+    let connected = McpTools::connect(url.clone(), Secret::from("secret"))
         .await
         .expect("connected");
     (
@@ -47,7 +47,7 @@ async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress)
         Arc::new(connected),
         McpAddress {
             url,
-            token: String::from("secret"),
+            token: Secret::from("secret"),
         },
     )
 }
@@ -83,7 +83,7 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
             running: Mutex::new(running),
             daemon: DaemonChannel {
                 port: 0,
-                token: String::new(),
+                token: Secret::default(),
             },
         },
         offered,

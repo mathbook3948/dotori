@@ -120,7 +120,7 @@ async fn start(name: &str, (config, folder): (HubConfig, PathBuf)) -> Pc {
 async fn join_to(dialer: &HubConfig, listener: &Pc) {
     let (_, secret) = Invite::make(&listener.config.invite, now() + 600).expect("invite");
     let code = Code {
-        key: listener.config.identity.public,
+        public_key: listener.config.identity.public,
         secret,
         addresses: Vec::new(),
     };
@@ -294,7 +294,7 @@ async fn the_main_pcs_facts_reach_the_other_pc_which_finds_them_and_writes_nothi
     ] {
         assert!(
             !other.replication.hear(&Heard {
-                key: main.linked.own.clone(),
+                public_key: main.linked.own.clone(),
                 device: main.name.clone(),
                 message: old,
             }),

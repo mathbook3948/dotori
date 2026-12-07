@@ -400,13 +400,13 @@ impl RoomCards {
         (title, rows, cut, notes): Face,
         choices: Vec<(Button, Answer)>,
     ) {
-        let Ok(token) = card::token() else {
-            eprintln!("dotori: no card goes to the chat, as no token could be made");
+        let Ok(tag) = card::tag() else {
+            eprintln!("dotori: no card goes to the chat, as no tag could be made");
             return;
         };
         let (buttons, answers) = choices.into_iter().unzip();
         let card = Card {
-            token: token.clone(),
+            tag: tag.clone(),
             title,
             rows,
             cut,
@@ -421,7 +421,7 @@ impl RoomCards {
                 return;
             }
             desk.cards.insert(
-                token.clone(),
+                tag.clone(),
                 Open {
                     key,
                     channel: room.id().as_str().to_owned(),
@@ -439,10 +439,10 @@ impl RoomCards {
             let posted = room.post(place, card.clone()).await;
             let settled = {
                 let mut desk = cards.desk.lock().expect("unpoisoned");
-                match (&posted, desk.cards.get_mut(&token)) {
+                match (&posted, desk.cards.get_mut(&tag)) {
                     (Ok(posted), Some(waiting)) => match waiting.settled.take() {
                         Some(said) => {
-                            desk.close(&token);
+                            desk.close(&tag);
                             Some((posted.clone(), said))
                         }
                         None => {
@@ -451,7 +451,7 @@ impl RoomCards {
                         }
                     },
                     _ => {
-                        desk.cards.remove(&token);
+                        desk.cards.remove(&tag);
                         None
                     }
                 }
@@ -513,8 +513,8 @@ impl RoomCards {
     pub(crate) async fn press(&self, channel: &str, press: Press) {
         let answer = {
             let mut desk = self.desk.lock().expect("unpoisoned");
-            let closed = desk.closed.contains(&press.token);
-            match desk.cards.get_mut(&press.token) {
+            let closed = desk.closed.contains(&press.tag);
+            match desk.cards.get_mut(&press.tag) {
                 Some(waiting) if waiting.channel == channel => {
                     if waiting.answered {
                         return;
@@ -567,11 +567,11 @@ impl Desk {
 }
 
 fn note_in(room: Arc<dyn Cards>, place: Place, note: String) {
-    let Ok(token) = card::token() else {
+    let Ok(tag) = card::tag() else {
         return;
     };
     let card = Card {
-        token,
+        tag,
         title: note,
         rows: Vec::new(),
         cut: false,

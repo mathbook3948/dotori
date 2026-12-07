@@ -106,7 +106,7 @@ pub(crate) struct Run {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Routine {
     /// Its file's name without `.js`.
-    pub(crate) key: String,
+    pub(crate) stem: String,
     pub(crate) meta: Meta,
     /// Whether it has a check to run before it wakes the model.
     pub(crate) checks: bool,
@@ -148,7 +148,7 @@ impl Routine {
 /// A routine's file that cannot be read, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Broken {
-    pub(crate) key: String,
+    pub(crate) stem: String,
     pub(crate) error: String,
 }
 
@@ -162,7 +162,8 @@ pub(crate) struct Listing {
 /// One routine's file as another PC gets it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FileCopy {
-    pub(crate) key: String,
+    #[serde(rename = "key")]
+    pub(crate) stem: String,
     pub(crate) source: String,
 }
 
@@ -181,8 +182,8 @@ pub(crate) struct RoutinesCopy {
 /// A routine the model asked for, checked and ready to save once its check, if any, ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Draft {
-    pub(crate) key: String,
-    /// The key it had, when an edit gives it a new name.
+    pub(crate) stem: String,
+    /// The stem it had, when an edit gives it a new name.
     pub(crate) was: Option<String>,
     pub(crate) meta: Meta,
     pub(crate) source: String,
@@ -281,7 +282,7 @@ impl Routines {
                 } else {
                     String::from_utf8_lossy(&bytes).into_owned()
                 };
-                Some(FileCopy { key, source })
+                Some(FileCopy { stem: key, source })
             })
             .collect())
     }
@@ -304,16 +305,16 @@ impl Routines {
         }
         let mut listing = Listing::default();
         for found in files {
-            let run = runs.0.get(&found.key).cloned().unwrap_or_default();
+            let run = runs.0.get(&found.stem).cloned().unwrap_or_default();
             match file::parse(&found.source) {
                 Ok(parsed) => listing.routines.push(Routine {
-                    key: found.key,
+                    stem: found.stem,
                     meta: parsed.meta,
                     checks: parsed.checks,
                     run,
                 }),
                 Err(error) => listing.broken.push(Broken {
-                    key: found.key,
+                    stem: found.stem,
                     error,
                 }),
             }
@@ -327,7 +328,7 @@ impl Routines {
         self.list()?
             .routines
             .into_iter()
-            .find(|routine| routine.meta.name == name || routine.key == name)
+            .find(|routine| routine.meta.name == name || routine.stem == name)
             .ok_or(format!(
                 "there is no routine named \"{name}\"; read_routines lists them"
             ))
@@ -377,7 +378,7 @@ impl Routines {
         for broken in &listing.broken {
             lines.push(format!(
                 "- the file {}.js is not a routine: {}",
-                broken.key, broken.error
+                broken.stem, broken.error
             ));
         }
         lines.join("\n")
@@ -418,7 +419,7 @@ impl Routines {
             ));
         }
         Ok(Draft {
-            key: self.free_key(&meta.name, None)?,
+            stem: self.free_key(&meta.name, None)?,
             was: None,
             source,
             meta,
@@ -448,7 +449,7 @@ impl Routines {
         let new_check = input.get("check").and_then(Value::as_str);
         let source = match new_check {
             Some(check) => file::write(&meta, Some(check)),
-            None => file::with_meta(&self.source(&routine.key)?, &meta)?,
+            None => file::with_meta(&self.source(&routine.stem)?, &meta)?,
         };
         self.allowed(&source, new_check, now_ms)?;
         if meta.name != routine.meta.name
@@ -464,13 +465,13 @@ impl Routines {
             ));
         }
         let key = if meta.name == routine.meta.name {
-            routine.key.clone()
+            routine.stem.clone()
         } else {
-            self.free_key(&meta.name, Some(&routine.key))?
+            self.free_key(&meta.name, Some(&routine.stem))?
         };
         Ok(Draft {
-            was: (key != routine.key).then(|| routine.key.clone()),
-            key,
+            was: (key != routine.stem).then(|| routine.stem.clone()),
+            stem: key,
             meta,
             source,
         })
@@ -512,7 +513,7 @@ impl Routines {
         let taken: HashSet<String> = self
             .files()?
             .into_iter()
-            .map(|found| found.key.to_lowercase())
+            .map(|found| found.stem.to_lowercase())
             .filter(|key| Some(key.as_str()) != keep.map(str::to_lowercase).as_deref())
             .collect();
         let base = file::key_for(name);
@@ -528,11 +529,11 @@ impl Routines {
     /// Writes a routine the model asked for, which starts counting its runs from now.
     pub(crate) fn save(&self, draft: &Draft, now_ms: i64) -> Result<(), String> {
         replace(
-            &self.path_of(&draft.key),
+            &self.path_of(&draft.stem),
             draft.source.as_bytes(),
             std::fs::OpenOptions::new(),
         )?;
-        let key = draft.key.clone();
+        let key = draft.stem.clone();
         let was = draft.was.clone();
         if let Some(was) = &was {
             let _ = std::fs::remove_file(self.path_of(was));
@@ -553,7 +554,7 @@ impl Routines {
     /// Removes the routine named `name`, or with that file name.
     pub(crate) fn remove(&self, name: &str, now_ms: i64) -> Result<String, String> {
         let routine = self.find(name)?;
-        self.remove_key(&routine.key, now_ms)?;
+        self.remove_key(&routine.stem, now_ms)?;
         Ok(format!("Removed the routine \"{}\".", routine.meta.name))
     }
 
@@ -590,9 +591,9 @@ impl Routines {
 
     fn fired(&self, routine: &Routine, slot: i64, now_ms: i64) -> Result<(), String> {
         if routine.meta.schedule.once() {
-            self.remove_key(&routine.key, now_ms)?;
+            self.remove_key(&routine.stem, now_ms)?;
         } else {
-            let key = routine.key.clone();
+            let key = routine.stem.clone();
             self.with(|connection| {
                 connection.execute(
                     "UPDATE runs SET fired_ms = max(fired_ms, ?2) WHERE key = ?1",
@@ -706,25 +707,25 @@ impl Routines {
             let kept: Vec<&FileCopy> = copy
                 .files
                 .iter()
-                .filter(|found| sane_key(&found.key) && found.source.len() <= file::MAX_FILE)
+                .filter(|found| sane_key(&found.stem) && found.source.len() <= file::MAX_FILE)
                 .take(MAX_ROUTINES)
                 .collect();
             for found in &kept {
                 let same = here
                     .files
                     .iter()
-                    .any(|mine| mine.key == found.key && mine.source == found.source);
+                    .any(|mine| mine.stem == found.stem && mine.source == found.source);
                 if !same {
                     replace(
-                        &self.path_of(&found.key),
+                        &self.path_of(&found.stem),
                         found.source.as_bytes(),
                         std::fs::OpenOptions::new(),
                     )?;
                 }
             }
             for mine in &here.files {
-                if !kept.iter().any(|found| found.key == mine.key) {
-                    let _ = std::fs::remove_file(self.path_of(&mine.key));
+                if !kept.iter().any(|found| found.stem == mine.stem) {
+                    let _ = std::fs::remove_file(self.path_of(&mine.stem));
                 }
             }
         }
@@ -734,7 +735,7 @@ impl Routines {
                 let mine = all_runs(connection)?;
                 let mut changed = newer;
                 for (key, theirs) in &copy.runs {
-                    let Some(found) = files.iter().find(|found| &found.key == key) else {
+                    let Some(found) = files.iter().find(|found| &found.stem == key) else {
                         continue;
                     };
                     let ours = mine.get(key).cloned();
@@ -796,7 +797,7 @@ fn keep_in_step(
     let mut runs = all_runs(connection)?;
     let prints: Vec<(String, String)> = files
         .iter()
-        .map(|found| (found.key.clone(), fingerprint(&found.source)))
+        .map(|found| (found.stem.clone(), fingerprint(&found.source)))
         .collect();
     let kept: HashMap<String, String> = connection
         .prepare("SELECT key, fingerprint FROM runs")?
@@ -916,7 +917,7 @@ fn fingerprint(text: &str) -> String {
 fn folder_print(files: &[FileCopy]) -> String {
     let joined: Vec<String> = files
         .iter()
-        .map(|found| format!("{}\u{0}{}", found.key, fingerprint(&found.source)))
+        .map(|found| format!("{}\u{0}{}", found.stem, fingerprint(&found.source)))
         .collect();
     fingerprint(&joined.join("\u{1}"))
 }
@@ -1010,9 +1011,9 @@ fn into_files(connection: &Connection, folder: &std::path::Path) -> rusqlite::Re
                 ..Run::default()
             },
         )?;
-        written.push(FileCopy { key, source });
+        written.push(FileCopy { stem: key, source });
     }
-    written.sort_by(|a, b| a.key.cmp(&b.key));
+    written.sort_by(|a, b| a.stem.cmp(&b.stem));
     let changed_ms = meta_value(connection, "changed_ms")?.unwrap_or(0);
     connection.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
@@ -1083,8 +1084,11 @@ impl RoutineChannel {
         };
         for routine in listing.routines {
             if routine.over(&zone, now) {
-                if let Err(error) = self.routines.remove_key(&routine.key, now.as_millisecond()) {
-                    eprintln!("dotori: routine {} stays: {error}", routine.key);
+                if let Err(error) = self
+                    .routines
+                    .remove_key(&routine.stem, now.as_millisecond())
+                {
+                    eprintln!("dotori: routine {} stays: {error}", routine.stem);
                 }
                 continue;
             }
@@ -1096,7 +1100,7 @@ impl RoutineChannel {
                 continue;
             }
             if let Err(error) = self.routines.fired(&routine, slot, now.as_millisecond()) {
-                eprintln!("dotori: routine {} was not run: {error}", routine.key);
+                eprintln!("dotori: routine {} was not run: {error}", routine.stem);
                 continue;
             }
             let Some(incoming) = incoming(&routine, slot, None) else {
@@ -1114,7 +1118,7 @@ impl RoutineChannel {
             .running
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(routine.key.clone())
+            .insert(routine.stem.clone())
         {
             return;
         }
@@ -1125,9 +1129,9 @@ impl RoutineChannel {
         let app = Arc::clone(&self.app);
         tokio::spawn(async move {
             let now = Timestamp::now().as_millisecond();
-            let source = routines.source(&routine.key);
+            let source = routines.source(&routine.stem);
             if let Err(error) = routines.fired(&routine, slot, now) {
-                eprintln!("dotori: routine {} was not run: {error}", routine.key);
+                eprintln!("dotori: routine {} was not run: {error}", routine.stem);
             } else {
                 let came = match source {
                     Ok(source) => run_check(&source, &routine, web.as_ref(), now).await,
@@ -1135,7 +1139,7 @@ impl RoutineChannel {
                 };
                 let failures = routines
                     .checked(
-                        &routine.key,
+                        &routine.stem,
                         &came
                             .as_ref()
                             .map(|checked| checked.state.clone())
@@ -1152,7 +1156,7 @@ impl RoutineChannel {
                         }
                     }
                     Err(error) => {
-                        eprintln!("dotori: routine {} check failed: {error}", routine.key);
+                        eprintln!("dotori: routine {} check failed: {error}", routine.stem);
                         if failures >= STOP_AFTER {
                             stop(&routines, &routine, &outlets, app.as_ref()).await;
                         }
@@ -1162,7 +1166,7 @@ impl RoutineChannel {
             running
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&routine.key);
+                .remove(&routine.stem);
         });
     }
 }
@@ -1183,9 +1187,10 @@ async fn stop(
     outlets: &[Arc<dyn Cards>],
     app: &dyn AppWindow,
 ) {
-    if let Err(error) = routines.set_enabled(&routine.key, false, Timestamp::now().as_millisecond())
+    if let Err(error) =
+        routines.set_enabled(&routine.stem, false, Timestamp::now().as_millisecond())
     {
-        eprintln!("dotori: routine {} was not paused: {error}", routine.key);
+        eprintln!("dotori: routine {} was not paused: {error}", routine.stem);
     }
     let said = (words().routines.stopped)(&routine.meta.name, STOP_AFTER);
     let went = match deliver_to(outlets, routine.meta.deliver_to, said.clone()).await {
@@ -1193,7 +1198,7 @@ async fn stop(
         Err(error) => {
             eprintln!(
                 "dotori: routine {} could not say it stopped: {error}",
-                routine.key
+                routine.stem
             );
             Deliver::Chat
         }
@@ -1277,7 +1282,7 @@ fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incom
     }
     let content = Content::parse(text).ok()?;
     Some(Incoming {
-        id: ExternalMessageId::new(format!("routine-{}-{slot}", routine.key)),
+        id: ExternalMessageId::new(format!("routine-{}-{slot}", routine.stem)),
         place: Place::new(routine.meta.name.clone()),
         sender_id: ExternalUserId::new(ROUTINE),
         sender_name: String::from(words().routines.sender),
@@ -1343,7 +1348,10 @@ pub(crate) fn hear(routines: &Routines, hub: &Hub, heard: &Heard) -> bool {
     match heard.message.get("kind").and_then(Value::as_str) {
         Some("linked") => {
             if let Ok(copy) = routines.copy() {
-                hub.send(&heard.key, json!({ "kind": "routine_files", "copy": copy }));
+                hub.send(
+                    &heard.public_key,
+                    json!({ "kind": "routine_files", "copy": copy }),
+                );
             }
             false
         }

@@ -1,3 +1,5 @@
+use dotori_secret::Secret;
+
 use super::*;
 
 fn files(name: &str) -> LoginFiles {
@@ -13,7 +15,9 @@ fn files(name: &str) -> LoginFiles {
 fn copy(at: i64) -> LoginCopy {
     LoginCopy {
         at,
-        cookies: vec![json!({ "name": "sid", "value": format!("v{at}"), "domain": "example.com" })],
+        cookies: Secret::new(vec![
+            json!({ "name": "sid", "value": format!("v{at}"), "domain": "example.com" }),
+        ]),
     }
 }
 

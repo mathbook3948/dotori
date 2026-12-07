@@ -16,7 +16,7 @@ impl Web for Prices {
                 status: 200,
                 headers: vec![(
                     String::from("content-type"),
-                    String::from("application/json"),
+                    Secret::from("application/json"),
                 )],
                 body: format!(r#"{{"price": {price}}}"#),
             })
@@ -61,7 +61,7 @@ async fn a_check_fires_once_with_what_it_returns_and_keeps_its_state() {
     assert_eq!(asked[0].method, "GET");
     assert_eq!(
         asked[0].headers,
-        vec![(String::from("x-key"), String::from("k"))]
+        vec![(String::from("x-key"), Secret::from("k"))]
     );
 
     let again = check(BELOW, &first.state, &low, 0).await.expect("ran");

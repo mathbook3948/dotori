@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use base64::Engine as _;
+use dotori_secret::Secret;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
@@ -71,7 +72,7 @@ const TASKS: &str = "io.modelcontextprotocol/tasks";
 pub enum Auth {
     None,
     /// A token the owner pasted, sent as it is.
-    Token(String),
+    Token(Secret<String>),
     /// An OAuth login kept under a name, refreshed when it runs out.
     Login(Login),
 }
@@ -210,9 +211,16 @@ pub enum Reach {
     Command {
         program: String,
         args: Vec<String>,
-        token: Option<(String, String)>,
+        token: Option<GivenToken>,
         hidden_env: Vec<String>,
     },
+}
+
+/// The one secret a server started as a command reads, and the environment variable it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenToken {
+    pub variable: String,
+    pub value: Secret<String>,
 }
 
 /// One server to relay. Every tool it lists for the model is relayed.
@@ -784,7 +792,7 @@ struct Remote {
 enum Link {
     Http {
         client: reqwest::Client,
-        session: Option<String>,
+        session_id: Option<Secret<String>>,
         era: Era,
     },
     Command {
@@ -804,9 +812,11 @@ impl Link {
 
     fn set_era(&mut self, now: Era) {
         match self {
-            Self::Http { era, session, .. } => {
+            Self::Http {
+                era, session_id, ..
+            } => {
                 *era = now;
-                *session = None;
+                *session_id = None;
             }
             Self::Command { era, .. } => *era = now,
         }
@@ -946,7 +956,7 @@ impl Remote {
                     .timeout(CALL_WAIT)
                     .build()
                     .map_err(|error| error.to_string())?,
-                session: None,
+                session_id: None,
                 era: Era::Modern,
             },
             Reach::Command {
@@ -959,8 +969,8 @@ impl Remote {
                 for hidden in hidden_env {
                     command.env_remove(hidden);
                 }
-                if let Some((name, value)) = token {
-                    command.env(name, value);
+                if let Some(given) = token {
+                    command.env(&given.variable, given.value.expose());
                 }
                 let mut child = command
                     .args(args)
@@ -1074,19 +1084,19 @@ impl Remote {
         match link {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let bearer = match &self.config.reach {
                     Reach::Http {
                         auth: Auth::Token(token),
                         ..
-                    } => Some(token.clone()),
-                    _ => self.kept().map(|kept| kept.access_token),
+                    } => Some(token.expose().clone()),
+                    _ => self.kept().map(|kept| kept.access_token.expose().clone()),
                 };
                 let request = self.post(
                     client,
-                    session.as_deref(),
+                    session_id.as_ref(),
                     era,
                     method,
                     &message,
@@ -1107,7 +1117,7 @@ impl Remote {
     fn post(
         &self,
         client: &reqwest::Client,
-        session: Option<&str>,
+        session_id: Option<&Secret<String>>,
         era: &Era,
         method: &str,
         message: &Value,
@@ -1125,8 +1135,8 @@ impl Remote {
         if let Some(bearer) = bearer {
             request = request.bearer_auth(bearer);
         }
-        if let Some(session) = session {
-            request = request.header(SESSION, session);
+        if let Some(session_id) = session_id {
+            request = request.header(SESSION, session_id.expose());
         }
         if *era == Era::Modern && !method.is_empty() {
             request = request.header(METHOD, header_value(method));
@@ -1215,7 +1225,7 @@ impl Remote {
         login
             .logins
             .read(&login.name)
-            .and_then(|text| Credential::read(&text))
+            .and_then(|text| Credential::read(text.expose()))
     }
 
     fn refreshable(&self) -> bool {
@@ -1228,17 +1238,17 @@ impl Remote {
         };
         let login = match auth {
             Auth::None => return None,
-            Auth::Token(token) => return Some(token.clone()),
+            Auth::Token(token) => return Some(token.expose().clone()),
             Auth::Login(login) => login,
         };
         let kept = self.kept()?;
         if !(refresh_now || kept.due(oauth::now_ms())) || kept.refresh_token.is_none() {
-            return Some(kept.access_token);
+            return Some(kept.access_token.into_inner());
         }
         let _one_at_a_time = self.refreshing.lock().await;
         let latest = self.kept()?;
         if latest.access_token != kept.access_token {
-            return Some(latest.access_token);
+            return Some(latest.access_token.into_inner());
         }
         match oauth::refresh(&latest, oauth::now_ms()).await {
             Ok(fresh) => {
@@ -1248,10 +1258,12 @@ impl Remote {
                         self.config.name
                     );
                 }
-                Some(fresh.access_token)
+                Some(fresh.access_token.into_inner())
             }
-            Err(RefreshFailed::Refused(_)) => self.kept().map(|kept| kept.access_token),
-            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token),
+            Err(RefreshFailed::Refused(_)) => {
+                self.kept().map(|kept| kept.access_token.into_inner())
+            }
+            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token.into_inner()),
         }
     }
 
@@ -1275,13 +1287,13 @@ impl Remote {
         let answer = match open {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let mut request = self
                     .post(
                         client,
-                        session.as_deref(),
+                        session_id.as_ref(),
                         era,
                         method,
                         &message,
@@ -1291,9 +1303,9 @@ impl Remote {
                 for (name, value) in &headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
-                let had_session = session.is_some();
+                let had_session = session_id.is_some();
                 let client = client.clone();
-                let session = session.clone();
+                let session_id = session_id.clone();
                 let era = era.clone();
                 drop(link);
                 let response = request.send().await.map_err(|error| {
@@ -1315,9 +1327,9 @@ impl Remote {
                         .headers()
                         .get(SESSION)
                         .and_then(|value| value.to_str().ok())
-                    && let Some(Link::Http { session, .. }) = self.link.lock().await.as_mut()
+                    && let Some(Link::Http { session_id, .. }) = self.link.lock().await.as_mut()
                 {
-                    *session = Some(given.to_owned());
+                    *session_id = Some(Secret::from(given));
                 }
                 if status == reqwest::StatusCode::NOT_FOUND && had_session {
                     return Err(Failure::Unsent(String::from(
@@ -1334,12 +1346,12 @@ impl Remote {
                     let answer = |request: Value| {
                         let bearer = bearer.clone();
                         let client = client.clone();
-                        let session = session.clone();
+                        let session_id = session_id.clone();
                         let era = era.clone();
                         async move {
                             if let Ok(post) = self.post(
                                 &client,
-                                session.as_deref(),
+                                session_id.as_ref(),
                                 &era,
                                 "",
                                 &request,

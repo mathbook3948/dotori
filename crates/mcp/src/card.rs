@@ -7,6 +7,7 @@ use std::fmt;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -690,7 +691,7 @@ pub struct Account {
     pub id_label: Option<String>,
     pub id: Option<String>,
     pub password_label: String,
-    pub password: String,
+    pub password: Secret<String>,
     #[serde(default)]
     pub trusted: bool,
     /// The path of the site's page the account was linked or allowed on, such as `/login`.
@@ -747,7 +748,7 @@ pub fn shortened(id: &str) -> String {
 /// belongs to.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Kept {
-    pub(crate) value: String,
+    pub(crate) value: Secret<String>,
     pub(crate) origin: String,
 }
 
@@ -784,7 +785,7 @@ impl Hidden {
     pub(crate) fn with(&self, more: &[Kept]) -> Self {
         let mut with = self.clone();
         for each in more {
-            for kept in forms(&each.value, &each.origin) {
+            for kept in forms(each.value.expose(), &each.origin) {
                 if !with.values.contains(&kept) {
                     with.values.push(kept);
                 }
@@ -797,7 +798,7 @@ impl Hidden {
     pub(crate) fn found_in(&self, text: &str) -> Vec<String> {
         let mut origins: Vec<String> = Vec::new();
         for kept in &self.values {
-            if found(text, &kept.value) && !origins.contains(&kept.origin) {
+            if found(text, kept.value.expose()) && !origins.contains(&kept.origin) {
                 origins.push(kept.origin.clone());
             }
         }
@@ -818,7 +819,7 @@ fn forms(value: &str, origin: &str) -> Vec<Kept> {
     forms
         .into_iter()
         .map(|value| Kept {
-            value,
+            value: Secret::new(value),
             origin: origin.to_owned(),
         })
         .collect()

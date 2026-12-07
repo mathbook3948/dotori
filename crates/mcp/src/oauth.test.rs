@@ -170,8 +170,11 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
         .expect("signed in");
     assert!(visits.await.expect("visited").contains("signed in"));
 
-    assert_eq!(credential.access_token, "a1");
-    assert_eq!(credential.refresh_token.as_deref(), Some("r1"));
+    assert_eq!(credential.access_token.expose(), "a1");
+    assert_eq!(
+        credential.refresh_token,
+        Some(Secret::from(String::from("r1")))
+    );
     assert_eq!(credential.expires_at_ms, Some(1_000 + 3_600_000));
     assert_eq!(credential.resources, std::slice::from_ref(&server));
     let mut token_body = None;
@@ -194,11 +197,15 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     );
 
     let refreshed = refresh(&credential, 5_000).await.expect("refreshed");
-    assert_eq!(refreshed.access_token, "a2");
-    assert_eq!(refreshed.refresh_token.as_deref(), Some("r1"), "kept");
+    assert_eq!(refreshed.access_token.expose(), "a2");
+    assert_eq!(
+        refreshed.refresh_token,
+        Some(Secret::from(String::from("r1"))),
+        "kept"
+    );
     assert_eq!(refreshed.expires_at_ms, Some(65_000));
     let stale = Credential {
-        refresh_token: Some(String::from("gone")),
+        refresh_token: Some(Secret::new(String::from("gone"))),
         ..credential
     };
     assert!(matches!(
@@ -317,7 +324,7 @@ async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
         .await
         .expect("signed in");
 
-    assert_eq!(credential.access_token, "a1");
+    assert_eq!(credential.access_token.expose(), "a1");
     assert_eq!(visits.await.expect("visited").status(), 200);
     drop(idle);
 }
@@ -497,7 +504,7 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
     ];
     let own = OwnClient {
         id: String::from("mine.apps"),
-        secret: Some(String::from("shh")),
+        secret: Some(Secret::new(String::from("shh"))),
     };
 
     let started = start(
@@ -549,8 +556,14 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
 
     assert_eq!(credential.issuer, format!("{base}/google"));
     assert_eq!(credential.resources, servers);
-    assert_eq!(credential.client_secret.as_deref(), Some("shh"));
-    assert_eq!(credential.refresh_token.as_deref(), Some("gr1"));
+    assert_eq!(
+        credential.client_secret,
+        Some(Secret::from(String::from("shh")))
+    );
+    assert_eq!(
+        credential.refresh_token,
+        Some(Secret::from(String::from("gr1")))
+    );
     let mut traded = None;
     while let Ok((line, body)) = seen.try_recv() {
         if line == "POST /google/token" {
@@ -560,7 +573,7 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
     assert_eq!(form_all(&traded.expect("traded"), "resource"), servers);
 
     let refreshed = refresh(&credential, 5_000).await.expect("refreshed");
-    assert_eq!(refreshed.access_token, "g2");
+    assert_eq!(refreshed.access_token.expose(), "g2");
 }
 
 #[tokio::test]
@@ -627,7 +640,7 @@ async fn a_part_that_takes_no_login_is_left_out_of_the_sign_in_of_the_others() {
     .await;
     let own = OwnClient {
         id: String::from("mine"),
-        secret: Some(String::from("hush")),
+        secret: Some(Secret::new(String::from("hush"))),
     };
     let started = start(
         &[format!("{open}/mcp"), format!("{guarded}/gmail/mcp/v1")],
@@ -658,16 +671,16 @@ fn secrets_stay_out_of_debug_output() {
         issuer: String::from("https://issuer.example"),
         token_endpoint: String::from("https://issuer.example/token"),
         client_id: String::from("client"),
-        client_secret: Some(String::from("client-secret-value")),
+        client_secret: Some(Secret::new(String::from("client-secret-value"))),
         resources: vec![String::from("https://server.example/mcp")],
         scope: None,
-        access_token: String::from("access-token-value"),
-        refresh_token: Some(String::from("refresh-token-value")),
+        access_token: Secret::new(String::from("access-token-value")),
+        refresh_token: Some(Secret::new(String::from("refresh-token-value"))),
         expires_at_ms: None,
     };
     let own = OwnClient {
         id: String::from("client"),
-        secret: Some(String::from("own-secret-value")),
+        secret: Some(Secret::new(String::from("own-secret-value"))),
     };
     let shown = format!("{credential:?} {own:?}");
     for secret in [

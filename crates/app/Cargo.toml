@@ -17,6 +17,7 @@ dotori-core = { path = "../core" }
 dotori-mcp = { path = "../mcp" }
 dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
+dotori-secret = { path = "../secret" }
 chacha20poly1305 = "0.10.1"
 getrandom = "0.4"
 mimalloc = "0.1.48"

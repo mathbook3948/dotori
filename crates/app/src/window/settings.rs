@@ -15,6 +15,7 @@ use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
 use dotori_mcp::relay::State;
+use dotori_secret::Secret;
 use gpui::Animation;
 use gpui::AnimationExt;
 use gpui::AnyElement;
@@ -896,7 +897,7 @@ impl SettingsView {
         let saved = self.vault.get(self.api_key_name()).ok().flatten();
         if let Some(saved) = saved {
             self.api_key
-                .update(cx, |input, cx| input.set_text(&saved, cx));
+                .update(cx, |input, cx| input.set_text(saved.expose(), cx));
         }
     }
 
@@ -1267,7 +1268,7 @@ impl SettingsView {
     fn model_form(&self, cx: &Context<Self>) -> ModelForm {
         ModelForm {
             form: self.form(cx),
-            key: self.api_key.read(cx).text().trim().to_owned(),
+            key: Secret::new(self.api_key.read(cx).text().trim().to_owned()),
         }
     }
 
@@ -1478,17 +1479,15 @@ impl SettingsView {
         }
     }
 
-    fn model_to_check(
-        &self,
-        model: &ModelForm,
-    ) -> Result<(ModelSettings, Option<(String, String)>), String> {
+    fn model_to_check(&self, model: &ModelForm) -> Result<(ModelSettings, TypedKey), String> {
         let settings = model.form.clone().settings()?;
-        if model.key.is_empty() && self.model_key_missing() {
+        let typed = !model.key.expose().is_empty();
+        if !typed && self.model_key_missing() {
             return Err(String::from(words().settings.key_needed));
         }
         Ok((
             settings,
-            (!model.key.is_empty()).then(|| (model.key_name().to_owned(), model.key.clone())),
+            typed.then(|| (model.key_name().to_owned(), model.key.clone())),
         ))
     }
 
@@ -1605,16 +1604,16 @@ impl SettingsView {
     }
 }
 
-struct Secret {
+struct Typed {
     input: Entity<TextInput>,
     name: String,
-    value: String,
+    value: Secret<String>,
 }
 
 #[derive(Clone, Debug)]
 struct ModelForm {
     form: Form,
-    key: String,
+    key: Secret<String>,
 }
 
 impl ModelForm {
@@ -3647,9 +3646,9 @@ impl SettingsView {
         }
     }
 
-    fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Secret> {
+    fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Typed> {
         let [(model_input, _), slack_app, slack_bot, telegram, discord] = self.secrets();
-        let model_key = parts.contains(&"model").then(|| Secret {
+        let model_key = parts.contains(&"model").then(|| Typed {
             input: model_input.clone(),
             name: model.key_name().to_owned(),
             value: model.key.clone(),
@@ -3662,10 +3661,10 @@ impl SettingsView {
         ]
         .into_iter()
         .filter(|(part, on, _)| *on && parts.contains(part))
-        .map(|(_, _, (input, name))| Secret {
+        .map(|(_, _, (input, name))| Typed {
             input: input.clone(),
             name: name.to_owned(),
-            value: input.read(cx).text().trim().to_owned(),
+            value: Secret::new(input.read(cx).text().trim().to_owned()),
         });
         model_key
             .into_iter()
@@ -3833,14 +3832,14 @@ impl SettingsView {
         )
     }
 
-    fn keep_secrets(&mut self, typed: &[Secret], cx: &mut Context<Self>) -> Result<(), String> {
-        let typed: Vec<&Secret> = typed
+    fn keep_secrets(&mut self, typed: &[Typed], cx: &mut Context<Self>) -> Result<(), String> {
+        let typed: Vec<&Typed> = typed
             .iter()
-            .filter(|secret| !secret.value.is_empty())
+            .filter(|secret| !secret.value.expose().is_empty())
             .collect();
         for secret in &typed {
             self.vault
-                .set(&secret.name, &secret.value, now_ms())
+                .set(&secret.name, secret.value.expose(), now_ms())
                 .map_err(|error| vault_failed(true, &error))?;
         }
         if self.walk.is_none() {
@@ -4976,7 +4975,7 @@ impl SettingsView {
                 let secret = fields.secret.read(cx).text().trim().to_owned();
                 (!id.is_empty()).then(|| oauth::OwnClient {
                     id,
-                    secret: (!secret.is_empty()).then_some(secret),
+                    secret: (!secret.is_empty()).then(|| Secret::new(secret)),
                 })
             });
         let own = typed.clone().or_else(|| {
@@ -4991,7 +4990,7 @@ impl SettingsView {
             .login
             .as_deref()
             .and_then(|kept| self.vault.get(kept).ok().flatten())
-            .and_then(|text| Credential::read(&text));
+            .and_then(|text| Credential::read(text.expose()));
         self.connector_note = None;
         self.connector_said = None;
         if cfg!(test) {
@@ -5139,7 +5138,11 @@ impl SettingsView {
             Ok(kept)
         });
         let saved = kept.and_then(|kept| {
-            let secret = match client.as_ref().and_then(|client| client.secret.as_deref()) {
+            let secret = match client
+                .as_ref()
+                .and_then(|client| client.secret.as_ref())
+                .map(Secret::expose)
+            {
                 Some(secret) => {
                     let stored = connector_token_name(name)?;
                     if let Err(error) = self.vault.set(&stored, secret, now_ms()) {
@@ -6080,13 +6083,14 @@ fn field_ringed(
         })
 }
 
-type Check =
-    fn(Home, ModelSettings, Option<(String, String)>) -> oneshot::Receiver<Result<(), CheckError>>;
+type TypedKey = Option<(String, Secret<String>)>;
+
+type Check = fn(Home, ModelSettings, TypedKey) -> oneshot::Receiver<Result<(), CheckError>>;
 
 fn check_model(
     home: Home,
     model: ModelSettings,
-    typed: Option<(String, String)>,
+    typed: TypedKey,
 ) -> oneshot::Receiver<Result<(), CheckError>> {
     let (tell, told) = oneshot::channel();
     thread::spawn(move || {

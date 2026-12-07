@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 
 use super::*;
 use crate::settings::kept_at;
+use crate::vault::Shown;
 
 fn no_key_needed() -> Value {
     json!({
@@ -316,7 +317,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     }
 
     let from = |message: serde_json::Value| Heard {
-        key: String::from("aa"),
+        public_key: String::from("aa"),
         device: String::from("other"),
         message,
     };
@@ -351,7 +352,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
         Settings::load(&other.settings()).expect("there").model
     );
     assert_eq!(
-        vault.get(key).expect("read").as_deref(),
+        vault.get(key).expect("read").shown(),
         Some("sk-from-the-other-pc")
     );
     let passed = rest.recv().await.expect("passed on");
@@ -376,7 +377,7 @@ async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_re
         Arc::new(Vault::without_keychain(&home.root)),
     );
     let from = |kind: &str| Heard {
-        key: String::from("aa"),
+        public_key: String::from("aa"),
         device: String::from("other"),
         message: serde_json::json!({ "kind": kind }),
     };

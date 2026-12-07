@@ -22,6 +22,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
@@ -61,18 +62,18 @@ const UNLISTED: &str = "this Slack conversation, whose members could not be list
 
 /// What the Slack channel needs. The app token opens Socket Mode and the bot token speaks.
 /// The owner is the one Slack user id whose messages are heard.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct SlackConfig {
-    pub app_token: String,
-    pub bot_token: String,
+    pub app_token: Secret<String>,
+    pub bot_token: Secret<String>,
     pub owner: String,
     pub api_base: String,
 }
 
 impl SlackConfig {
     pub fn new(
-        app_token: impl Into<String>,
-        bot_token: impl Into<String>,
+        app_token: impl Into<Secret<String>>,
+        bot_token: impl Into<Secret<String>>,
         owner: impl Into<String>,
     ) -> Self {
         Self {
@@ -81,15 +82,6 @@ impl SlackConfig {
             owner: owner.into(),
             api_base: String::from(API_BASE),
         }
-    }
-}
-
-impl fmt::Debug for SlackConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SlackConfig")
-            .field("owner", &self.owner)
-            .field("api_base", &self.api_base)
-            .finish_non_exhaustive()
     }
 }
 
@@ -241,12 +233,12 @@ impl SlackChannel {
             });
             return;
         }
-        let Some((token, button)) = card::pressed(&clicked.value) else {
+        let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
         if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
             let _ = presses.send(Press {
-                token,
+                tag,
                 button,
                 posted: Posted {
                     room: clicked.channel,

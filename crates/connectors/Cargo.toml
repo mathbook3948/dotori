@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 dotori-core = { path = "../core" }
+dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4"
 jiff = "1.0.2"

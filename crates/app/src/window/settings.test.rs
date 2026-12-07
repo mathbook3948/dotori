@@ -1,6 +1,7 @@
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::MemorySettings;
 use crate::settings::local_model;
+use crate::vault::Shown;
 use dotori_connectors::peer::hub::JoinError;
 use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
@@ -97,7 +98,7 @@ fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext
 
     let vault = Vault::new(&root);
     assert_eq!(
-        vault.get(ANTHROPIC_KEY).expect("read").as_deref(),
+        vault.get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-pasted")
     );
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
@@ -637,7 +638,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         id_label: Some(String::from("아이디")),
         id: Some(String::from("minji.example@mail.com")),
         password_label: String::from("비밀번호"),
-        password: String::from("hunter22!"),
+        password: Secret::from("hunter22!"),
         trusted: false,
         page: Some(String::from("/login")),
         kept_ms: 0,
@@ -787,7 +788,7 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
     checked_as(&view, cx, |_, _, typed| {
         assert_eq!(
             typed,
-            Some((ANTHROPIC_KEY.to_owned(), String::from("sk-ant-walked"))),
+            Some((ANTHROPIC_KEY.to_owned(), Secret::from("sk-ant-walked"))),
             "the typed key is checked before it is kept"
         );
         answered(Ok(()))
@@ -797,10 +798,7 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root)
-            .get(ANTHROPIC_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-walked")
     );
     assert!(view.read_with(cx, |view, _| view.note.is_none()));
@@ -1088,7 +1086,7 @@ thread_local! {
 fn answered_later(
     _: Home,
     _: ModelSettings,
-    _: Option<(String, String)>,
+    _: Option<(String, Secret<String>)>,
 ) -> oneshot::Receiver<Result<(), CheckError>> {
     let (tell, told) = oneshot::channel();
     LATER.with(|later| *later.borrow_mut() = Some(tell));
@@ -1138,10 +1136,7 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root)
-            .get(ANTHROPIC_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-checked")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -1261,11 +1256,11 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
     click(cx, "next");
 
     assert_eq!(
-        vault.get(SLACK_APP_KEY).expect("read").as_deref(),
+        vault.get(SLACK_APP_KEY).expect("read").shown(),
         Some("xapp-1")
     );
     assert_eq!(
-        vault.get(SLACK_BOT_KEY).expect("read").as_deref(),
+        vault.get(SLACK_BOT_KEY).expect("read").shown(),
         Some("xoxb-1")
     );
     assert_eq!(
@@ -1325,11 +1320,12 @@ fn model_here() -> Value {
 
 fn a_code() -> String {
     dotori_connectors::peer::Code {
-        key: [1; 32],
-        secret: [2; 16],
+        public_key: [1; 32],
+        secret: Secret::new([2; 16]),
         addresses: vec![String::from("127.0.0.1:1")],
     }
     .write()
+    .into_inner()
 }
 
 fn joined_laptop(
@@ -1342,7 +1338,7 @@ fn joined_laptop(
     let _ = tell.send(Ok(dotori_connectors::peer::Peer {
         device: String::from("abcdef123456"),
         name: String::from("laptop"),
-        key: String::from("aa"),
+        public_key: String::from("aa"),
         address: Some(String::from("127.0.0.1:1")),
         since: 0,
     }));
@@ -1831,7 +1827,7 @@ fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)
     let names = if asked.openai_compatible {
         named(&[("gemma4", "gemma4"), ("qwen3", "qwen3")])
     } else {
-        assert_eq!(asked.key.as_deref(), Some("sk-ant-listed"));
+        assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
             ("claude-opus-5-5", "Claude Opus 5.5"),
             ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
@@ -2701,7 +2697,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let kept = notes.token_name.clone().expect("a token");
     assert!(kept.starts_with("connector:notes#"), "{kept}");
     assert_eq!(
-        Vault::new(&root).get(&kept).expect("read").as_deref(),
+        Vault::new(&root).get(&kept).expect("read").shown(),
         Some("notes-secret")
     );
     assert_eq!(
@@ -2774,8 +2770,8 @@ fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext)
         vault.get(kept).expect("read")
     };
     assert_eq!(saved.mcp.len(), 2);
-    assert_eq!(token(0).as_deref(), Some("first"));
-    assert_eq!(token(1).as_deref(), Some("second"));
+    assert_eq!(token(0).shown(), Some("first"));
+    assert_eq!(token(1).shown(), Some("second"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2860,7 +2856,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
     book.approve(dotori_connectors::peer::Peer {
         device: String::from("c9d8e7f6a5b4"),
         name: String::from("거실"),
-        key: "c".repeat(64),
+        public_key: "c".repeat(64),
         address: None,
         since: dotori_connectors::peer::now(),
     });
@@ -2998,11 +2994,11 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 
     assert_eq!(vault.get("connector:mine#1").expect("read"), None);
     assert_eq!(
-        vault.get("connector:other#1").expect("read").as_deref(),
+        vault.get("connector:other#1").expect("read").shown(),
         Some("other")
     );
     assert_eq!(
-        vault.get("connector:mine#2").expect("read").as_deref(),
+        vault.get("connector:mine#2").expect("read").shown(),
         Some("another PC's mine")
     );
     assert!(
@@ -3112,10 +3108,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
 
     view.update(cx, |view, cx| view.remove_connector("notes", cx));
     assert_eq!(
-        Vault::new(&root)
-            .get("NOTES_TOKEN")
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get("NOTES_TOKEN").expect("read").shown(),
         Some("left from before"),
         "what the vault keeps for others stays"
     );
@@ -3225,10 +3218,7 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     );
 
     assert_eq!(
-        Vault::new(&root)
-            .get(EMBEDDING_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(EMBEDDING_KEY).expect("read").shown(),
         Some("sk-embedding")
     );
     assert!(view.read_with(cx, |view, cx| view.embedding.key.read(cx).text().is_empty()));
@@ -3598,7 +3588,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
         ModelSettings::OpenaiCompatible { .. }
     ));
     assert_eq!(
-        Vault::new(&root).get(MODEL_KEY).expect("read").as_deref(),
+        Vault::new(&root).get(MODEL_KEY).expect("read").shown(),
         Some("sk-server")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -4217,8 +4207,8 @@ fn signed_in_credential(token: &str) -> Credential {
         client_secret: None,
         resources: vec![String::from("https://notes.example/mcp")],
         scope: None,
-        access_token: token.to_owned(),
-        refresh_token: Some(String::from("again")),
+        access_token: Secret::from(token),
+        refresh_token: Some(Secret::from("again")),
         expires_at_ms: None,
     }
 }
@@ -4320,7 +4310,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
             "notes",
             Some(oauth::OwnClient {
                 id: String::from("typed"),
-                secret: Some(String::from("shh")),
+                secret: Some(Secret::from("shh")),
             }),
             Ok(signed_in_credential("new")),
             cx,
@@ -4335,13 +4325,13 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
         .client_secret_name
         .clone()
         .expect("the secret has a name");
-    assert_eq!(vault.get(&secret).expect("read").as_deref(), Some("shh"));
+    assert_eq!(vault.get(&secret).expect("read").shown(), Some("shh"));
     let credential = vault
         .get(&kept)
         .expect("read")
-        .and_then(|text| Credential::read(&text))
+        .and_then(|text| Credential::read(text.expose()))
         .expect("the credential");
-    assert_eq!(credential.access_token, "new");
+    assert_eq!(credential.access_token.expose(), "new");
     assert_eq!(vault.get("connector:notes#old").expect("read"), None);
 
     view.update(cx, |view, cx| {
@@ -4350,7 +4340,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
             "notes",
             Some(oauth::OwnClient {
                 id: String::from("typed"),
-                secret: Some(String::from("newer")),
+                secret: Some(Secret::from("newer")),
             }),
             Ok(signed_in_credential("newest")),
             cx,
@@ -4436,7 +4426,7 @@ fn the_google_form_saves_its_parts_scope_client_and_secret_and_starts_the_sign_i
     assert_eq!(google.token_name, None);
     let secret = google.client_secret_name.clone().expect("a secret name");
     assert_eq!(
-        Vault::new(&root).get(&secret).expect("read").as_deref(),
+        Vault::new(&root).get(&secret).expect("read").shown(),
         Some("shh")
     );
     assert!(

@@ -2,7 +2,7 @@ use super::*;
 
 fn card() -> Card {
     Card {
-        token: String::from("00112233445566778899aabb"),
+        tag: String::from("00112233445566778899aabb"),
         title: String::from("dotori가 이 일을 해도 될지 물어요"),
         rows: vec![
             (String::from("도구"), String::from("명령 실행")),
@@ -43,20 +43,20 @@ fn a_settled_card_keeps_what_it_said_within_the_limit() {
 }
 
 #[test]
-fn a_button_carries_only_the_token_and_its_number() {
+fn a_button_carries_only_the_tag_and_its_number() {
     let card = card();
 
     assert_eq!(card.value(1), "00112233445566778899aabb:1");
-    assert_eq!(pressed(&card.value(1)), Some((card.token.clone(), 1)));
+    assert_eq!(pressed(&card.value(1)), Some((card.tag.clone(), 1)));
     assert_eq!(pressed("00112233445566778899aabb"), None);
     assert_eq!(pressed("not-a-token:1"), None);
     assert_eq!(pressed("00112233445566778899aabb:yes"), None);
 }
 
 #[test]
-fn tokens_differ_and_fit_a_telegram_button() {
-    let one = token().expect("random");
-    let other = token().expect("random");
+fn tags_differ_and_fit_a_telegram_button() {
+    let one = tag().expect("random");
+    let other = tag().expect("random");
 
     assert_ne!(one, other);
     assert!(format!("{one}:99").len() <= 64);

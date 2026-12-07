@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -46,7 +47,7 @@ const MORE: u8 = 0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
     Link,
-    Join([u8; SECRET]),
+    Join(Secret<[u8; SECRET]>),
 }
 
 /// What each PC says about itself when a line opens.
@@ -65,7 +66,7 @@ pub struct Line {
     read: OwnedReadHalf,
     write: OwnedWriteHalf,
     transport: Box<TransportState>,
-    pub key: [u8; KEY],
+    pub public_key: [u8; KEY],
     pub hello: Hello,
 }
 
@@ -194,7 +195,7 @@ pub async fn answer(
     stream: TcpStream,
     identity: &Identity,
     approved: impl Fn(&[u8; KEY]) -> bool,
-    invite: impl FnOnce() -> Option<[u8; SECRET]>,
+    invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), String> {
     time::timeout(
@@ -209,7 +210,7 @@ async fn answer_now(
     stream: TcpStream,
     identity: &Identity,
     approved: impl Fn(&[u8; KEY]) -> bool,
-    invite: impl FnOnce() -> Option<[u8; SECRET]>,
+    invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), String> {
     let (mut read, mut write) = stream.into_split();
@@ -239,7 +240,7 @@ fn start_psk(start: Start) -> Option<[u8; 32]> {
         Start::Link => None,
         Start::Join(secret) => {
             let mut psk = [0u8; 32];
-            psk[..SECRET].copy_from_slice(&secret);
+            psk[..SECRET].copy_from_slice(secret.expose());
             Some(psk)
         }
     }
@@ -257,7 +258,7 @@ fn builder<'a>(
     let mut builder = snow::Builder::new(pattern.parse().map_err(noise)?)
         .prologue(PROLOGUE)
         .map_err(noise)?
-        .local_private_key(identity.private())
+        .local_private_key(identity.private_key())
         .map_err(noise)?;
     if let Some(psk) = psk {
         builder = builder.psk(1, psk).map_err(noise)?;
@@ -284,7 +285,7 @@ fn finish(
         read,
         write,
         transport: Box::new(handshake.into_transport_mode().map_err(noise)?),
-        key,
+        public_key: key,
         hello,
     })
 }

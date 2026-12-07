@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -98,8 +99,8 @@ impl Screen {
     }
 
     /// Serves windows on `listener` until the process ends. A window proves itself with `token`.
-    pub async fn serve(self: Arc<Self>, listener: TcpListener, token: String) {
-        let token: Arc<str> = Arc::from(token);
+    pub async fn serve(self: Arc<Self>, listener: TcpListener, token: Secret<String>) {
+        let token = Arc::new(token);
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 time::sleep(Duration::from_millis(50)).await;
@@ -112,7 +113,7 @@ impl Screen {
         }
     }
 
-    async fn window(self: Arc<Self>, stream: TcpStream, token: Arc<str>) {
+    async fn window(self: Arc<Self>, stream: TcpStream, token: Arc<Secret<String>>) {
         let (read, mut write) = stream.into_split();
         let mut lines = BufReader::new(read);
         let mut first = String::new();
@@ -123,7 +124,7 @@ impl Screen {
                 .as_ref()
                 .and_then(|hello| hello.get("token"))
                 .and_then(Value::as_str)
-                == Some(&*token);
+                == Some(token.expose().as_str());
         if !proved {
             return;
         }

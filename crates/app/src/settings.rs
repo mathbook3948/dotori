@@ -27,12 +27,14 @@ use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::Model;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
+use dotori_mcp::relay::GivenToken;
 use dotori_mcp::relay::Login;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
 use dotori_memory::Embedding;
 use dotori_memory::EmbeddingConfig;
 use dotori_memory::LocalModel;
+use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
@@ -826,7 +828,7 @@ impl Settings {
     /// Builds the main session's model, reading keys through `key`.
     pub(crate) fn model(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         self.model_told(Some(self.named(DEFAULT_SYSTEM)), key)
     }
@@ -846,7 +848,7 @@ impl Settings {
     fn model_told(
         &self,
         system: Option<String>,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
             ModelSettings::Anthropic {
@@ -904,7 +906,7 @@ impl Settings {
     /// The embedding API memory search uses, reading its key through `key`.
     pub(crate) fn embedding(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Option<EmbeddingConfig>, String> {
         let Some(chosen) = self
             .memory
@@ -925,7 +927,7 @@ impl Settings {
     /// for `language` on this PC, kept in `models`.
     pub(crate) fn search_embedding(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
         language: Language,
         models: PathBuf,
     ) -> Result<Embedding, String> {
@@ -1019,7 +1021,7 @@ impl Settings {
     /// its own token. An HTTP server the owner signed in to reads its login from `logins`.
     pub(crate) fn relays(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
         guarded: bool,
         hidden: &[String],
         logins: &Arc<dyn Store>,
@@ -1044,7 +1046,10 @@ impl Settings {
                 .token_name
                 .as_deref()
                 .and_then(&key)
-                .map(|token| (server.variable(), token));
+                .map(|value| GivenToken {
+                    variable: server.variable(),
+                    value,
+                });
             for (name, url) in server.servers() {
                 if named.contains(&name) {
                     if server.ask == guarded {
@@ -1064,7 +1069,7 @@ impl Settings {
                                 name: login.clone(),
                                 logins: Arc::clone(logins),
                             }),
-                            (_, Some((_, token))) => Auth::Token(token),
+                            (_, Some(given)) => Auth::Token(given.value),
                             _ => Auth::None,
                         },
                     },
@@ -1085,7 +1090,7 @@ impl Settings {
     /// The channels besides the app, reading tokens through `key`.
     pub(crate) fn channels(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> (Vec<Arc<dyn Cards>>, Vec<String>) {
         let mut channels = Vec::new();
         let mut off = Vec::new();
@@ -1104,7 +1109,7 @@ impl Settings {
 
     fn telegram_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(telegram) = &self.telegram else {
             return Ok(Vec::new());
@@ -1121,7 +1126,7 @@ impl Settings {
 
     fn discord_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(discord) = &self.discord else {
             return Ok(Vec::new());
@@ -1140,7 +1145,7 @@ impl Settings {
 
     fn slack_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(slack) = &self.slack else {
             return Ok(Vec::new());

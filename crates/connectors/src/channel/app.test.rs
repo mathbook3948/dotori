@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Address;
+use dotori_secret::Secret;
 use tokio::io::Lines;
 use tokio::net::tcp::OwnedReadHalf;
 use tokio::net::tcp::OwnedWriteHalf;
@@ -36,7 +37,8 @@ async fn start_telling_every(
     SocketAddr,
     mpsc::UnboundedReceiver<Incoming>,
 ) {
-    let (mut channel, address) = AppChannel::bind("secret").expect("bound");
+    let (mut channel, address) =
+        AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
     channel.still = still;
     let channel = Arc::new(channel);
     let (tx, rx) = mpsc::unbounded_channel();
@@ -57,7 +59,7 @@ impl Window {
         Self::greet(
             address,
             Hello {
-                token: token.to_owned(),
+                token: Secret::new(token.to_owned()),
                 build: None,
             },
         )
@@ -240,7 +242,7 @@ async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
     let mut window = Window::greet(
         address,
         Hello {
-            token: String::from("secret"),
+            token: Secret::new(String::from("secret")),
             build: Some(build().to_owned()),
         },
     )
@@ -274,7 +276,7 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
     let mut window = Window::greet(
         address,
         Hello {
-            token: String::from("secret"),
+            token: Secret::new(String::from("secret")),
             build: Some(String::from("another")),
         },
     )
@@ -338,7 +340,8 @@ async fn an_endless_hello_is_hung_up_on() {
 
 #[test]
 fn the_token_never_shows_in_debug_output() {
-    let (channel, _address) = AppChannel::bind("sk-window-token").expect("bound");
+    let (channel, _address) =
+        AppChannel::bind(Secret::new(String::from("sk-window-token"))).expect("bound");
 
     assert!(!format!("{channel:?}").contains("sk-window-token"));
 }

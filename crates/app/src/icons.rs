@@ -163,7 +163,7 @@ pub(crate) fn hear(folder: &Path, settings: &Path, linked: &Linked, heard: &Hear
     match heard.message.get("kind").and_then(Value::as_str) {
         Some("linked") => {
             if let Some(message) = in_use(settings).and_then(|name| message(folder, &name)) {
-                linked.hub.send(&heard.key, message);
+                linked.hub.send(&heard.public_key, message);
             }
             false
         }

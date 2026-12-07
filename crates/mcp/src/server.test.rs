@@ -32,7 +32,7 @@ impl Tool for Echo {
 }
 
 fn server() -> Server {
-    Server::new("secret", vec![Arc::new(Echo)])
+    Server::new(Secret::new(String::from("secret")), vec![Arc::new(Echo)])
 }
 
 async fn answer(message: Value) -> Option<Value> {
@@ -472,7 +472,7 @@ async fn dotori_relays_its_own_server_in_the_stateless_version() {
             name: String::from("self"),
             reach: crate::relay::Reach::Http {
                 url,
-                auth: crate::relay::Auth::Token(String::from("secret")),
+                auth: crate::relay::Auth::Token(Secret::new(String::from("secret"))),
             },
         }])
         .await;

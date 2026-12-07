@@ -209,7 +209,7 @@ fn a_failed_tool_says_so_in_its_message() {
 async fn complete_posts_to_chat_completions_with_the_bearer_key() {
     let (base_url, mut requests) = mock::serve(vec![(200, TOOL_REPLY)]).await;
     let mut config = OpenAiConfig::new(format!("{base_url}/v1"), "gpt");
-    config.api_key = Some(String::from("sk-test"));
+    config.api_key = Some(Secret::new(String::from("sk-test")));
     let mut connector = OpenAi::new(config).expect("client");
     connector.retry = Retry {
         attempts: 1,

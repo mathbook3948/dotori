@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -25,18 +26,10 @@ pub const SECRET: usize = 16;
 pub const PORT: u16 = 47820;
 
 /// A PC's lasting key pair. Its public half is how the other PCs know it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Identity {
-    private: [u8; KEY],
+    private_key: Secret<[u8; KEY]>,
     pub public: [u8; KEY],
-}
-
-impl std::fmt::Debug for Identity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Identity")
-            .field("public", &hex(&self.public))
-            .finish_non_exhaustive()
-    }
 }
 
 impl Identity {
@@ -55,7 +48,7 @@ impl Identity {
                         .ok_or_else(|| fail(&"does not hold a key pair"))
                 };
                 return Ok(Self {
-                    private: read(private)?,
+                    private_key: Secret::new(read(private)?),
                     public: read(public)?,
                 });
             }
@@ -63,7 +56,7 @@ impl Identity {
             Err(error) => return Err(fail(&error)),
         }
         let made = Self::generate()?;
-        let text = format!("{}:{}", hex(&made.private), hex(&made.public));
+        let text = format!("{}:{}", hex(made.private_key.expose()), hex(&made.public));
         write_privately(path, text.as_bytes())?;
         Ok(made)
     }
@@ -76,13 +69,13 @@ impl Identity {
         let take =
             |bytes: Vec<u8>| <[u8; KEY]>::try_from(bytes).map_err(|_| "a key of the wrong length");
         Ok(Self {
-            private: take(pair.private)?,
+            private_key: Secret::new(take(pair.private)?),
             public: take(pair.public)?,
         })
     }
 
-    pub(crate) fn private(&self) -> &[u8; KEY] {
-        &self.private
+    pub(crate) fn private_key(&self) -> &[u8; KEY] {
+        self.private_key.expose()
     }
 }
 
@@ -102,7 +95,8 @@ pub struct Peer {
     pub device: String,
     #[serde(default)]
     pub name: String,
-    pub key: String,
+    #[serde(rename = "key")]
+    pub public_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     pub since: u64,
@@ -111,7 +105,8 @@ pub struct Peer {
 /// A PC the owner took away, and when.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Removed {
-    pub key: String,
+    #[serde(rename = "key")]
+    pub public_key: String,
     pub at: u64,
 }
 
@@ -133,7 +128,7 @@ impl Book {
     }
 
     pub fn find(&self, key: &str) -> Option<&Peer> {
-        self.peers.iter().find(|peer| peer.key == key)
+        self.peers.iter().find(|peer| peer.public_key == key)
     }
 
     /// Approves `peer`, unless it was removed later than it was approved. Says whether the book
@@ -142,14 +137,18 @@ impl Book {
         if let Some(removed) = self
             .removed
             .iter()
-            .position(|removed| removed.key == peer.key)
+            .position(|removed| removed.public_key == peer.public_key)
         {
             if self.removed[removed].at >= peer.since {
                 return false;
             }
             self.removed.remove(removed);
         }
-        match self.peers.iter_mut().find(|known| known.key == peer.key) {
+        match self
+            .peers
+            .iter_mut()
+            .find(|known| known.public_key == peer.public_key)
+        {
             Some(known) if *known == peer => false,
             Some(known) if peer.since > known.since => {
                 let address = peer.address.clone().or_else(|| known.address.clone());
@@ -174,8 +173,12 @@ impl Book {
             return false;
         }
         let before = self.peers.len();
-        self.peers.retain(|peer| peer.key != key);
-        match self.removed.iter_mut().find(|removed| removed.key == key) {
+        self.peers.retain(|peer| peer.public_key != key);
+        match self
+            .removed
+            .iter_mut()
+            .find(|removed| removed.public_key == key)
+        {
             Some(removed) if removed.at >= at => before != self.peers.len(),
             Some(removed) => {
                 removed.at = at;
@@ -183,7 +186,7 @@ impl Book {
             }
             None => {
                 self.removed.push(Removed {
-                    key: key.to_owned(),
+                    public_key: key.to_owned(),
                     at,
                 });
                 true
@@ -198,10 +201,10 @@ impl Book {
     pub fn merge(&mut self, other: &Book, own: &str, now: u64) -> bool {
         let mut changed = false;
         for removed in &other.removed {
-            changed |= self.remove(&removed.key, removed.at.min(now));
+            changed |= self.remove(&removed.public_key, removed.at.min(now));
         }
         for peer in &other.peers {
-            if peer.key != own {
+            if peer.public_key != own {
                 changed |= self.approve(Peer {
                     since: peer.since.min(now),
                     ..peer.clone()
@@ -213,7 +216,7 @@ impl Book {
 
     /// Records where a linked PC says it can be reached now.
     pub fn moved(&mut self, key: &str, hello: &wire::Hello) -> bool {
-        let Some(peer) = self.peers.iter_mut().find(|peer| peer.key == key) else {
+        let Some(peer) = self.peers.iter_mut().find(|peer| peer.public_key == key) else {
             return false;
         };
         let address = hello.address.clone().or_else(|| peer.address.clone());
@@ -232,32 +235,33 @@ impl Book {
 /// A one-time invite a PC hands out so that another PC can join it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invite {
-    pub secret: String,
+    pub secret: Secret<String>,
     pub until: u64,
 }
 
 impl Invite {
     /// A new invite, good until `until`, kept in `path` for the daemon to accept.
-    pub fn make(path: &Path, until: u64) -> Result<(Self, [u8; SECRET]), String> {
+    pub fn make(path: &Path, until: u64) -> Result<(Self, Secret<[u8; SECRET]>), String> {
         let mut secret = [0u8; SECRET];
         getrandom::fill(&mut secret).map_err(|error| format!("no random source: {error}"))?;
         let invite = Self {
-            secret: hex(&secret),
+            secret: Secret::new(hex(&secret)),
             until,
         };
         let text = serde_json::to_string(&invite).map_err(|error| error.to_string())?;
         write_privately(path, text.as_bytes())?;
-        Ok((invite, secret))
+        Ok((invite, Secret::new(secret)))
     }
 
     /// The secret of the invite in `path`, if it is still good at `now`.
-    pub fn open(path: &Path, now: u64) -> Option<[u8; SECRET]> {
+    pub fn open(path: &Path, now: u64) -> Option<Secret<[u8; SECRET]>> {
         let text = fs::read_to_string(path).ok()?;
         let invite: Self = serde_json::from_str(&text).ok()?;
         (invite.until > now)
-            .then(|| unhex(&invite.secret))
+            .then(|| unhex(invite.secret.expose()))
             .flatten()
             .and_then(|bytes| <[u8; SECRET]>::try_from(bytes).ok())
+            .map(Secret::new)
     }
 }
 
@@ -268,21 +272,21 @@ const CODE_START: &str = "dotori://";
 /// `dotori://<addresses joined by commas>#<key and secret>` so the owner sees where it leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
-    pub key: [u8; KEY],
-    pub secret: [u8; SECRET],
+    pub public_key: [u8; KEY],
+    pub secret: Secret<[u8; SECRET]>,
     pub addresses: Vec<String>,
 }
 
 impl Code {
-    pub fn write(&self) -> String {
+    pub fn write(&self) -> Secret<String> {
         let mut bytes = Vec::with_capacity(KEY + SECRET);
-        bytes.extend_from_slice(&self.key);
-        bytes.extend_from_slice(&self.secret);
-        format!(
+        bytes.extend_from_slice(&self.public_key);
+        bytes.extend_from_slice(self.secret.expose());
+        Secret::new(format!(
             "{CODE_START}{}#{}",
             self.addresses.join(","),
             base64url(&bytes)
-        )
+        ))
     }
 
     pub fn read(text: &str) -> Option<Self> {
@@ -293,8 +297,8 @@ impl Code {
             return None;
         }
         Some(Self {
-            key: bytes[..KEY].try_into().ok()?,
-            secret: bytes[KEY..KEY + SECRET].try_into().ok()?,
+            public_key: bytes[..KEY].try_into().ok()?,
+            secret: Secret::new(bytes[KEY..KEY + SECRET].try_into().ok()?),
             addresses: addresses
                 .split(',')
                 .map(str::trim)

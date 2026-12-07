@@ -1854,6 +1854,7 @@ dependencies = [
  "dotori-mcp",
  "dotori-memory",
  "dotori-native",
+ "dotori-secret",
  "embed-resource",
  "getrandom 0.4.3",
  "gpui",
@@ -1882,6 +1883,7 @@ dependencies = [
  "dotori-core",
  "dotori-mcp",
  "dotori-native",
+ "dotori-secret",
  "futures-util",
  "getrandom 0.4.3",
  "jiff 1.0.2",
@@ -1908,6 +1910,7 @@ name = "dotori-mcp"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dotori-secret",
  "futures-util",
  "getrandom 0.4.3",
  "htmd",
@@ -1932,6 +1935,7 @@ name = "dotori-memory"
 version = "0.1.0"
 dependencies = [
  "dotori-native",
+ "dotori-secret",
  "lindera",
  "reqwest",
  "rhizodb",
@@ -1955,6 +1959,14 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "dotori-secret"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

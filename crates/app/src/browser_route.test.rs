@@ -44,7 +44,7 @@ async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
         .expect("unpoisoned")
         .insert(7, (String::from("b"), tx));
     let from = |key: &str, message: Value| Heard {
-        key: key.to_owned(),
+        public_key: key.to_owned(),
         device: key.to_owned(),
         message,
     };
@@ -165,7 +165,7 @@ mod linked {
         let (b_route, b) = start(b_config.clone(), &[BROWSER_JOB], "B").await;
         let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
         let code = Code {
-            key: b_config.identity.public,
+            public_key: b_config.identity.public,
             secret,
             addresses: Vec::new(),
         };
@@ -242,7 +242,7 @@ mod linked {
         .await;
         let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
         let code = Code {
-            key: b_config.identity.public,
+            public_key: b_config.identity.public,
             secret,
             addresses: Vec::new(),
         };
@@ -301,7 +301,7 @@ mod linked {
         .await;
         let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
         let code = Code {
-            key: b_config.identity.public,
+            public_key: b_config.identity.public,
             secret,
             addresses: Vec::new(),
         };
@@ -377,7 +377,7 @@ async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
         .expect("unpoisoned")
         .insert((String::from("a"), 3), task.abort_handle());
     let from = |key: &str| Heard {
-        key: key.to_owned(),
+        public_key: key.to_owned(),
         device: key.to_owned(),
         message: json!({ "kind": "tool_cancel", "id": 3 }),
     };

@@ -328,7 +328,7 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .message
                 .get("origin")
                 .and_then(Value::as_str)
-                .unwrap_or(&heard.key)
+                .unwrap_or(&heard.public_key)
                 .to_owned();
             let at = heard
                 .message
