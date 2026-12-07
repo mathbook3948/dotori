@@ -262,8 +262,7 @@ struct ConnectorSaid {
 }
 
 struct ConnectorForm {
-    icon: &'static str,
-    title: String,
+    preset: Option<usize>,
     name: Entity<TextInput>,
     address: Entity<TextInput>,
     program: Entity<TextInput>,
@@ -830,7 +829,6 @@ impl SettingsView {
             glide: None,
             ask: None,
         };
-        view.name_the_fields(cx);
         view.show_saved_key(cx);
         view.saved = ALL_PARTS
             .iter()
@@ -888,7 +886,6 @@ impl SettingsView {
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
-        self.name_the_fields(cx);
         self.show_saved_key(cx);
         self.note = None;
         self.save_part("model", true, cx);
@@ -1525,6 +1522,7 @@ impl Render for SettingsView {
         if let Some(title) = &mut self.title {
             title.keep(window);
         }
+        self.name_the_fields(cx);
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
             self.watch_fields(window, cx);
@@ -4589,8 +4587,8 @@ fn assistant_named(
 }
 
 impl SettingsView {
-    fn begin_connector(&mut self, preset: Option<usize>, cx: &mut Context<Self>) {
-        let preset = preset.map(|at| &words().connectors[at]);
+    fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        let preset = at.map(|at| &words().connectors[at]);
         let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx);
@@ -4600,18 +4598,11 @@ impl SettingsView {
                 input
             })
         };
+        let token_page = preset.and_then(|preset| preset.token_page);
         let token = cx.new(|cx| TextInput::masked("", cx));
         cx.observe(&token, |_, _, cx| cx.notify()).detach();
-        let (icon, title) = match preset {
-            Some(preset) => (
-                preset.icon,
-                (words().settings.connector_add_named)(preset.title),
-            ),
-            None => (PLUG_ICON, words().settings.add_connector.to_owned()),
-        };
         self.connector_form = Some(ConnectorForm {
-            icon,
-            title,
+            preset: at,
             name: field(cx, "", preset.map(|preset| preset.name)),
             address: field(cx, "https://example.com", preset.map(|preset| preset.url)),
             program: field(cx, "", None),
@@ -4619,7 +4610,7 @@ impl SettingsView {
             token,
             by_program: false,
             ask: preset.is_some_and(|preset| preset.asks),
-            token_page: preset.and_then(|preset| preset.token_page),
+            token_page,
         });
         self.connector_note = None;
         self.connector_bad = None;
@@ -5349,6 +5340,10 @@ impl SettingsView {
                 .children(mine_rows)
         });
         let form = self.connector_form.as_ref().map(|form| {
+            let (icon, title) = match form.preset.map(|at| &words().connectors[at]) {
+                Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
+                None => (PLUG_ICON, said.add_connector.to_owned()),
+            };
             let kind = usize::from(form.by_program);
             let address = segment(
                 theme,
@@ -5403,7 +5398,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_address,
-                    said.connector_address_hint,
+                    "",
                     &form.address,
                     self.connector_bad == Some(ConnectorBad::Where),
                 ))
@@ -5417,7 +5412,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(tile(form.icon, 30.))
+                        .child(tile(icon, 30.))
                         .child(
                             div()
                                 .flex_1()
@@ -5425,7 +5420,7 @@ impl SettingsView {
                                 .truncate()
                                 .text_base()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(form.title.clone()),
+                                .child(title),
                         )
                         .child(
                             div()
@@ -5470,11 +5465,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_token,
-                    if form.token_page.is_some() {
-                        ""
-                    } else {
-                        said.connector_token_hint
-                    },
+                    "",
                     &form.token,
                     self.connector_bad == Some(ConnectorBad::Token),
                 ))
@@ -5513,22 +5504,10 @@ impl SettingsView {
                         .gap_3()
                         .child(
                             div()
-                                .flex()
-                                .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(said.connector_ask),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .child(said.connector_ask_hint),
-                                ),
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(said.connector_ask),
                         )
                         .child(
                             switch(

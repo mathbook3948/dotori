@@ -1,3 +1,4 @@
+use dotori_mcp::card::Note;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -1283,10 +1284,23 @@ fn fill_card() -> serde_json::Value {
             "checks": [{ "ref": 15, "label": "로그인 상태 유지", "on": false }],
             "submit": { "ref": 16, "label": "로그인" },
             "links": [{ "ref": 18, "label": "비밀번호 찾기" }],
-            "note": "금고에 안전하게 보관돼요. 대화하는 AI는 보지 못해요.",
+            "note": "kept",
             "keep": { "on": true, "id": null }
         }
     })
+}
+
+#[gpui::test]
+fn a_fill_card_takes_its_note_as_a_kind_the_window_words(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, fill_card());
+
+    let note = view.read_with(cx, |view, cx| match view.browser_ask(cx) {
+        Some(BrowserAsk::Card(CardShown::Fill { note, .. })) => note,
+        _ => panic!("a fill card"),
+    });
+    assert_eq!(note, Some(Note::Kept));
 }
 
 #[gpui::test]

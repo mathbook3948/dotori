@@ -819,8 +819,6 @@ impl ChatView {
                         .py_2p5()
                         .rounded_2xl()
                         .raised(theme)
-                        .text_size(px(15.))
-                        .line_height(px(24.))
                         .child(rich(text, theme, &pen)),
                 )
                 .child(self.under(theme, n, Some(text), mark, cx)),
@@ -2018,7 +2016,7 @@ impl ChatView {
                                     .text_xs()
                                     .text_color(theme.muted)
                                     .child(lock(theme, 12.))
-                                    .child(SharedString::from(note))
+                                    .child(SharedString::from((words().chat.fill_note)(note)))
                             }))
                             .child(
                                 div()
@@ -2400,8 +2398,6 @@ impl ChatView {
                             .flex_1()
                             .min_w_0()
                             .py(px(6.))
-                            .text_size(px(15.))
-                            .line_height(px(22.))
                             .child(self.input.clone()),
                     )
                     .child(

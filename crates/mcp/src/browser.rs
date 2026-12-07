@@ -2572,10 +2572,12 @@ impl Tool for BrowserTool {
                  password field and at most one id field) the owner may choose to keep the account \
                  in the vault for fill_login. A site that asks for the id and the password on two \
                  screens gets a card for each: the id from the first card is kept with the \
-                 password from the next card on the same origin. The owner answers in the chat \
-                 window on their PC, not on Telegram, Slack or Discord; when they talk to you there, \
-                 ask them to do it on their PC. You learn which button or link they pressed, which \
-                 fields were filled, and the page after."
+                 password from the next card on the same origin. The card itself tells the owner \
+                 what happens to what they type, such as that you never see a password or that a \
+                 code is not kept, so leave that out of `title` and `hint`. The owner answers in \
+                 the chat window on their PC, not on Telegram, Slack or Discord; when they talk to \
+                 you there, ask them to do it on their PC. You learn which button or link they \
+                 pressed, which fields were filled, and the page after."
             }
             Action::LogIn => {
                 "Logs in to the page open in your browser with the account the vault keeps for its \
@@ -2628,7 +2630,12 @@ impl Tool for BrowserTool {
                     "type": "object",
                     "properties": {
                         "title": { "type": "string", "description": "The card's title, such as `쿠팡 로그인`." },
-                        "hint": { "type": "string", "description": "One short line under the title, such as `휴대폰으로 받은 인증번호를 적어 주세요`." },
+                        "hint": {
+                            "type": "string",
+                            "description": "One short line under the title on what to fill or do, \
+                                such as `휴대폰으로 받은 인증번호를 적어 주세요`. Not who sees the \
+                                values or whether they are kept: the card says that itself."
+                        },
                         "site": { "type": "string", "description": "The name the owner knows the site by, such as `쿠팡`, kept with the account. The page's host stands in without it." },
                         "fields": {
                             "type": "array",
