@@ -122,7 +122,6 @@ use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
 use crate::window::tokens::FORM;
 use crate::window::tokens::PICTURE;
-use crate::window::tokens::SIDEBAR;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
@@ -200,34 +199,19 @@ pub(crate) struct ChatView {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Glance {
-    routines: Vec<(String, String)>,
     sent: HashMap<String, Deliver>,
 }
 
 impl Glance {
     fn read(home: &Home) -> Self {
-        let routines = Routines::of(home);
-        let zone = routines.zone();
-        let now = jiff::Timestamp::now();
-        let listed = routines.list().unwrap_or_default().routines;
         Self {
-            sent: listed
-                .iter()
-                .filter(|routine| routine.meta.deliver_to != Deliver::Chat)
-                .map(|routine| (routine.meta.name.clone(), routine.meta.deliver_to))
-                .collect(),
-            routines: listed
+            sent: Routines::of(home)
+                .list()
+                .unwrap_or_default()
+                .routines
                 .into_iter()
-                .filter_map(|routine| {
-                    let next = routine.next(&zone, now)?;
-                    let at = jiff::Timestamp::from_millisecond(next)
-                        .ok()?
-                        .to_zoned_datetime(zone.clone());
-                    Some((
-                        (words().routines.clock)(at.hour(), at.minute()),
-                        routine.meta.name,
-                    ))
-                })
+                .filter(|routine| routine.meta.deliver_to != Deliver::Chat)
+                .map(|routine| (routine.meta.name, routine.meta.deliver_to))
                 .collect(),
         }
     }
@@ -363,63 +347,6 @@ impl ChatView {
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
         }))
-    }
-
-    fn side_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let heading =
-            |id: &'static str, words: &'static str, part: Part, cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .px_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted)
-                    .cursor_pointer()
-                    .child(words)
-                    .on_click(cx.listener(move |view, _, _, cx| view.open_settings(Some(part), cx)))
-            };
-        let quiet =
-            |words: &'static str| div().px_1().text_xs().text_color(theme.muted).child(words);
-        let glance = &self.glance;
-        let all = words();
-        div()
-            .id("side")
-            .flex_none()
-            .w(px(SIDEBAR))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .px_3()
-            .pt(px(TOP_HEIGHT + 8.))
-            .pb_4()
-            .overflow_y_scroll()
-            .child(heading(
-                "side-routines",
-                all.routines.title,
-                Part::Routines,
-                cx,
-            ))
-            .when(glance.routines.is_empty(), |side| {
-                side.child(quiet(all.routines.empty))
-            })
-            .children(glance.routines.iter().map(|(time, name)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.surface)
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(time.clone()),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-            }))
     }
 
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
@@ -2639,9 +2566,6 @@ impl Render for ChatView {
                     .min_h_0()
                     .relative()
                     .flex()
-                    .when(self.home.is_some(), |row| {
-                        row.child(self.side_panel(&theme, cx))
-                    })
                     .child(conversation)
                     .child(
                         div()

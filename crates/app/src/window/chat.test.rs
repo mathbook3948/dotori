@@ -1586,20 +1586,6 @@ fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext)
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[gpui::test]
-fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "side");
-
-    click(cx, "side-routines");
-
-    assert!(view.read_with(cx, |view, _| view.in_settings));
-    assert!(
-        cx.debug_bounds("part-routines").is_some(),
-        "the routines are shown"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 #[test]
 fn a_restored_line_names_a_failure_as_an_error_and_not_as_a_result() {
     let chat = &words().chat;
