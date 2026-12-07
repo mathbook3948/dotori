@@ -25,10 +25,15 @@ async fn channel(asked: Arc<Asked>) -> DaemonChannel {
         asked.browses.lock().expect("held").push(browse.clone());
         Box::pin(async move { Ok(format!("ran {} on the browser's PC", browse.name)) })
     });
-    tokio::spawn(serve(listener, String::from(TOKEN), search, browse));
+    tokio::spawn(serve(
+        listener,
+        Secret::new(String::from(TOKEN)),
+        search,
+        browse,
+    ));
     DaemonChannel {
         port,
-        token: String::from(TOKEN),
+        token: Secret::new(String::from(TOKEN)),
     }
 }
 

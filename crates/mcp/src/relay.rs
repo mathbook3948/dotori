@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use base64::Engine as _;
+use dotori_secret::Secret;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
@@ -29,6 +30,7 @@ use tokio::process::ChildStdin;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::Tool;
@@ -70,7 +72,7 @@ const TASKS: &str = "io.modelcontextprotocol/tasks";
 pub enum Auth {
     None,
     /// A token the owner pasted, sent as it is.
-    Token(String),
+    Token(Secret<String>),
     /// An OAuth login kept under a name, refreshed when it runs out.
     Login(Login),
 }
@@ -110,6 +112,93 @@ pub enum State {
     Failed(String),
 }
 
+/// How each relayed server is doing, shared by the set that connects them and by every
+/// connection, so a login a server turns away while a tool runs is seen by whoever keeps the
+/// states in a file.
+#[derive(Clone, Debug, Default)]
+pub struct States(Arc<Board>);
+
+#[derive(Debug)]
+struct Board {
+    list: std::sync::Mutex<Vec<(String, State)>>,
+    changed: watch::Sender<()>,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self {
+            list: std::sync::Mutex::default(),
+            changed: watch::channel(()).0,
+        }
+    }
+}
+
+impl States {
+    /// How each server is doing, in no set order.
+    pub fn get(&self) -> Vec<(String, State)> {
+        self.0
+            .list
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// A receiver that is told whenever a state changes.
+    pub fn subscribe(&self) -> watch::Receiver<()> {
+        self.0.changed.subscribe()
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Vec<(String, State)>) -> bool) {
+        let changed = edit(
+            &mut self
+                .0
+                .list
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        if changed {
+            self.0.changed.send_replace(());
+        }
+    }
+
+    fn keep_only(&self, names: &[String]) {
+        self.change(|list| {
+            let before = list.len();
+            list.retain(|(name, _)| names.contains(name));
+            list.len() != before
+        });
+    }
+
+    fn set(&self, name: &str, state: State) {
+        self.change(|list| {
+            if let Some(at) = list.iter().position(|(kept, _)| kept == name) {
+                if list[at].1 == state {
+                    return false;
+                }
+                list[at].1 = state;
+            } else {
+                list.push((name.to_owned(), state));
+            }
+            true
+        });
+    }
+
+    fn turn_away(&self, name: &str) {
+        self.change(|list| {
+            match list
+                .iter_mut()
+                .find(|(kept, state)| kept == name && matches!(state, State::Connected { .. }))
+            {
+                Some((_, state)) => {
+                    *state = State::NeedsLogin;
+                    true
+                }
+                None => false,
+            }
+        });
+    }
+}
+
 /// How to reach one MCP server made elsewhere. A server started as a command is given `token`,
 /// the one secret it reads, by its variable's name and value, and inherits none of the variables
 /// in `hidden_env`, such as every other secret.
@@ -122,9 +211,16 @@ pub enum Reach {
     Command {
         program: String,
         args: Vec<String>,
-        token: Option<(String, String)>,
+        token: Option<GivenToken>,
         hidden_env: Vec<String>,
     },
+}
+
+/// The one secret a server started as a command reads, and the environment variable it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenToken {
+    pub variable: String,
+    pub value: Secret<String>,
 }
 
 /// One server to relay. Every tool it lists for the model is relayed.
@@ -168,7 +264,7 @@ impl RelayConfig {
 #[derive(Default)]
 pub struct RelaySet {
     servers: Vec<Connected>,
-    states: Vec<(String, State)>,
+    states: States,
 }
 
 struct Connected {
@@ -220,13 +316,14 @@ impl RelaySet {
             .into_iter()
             .filter(|config| !kept.iter().any(|server| server.config.same_server(config)))
             .collect();
+        let states = &self.states;
         let tried = futures_util::future::join_all(wanted.into_iter().map(|config| async move {
-            let result = connect_one(&config).await;
+            let result = connect_one(&config, states).await;
             (config, result)
         }))
         .await;
         let mut failed = Vec::new();
-        self.states.retain(|(name, _)| order.contains(name));
+        self.states.keep_only(&order);
         for (config, result) in tried {
             let state = match &result {
                 Ok((tools, _)) => State::Connected {
@@ -243,8 +340,7 @@ impl RelaySet {
                         .to_owned(),
                 ),
             };
-            self.states.retain(|(name, _)| *name != config.name);
-            self.states.push((config.name.clone(), state));
+            self.states.set(&config.name, state);
             match result {
                 Ok((tools, skipped)) => {
                     old.retain(|server| server.config.name != config.name);
@@ -275,6 +371,11 @@ impl RelaySet {
 
     /// How each server in the last `connect` is doing, in no set order.
     pub fn states(&self) -> Vec<(String, State)> {
+        self.states.get()
+    }
+
+    /// The states, which change after `connect` when a server turns a tool call's login away.
+    pub fn watch(&self) -> States {
         self.states.clone()
     }
 
@@ -299,14 +400,19 @@ impl RelaySet {
 
 type Connection = (Vec<Arc<dyn Tool>>, Vec<String>);
 
-async fn connect_one(config: &RelayConfig) -> Result<Connection, String> {
+async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, String> {
     let name = &config.name;
     if relayed_name(name, "x").is_none() {
         return Err(format!(
             "{name}: a server's name uses only letters, digits, _ and -"
         ));
     }
-    let remote = match time::timeout(CONNECT_WAIT, Remote::connect(config.clone())).await {
+    let remote = match time::timeout(
+        CONNECT_WAIT,
+        Remote::connect(config.clone(), states.clone()),
+    )
+    .await
+    {
         Ok(Ok(remote)) => Arc::new(remote),
         Ok(Err(error)) => return Err(format!("{name}: {error}")),
         Err(_) => return Err(format!("{name}: did not answer in time")),
@@ -674,6 +780,7 @@ struct Spec {
 
 struct Remote {
     config: RelayConfig,
+    states: States,
     link: Mutex<Option<Link>>,
     refreshing: Mutex<()>,
     next: AtomicU64,
@@ -685,7 +792,7 @@ struct Remote {
 enum Link {
     Http {
         client: reqwest::Client,
-        session: Option<String>,
+        session_id: Option<Secret<String>>,
         era: Era,
     },
     Command {
@@ -705,9 +812,11 @@ impl Link {
 
     fn set_era(&mut self, now: Era) {
         match self {
-            Self::Http { era, session, .. } => {
+            Self::Http {
+                era, session_id, ..
+            } => {
                 *era = now;
-                *session = None;
+                *session_id = None;
             }
             Self::Command { era, .. } => *era = now,
         }
@@ -731,9 +840,10 @@ fn answer_to_server(message: &Value) -> Option<Value> {
 }
 
 impl Remote {
-    async fn connect(config: RelayConfig) -> Result<Self, String> {
+    async fn connect(config: RelayConfig, states: States) -> Result<Self, String> {
         let mut remote = Self {
             config,
+            states,
             link: Mutex::new(None),
             refreshing: Mutex::new(()),
             next: AtomicU64::new(1),
@@ -741,32 +851,11 @@ impl Remote {
             skipped: Vec::new(),
             pending: asking::Pending::default(),
         };
-        remote.open().await?;
-        let mut listed = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..PAGES {
-            let params = match &cursor {
-                Some(cursor) => json!({ "cursor": cursor }),
-                None => json!({}),
-            };
-            let page = remote
-                .request("tools/list", params, Vec::new())
-                .await
-                .map_err(|failure| failure.say("tools/list"))?;
-            listed.extend(
-                page.get("tools")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            cursor = page
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            if cursor.is_none() {
-                break;
-            }
+        let (wants_login, listed) = tokio::join!(remote.wants_unused_login(), remote.listed());
+        if wants_login {
+            return Err(format!("the server {NEEDS_LOGIN}"));
         }
+        let listed = listed?;
         let over_http = matches!(remote.config.reach, Reach::Http { .. });
         for tool in listed {
             let Some(remote_name) = tool.get("name").and_then(Value::as_str) else {
@@ -818,6 +907,48 @@ impl Remote {
         Ok(remote)
     }
 
+    async fn listed(&self) -> Result<Vec<Value>, String> {
+        self.open().await?;
+        let mut listed = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGES {
+            let params = match &cursor {
+                Some(cursor) => json!({ "cursor": cursor }),
+                None => json!({}),
+            };
+            let page = self
+                .request("tools/list", params, Vec::new())
+                .await
+                .map_err(|failure| failure.say("tools/list"))?;
+            listed.extend(
+                page.get("tools")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            cursor = page
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(listed)
+    }
+
+    async fn wants_unused_login(&self) -> bool {
+        let Reach::Http { url, auth } = &self.config.reach else {
+            return false;
+        };
+        let unused = match auth {
+            Auth::None => true,
+            Auth::Token(_) => false,
+            Auth::Login(_) => self.kept().is_none(),
+        };
+        unused && oauth::publishes_login(url).await
+    }
+
     async fn open(&self) -> Result<(), String> {
         let link = match &self.config.reach {
             Reach::Http { .. } => Link::Http {
@@ -825,7 +956,7 @@ impl Remote {
                     .timeout(CALL_WAIT)
                     .build()
                     .map_err(|error| error.to_string())?,
-                session: None,
+                session_id: None,
                 era: Era::Modern,
             },
             Reach::Command {
@@ -838,8 +969,8 @@ impl Remote {
                 for hidden in hidden_env {
                     command.env_remove(hidden);
                 }
-                if let Some((name, value)) = token {
-                    command.env(name, value);
+                if let Some(given) = token {
+                    command.env(&given.variable, given.value.expose());
                 }
                 let mut child = command
                     .args(args)
@@ -953,19 +1084,19 @@ impl Remote {
         match link {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let bearer = match &self.config.reach {
                     Reach::Http {
                         auth: Auth::Token(token),
                         ..
-                    } => Some(token.clone()),
-                    _ => self.kept().map(|kept| kept.access_token),
+                    } => Some(token.expose().clone()),
+                    _ => self.kept().map(|kept| kept.access_token.expose().clone()),
                 };
                 let request = self.post(
                     client,
-                    session.as_deref(),
+                    session_id.as_ref(),
                     era,
                     method,
                     &message,
@@ -986,7 +1117,7 @@ impl Remote {
     fn post(
         &self,
         client: &reqwest::Client,
-        session: Option<&str>,
+        session_id: Option<&Secret<String>>,
         era: &Era,
         method: &str,
         message: &Value,
@@ -1004,8 +1135,8 @@ impl Remote {
         if let Some(bearer) = bearer {
             request = request.bearer_auth(bearer);
         }
-        if let Some(session) = session {
-            request = request.header(SESSION, session);
+        if let Some(session_id) = session_id {
+            request = request.header(SESSION, session_id.expose());
         }
         if *era == Era::Modern && !method.is_empty() {
             request = request.header(METHOD, header_value(method));
@@ -1065,12 +1196,18 @@ impl Remote {
         let first = self
             .exchange_as(method, params.clone(), headers.clone(), wait, false)
             .await;
-        match first {
+        let last = match first {
             Err(Failure::Status { status: 401, .. }) if self.refreshable() => {
                 self.exchange_as(method, params, headers, wait, true).await
             }
             other => other,
+        };
+        if let Err(failure) = &last
+            && failure.wants_login()
+        {
+            self.states.turn_away(&self.config.name);
         }
+        last
     }
 
     fn login(&self) -> Option<&Login> {
@@ -1088,7 +1225,7 @@ impl Remote {
         login
             .logins
             .read(&login.name)
-            .and_then(|text| Credential::read(&text))
+            .and_then(|text| Credential::read(text.expose()))
     }
 
     fn refreshable(&self) -> bool {
@@ -1101,17 +1238,17 @@ impl Remote {
         };
         let login = match auth {
             Auth::None => return None,
-            Auth::Token(token) => return Some(token.clone()),
+            Auth::Token(token) => return Some(token.expose().clone()),
             Auth::Login(login) => login,
         };
         let kept = self.kept()?;
         if !(refresh_now || kept.due(oauth::now_ms())) || kept.refresh_token.is_none() {
-            return Some(kept.access_token);
+            return Some(kept.access_token.into_inner());
         }
         let _one_at_a_time = self.refreshing.lock().await;
         let latest = self.kept()?;
         if latest.access_token != kept.access_token {
-            return Some(latest.access_token);
+            return Some(latest.access_token.into_inner());
         }
         match oauth::refresh(&latest, oauth::now_ms()).await {
             Ok(fresh) => {
@@ -1121,10 +1258,12 @@ impl Remote {
                         self.config.name
                     );
                 }
-                Some(fresh.access_token)
+                Some(fresh.access_token.into_inner())
             }
-            Err(RefreshFailed::Refused(_)) => self.kept().map(|kept| kept.access_token),
-            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token),
+            Err(RefreshFailed::Refused(_)) => {
+                self.kept().map(|kept| kept.access_token.into_inner())
+            }
+            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token.into_inner()),
         }
     }
 
@@ -1148,13 +1287,13 @@ impl Remote {
         let answer = match open {
             Link::Http {
                 client,
-                session,
+                session_id,
                 era,
             } => {
                 let mut request = self
                     .post(
                         client,
-                        session.as_deref(),
+                        session_id.as_ref(),
                         era,
                         method,
                         &message,
@@ -1164,9 +1303,9 @@ impl Remote {
                 for (name, value) in &headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
-                let had_session = session.is_some();
+                let had_session = session_id.is_some();
                 let client = client.clone();
-                let session = session.clone();
+                let session_id = session_id.clone();
                 let era = era.clone();
                 drop(link);
                 let response = request.send().await.map_err(|error| {
@@ -1188,9 +1327,9 @@ impl Remote {
                         .headers()
                         .get(SESSION)
                         .and_then(|value| value.to_str().ok())
-                    && let Some(Link::Http { session, .. }) = self.link.lock().await.as_mut()
+                    && let Some(Link::Http { session_id, .. }) = self.link.lock().await.as_mut()
                 {
-                    *session = Some(given.to_owned());
+                    *session_id = Some(Secret::from(given));
                 }
                 if status == reqwest::StatusCode::NOT_FOUND && had_session {
                     return Err(Failure::Unsent(String::from(
@@ -1207,12 +1346,12 @@ impl Remote {
                     let answer = |request: Value| {
                         let bearer = bearer.clone();
                         let client = client.clone();
-                        let session = session.clone();
+                        let session_id = session_id.clone();
                         let era = era.clone();
                         async move {
                             if let Ok(post) = self.post(
                                 &client,
-                                session.as_deref(),
+                                session_id.as_ref(),
                                 &era,
                                 "",
                                 &request,

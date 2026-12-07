@@ -291,8 +291,10 @@ impl Keeper {
                         |(job, holder, term)| json!({ "job": job, "holder": holder, "term": term }),
                     )
                     .collect();
-                self.hub
-                    .send(&heard.key, json!({ "kind": "leases", "leases": leases }));
+                self.hub.send(
+                    &heard.public_key,
+                    json!({ "kind": "leases", "leases": leases }),
+                );
                 false
             }
             Some("leases") => {
@@ -317,7 +319,7 @@ impl Keeper {
                 self.told
                     .lock()
                     .expect("unpoisoned")
-                    .insert(heard.key.clone());
+                    .insert(heard.public_key.clone());
                 self.tell();
                 true
             }

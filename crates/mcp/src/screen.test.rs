@@ -10,7 +10,7 @@ async fn served() -> (Arc<Screen>, mpsc::UnboundedReceiver<Ask>, u16) {
     let (screen, asks) = Screen::new();
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let port = listener.local_addr().expect("address").port();
-    tokio::spawn(Arc::clone(&screen).serve(listener, String::from("secret")));
+    tokio::spawn(Arc::clone(&screen).serve(listener, Secret::new(String::from("secret"))));
     (screen, asks, port)
 }
 

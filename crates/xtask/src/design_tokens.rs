@@ -10,7 +10,7 @@ const LOGO: &str = "logo";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Palette {
-    pub tokens: Vec<(String, String)>,
+    pub entries: Vec<(String, String)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,7 +63,9 @@ pub fn leaves(design: &str) -> Result<Vec<(Vec<String>, String)>, String> {
 }
 
 fn empty() -> Palette {
-    Palette { tokens: Vec::new() }
+    Palette {
+        entries: Vec::new(),
+    }
 }
 
 pub fn colors(design: &str) -> Result<Colors, String> {
@@ -102,11 +104,11 @@ pub fn colors(design: &str) -> Result<Colors, String> {
             let (_, light_set, dark_set) = &mut themes[at];
             if light { light_set } else { dark_set }
         };
-        palette.tokens.push((token.replace('-', "_"), value));
+        palette.entries.push((token.replace('-', "_"), value));
     }
     let keys = |palette: &Palette| {
         palette
-            .tokens
+            .entries
             .iter()
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>()
@@ -126,7 +128,7 @@ pub fn colors(design: &str) -> Result<Colors, String> {
             ));
         }
     }
-    if keys(&logo.0) != keys(&logo.1) || logo.0.tokens.is_empty() {
+    if keys(&logo.0) != keys(&logo.1) || logo.0.entries.is_empty() {
         return Err(format!(
             "colors.{LOGO}: needs the same tokens in its light and dark looks"
         ));
@@ -147,7 +149,7 @@ pub fn hex(value: &str) -> Option<u32> {
 pub fn render(colors: &Colors) -> String {
     let palette = |type_name: &str, palette: &Palette| {
         let fields: String = palette
-            .tokens
+            .entries
             .iter()
             .map(|(token, value)| format!("{token}: hex(0x{:08X}),", hex(value).unwrap_or(0)))
             .collect();

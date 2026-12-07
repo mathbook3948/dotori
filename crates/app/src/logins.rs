@@ -74,7 +74,7 @@ pub(crate) fn hear(linked: &Linked, files: &LoginFiles, heard: &Heard) -> bool {
             {
                 linked
                     .hub
-                    .send(&heard.key, json!({ "kind": "logins", "copy": copy }));
+                    .send(&heard.public_key, json!({ "kind": "logins", "copy": copy }));
             }
             false
         }

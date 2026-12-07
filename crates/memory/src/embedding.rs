@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use reqwest::Client;
 use serde_json::Value;
 use serde_json::json;
@@ -25,23 +26,12 @@ pub(crate) enum Use {
 }
 
 /// An embedding API in the OpenAI `/embeddings` shape. Turning it on sends recorded text there.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddingConfig {
     pub base_url: String,
     pub model: String,
-    pub api_key: Option<String>,
+    pub api_key: Option<Secret<String>>,
     pub dimensions: Option<u32>,
-}
-
-impl std::fmt::Debug for EmbeddingConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EmbeddingConfig")
-            .field("base_url", &self.base_url)
-            .field("model", &self.model)
-            .field("api_key", &self.api_key.as_ref().map(|_| "set"))
-            .field("dimensions", &self.dimensions)
-            .finish()
-    }
 }
 
 /// Why texts got no vectors. `by_text` means the API refused what was sent, so another text can
@@ -151,7 +141,7 @@ impl Api {
             .header("content-type", "application/json")
             .body(body.to_string());
         if let Some(key) = &self.config.api_key {
-            request = request.bearer_auth(key);
+            request = request.bearer_auth(key.expose());
         }
         let response = request.send().await.map_err(|error| {
             format!("the embedding API is unreachable: {}", error.without_url())

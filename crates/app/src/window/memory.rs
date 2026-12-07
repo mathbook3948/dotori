@@ -81,6 +81,7 @@ pub(crate) struct MemoryView {
     load_seq: usize,
     detail_seq: usize,
     detail_height: Rc<Cell<f32>>,
+    head_height: Rc<Cell<f32>>,
     expanded_seq: usize,
     closing: Option<String>,
     close_task: Option<Task<()>>,
@@ -137,6 +138,7 @@ impl MemoryView {
             load_seq: 0,
             detail_seq: 0,
             detail_height: Rc::new(Cell::new(0.)),
+            head_height: Rc::new(Cell::new(0.)),
             expanded_seq: 0,
             closing: None,
             close_task: None,
@@ -224,6 +226,7 @@ impl MemoryView {
         self.close_task = None;
         self.expanded_seq += 1;
         self.detail_height.set(0.);
+        self.head_height.set(0.);
         self.chosen = Some(id.clone());
         self.failed = None;
         self.load_detail(id, cx);
@@ -244,6 +247,7 @@ impl MemoryView {
                 view.detail = None;
                 view.closing = None;
                 view.detail_height.set(0.);
+                view.head_height.set(0.);
                 cx.notify();
             });
         }));
@@ -330,14 +334,13 @@ impl MemoryView {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(15.))
-                    .line_height(px(24.))
+                    .line_height(px(LINE))
                     .map(|text| {
+                        let line = SharedString::from(one_line(&fact.text, budget));
                         if chosen {
-                            text.font_weight(FontWeight::MEDIUM)
-                                .child(prose(&fact.text))
+                            text.child(self.whole_text(&fact.text, line))
                         } else {
-                            text.truncate()
-                                .child(SharedString::from(one_line(&fact.text, budget)))
+                            text.truncate().child(line)
                         }
                     }),
             )
@@ -398,6 +401,52 @@ impl MemoryView {
             .when(chosen, |row| row.child(self.expanded(theme, cx)))
     }
 
+    fn whole_text(&self, text: &str, line: SharedString) -> AnyElement {
+        let measured = self.head_height.get().max(LINE);
+        let whole = measured_by(
+            &self.head_height,
+            div().font_weight(FontWeight::MEDIUM).child(prose(text)),
+        );
+        if cfg!(test) {
+            return self.unfolding("memory-head", whole, |head, _| head);
+        }
+        let line = self.unfolding(
+            "memory-head-line",
+            div().h(px(LINE)).truncate().child(line),
+            |line, t| line.opacity(1. - t),
+        );
+        let whole = self.unfolding(
+            "memory-head-whole",
+            div().mt(px(-LINE)).child(whole),
+            |whole, t| whole.opacity(t),
+        );
+        self.unfolding(
+            "memory-head",
+            div().h(px(LINE)).overflow_hidden().child(line).child(whole),
+            move |head, t| head.h(px(LINE + (measured - LINE) * t)),
+        )
+    }
+
+    fn unfolding(
+        &self,
+        name: &'static str,
+        element: Div,
+        style: impl Fn(Div, f32) -> Div + 'static,
+    ) -> AnyElement {
+        let seq = self.expanded_seq;
+        if self.closing.is_some() {
+            element
+                .with_animation((name, seq), MESSAGE_ENTER.animation(), move |element, t| {
+                    style(element, 1. - t)
+                })
+                .into_any_element()
+        } else {
+            element
+                .with_animation((name, seq), MESSAGE_ENTER.animation(), style)
+                .into_any_element()
+        }
+    }
+
     fn expanded(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let said = &words().memory;
         let Some(detail) = &self.detail else {
@@ -435,45 +484,15 @@ impl MemoryView {
             content = content.child(related_row(theme, said.next, next, cx));
         }
         let measured = self.detail_height.get();
-        let seq = self.expanded_seq;
-        let closing = self.closing.is_some();
-        let height = self.detail_height.clone();
-        let body = div().relative().flex_none().child(content).child(
-            canvas(
-                move |bounds, window, _| {
-                    let seen: f32 = bounds.size.height.into();
-                    if (height.get() - seen).abs() > 0.5 {
-                        height.set(seen);
-                        window.request_animation_frame();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0(),
-        );
-        let body = if cfg!(test) {
-            div().overflow_hidden().child(body)
-        } else {
-            div().h(px(0.)).overflow_hidden().child(body)
-        };
-        let sized = move |body: Div, t: f32| {
-            if cfg!(test) {
-                body
-            } else {
-                body.h(px(measured * t)).opacity(t)
-            }
-        };
-        let body = if closing {
-            body.with_animation(
-                ("memory-close", seq),
-                MESSAGE_ENTER.animation(),
-                move |body, t| sized(body, 1. - t),
-            )
-        } else {
-            body.with_animation(("memory-open", seq), MESSAGE_ENTER.animation(), sized)
-        };
-        body.into_any_element()
+        let body = measured_by(&self.detail_height, content);
+        if cfg!(test) {
+            return self.unfolding("memory-body", body, |body, _| body);
+        }
+        self.unfolding(
+            "memory-body",
+            div().h(px(0.)).overflow_hidden().child(body),
+            move |body, t| body.h(px(measured * t)).opacity(t),
+        )
     }
 }
 
@@ -662,6 +681,26 @@ fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInp
                     .text_color(theme.muted),
             )
             .child(div().flex_1().min_w_0().child(input.clone())),
+    )
+}
+
+const LINE: f32 = 24.;
+
+fn measured_by(height: &Rc<Cell<f32>>, content: Div) -> Div {
+    let height = Rc::clone(height);
+    div().relative().flex_none().child(content).child(
+        canvas(
+            move |bounds, window, _| {
+                let seen: f32 = bounds.size.height.into();
+                if (height.get() - seen).abs() > 0.5 {
+                    height.set(seen);
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0(),
     )
 }
 

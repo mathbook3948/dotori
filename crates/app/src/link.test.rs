@@ -6,6 +6,7 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Incoming;
+use dotori_secret::Secret;
 
 use super::*;
 
@@ -71,7 +72,7 @@ fn running(name: &str, port: u16) -> Running {
     let lock = Exclusive::take(&home.lock()).expect("locked");
     Door {
         port,
-        token: String::from("secret"),
+        token: Secret::from("secret"),
     }
     .write(&home.door())
     .expect("written");
@@ -92,7 +93,7 @@ async fn reach(home: &Home, build: &str) -> (Result<Ended, String>, Vec<Update>)
 
 #[tokio::test]
 async fn a_daemon_of_another_build_keeps_the_window_down_and_says_why() {
-    let (channel, address) = AppChannel::bind("secret").expect("bound");
+    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
     let running = running("other-build", address.port());
     tokio::spawn(async move {
         let _ = channel.run(Arc::new(Nobody)).await;
@@ -134,7 +135,7 @@ async fn a_daemon_that_does_not_welcome_the_window_is_another_build() {
 
 #[tokio::test]
 async fn a_daemon_of_the_same_build_connects_the_window() {
-    let (channel, address) = AppChannel::bind("secret").expect("bound");
+    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
     let running = running("same-build", address.port());
     let channel = Arc::new(channel);
     let serving = Arc::clone(&channel);

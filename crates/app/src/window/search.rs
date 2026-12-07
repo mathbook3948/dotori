@@ -3,6 +3,7 @@
 //! the way the model card does.
 
 use dotori_memory::LocalModel;
+use dotori_secret::Secret;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
@@ -14,8 +15,8 @@ use gpui::px;
 use gpui::svg;
 
 use super::FIELD_RADIUS;
-use super::Secret;
 use super::SettingsView;
+use super::Typed;
 use super::field;
 use super::field_ringed;
 use super::segment;
@@ -137,17 +138,17 @@ impl SettingsView {
         }
     }
 
-    pub(super) fn typed_search_key(&self, parts: &[&str], cx: &Context<Self>) -> Option<Secret> {
+    pub(super) fn typed_search_key(&self, parts: &[&str], cx: &Context<Self>) -> Option<Typed> {
         if !parts.contains(&"memory")
             || self.embedding.by != SearchBy::Api
             || self.search_unfinished(cx)
         {
             return None;
         }
-        Some(Secret {
+        Some(Typed {
             input: self.embedding.key.clone(),
             name: EMBEDDING_KEY.to_owned(),
-            value: self.typed_search(&self.embedding.key, cx),
+            value: Secret::new(self.typed_search(&self.embedding.key, cx)),
         })
     }
 

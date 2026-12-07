@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::RequestBuilder;
 use reqwest::StatusCode;
@@ -44,8 +45,8 @@ impl ApiError {
 pub(crate) struct Api {
     client: Client,
     base: String,
-    app_token: String,
-    bot_token: String,
+    app_token: Secret<String>,
+    bot_token: Secret<String>,
     attempts: u32,
 }
 
@@ -65,7 +66,11 @@ struct Reply {
 }
 
 impl Api {
-    pub(crate) fn new(base: String, app_token: String, bot_token: String) -> Result<Self, String> {
+    pub(crate) fn new(
+        base: String,
+        app_token: Secret<String>,
+        bot_token: Secret<String>,
+    ) -> Result<Self, String> {
         let client = Client::builder()
             .timeout(TIMEOUT)
             .build()
@@ -91,7 +96,7 @@ impl Api {
     pub(crate) async fn bot_user(&self) -> Result<String, ApiError> {
         let reply = self
             .call("auth.test", || {
-                self.post("auth.test").bearer_auth(&self.bot_token)
+                self.post("auth.test").bearer_auth(self.bot_token.expose())
             })
             .await?;
         text_at(&reply, "/user_id", "auth.test")
@@ -102,7 +107,7 @@ impl Api {
         let reply = self
             .call("apps.connections.open", || {
                 self.post("apps.connections.open")
-                    .bearer_auth(&self.app_token)
+                    .bearer_auth(self.app_token.expose())
             })
             .await?;
         text_at(&reply, "/url", "apps.connections.open")
@@ -113,7 +118,7 @@ impl Api {
         let url = format!("{}/users.info?user={user}", self.base);
         let reply = self
             .call("users.info", || {
-                self.client.get(&url).bearer_auth(&self.bot_token)
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
             })
             .await?;
         [
@@ -140,7 +145,7 @@ impl Api {
         );
         let reply = self
             .call("conversations.info", || {
-                self.client.get(&url).bearer_auth(&self.bot_token)
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
             })
             .await?;
         let flag = |name: &str| {
@@ -166,7 +171,7 @@ impl Api {
         );
         let reply = self
             .call("conversations.members", || {
-                self.client.get(&url).bearer_auth(&self.bot_token)
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
             })
             .await?;
         Ok(reply
@@ -188,7 +193,7 @@ impl Api {
         let reply = self
             .call("conversations.open", || {
                 self.post("conversations.open")
-                    .bearer_auth(&self.bot_token)
+                    .bearer_auth(self.bot_token.expose())
                     .header(CONTENT_TYPE, "application/json; charset=utf-8")
                     .body(body.clone())
             })
@@ -260,7 +265,7 @@ impl Api {
         let body = body.to_string();
         self.call(method, || {
             self.post(method)
-                .bearer_auth(&self.bot_token)
+                .bearer_auth(self.bot_token.expose())
                 .header(CONTENT_TYPE, "application/json; charset=utf-8")
                 .body(body.clone())
         })

@@ -30,6 +30,7 @@ use dotori_mcp::screen::Screen;
 use dotori_mcp::server::PATH;
 use dotori_mcp::server::Server;
 use dotori_mcp::server::Tools;
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::io::AsyncBufReadExt;
@@ -63,9 +64,9 @@ const LIST_WAIT: Duration = Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Listening {
     pub(crate) port: u16,
-    pub(crate) token: String,
+    pub(crate) token: Secret<String>,
     pub(crate) owner_port: u16,
-    pub(crate) owner_token: String,
+    pub(crate) owner_token: Secret<String>,
 }
 
 /// `dotori mcp`: serves the shared tools until its input closes.
@@ -149,6 +150,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     connector_states::write(&home.connector_states(false), &connected.states());
+    let _states_follower =
+        connector_states::follow(home.connector_states(false), connected.watch());
     let token = door::token()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await

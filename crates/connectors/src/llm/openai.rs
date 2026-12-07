@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
@@ -13,6 +12,7 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_secret::Secret;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
@@ -37,13 +37,13 @@ const PARALLEL: &str = "parallel_tool_calls";
 
 /// Settings for any server that speaks the OpenAI chat completions API.
 /// The user always picks the address and the model.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct OpenAiConfig {
     /// Up to and including the version path, such as `https://api.openai.com/v1`.
     pub base_url: String,
     pub model: String,
     /// Sent as a bearer token. Local servers often need none.
-    pub api_key: Option<String>,
+    pub api_key: Option<Secret<String>>,
     /// `None` leaves the reply length to the server.
     pub max_tokens: Option<u32>,
     /// The model's context window in tokens. `None` carries the default amount of conversation.
@@ -73,18 +73,6 @@ impl OpenAiConfig {
     }
 }
 
-impl fmt::Debug for OpenAiConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OpenAiConfig")
-            .field("base_url", &self.base_url)
-            .field("model", &self.model)
-            .field("api_key", &self.api_key.as_ref().map(|_| "<hidden>"))
-            .field("max_tokens", &self.max_tokens)
-            .field("context_window", &self.context_window)
-            .finish_non_exhaustive()
-    }
-}
-
 /// The main session's model on an OpenAI-compatible server.
 #[derive(Debug)]
 pub struct OpenAi {
@@ -110,7 +98,7 @@ impl OpenAi {
         let url = format!("{}/models", self.config.base_url.trim_end_matches('/'));
         let request = self.client.get(url);
         let request = match &self.config.api_key {
-            Some(key) => request.bearer_auth(key),
+            Some(key) => request.bearer_auth(key.expose()),
             None => request,
         };
         model_names(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
@@ -151,7 +139,7 @@ impl OpenAi {
                 .header("content-type", "application/json")
                 .body(body.clone());
             match &self.config.api_key {
-                Some(key) => builder.bearer_auth(key),
+                Some(key) => builder.bearer_auth(key.expose()),
                 None => builder,
             }
         })
@@ -180,7 +168,7 @@ impl Model for OpenAi {
         let url = format!("{}/models", self.config.base_url.trim_end_matches('/'));
         let request = self.client.get(url);
         let request = match &self.config.api_key {
-            Some(key) => request.bearer_auth(key),
+            Some(key) => request.bearer_auth(key.expose()),
             None => request,
         };
         Box::pin(http::check(request))

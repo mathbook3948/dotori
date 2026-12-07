@@ -3,6 +3,7 @@ use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::Method;
 use reqwest::Url;
@@ -126,7 +127,7 @@ impl WebFetch {
             .ok_or_else(|| format!("`{}` is not a method fetch sends", request.method))?;
         let mut sending = self.client.request(method, url);
         for (name, value) in request.headers.iter().take(MAX_HEADERS) {
-            sending = sending.header(name.as_str(), value.as_str());
+            sending = sending.header(name.as_str(), value.expose().as_str());
         }
         if let Some(body) = request.body {
             if body.len() > MAX_SENT {
@@ -144,7 +145,10 @@ impl WebFetch {
             .iter()
             .take(MAX_HEADERS)
             .filter_map(|(name, value)| {
-                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+                Some((
+                    name.as_str().to_owned(),
+                    Secret::new(value.to_str().ok()?.to_owned()),
+                ))
             })
             .collect();
         let mut body = Vec::new();
@@ -166,20 +170,22 @@ impl WebFetch {
     }
 }
 
-/// One request a routine's script sends.
+/// One request a routine's script sends. A header's value may be a credential, such as
+/// `Authorization`, so it is held as a secret.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WebRequest {
     pub url: String,
     pub method: String,
-    pub headers: Vec<(String, String)>,
+    pub headers: Vec<(String, Secret<String>)>,
     pub body: Option<String>,
 }
 
-/// What came back for a [`WebRequest`].
+/// What came back for a [`WebRequest`]. A header's value may be a credential, such as
+/// `Set-Cookie`, so it is held as a secret.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WebAnswer {
     pub status: u16,
-    pub headers: Vec<(String, String)>,
+    pub headers: Vec<(String, Secret<String>)>,
     pub body: String,
 }
 

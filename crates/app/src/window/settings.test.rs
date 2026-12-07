@@ -1,6 +1,7 @@
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::MemorySettings;
 use crate::settings::local_model;
+use crate::vault::Shown;
 use dotori_connectors::peer::hub::JoinError;
 use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
@@ -97,7 +98,7 @@ fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext
 
     let vault = Vault::new(&root);
     assert_eq!(
-        vault.get(ANTHROPIC_KEY).expect("read").as_deref(),
+        vault.get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-pasted")
     );
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
@@ -637,7 +638,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         id_label: Some(String::from("아이디")),
         id: Some(String::from("minji.example@mail.com")),
         password_label: String::from("비밀번호"),
-        password: String::from("hunter22!"),
+        password: Secret::from("hunter22!"),
         trusted: false,
         page: Some(String::from("/login")),
         kept_ms: 0,
@@ -787,7 +788,7 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
     checked_as(&view, cx, |_, _, typed| {
         assert_eq!(
             typed,
-            Some((ANTHROPIC_KEY.to_owned(), String::from("sk-ant-walked"))),
+            Some((ANTHROPIC_KEY.to_owned(), Secret::from("sk-ant-walked"))),
             "the typed key is checked before it is kept"
         );
         answered(Ok(()))
@@ -797,10 +798,7 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root)
-            .get(ANTHROPIC_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-walked")
     );
     assert!(view.read_with(cx, |view, _| view.note.is_none()));
@@ -1088,7 +1086,7 @@ thread_local! {
 fn answered_later(
     _: Home,
     _: ModelSettings,
-    _: Option<(String, String)>,
+    _: Option<(String, Secret<String>)>,
 ) -> oneshot::Receiver<Result<(), CheckError>> {
     let (tell, told) = oneshot::channel();
     LATER.with(|later| *later.borrow_mut() = Some(tell));
@@ -1138,10 +1136,7 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root)
-            .get(ANTHROPIC_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-checked")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -1261,11 +1256,11 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
     click(cx, "next");
 
     assert_eq!(
-        vault.get(SLACK_APP_KEY).expect("read").as_deref(),
+        vault.get(SLACK_APP_KEY).expect("read").shown(),
         Some("xapp-1")
     );
     assert_eq!(
-        vault.get(SLACK_BOT_KEY).expect("read").as_deref(),
+        vault.get(SLACK_BOT_KEY).expect("read").shown(),
         Some("xoxb-1")
     );
     assert_eq!(
@@ -1325,11 +1320,12 @@ fn model_here() -> Value {
 
 fn a_code() -> String {
     dotori_connectors::peer::Code {
-        key: [1; 32],
-        secret: [2; 16],
+        public_key: [1; 32],
+        secret: Secret::new([2; 16]),
         addresses: vec![String::from("127.0.0.1:1")],
     }
     .write()
+    .into_inner()
 }
 
 fn joined_laptop(
@@ -1342,7 +1338,7 @@ fn joined_laptop(
     let _ = tell.send(Ok(dotori_connectors::peer::Peer {
         device: String::from("abcdef123456"),
         name: String::from("laptop"),
-        key: String::from("aa"),
+        public_key: String::from("aa"),
         address: Some(String::from("127.0.0.1:1")),
         since: 0,
     }));
@@ -1831,7 +1827,7 @@ fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)
     let names = if asked.openai_compatible {
         named(&[("gemma4", "gemma4"), ("qwen3", "qwen3")])
     } else {
-        assert_eq!(asked.key.as_deref(), Some("sk-ant-listed"));
+        assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
             ("claude-opus-5-5", "Claude Opus 5.5"),
             ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
@@ -2701,7 +2697,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let kept = notes.token_name.clone().expect("a token");
     assert!(kept.starts_with("connector:notes#"), "{kept}");
     assert_eq!(
-        Vault::new(&root).get(&kept).expect("read").as_deref(),
+        Vault::new(&root).get(&kept).expect("read").shown(),
         Some("notes-secret")
     );
     assert_eq!(
@@ -2730,6 +2726,13 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         "the token leaves the vault with its connector"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn preset_named(name: &str) -> usize {
+    PRESETS
+        .iter()
+        .position(|preset| preset.name == name)
+        .expect("a preset of that name")
 }
 
 fn fill_connector(
@@ -2767,8 +2770,8 @@ fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext)
         vault.get(kept).expect("read")
     };
     assert_eq!(saved.mcp.len(), 2);
-    assert_eq!(token(0).as_deref(), Some("first"));
-    assert_eq!(token(1).as_deref(), Some("second"));
+    assert_eq!(token(0).shown(), Some("first"));
+    assert_eq!(token(1).shown(), Some("second"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2853,7 +2856,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
     book.approve(dotori_connectors::peer::Peer {
         device: String::from("c9d8e7f6a5b4"),
         name: String::from("거실"),
-        key: "c".repeat(64),
+        public_key: "c".repeat(64),
         address: None,
         since: dotori_connectors::peer::now(),
     });
@@ -2991,11 +2994,11 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 
     assert_eq!(vault.get("connector:mine#1").expect("read"), None);
     assert_eq!(
-        vault.get("connector:other#1").expect("read").as_deref(),
+        vault.get("connector:other#1").expect("read").shown(),
         Some("other")
     );
     assert_eq!(
-        vault.get("connector:mine#2").expect("read").as_deref(),
+        vault.get("connector:mine#2").expect("read").shown(),
         Some("another PC's mine")
     );
     assert!(
@@ -3005,6 +3008,58 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
             .is_some()
     );
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_the_vault(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-clears",
+        json!({
+            "mcp": [{
+                "name": "google",
+                "parts": [
+                    {"name": "gmail", "url": "https://a.example/mcp"},
+                    {"name": "calendar", "url": "https://b.example/mcp"}
+                ],
+                "token_name": "connector:google#t",
+                "login": "connector:google#l",
+                "client_id": "mine.apps",
+                "client_secret_name": "connector:google#s"
+            }]
+        }),
+    );
+    let vault = Vault::new(&root);
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        vault.set(name, "kept", 1).expect("kept");
+    }
+    vault.set("connector:other#l", "kept", 1).expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.remove_connector("google", cx));
+
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        assert_eq!(vault.get(name).expect("read"), None, "{name}");
+    }
+    assert!(vault.get("connector:other#l").expect("read").is_some());
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -3020,7 +3075,9 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
-    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| {
+        view.begin_connector(Some(preset_named("github")), cx)
+    });
     view.update(cx, |view, cx| view.add_connector(cx));
     assert!(
         Settings::load(&home.settings())
@@ -3051,10 +3108,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
 
     view.update(cx, |view, cx| view.remove_connector("notes", cx));
     assert_eq!(
-        Vault::new(&root)
-            .get("NOTES_TOKEN")
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get("NOTES_TOKEN").expect("read").shown(),
         Some("left from before"),
         "what the vault keeps for others stays"
     );
@@ -3116,8 +3170,18 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         })
     };
 
-    assert!(asks(&view, cx, Some(0)), "GitHub asks first");
-    assert!(!asks(&view, cx, Some(1)), "Firecrawl reads only");
+    for name in ["google", "kakao", "notion", "github"] {
+        assert!(
+            asks(&view, cx, Some(preset_named(name))),
+            "{name} asks first"
+        );
+    }
+    for name in ["todoist", "firecrawl", "context7"] {
+        assert!(
+            !asks(&view, cx, Some(preset_named(name))),
+            "{name} does not ask first"
+        );
+    }
     assert!(!asks(&view, cx, None), "a connector of the owner's own");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3154,10 +3218,7 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     );
 
     assert_eq!(
-        Vault::new(&root)
-            .get(EMBEDDING_KEY)
-            .expect("read")
-            .as_deref(),
+        Vault::new(&root).get(EMBEDDING_KEY).expect("read").shown(),
         Some("sk-embedding")
     );
     assert!(view.read_with(cx, |view, cx| view.embedding.key.read(cx).text().is_empty()));
@@ -3249,7 +3310,9 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
 
-    view.update(cx, |view, cx| view.begin_connector(Some(0), cx));
+    view.update(cx, |view, cx| {
+        view.begin_connector(Some(preset_named("github")), cx)
+    });
     view.update(cx, |view, cx| view.add_connector(cx));
 
     assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
@@ -3357,21 +3420,24 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
         let github = cx.debug_bounds("preset-github").expect("github");
-        let firecrawl = cx.debug_bounds("preset-firecrawl").expect("firecrawl");
-        let context7 = cx.debug_bounds("preset-context7").expect("context7");
-        assert_eq!(github.size.width, firecrawl.size.width, "width at {width}");
-        assert_eq!(
-            github.size.width, context7.size.width,
-            "context7 width at {width}"
-        );
-        assert_eq!(
-            github.size.height, firecrawl.size.height,
-            "height at {width}"
-        );
-        assert_eq!(
-            github.size.height, context7.size.height,
-            "context7 height at {width}"
-        );
+        for name in [
+            "preset-google",
+            "preset-kakao",
+            "preset-notion",
+            "preset-todoist",
+            "preset-firecrawl",
+            "preset-context7",
+        ] {
+            let card = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(
+                github.size.width, card.size.width,
+                "{name} width at {width}"
+            );
+            assert_eq!(
+                github.size.height, card.size.height,
+                "{name} height at {width}"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3522,7 +3588,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
         ModelSettings::OpenaiCompatible { .. }
     ));
     assert_eq!(
-        Vault::new(&root).get(MODEL_KEY).expect("read").as_deref(),
+        Vault::new(&root).get(MODEL_KEY).expect("read").shown(),
         Some("sk-server")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -4139,10 +4205,10 @@ fn signed_in_credential(token: &str) -> Credential {
         token_endpoint: String::from("https://auth.example/token"),
         client_id: String::from("dotori"),
         client_secret: None,
-        resource: String::from("https://notes.example/mcp"),
+        resources: vec![String::from("https://notes.example/mcp")],
         scope: None,
-        access_token: token.to_owned(),
-        refresh_token: Some(String::from("again")),
+        access_token: Secret::from(token),
+        refresh_token: Some(Secret::from("again")),
         expires_at_ms: None,
     }
 }
@@ -4242,7 +4308,10 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
         view.login_connector("notes", cx);
         view.signed_in(
             "notes",
-            Some(String::from("typed")),
+            Some(oauth::OwnClient {
+                id: String::from("typed"),
+                secret: Some(Secret::from("shh")),
+            }),
             Ok(signed_in_credential("new")),
             cx,
         );
@@ -4252,19 +4321,190 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
     let kept = saved.mcp[0].login.clone().expect("a login");
     assert_ne!(kept, "connector:notes#old");
     assert_eq!(saved.mcp[0].client_id.as_deref(), Some("typed"));
+    let secret = saved.mcp[0]
+        .client_secret_name
+        .clone()
+        .expect("the secret has a name");
+    assert_eq!(vault.get(&secret).expect("read").shown(), Some("shh"));
     let credential = vault
         .get(&kept)
         .expect("read")
-        .and_then(|text| Credential::read(&text))
+        .and_then(|text| Credential::read(text.expose()))
         .expect("the credential");
-    assert_eq!(credential.access_token, "new");
+    assert_eq!(credential.access_token.expose(), "new");
     assert_eq!(vault.get("connector:notes#old").expect("read"), None);
+
+    view.update(cx, |view, cx| {
+        view.login_connector("notes", cx);
+        view.signed_in(
+            "notes",
+            Some(oauth::OwnClient {
+                id: String::from("typed"),
+                secret: Some(Secret::from("newer")),
+            }),
+            Ok(signed_in_credential("newest")),
+            cx,
+        );
+    });
+    assert_eq!(
+        vault.get(&secret).expect("read"),
+        None,
+        "a new secret lets the earlier one go"
+    );
 
     view.update(cx, |view, cx| view.remove_connector("notes", cx));
     assert_eq!(
         vault.get(&kept).expect("read"),
         None,
         "removing the connector lets its login go"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_google_form_saves_its_parts_scope_client_and_secret_and_starts_the_sign_in(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-google", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click(cx, "preset-google");
+    let typed =
+        |view: &Entity<SettingsView>, cx: &mut VisualTestContext, id: &str, secret: &str| {
+            view.update(cx, |view, cx| {
+                let form = view.connector_form.as_mut().expect("the fields");
+                form.client_id
+                    .update(cx, |input, cx| input.set_text(id, cx));
+                form.client_secret
+                    .update(cx, |input, cx| input.set_text(secret, cx));
+            });
+        };
+    assert!(
+        cx.debug_bounds("connector-token-page").is_some(),
+        "the form links to the page where the client is made"
+    );
+    assert!(
+        cx.debug_bounds("connector-kind-address").is_none(),
+        "a sign-in made in the browser has no token to choose how to reach"
+    );
+
+    typed(&view, cx, "mine.apps.googleusercontent.com", "");
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty(),
+        "Google takes the secret too"
+    );
+    assert!(
+        view.read_with(cx, |view, _| view.connector_bad
+            == Some(ConnectorBad::Client)),
+        "the client fields are marked"
+    );
+
+    typed(&view, cx, "mine.apps.googleusercontent.com", "shh");
+    view.update(cx, |view, cx| view.add_connector(cx));
+
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    let google = &saved.mcp[0];
+    assert_eq!(google.name, "google");
+    assert_eq!(google.url, None);
+    assert_eq!(google.parts.len(), 8);
+    assert_eq!(
+        google.client_id.as_deref(),
+        Some("mine.apps.googleusercontent.com")
+    );
+    assert!(
+        google.scope.as_deref().is_some_and(
+            |scope| scope.contains("auth/gmail.modify") && scope.contains("auth/tasks")
+        )
+    );
+    assert!(google.ask, "Google starts asking");
+    assert_eq!(google.token_name, None);
+    let secret = google.client_secret_name.clone().expect("a secret name");
+    assert_eq!(
+        Vault::new(&root).get(&secret).expect("read").shown(),
+        Some("shh")
+    );
+    assert!(
+        view.read_with(cx, |view, _| view
+            .connector_login
+            .as_ref()
+            .is_some_and(|login| login.name == "google")),
+        "adding it starts the sign-in"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-parts-card",
+        json!({ "mcp": [{
+            "name": "google",
+            "parts": [
+                {"name": "gmail", "url": "https://a.example/mcp"},
+                {"name": "calendar", "url": "https://b.example/mcp"},
+                {"name": "drive", "url": "https://c.example/mcp"}
+            ]
+        }] }),
+    );
+    connector_states::write(
+        &home.connector_states(true),
+        &[
+            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (String::from("google_calendar"), State::NeedsLogin),
+            (
+                String::from("google_drive"),
+                State::Failed(String::from("down")),
+            ),
+        ],
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    assert!(
+        cx.debug_bounds("connector-login-google").is_some(),
+        "a part that needs a login makes the one card offer the sign-in"
+    );
+    assert!(cx.debug_bounds("connector-login-google_gmail").is_none());
+    assert!(cx.debug_bounds("forget-connector-google").is_some());
+
+    connector_states::write(
+        &home.connector_states(true),
+        &[
+            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (
+                String::from("google_calendar"),
+                State::Connected { tools: 2 },
+            ),
+            (
+                String::from("google_drive"),
+                State::Failed(String::from("down")),
+            ),
+        ],
+    );
+    view.update(cx, |view, cx| {
+        view.connector_states = connector_states::read(&home);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("connector-login-google").is_none(),
+        "a failed part is shown, not signed in again"
+    );
+
+    view.update(cx, |view, cx| view.remove_connector("google", cx));
+    assert!(
+        view.read_with(cx, |view, _| view.connector_states.is_empty()),
+        "removing it clears the states of every part"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

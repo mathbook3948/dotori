@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use dotori_secret::Secret;
 use http_body_util::BodyExt;
 use http_body_util::Full;
 use http_body_util::Limited;
@@ -104,7 +105,7 @@ impl Tools {
 
 /// The tools and the token a client must send as a bearer token.
 pub struct Server {
-    token: String,
+    token: Secret<String>,
     tools: Tools,
 }
 
@@ -127,9 +128,9 @@ impl std::fmt::Debug for Server {
 }
 
 impl Server {
-    pub fn new(token: impl Into<String>, tools: Vec<Arc<dyn Tool>>) -> Self {
+    pub fn new(token: Secret<String>, tools: Vec<Arc<dyn Tool>>) -> Self {
         Self {
-            token: token.into(),
+            token,
             tools: Tools::new(tools),
         }
     }
@@ -174,7 +175,7 @@ impl Server {
         if request.uri().path() != PATH {
             return plain(StatusCode::NOT_FOUND);
         }
-        let bearer = format!("Bearer {}", self.token);
+        let bearer = format!("Bearer {}", self.token.expose());
         if request
             .headers()
             .get(AUTHORIZATION)

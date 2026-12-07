@@ -230,7 +230,7 @@ impl SettingsCopies {
         if heard.message.get("kind").and_then(Value::as_str) == Some("linked")
             && let Some(message) = self.message()
         {
-            linked.hub.send(&heard.key, message);
+            linked.hub.send(&heard.public_key, message);
         }
     }
 

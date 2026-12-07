@@ -20,7 +20,7 @@ fn store(name: &str) -> PathBuf {
 struct NoLogins;
 
 impl Store for NoLogins {
-    fn read(&self, _: &str) -> Option<String> {
+    fn read(&self, _: &str) -> Option<Secret<String>> {
         None
     }
 
@@ -188,7 +188,7 @@ fn the_anthropic_key_is_the_one_kept_under_its_name() {
     );
     assert!(
         settings
-            .model(|name| (name == ANTHROPIC_KEY).then(|| String::from("k")))
+            .model(|name| (name == ANTHROPIC_KEY).then(|| Secret::from("k")))
             .is_ok()
     );
 }
@@ -382,7 +382,7 @@ fn an_openai_compatible_form_without_an_address_is_refused() {
 
 fn channels(
     settings: &Settings,
-    key: impl Fn(&str) -> Option<String>,
+    key: impl Fn(&str) -> Option<Secret<String>>,
 ) -> Result<Vec<Arc<dyn dotori_core::channel::Channel>>, String> {
     let (built, off) = settings.channels(key);
     if off.is_empty() {
@@ -410,20 +410,20 @@ fn slack_takes_both_tokens_kept_under_their_names_and_names_the_owner() {
     let missing = channels(&settings, |_| None).err().expect("needs tokens");
     assert!(missing.contains("app token"), "{missing}");
     let only_app = channels(&settings, |name| {
-        (name == SLACK_APP_KEY).then(|| String::from("xapp"))
+        (name == SLACK_APP_KEY).then(|| Secret::from("xapp"))
     })
     .err()
     .expect("needs the bot token");
     assert!(only_app.contains("bot token"), "{only_app}");
 
-    let built = channels(&settings, |_| Some(String::from("token"))).expect("built");
+    let built = channels(&settings, |_| Some(Secret::from("token"))).expect("built");
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].id().as_str(), "slack");
 }
 
 #[test]
 fn slack_stays_off_until_it_knows_whose_messages_to_hear() {
-    let key = |_: &str| Some(String::from("token"));
+    let key = |_: &str| Some(Secret::from("token"));
     for text in [json!({"slack": {}}), json!({"slack": {"owner": "  "}})] {
         let settings = parse(text).expect("parsed");
         let error = channels(&settings, key).err().expect("needs the owner");
@@ -560,11 +560,11 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
     }))
     .expect("parsed");
     let config = settings
-        .embedding(|name| (name == EMBEDDING_KEY).then(|| String::from("sk-test")))
+        .embedding(|name| (name == EMBEDDING_KEY).then(|| Secret::from("sk-test")))
         .expect("built")
         .expect("on");
     assert_eq!(config.model, "text-embedding-3-small");
-    assert_eq!(config.api_key.as_deref(), Some("sk-test"));
+    assert_eq!(config.api_key, Some(Secret::from("sk-test")));
     assert_eq!(config.dimensions, Some(512));
 
     let local = parse(json!({
@@ -627,7 +627,7 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
     );
     assert_eq!(wrong.len(), 1);
     let (chosen, _) = settings.relays(
-        |name| (name == "connector:notes#ab").then(|| String::from("t")),
+        |name| (name == "connector:notes#ab").then(|| Secret::from("t")),
         false,
         &[],
         &no_logins(),
@@ -636,11 +636,11 @@ fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them(
         chosen[0].reach,
         Reach::Http {
             url: String::from("https://notes.example/mcp"),
-            auth: Auth::Token(String::from("t")),
+            auth: Auth::Token(Secret::from("t")),
         }
     );
     let (chosen, _) = settings.relays(
-        |_| Some(String::from("another's")),
+        |_| Some(Secret::from("another's")),
         false,
         &[],
         &no_logins(),
@@ -663,7 +663,7 @@ fn a_server_signed_in_to_reaches_out_with_its_login_over_a_token() {
         }]
     }))
     .expect("parsed");
-    let (chosen, _) = settings.relays(|_| Some(String::from("t")), false, &[], &no_logins());
+    let (chosen, _) = settings.relays(|_| Some(Secret::from("t")), false, &[], &no_logins());
     assert_eq!(
         chosen[0].reach,
         Reach::Http {
@@ -777,11 +777,91 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
 }
 
 #[test]
+fn a_connector_of_parts_is_one_server_per_part_under_one_login_and_one_ask() {
+    let settings = parse(json!({"mcp": [{
+        "name": "google",
+        "parts": [
+            {"name": "gmail", "url": "https://gmailmcp.example/mcp/v1"},
+            {"name": "calendar", "url": "https://calendarmcp.example/mcp/v1"}
+        ],
+        "login": "connector:google#1",
+        "client_id": "mine.apps",
+        "client_secret_name": "connector:google#2",
+        "scope": "mail calendar",
+        "ask": true
+    }]}))
+    .expect("parsed");
+
+    let (chosen, wrong) = settings.relays(|_| None, true, &[], &no_logins());
+
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let names: Vec<&str> = chosen.iter().map(|config| config.name.as_str()).collect();
+    assert_eq!(names, ["google_gmail", "google_calendar"]);
+    let login = Auth::Login(Login {
+        name: String::from("connector:google#1"),
+        logins: no_logins(),
+    });
+    assert_eq!(
+        chosen[1].reach,
+        Reach::Http {
+            url: String::from("https://calendarmcp.example/mcp/v1"),
+            auth: login,
+        }
+    );
+    assert!(
+        settings
+            .relays(|_| None, false, &[], &no_logins())
+            .0
+            .is_empty()
+    );
+    let asked = settings.asked();
+    assert!(asked.needs("google_gmail__send_message"));
+    assert!(asked.needs("google_calendar__create_event"));
+    assert!(!asked.needs("google__x"));
+    assert_eq!(kept("parts", &settings), settings);
+    let secrets = settings.secret_names();
+    assert!(secrets.contains(&String::from("connector:google#2")));
+    assert!(secrets.contains(&String::from("connector:google#1")));
+}
+
+#[test]
+fn a_part_whose_expanded_name_another_connector_has_is_left_out_and_named() {
+    let settings = parse(json!({"mcp": [
+        {"name": "google", "parts": [{"name": "gmail", "url": "https://a.example/mcp"}]},
+        {"name": "google_gmail", "url": "https://b.example/mcp"},
+        {"name": "both", "url": "https://c.example/mcp", "parts": [{"name": "x", "url": "https://d.example/mcp"}]}
+    ]}))
+    .expect("parsed");
+
+    let (chosen, wrong) = settings.relays(|_| None, false, &[], &no_logins());
+
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].name, "google_gmail");
+    assert_eq!(
+        chosen[0].reach,
+        Reach::Http {
+            url: String::from("https://a.example/mcp"),
+            auth: Auth::None
+        }
+    );
+    assert!(
+        wrong
+            .iter()
+            .any(|why| why.starts_with("google_gmail") && why.contains("already has this name")),
+        "{wrong:?}"
+    );
+    assert!(
+        wrong.iter().any(|why| why.starts_with("both: give either")),
+        "{wrong:?}"
+    );
+}
+
+#[test]
 fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
     let settings =
         parse(json!({"slack": {"owner": "U1"}, "telegram": {"owner": 42}})).expect("parsed");
 
-    let (built, off) = settings.channels(|name| (name != TELEGRAM_KEY).then(|| String::from("t")));
+    let (built, off) = settings.channels(|name| (name != TELEGRAM_KEY).then(|| Secret::from("t")));
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].id().as_str(), "slack");
     assert!(
@@ -789,14 +869,14 @@ fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
         "{off:?}"
     );
 
-    let (built, off) = settings.channels(|_| Some(String::from("123:t")));
+    let (built, off) = settings.channels(|_| Some(Secret::from("123:t")));
     assert!(off.is_empty(), "{off:?}");
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["slack", "telegram"]);
 
     let (_, off) = parse(json!({"telegram": {}}))
         .expect("parsed")
-        .channels(|_| Some(String::from("t")));
+        .channels(|_| Some(Secret::from("t")));
     assert!(off[0].contains("user id"), "{off:?}");
     assert!(parse(json!({"telegram": {"token": "123:t"}})).is_err());
 }
@@ -825,7 +905,7 @@ fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
         parse(json!({"telegram": {"owner": 42}, "discord": {"owner": "123456789012345678"}}))
             .expect("parsed");
 
-    let (built, off) = settings.channels(|name| (name != DISCORD_KEY).then(|| String::from("t")));
+    let (built, off) = settings.channels(|name| (name != DISCORD_KEY).then(|| Secret::from("t")));
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].id().as_str(), "telegram");
     assert!(
@@ -833,14 +913,14 @@ fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
         "{off:?}"
     );
 
-    let (built, off) = settings.channels(|_| Some(String::from("t")));
+    let (built, off) = settings.channels(|_| Some(Secret::from("t")));
     assert!(off.is_empty(), "{off:?}");
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["telegram", "discord"]);
 
     let (_, off) = parse(json!({"discord": {"owner": "me"}}))
         .expect("parsed")
-        .channels(|_| Some(String::from("t")));
+        .channels(|_| Some(Secret::from("t")));
     assert!(off[0].contains("user id"), "{off:?}");
     assert!(parse(json!({"discord": {"token": "t"}})).is_err());
 }
@@ -922,7 +1002,7 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
         let asked = std::cell::RefCell::new(Vec::new());
         let key = |name: &str| {
             asked.borrow_mut().push(name.to_owned());
-            Some(String::from("value"))
+            Some(Secret::from("value"))
         };
 
         settings.model(key).expect("model");
@@ -1015,7 +1095,7 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
     ];
 
     let (chosen, _) = settings.relays(
-        |name| (name == "connector:my-notes#1").then(|| String::from("t")),
+        |name| (name == "connector:my-notes#1").then(|| Secret::from("t")),
         false,
         &hidden,
         &no_logins(),
@@ -1026,7 +1106,10 @@ fn a_command_server_gets_its_token_under_its_name_and_the_hidden_names() {
         Reach::Command {
             program: String::from("notes-mcp"),
             args: Vec::new(),
-            token: Some((String::from("MY_NOTES_TOKEN"), String::from("t"))),
+            token: Some(GivenToken {
+                variable: String::from("MY_NOTES_TOKEN"),
+                value: Secret::from("t"),
+            }),
             hidden_env: hidden,
         }
     );
@@ -1050,7 +1133,7 @@ fn a_context_window_in_the_settings_reaches_the_model() {
     }))
     .expect("parsed");
 
-    let key = |_: &str| Some(String::from("k"));
+    let key = |_: &str| Some(Secret::from("k"));
     assert_eq!(
         anthropic.model(key).expect("built").room(),
         Room::for_window(400_000, 16_000)

@@ -9,6 +9,7 @@ use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::Hello;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::llm::Failure;
+use dotori_secret::Secret;
 use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
@@ -78,6 +79,7 @@ impl Window {
             lines: BufReader::new(read).lines(),
             write,
         };
+        let token = Secret::new(token);
         window.send(&Hello { token, build: None }).await;
         window
     }

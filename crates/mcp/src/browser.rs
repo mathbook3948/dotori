@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
 use serde::Serialize;
@@ -182,7 +183,7 @@ pub struct Logins {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LoginCopy {
     pub at: i64,
-    pub cookies: Vec<Value>,
+    pub cookies: Secret<Vec<Value>>,
 }
 
 /// One browser shared by every browser tool. It starts on first use and starts again if it died.
@@ -232,7 +233,7 @@ struct Ran {
 }
 
 enum Step {
-    Type(u64, String, bool),
+    Type(u64, Secret<String>, bool),
     Set(u64, bool),
     Click(u64),
 }
@@ -859,7 +860,7 @@ impl Browser {
         for step in steps {
             match step {
                 Step::Type(at, value, secret) => {
-                    if value.is_empty() {
+                    if value.expose().is_empty() {
                         continue;
                     }
                     if !other_pages(page).await?.is_empty() {
@@ -875,7 +876,7 @@ impl Browser {
                         self.hidden
                             .lock()
                             .expect("unpoisoned")
-                            .add(&value, &card.origin);
+                            .add(value.expose(), &card.origin);
                         let mut marks = page.running.marks.lock().expect("unpoisoned");
                         marks.sealed.insert(loader.clone());
                         marks
@@ -899,9 +900,9 @@ impl Browser {
                             "the cursor left [{at}] or the page moved, so dotori typed nothing there and stopped"
                         ));
                     }
-                    page.send("Input.insertText", json!({ "text": value }))
+                    page.send("Input.insertText", json!({ "text": value.expose() }))
                         .await?;
-                    let landed = on("landed", at, json!(value)).await?;
+                    let landed = on("landed", at, json!(value.expose())).await?;
                     if landed.get("landed").and_then(Value::as_bool) != Some(true) {
                         return Err(format!(
                             "the page did not take what was typed into [{at}], so dotori stopped"
@@ -1004,7 +1005,11 @@ impl Browser {
                 if !value.is_empty() {
                     filled.push(field.at);
                 }
-                steps.push(Step::Type(field.at, value, field.kind != card::Kind::Text));
+                steps.push(Step::Type(
+                    field.at,
+                    Secret::new(value),
+                    field.kind != card::Kind::Text,
+                ));
             }
             for check in &spec.checks {
                 if let Some((_, on)) = checks.iter().find(|(at, _)| *at == check.at) {
@@ -1097,7 +1102,7 @@ impl Browser {
         };
         let mut steps = Vec::new();
         if let (Some(at), Some(id)) = (spec.id, account.id.clone()) {
-            steps.push(Step::Type(at, id, false));
+            steps.push(Step::Type(at, Secret::new(id), false));
         }
         steps.push(Step::Type(password, account.password.clone(), true));
         steps.push(Step::Click(spec.submit));
@@ -1127,7 +1132,10 @@ impl Browser {
         let ran = self
             .run_card(
                 card,
-                vec![Step::Type(at, id.clone(), false), Step::Click(spec.submit)],
+                vec![
+                    Step::Type(at, Secret::new(id.clone()), false),
+                    Step::Click(spec.submit),
+                ],
                 false,
             )
             .await?;
@@ -1266,7 +1274,7 @@ impl Browser {
             }
             let copy = LoginCopy {
                 at: now_ms(),
-                cookies: cookies.clone(),
+                cookies: Secret::new(cookies.clone()),
             };
             match write_privately(&logins.out, &copy) {
                 Ok(()) => written = Some(cookies),
@@ -1545,7 +1553,7 @@ async fn take_logins(cdp: &Cdp, logins: &Logins) {
         return;
     }
     let mut refused = 0;
-    for cookie in theirs.cookies.iter().map(settable) {
+    for cookie in theirs.cookies.expose().iter().map(settable) {
         if cdp
             .send("Storage.setCookies", json!({ "cookies": [cookie] }), None)
             .await
@@ -2118,7 +2126,7 @@ fn account_of(
         id_label: id.as_ref().and_then(|(label, _)| label.clone()),
         id: id.map(|(_, id)| id.trim().to_owned()),
         password_label: secret.label.clone(),
-        password,
+        password: Secret::new(password),
         trusted: false,
         page: Some(card.path.clone()),
         kept_ms: 0,

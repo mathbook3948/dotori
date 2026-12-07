@@ -86,7 +86,7 @@ impl Fleet {
             Some("linked") => {
                 if let Some(linked) = self.linked.get() {
                     let own = self.own.lock().expect("unpoisoned");
-                    linked.hub.send(&heard.key, message(&own));
+                    linked.hub.send(&heard.public_key, message(&own));
                 }
                 false
             }
@@ -105,7 +105,7 @@ impl Fleet {
                 self.others
                     .lock()
                     .expect("unpoisoned")
-                    .insert(heard.key.clone(), listed);
+                    .insert(heard.public_key.clone(), listed);
                 true
             }
             _ => false,

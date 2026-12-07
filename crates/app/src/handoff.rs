@@ -317,7 +317,7 @@ impl HandedOff {
                 let Some(spec) = heard.message.get("spec").and_then(spec_of) else {
                     return true;
                 };
-                let why = if linked.main_pc().as_deref() != Some(heard.key.as_str()) {
+                let why = if linked.main_pc().as_deref() != Some(heard.public_key.as_str()) {
                     Some(String::from(
                         "only the PC that runs the main session may hand out jobs",
                     ))
@@ -328,7 +328,7 @@ impl HandedOff {
                 };
                 if let Some(why) = why {
                     linked.hub.send(
-                        &heard.key,
+                        &heard.public_key,
                         json!({ "kind": REFUSED, "ask": ask, "why": why }),
                     );
                     return true;
@@ -337,12 +337,12 @@ impl HandedOff {
                     .offered
                     .lock()
                     .expect("unpoisoned")
-                    .insert((heard.key.clone(), ask), spec);
+                    .insert((heard.public_key.clone(), ask), spec);
                 linked
                     .hub
-                    .send(&heard.key, json!({ "kind": READY, "ask": ask }));
+                    .send(&heard.public_key, json!({ "kind": READY, "ask": ask }));
                 let handoff = Arc::clone(handoff);
-                let key = heard.key.clone();
+                let key = heard.public_key.clone();
                 tokio::spawn(async move {
                     time::sleep(GO_WAIT).await;
                     if let Some(spec) = handoff.take_offered(&key, ask) {
@@ -356,14 +356,14 @@ impl HandedOff {
                 });
             }
             Some(READY) => {
-                if handoff.take_asked(&heard.key, ask).is_some() {
+                if handoff.take_asked(&heard.public_key, ask).is_some() {
                     linked
                         .hub
-                        .send(&heard.key, json!({ "kind": GO, "ask": ask }));
+                        .send(&heard.public_key, json!({ "kind": GO, "ask": ask }));
                 }
             }
             Some(REFUSED) => {
-                if let Some((_, spec)) = handoff.take_asked(&heard.key, ask) {
+                if let Some((_, spec)) = handoff.take_asked(&heard.public_key, ask) {
                     let why = heard
                         .message
                         .get("why")
@@ -373,7 +373,7 @@ impl HandedOff {
                 }
             }
             _ => {
-                if let Some(spec) = handoff.take_offered(&heard.key, ask) {
+                if let Some(spec) = handoff.take_offered(&heard.public_key, ask) {
                     handoff.start(spec, self.inner());
                 }
             }

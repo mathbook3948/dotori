@@ -37,7 +37,7 @@ async fn approved_pcs_link_and_carry_messages_longer_than_a_frame() {
     assert_eq!(start, Start::Link);
     assert_eq!(dial.hello.device, "b");
     assert_eq!(answer.hello.device, "a");
-    assert_eq!(answer.key, a_key);
+    assert_eq!(answer.public_key, a_key);
     let (a_send, a_sent) = outbox();
     let (a_heard, _a_hearing) = mpsc::unbounded_channel();
     let (_b_send, b_sent) = outbox();
@@ -94,7 +94,7 @@ async fn joining_needs_the_invites_secret() {
     let ha = hello("a");
     let hb = hello("b");
     let b_key = b.public;
-    let secret = [3u8; SECRET];
+    let secret = Secret::new([3u8; SECRET]);
 
     let (dialed, answered) = pair().await;
     let (dial_ok, answer_ok) = tokio::join!(
@@ -106,7 +106,13 @@ async fn joining_needs_the_invites_secret() {
 
     let (dialed, answered) = pair().await;
     let (_, answer_wrong) = tokio::join!(
-        dial(dialed, &a, &b_key, Start::Join([4u8; SECRET]), &ha),
+        dial(
+            dialed,
+            &a,
+            &b_key,
+            Start::Join(Secret::new([4u8; SECRET])),
+            &ha
+        ),
         answer(answered, &b, |_| false, || Some(secret), &hb),
     );
     assert!(answer_wrong.expect_err("refused").contains("handshake"));

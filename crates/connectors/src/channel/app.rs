@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -27,6 +26,7 @@ use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::io::AsyncBufReadExt;
@@ -65,7 +65,7 @@ pub const STILL: Duration = Duration::from_secs(15);
 /// it when the daemon runs another build.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    pub token: String,
+    pub token: Secret<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
 }
@@ -184,9 +184,10 @@ pub enum ToWindow {
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
 /// with a token the daemon writes where only the user can read it.
+#[derive(Debug)]
 pub struct AppChannel {
     id: ChannelId,
-    token: String,
+    token: Secret<String>,
     build: String,
     still: Duration,
     listener: Mutex<Option<std::net::TcpListener>>,
@@ -215,14 +216,14 @@ pub struct Published {
 
 impl AppChannel {
     /// Listens on a free port of 127.0.0.1 and returns it, so the daemon can tell windows.
-    pub fn bind(token: impl Into<String>) -> io::Result<(Self, SocketAddr)> {
+    pub fn bind(token: Secret<String>) -> io::Result<(Self, SocketAddr)> {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let (live, _) = broadcast::channel(LIVE);
         let channel = Self {
             id: ChannelId::parse(APP).map_err(|error| io::Error::other(error.to_string()))?,
-            token: token.into(),
+            token,
             build: build().to_owned(),
             still: STILL,
             listener: Mutex::new(Some(listener)),
@@ -239,15 +240,6 @@ impl AppChannel {
             }),
         };
         Ok((channel, address))
-    }
-}
-
-impl fmt::Debug for AppChannel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AppChannel")
-            .field("id", &self.id)
-            .field("token", &"<hidden>")
-            .finish_non_exhaustive()
     }
 }
 
@@ -564,7 +556,7 @@ impl AppWindow for AppChannel {
 }
 
 struct Gate {
-    token: String,
+    token: Secret<String>,
     build: String,
     still: Duration,
 }

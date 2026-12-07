@@ -10,18 +10,18 @@ fn the_themes_and_the_logo_are_read_from_the_front_matter() {
     let (name, light, dark) = &colors.themes[0];
     assert_eq!(name, "plain");
     assert_eq!(
-        light.tokens,
+        light.entries,
         [
             (String::from("canvas"), String::from("#F4F5F7")),
             (String::from("selection"), String::from("#2F6FEB40")),
         ]
     );
     assert_eq!(
-        dark.tokens[0],
+        dark.entries[0],
         (String::from("canvas"), String::from("#0F1114"))
     );
     assert_eq!(
-        colors.logo.0.tokens,
+        colors.logo.0.entries,
         [(String::from("cap"), String::from("#5B3A1E"))]
     );
 }

@@ -393,13 +393,15 @@ impl Replication {
     /// the graph happens apart, so other messages do not wait for it.
     pub(crate) fn hear(self: &Arc<Self>, heard: &Heard) -> bool {
         let kind = heard.message.get("kind").and_then(Value::as_str);
-        let from_source = self.lock().source.as_deref() == Some(heard.key.as_str());
+        let from_source = self.lock().source.as_deref() == Some(heard.public_key.as_str());
         let replication = Arc::clone(self);
         let heard = heard.clone();
         match kind {
             Some("linked") => {
                 if self.memory.leads() {
-                    self.linked.hub.send(&heard.key, json!({ "kind": CHANGED }));
+                    self.linked
+                        .hub
+                        .send(&heard.public_key, json!({ "kind": CHANGED }));
                 } else if from_source {
                     {
                         let mut place = self.lock();
@@ -457,7 +459,7 @@ impl Replication {
         };
         let leads = self.memory.leads();
         let memory = Arc::clone(&self.memory);
-        let peer = heard.key.clone();
+        let peer = heard.public_key.clone();
         let asked = position.clone();
         let answer =
             tokio::task::spawn_blocking(move || memory.answer(&peer, &asked, &history)).await;
@@ -475,17 +477,19 @@ impl Replication {
         match answer {
             Answer::Changes(changes) => {
                 if leads && let Some(lsn) = lsn_of(&position) {
-                    self.lock().taken.insert(heard.key.clone(), lsn);
+                    self.lock().taken.insert(heard.public_key.clone(), lsn);
                 }
                 self.linked.hub.send(
-                    &heard.key,
+                    &heard.public_key,
                     json!({ "kind": CHANGES, "changes": STANDARD.encode(changes), "leads": leads }),
                 );
             }
             Answer::Behind => {
-                self.linked.hub.send(&heard.key, json!({ "kind": BEHIND }));
+                self.linked
+                    .hub
+                    .send(&heard.public_key, json!({ "kind": BEHIND }));
             }
-            Answer::Copy => self.give(&heard.key).await,
+            Answer::Copy => self.give(&heard.public_key).await,
         }
     }
 
@@ -527,7 +531,7 @@ impl Replication {
         let (Some(id), Some(offset)) = (id, offset) else {
             return;
         };
-        self.send_part(&heard.key, id, offset).await;
+        self.send_part(&heard.public_key, id, offset).await;
     }
 
     async fn send_part(&self, peer: &str, id: &str, offset: u64) {
@@ -588,7 +592,7 @@ impl Replication {
         };
         self.answers.send_modify(|count| *count += 1);
         if !waiting {
-            self.pass_redo(&heard.key).await;
+            self.pass_redo(&heard.public_key).await;
         }
         if ask_now {
             self.ask(true).await;
@@ -624,7 +628,7 @@ impl Replication {
             Ok(Ok(ids)) => {
                 self.linked
                     .hub
-                    .send(&heard.key, json!({ "kind": REDONE, "ids": ids }));
+                    .send(&heard.public_key, json!({ "kind": REDONE, "ids": ids }));
             }
             Ok(Err(error)) => eprintln!(
                 "dotori: what the memory graph of {} lost was not kept: {error}",
@@ -715,7 +719,7 @@ impl Replication {
                 taking.written = written;
             }
             self.linked.hub.send(
-                &heard.key,
+                &heard.public_key,
                 json!({ "kind": COPY_NEXT, "copy": id, "offset": written }),
             );
             self.lock().asked_at = Some(Instant::now());

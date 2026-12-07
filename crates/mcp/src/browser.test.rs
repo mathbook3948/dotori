@@ -86,6 +86,23 @@ async fn in_page(running: &Running, expression: &str) -> Value {
 }
 
 #[test]
+fn a_login_copy_keeps_its_cookies_out_of_debug_output() {
+    let copy = LoginCopy {
+        at: 7,
+        cookies: Secret::new(vec![json!({ "name": "sid", "value": "cookie-value-9f3" })]),
+    };
+
+    let shown = format!("{copy:?}");
+
+    assert!(!shown.contains("cookie-value-9f3"), "{shown}");
+    assert!(
+        serde_json::to_string(&copy)
+            .expect("json")
+            .contains("cookie-value-9f3")
+    );
+}
+
+#[test]
 fn every_tool_has_a_distinct_name_and_an_object_schema() {
     let browser = browser();
     let mut tools = browser.tools();
@@ -719,7 +736,13 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         time::sleep(Duration::from_millis(100)).await;
     }
     let copied = read_copy(&out).expect("a wrote its logins");
-    assert!(copied.cookies.iter().any(|cookie| cookie["name"] == "sid"));
+    assert!(
+        copied
+            .cookies
+            .expose()
+            .iter()
+            .any(|cookie| cookie["name"] == "sid")
+    );
 
     let into = base.join("b").join("logins-in.json");
     std::fs::copy(&out, &into).expect("carried");
@@ -756,10 +779,12 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         .expect("stale set");
     let newer = LoginCopy {
         at: copied.at + 1,
-        cookies: vec![json!({ "name": "fresh", "value": "y", "domain": "example.net", "path": "/", "partitionKey": "broken" })]
-            .into_iter()
-            .chain(copied.cookies.clone())
-            .collect(),
+        cookies: Secret::new(
+            vec![json!({ "name": "fresh", "value": "y", "domain": "example.net", "path": "/", "partitionKey": "broken" })]
+                .into_iter()
+                .chain(copied.cookies.expose().clone())
+                .collect(),
+        ),
     };
     write_privately(&into, &newer).expect("carried");
     let logins = Logins {
@@ -812,16 +837,17 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
 }
 
 #[tokio::test]
-#[ignore = "starts a real Chrome and reaches httpbin.org"]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
-    let browser = browser();
+    let site = site(&[]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
     let running = browser.page().await.expect("started");
     let cdp = Arc::clone(&running.cdp);
     let session = running.session.clone();
     let going = tokio::spawn(async move {
         cdp.send(
             "Page.navigate",
-            json!({ "url": "https://httpbin.org/basic-auth/owner/secret" }),
+            json!({ "url": format!("https://shop.test{GUARDED}") }),
             Some(&session),
         )
         .await
@@ -839,7 +865,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
         panic!("no login asked");
     };
     let asked = waited(Arc::clone(&browser), 0).await;
-    assert_eq!(asked["origin"], "https://httpbin.org", "{asked}");
+    assert_eq!(asked["origin"], SHOP_ORIGIN, "{asked}");
     assert_eq!(asked["again"], false);
     let first = asked["id"].as_u64().expect("numbered");
 
@@ -869,8 +895,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
         .await
         .expect("read");
     assert!(
-        body.as_str()
-            .is_some_and(|text| text.contains("\"authenticated\": true")),
+        body.as_str().is_some_and(|text| text.contains("let in")),
         "{body}"
     );
     assert!(login(&browser).is_null());
@@ -982,7 +1007,7 @@ fn account(id: &str, password: &str) -> card::Account {
         id_label: Some(String::from("Email")),
         id: Some(id.to_owned()),
         password_label: String::from("Password"),
-        password: password.to_owned(),
+        password: Secret::new(password.to_owned()),
         trusted: false,
         page: Some(String::from("/login")),
         kept_ms: 0,
@@ -992,6 +1017,32 @@ fn account(id: &str, password: &str) -> card::Account {
 struct Site {
     port: u16,
     folder: PathBuf,
+}
+
+const GUARDED: &str = "/guarded";
+
+fn guarded(head: &str) -> String {
+    use base64::Engine as _;
+    let wanted = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("owner:secret")
+    );
+    let let_in = head.lines().any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| {
+            name.eq_ignore_ascii_case("authorization") && value.trim() == wanted
+        })
+    });
+    if let_in {
+        let body = "<html><body>let in</body></html>";
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    } else {
+        String::from(
+            "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Basic realm=\"shop\"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        )
+    }
 }
 
 async fn site(pages: &[(&'static str, &'static str)]) -> Site {
@@ -1049,6 +1100,11 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                if path == GUARDED {
+                    let _ = stream.write_all(guarded(&head).as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    return;
+                }
                 let body = pages
                     .iter()
                     .find(|(page, _)| *page == path)
@@ -1123,7 +1179,7 @@ async fn watched(
         .await
         .expect("bound");
     let port = listener.local_addr().expect("address").port();
-    tokio::spawn(screen.serve(listener, String::from("token")));
+    tokio::spawn(screen.serve(listener, Secret::new(String::from("token"))));
     let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .expect("connected");

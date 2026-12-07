@@ -27,12 +27,14 @@ use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::Model;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
+use dotori_mcp::relay::GivenToken;
 use dotori_mcp::relay::Login;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::RelayConfig;
 use dotori_memory::Embedding;
 use dotori_memory::EmbeddingConfig;
 use dotori_memory::LocalModel;
+use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
@@ -237,12 +239,23 @@ pub(crate) struct PeerSettings {
     pub(crate) off: bool,
 }
 
-/// An MCP server made elsewhere that dotori relays, reached at `url` or started as `command`.
+/// One server of a connector that relays several under one sign-in, by the name its tools carry
+/// after the connector's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RelayPart {
+    pub(crate) name: String,
+    pub(crate) url: String,
+}
+
+/// An MCP server made elsewhere that dotori relays, reached at `url`, started as `command`, or
+/// made of `parts`, each its own server under one sign-in.
 /// When the owner gave it a token, `token_name` is where the vault keeps it: a name made for this
 /// server on this PC alone, so a server of the same name on another PC never shares it. When the
 /// owner signed in to it, `login` is where the vault keeps that OAuth login, and `client_id` is a
-/// client the owner registered for dotori with a server that takes no other. When it `ask`s,
-/// every call to its tools waits for the owner's OK.
+/// client the owner registered for dotori with a server that takes no other, `client_secret_name`
+/// is where the vault keeps that client's secret, and `scope` is what to ask the sign-in for. When
+/// it `ask`s, every call to its tools waits for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelaySettings {
@@ -251,6 +264,8 @@ pub(crate) struct RelaySettings {
     pub(crate) url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parts: Vec<RelayPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) args: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -261,9 +276,51 @@ pub(crate) struct RelaySettings {
     pub(crate) login: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_secret_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scope: Option<String>,
 }
 
 impl RelaySettings {
+    /// The servers this connector relays and the name each goes by: its own name, or for a
+    /// connector with parts the connector's and the part's joined.
+    pub(crate) fn servers(&self) -> Vec<(String, Option<&str>)> {
+        if self.parts.is_empty() {
+            vec![(self.name.clone(), self.url.as_deref())]
+        } else {
+            self.parts
+                .iter()
+                .map(|part| {
+                    (
+                        format!("{}_{}", self.name, part.name),
+                        Some(part.url.as_str()),
+                    )
+                })
+                .collect()
+        }
+    }
+
+    /// Where the vault keeps what this connector holds: its token, its login and its client's
+    /// secret.
+    pub(crate) fn vault_names(&self) -> impl Iterator<Item = &str> {
+        [
+            self.token_name.as_deref(),
+            self.login.as_deref(),
+            self.client_secret_name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// Every address this connector's one sign-in covers.
+    pub(crate) fn addresses(&self) -> Vec<&str> {
+        self.servers()
+            .into_iter()
+            .filter_map(|(_, url)| url)
+            .collect()
+    }
+
     /// The environment variable a server started as a command gets its token in.
     pub(crate) fn variable(&self) -> String {
         format!("{}_TOKEN", self.name.to_ascii_uppercase().replace('-', "_"))
@@ -771,7 +828,7 @@ impl Settings {
     /// Builds the main session's model, reading keys through `key`.
     pub(crate) fn model(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         self.model_told(Some(self.named(DEFAULT_SYSTEM)), key)
     }
@@ -791,7 +848,7 @@ impl Settings {
     fn model_told(
         &self,
         system: Option<String>,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
             ModelSettings::Anthropic {
@@ -849,7 +906,7 @@ impl Settings {
     /// The embedding API memory search uses, reading its key through `key`.
     pub(crate) fn embedding(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Option<EmbeddingConfig>, String> {
         let Some(chosen) = self
             .memory
@@ -870,7 +927,7 @@ impl Settings {
     /// for `language` on this PC, kept in `models`.
     pub(crate) fn search_embedding(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
         language: Language,
         models: PathBuf,
     ) -> Result<Embedding, String> {
@@ -951,7 +1008,8 @@ impl Settings {
                 .mcp
                 .iter()
                 .filter(|server| server.ask)
-                .map(|server| format!("{}__", server.name))
+                .flat_map(|server| server.servers())
+                .map(|(name, _)| format!("{name}__"))
                 .collect(),
         }
     }
@@ -963,7 +1021,7 @@ impl Settings {
     /// its own token. An HTTP server the owner signed in to reads its login from `logins`.
     pub(crate) fn relays(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
         guarded: bool,
         hidden: &[String],
         logins: &Arc<dyn Store>,
@@ -972,51 +1030,59 @@ impl Settings {
         let mut wrong = Vec::new();
         let mut named = Vec::new();
         for server in &self.mcp {
-            if named.contains(&server.name.as_str()) {
+            let ways = usize::from(server.url.is_some())
+                + usize::from(server.command.is_some())
+                + usize::from(!server.parts.is_empty());
+            if ways != 1 {
                 if server.ask == guarded {
                     wrong.push(format!(
-                        "{}: another MCP server already has this name",
+                        "{}: give either `url`, `command` or `parts`",
                         server.name
                     ));
                 }
-                continue;
-            }
-            named.push(server.name.as_str());
-            if server.ask != guarded {
                 continue;
             }
             let token = server
                 .token_name
                 .as_deref()
                 .and_then(&key)
-                .map(|token| (server.variable(), token));
-            let reach = match (&server.url, &server.command) {
-                (Some(url), None) => Reach::Http {
-                    url: url.clone(),
-                    auth: match (&server.login, token) {
-                        (Some(login), _) => Auth::Login(Login {
-                            name: login.clone(),
-                            logins: Arc::clone(logins),
-                        }),
-                        (_, Some((_, token))) => Auth::Token(token),
-                        _ => Auth::None,
-                    },
-                },
-                (None, Some(command)) => Reach::Command {
-                    program: command.clone(),
-                    args: server.args.clone(),
-                    token,
-                    hidden_env: hidden.to_vec(),
-                },
-                _ => {
-                    wrong.push(format!("{}: give either `url` or `command`", server.name));
+                .map(|value| GivenToken {
+                    variable: server.variable(),
+                    value,
+                });
+            for (name, url) in server.servers() {
+                if named.contains(&name) {
+                    if server.ask == guarded {
+                        wrong.push(format!("{name}: another MCP server already has this name"));
+                    }
                     continue;
                 }
-            };
-            chosen.push(RelayConfig {
-                name: server.name.clone(),
-                reach,
-            });
+                named.push(name.clone());
+                if server.ask != guarded {
+                    continue;
+                }
+                let reach = match (url, &server.command) {
+                    (Some(url), None) => Reach::Http {
+                        url: url.to_owned(),
+                        auth: match (&server.login, token.clone()) {
+                            (Some(login), _) => Auth::Login(Login {
+                                name: login.clone(),
+                                logins: Arc::clone(logins),
+                            }),
+                            (_, Some(given)) => Auth::Token(given.value),
+                            _ => Auth::None,
+                        },
+                    },
+                    (None, Some(command)) => Reach::Command {
+                        program: command.clone(),
+                        args: server.args.clone(),
+                        token: token.clone(),
+                        hidden_env: hidden.to_vec(),
+                    },
+                    _ => continue,
+                };
+                chosen.push(RelayConfig { name, reach });
+            }
         }
         (chosen, wrong)
     }
@@ -1024,7 +1090,7 @@ impl Settings {
     /// The channels besides the app, reading tokens through `key`.
     pub(crate) fn channels(
         &self,
-        key: impl Fn(&str) -> Option<String>,
+        key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> (Vec<Arc<dyn Cards>>, Vec<String>) {
         let mut channels = Vec::new();
         let mut off = Vec::new();
@@ -1043,7 +1109,7 @@ impl Settings {
 
     fn telegram_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(telegram) = &self.telegram else {
             return Ok(Vec::new());
@@ -1060,7 +1126,7 @@ impl Settings {
 
     fn discord_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(discord) = &self.discord else {
             return Ok(Vec::new());
@@ -1079,7 +1145,7 @@ impl Settings {
 
     fn slack_channel(
         &self,
-        key: &impl Fn(&str) -> Option<String>,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(slack) = &self.slack else {
             return Ok(Vec::new());
@@ -1106,13 +1172,8 @@ fn token_names<'a>(servers: impl IntoIterator<Item = &'a RelaySettings>) -> Vec<
     servers
         .into_iter()
         .flat_map(|server| {
-            [
-                Some(server.variable()),
-                server.token_name.clone(),
-                server.login.clone(),
-            ]
+            std::iter::once(server.variable()).chain(server.vault_names().map(str::to_owned))
         })
-        .flatten()
         .collect()
 }
 

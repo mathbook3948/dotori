@@ -68,13 +68,15 @@ impl Copies {
             Some("linked") => {
                 match self.store.forgotten().await {
                     Ok(list) if !list.is_empty() => {
-                        self.hub
-                            .send(&heard.key, json!({ "kind": "forgotten", "list": list }));
+                        self.hub.send(
+                            &heard.public_key,
+                            json!({ "kind": "forgotten", "list": list }),
+                        );
                     }
                     Ok(_) => {}
                     Err(error) => eprintln!("dotori: cannot read what was forgotten: {error}"),
                 }
-                self.tell_marks(&heard.key, false).await;
+                self.tell_marks(&heard.public_key, false).await;
                 true
             }
             Some("forgotten") => {
@@ -90,7 +92,7 @@ impl Copies {
                             list.extend(summaries);
                             self.hub
                                 .broadcast(&json!({ "kind": "forgotten", "list": list }));
-                            self.tell_marks(&heard.key, false).await;
+                            self.tell_marks(&heard.public_key, false).await;
                         }
                         Err(error) => eprintln!(
                             "dotori: what {} forgot was not forgotten here: {error}",
@@ -118,7 +120,7 @@ impl Copies {
                     );
                 }
                 self.others.lock().expect("unpoisoned").insert(
-                    heard.key.clone(),
+                    heard.public_key.clone(),
                     Other {
                         marks,
                         waiting: false,
@@ -149,8 +151,11 @@ impl Copies {
                 let stuck = stored.is_err();
                 match stored {
                     Ok(()) => {
-                        if let Some(other) =
-                            self.others.lock().expect("unpoisoned").get_mut(&heard.key)
+                        if let Some(other) = self
+                            .others
+                            .lock()
+                            .expect("unpoisoned")
+                            .get_mut(&heard.public_key)
                         {
                             raise(&mut other.marks, highest);
                         }
@@ -163,7 +168,7 @@ impl Copies {
                         );
                     }
                 }
-                self.tell_marks(&heard.key, stuck).await;
+                self.tell_marks(&heard.public_key, stuck).await;
                 true
             }
             _ => false,

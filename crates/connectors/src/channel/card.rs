@@ -1,5 +1,5 @@
 //! Cards dotori posts in a chat room to ask the owner something, with a button for each answer.
-//! A button carries only the card's token and its own number, never what the card says, and only
+//! A button carries only the card's tag and its own number, never what the card says, and only
 //! the owner's presses are passed on.
 
 use std::collections::HashSet;
@@ -20,7 +20,7 @@ const REFUSALS_KEPT: usize = 1024;
 /// A question for the owner, as a chat room shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Card {
-    pub token: String,
+    pub tag: String,
     pub title: String,
     pub rows: Vec<(String, String)>,
     /// Some value was shortened.
@@ -43,10 +43,10 @@ pub struct Posted {
     pub message: String,
 }
 
-/// The owner pressed the button `button` of the card `token`, which is at `posted`.
+/// The owner pressed the button `button` of the card `tag`, which is at `posted`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Press {
-    pub token: String,
+    pub tag: String,
     pub button: usize,
     pub posted: Posted,
 }
@@ -92,7 +92,7 @@ impl Refusals {
 impl Card {
     /// What the button `n` carries back when pressed.
     pub fn value(&self, n: usize) -> String {
-        format!("{}:{n}", self.token)
+        format!("{}:{n}", self.tag)
     }
 
     /// The buttons with their numbers and labels short enough for every platform, at most
@@ -132,17 +132,17 @@ impl Card {
     }
 }
 
-/// The token and button number a pressed button carried, if it is one of dotori's.
+/// The tag and button number a pressed button carried, if it is one of dotori's.
 pub fn pressed(value: &str) -> Option<(String, usize)> {
-    let (token, button) = value.split_once(':')?;
-    if token.len() != TOKEN_BYTES * 2 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    let (tag, button) = value.split_once(':')?;
+    if tag.len() != TOKEN_BYTES * 2 || !tag.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    Some((token.to_owned(), button.parse().ok()?))
+    Some((tag.to_owned(), button.parse().ok()?))
 }
 
-/// A token no one can guess, short enough for any platform's button.
-pub fn token() -> Result<String, String> {
+/// A tag no one can guess, short enough for any platform's button.
+pub fn tag() -> Result<String, String> {
     let mut bytes = [0u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())

@@ -29,6 +29,19 @@
 - 종료할 때는 남은 답장을 먼저 보내고 채널과 작업을 닫는다.
 - Windows에서 다르게 동작하는 것을 확인한다.
 - 이어 쓰기 핸들에는 `set_len`을 못 쓰고, npm으로 깔린 명령은 `.cmd` shim이다.
+- 토큰, 키, 비밀번호, 쿠키 같은 비밀 값은 `Secret` 래퍼에 담고, 래퍼는 값을 출력하지 않는다.
+- 비밀을 가리는 `Debug`를 손으로 쓰지 않고 `derive(Debug)`를 쓴다.
+- 비밀 이름이 붙은 필드, 튜플 구조체, 열거형, 변형이 `Secret` 밖에 글이나 바이트를 담으면 `guards/secrets.yml`이 막는다.
+- 비밀 낱말은 `guards/secret-words.txt` 한 곳에만 적고, `xtask secret-words`가 가드의 이름 정규식이 그 목록에서 나왔는지 확인한다.
+- 필드 이름은 스네이크 케이스 낱말 경계마다, 튜플 구조체, 열거형, 변형 이름은 대문자 경계마다 끊어서 같은 목록으로 알아본다.
+- 그래서 `user_token`과 `UserToken`, `id_token`과 `IdToken`이 함께 걸리고, `authtoken`, `apikey`, `APIKey` 같은 붙여 쓴 꼴도 든다.
+- 낱말 목록을 바꾸면 `mise run secret-words`로 가드를 다시 쓰고, 걸려야 할 이름과 걸리면 안 될 이름은 `guard-tests/secrets-test.yml`에 더한다.
+- 비밀에 관한 것을 가리키는 `_name`, `_endpoint`, `_label`, `_url`, `_page`와 `public_key`만 비밀이 아니다.
+- MCP 세션 id(`Mcp-Session-Id`)는 비밀이고, `session_id`라는 이름으로 `Secret`에 담는다.
+- 초대 코드는 비밀이고, `Code::write()`가 `Secret`을 돌려준다.
+- 초대 코드는 주인에게 보이거나 보낼 때만 `expose()`로 읽는다.
+- 웹 요청과 응답의 헤더 값은 자격일 수 있어서 `Secret`에 담는다.
+- 비밀이 아닌 필드는 이름을 바꿔서 피하고, 규칙에 예외를 두지 않는다.
 
 ## 미정
 

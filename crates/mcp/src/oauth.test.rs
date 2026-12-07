@@ -130,7 +130,9 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     let (base, mut seen) = serve(sign_in).await;
     let server = format!("{base}/mcp");
 
-    let started = start(&server, None, None).await.expect("started");
+    let started = start(std::slice::from_ref(&server), Wanted::default())
+        .await
+        .expect("started");
     let url = started.authorize_url.clone();
     assert!(url.starts_with(&format!("{base}/auth/authorize?")), "{url}");
     assert_eq!(param(&url, "client_id").as_deref(), Some("c1"));
@@ -168,10 +170,13 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
         .expect("signed in");
     assert!(visits.await.expect("visited").contains("signed in"));
 
-    assert_eq!(credential.access_token, "a1");
-    assert_eq!(credential.refresh_token.as_deref(), Some("r1"));
+    assert_eq!(credential.access_token.expose(), "a1");
+    assert_eq!(
+        credential.refresh_token,
+        Some(Secret::from(String::from("r1")))
+    );
     assert_eq!(credential.expires_at_ms, Some(1_000 + 3_600_000));
-    assert_eq!(credential.resource, server);
+    assert_eq!(credential.resources, std::slice::from_ref(&server));
     let mut token_body = None;
     while let Ok((line, body)) = seen.try_recv() {
         if line == "POST /auth/token" {
@@ -192,11 +197,15 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     );
 
     let refreshed = refresh(&credential, 5_000).await.expect("refreshed");
-    assert_eq!(refreshed.access_token, "a2");
-    assert_eq!(refreshed.refresh_token.as_deref(), Some("r1"), "kept");
+    assert_eq!(refreshed.access_token.expose(), "a2");
+    assert_eq!(
+        refreshed.refresh_token,
+        Some(Secret::from(String::from("r1"))),
+        "kept"
+    );
     assert_eq!(refreshed.expires_at_ms, Some(65_000));
     let stale = Credential {
-        refresh_token: Some(String::from("gone")),
+        refresh_token: Some(Secret::new(String::from("gone"))),
         ..credential
     };
     assert!(matches!(
@@ -209,7 +218,7 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
 async fn a_way_back_from_another_issuer_or_without_one_ends_the_login() {
     let (base, _seen) = serve(sign_in).await;
     for iss in [String::from("&iss=https://evil.example"), String::new()] {
-        let started = start(&format!("{base}/mcp"), None, None)
+        let started = start(&[format!("{base}/mcp")], Wanted::default())
             .await
             .expect("started");
         let back = param(&started.authorize_url, "redirect_uri").expect("a way back");
@@ -223,7 +232,7 @@ async fn a_way_back_from_another_issuer_or_without_one_ends_the_login() {
 }
 
 #[tokio::test]
-async fn a_server_that_answers_without_a_challenge_needs_no_login_and_one_without_pkce_is_refused()
+async fn a_server_that_publishes_nothing_about_a_login_needs_none_and_one_without_pkce_is_refused()
 {
     let (base, _seen) = serve(|_, method, _, _| match method {
         "POST" => (200, String::new(), String::from("{}")),
@@ -231,7 +240,7 @@ async fn a_server_that_answers_without_a_challenge_needs_no_login_and_one_withou
     })
     .await;
     assert!(matches!(
-        start(&format!("{base}/mcp"), None, None).await,
+        start(&[format!("{base}/mcp")], Wanted::default()).await,
         Err(NotStarted::NotNeeded)
     ));
 
@@ -246,7 +255,7 @@ async fn a_server_that_answers_without_a_challenge_needs_no_login_and_one_withou
         sign_in(base, method, path, body)
     })
     .await;
-    let refused = start(&format!("{base}/mcp"), None, None).await;
+    let refused = start(&[format!("{base}/mcp")], Wanted::default()).await;
     assert!(matches!(&refused, Err(NotStarted::Failed(why)) if why.contains("PKCE")));
 }
 
@@ -288,7 +297,7 @@ fn a_resource_is_named_without_fragment_case_or_a_lone_trailing_slash() {
 #[tokio::test]
 async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
     let (base, _seen) = serve(sign_in).await;
-    let started = start(&format!("{base}/mcp"), None, None)
+    let started = start(&[format!("{base}/mcp")], Wanted::default())
         .await
         .expect("started");
     let url = started.authorize_url.clone();
@@ -315,7 +324,7 @@ async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
         .await
         .expect("signed in");
 
-    assert_eq!(credential.access_token, "a1");
+    assert_eq!(credential.access_token.expose(), "a1");
     assert_eq!(visits.await.expect("visited").status(), 200);
     drop(idle);
 }
@@ -417,4 +426,270 @@ fn the_code_challenge_is_the_unpadded_base64url_sha256_of_the_verifier() {
         code_challenge("dBjftJeZ4CVP-mJ92K1fXNuGnnbOJq7YUjTH0zXa5hZr"),
         "wAKwFG1XRrt-uUDweKpjLVJwgt3utsn5yOXzALA_hPM"
     );
+}
+
+const GOOGLE_SCOPES: &str = "mail.modify calendar";
+
+fn google(base: &str, method: &str, path: &str, body: &str) -> (u16, String, String) {
+    let none = String::new();
+    let tool = |name: &str| format!("{base}/{name}/mcp/v1");
+    match (method, path) {
+        ("POST", "/gmail/mcp/v1" | "/calendar/mcp/v1") => (400, none, String::from("{}")),
+        ("GET", "/.well-known/oauth-protected-resource/gmail/mcp/v1") => (
+            200,
+            none,
+            json!({ "resource": tool("gmail"), "authorization_servers": [format!("{base}/google/")], "scopes_supported": ["mail.metadata", "mail.modify"] }).to_string(),
+        ),
+        ("GET", "/.well-known/oauth-protected-resource/calendar/mcp/v1") => (
+            200,
+            none,
+            json!({ "resource": tool("calendar"), "authorization_servers": [format!("{base}/google/")] }).to_string(),
+        ),
+        ("GET", "/.well-known/oauth-authorization-server/google") => (
+            200,
+            none,
+            json!({
+                "issuer": format!("{base}/google"),
+                "authorization_endpoint": format!("{base}/google/authorize"),
+                "token_endpoint": format!("{base}/google/token"),
+                "code_challenge_methods_supported": ["S256"],
+                "authorization_response_iss_parameter_supported": true,
+            })
+            .to_string(),
+        ),
+        ("GET", authorize) if authorize.starts_with("/google/authorize?") => {
+            let url = format!("{base}{authorize}");
+            let back = format!(
+                "{}?code=good&state={}&iss={base}/google",
+                param(&url, "redirect_uri").unwrap_or_default(),
+                param(&url, "state").unwrap_or_default(),
+            );
+            (302, format!("location: {back}\r\n"), String::new())
+        }
+        ("POST", "/google/token") if form(body, "client_secret").as_deref() != Some("shh") => {
+            (400, none, json!({ "error": "invalid_client" }).to_string())
+        }
+        ("POST", "/google/token") if body.contains("grant_type=authorization_code") => {
+            (
+                200,
+                none,
+                json!({ "access_token": "g1", "refresh_token": "gr1", "expires_in": 3600, "token_type": "Bearer" }).to_string(),
+            )
+        }
+        ("POST", "/google/token") if body.contains("refresh_token=gr1") => (
+            200,
+            none,
+            json!({ "access_token": "g2", "expires_in": 3600, "token_type": "Bearer" }).to_string(),
+        ),
+        _ => (404, none, String::new()),
+    }
+}
+
+fn form_all(body: &str, key: &str) -> Vec<String> {
+    Url::parse(&format!("http://form/?{body}"))
+        .expect("a form")
+        .query_pairs()
+        .filter(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_issuer_with_a_slash()
+{
+    let (base, mut seen) = serve(google).await;
+    let servers = [
+        format!("{base}/gmail/mcp/v1"),
+        format!("{base}/calendar/mcp/v1"),
+    ];
+    let own = OwnClient {
+        id: String::from("mine.apps"),
+        secret: Some(Secret::new(String::from("shh"))),
+    };
+
+    let started = start(
+        &servers,
+        Wanted {
+            client: Some(&own),
+            scope: Some(GOOGLE_SCOPES),
+            ..Wanted::default()
+        },
+    )
+    .await
+    .expect("started");
+
+    let url = started.authorize_url.clone();
+    assert!(
+        url.starts_with(&format!("{base}/google/authorize?")),
+        "{url}"
+    );
+    let resources: Vec<String> = Url::parse(&url)
+        .expect("a URL")
+        .query_pairs()
+        .filter(|(name, _)| name == "resource")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(resources, servers);
+    assert_eq!(param(&url, "scope").as_deref(), Some(GOOGLE_SCOPES));
+    assert_eq!(param(&url, "client_id").as_deref(), Some("mine.apps"));
+
+    let walked = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("a client")
+        .get(&url)
+        .send()
+        .await
+        .expect("answered");
+    let back = walked
+        .headers()
+        .get("location")
+        .and_then(|value| value.to_str().ok())
+        .expect("sent back")
+        .to_owned();
+    let visit = tokio::spawn(async move { reqwest::get(back).await.expect("answered") });
+    let credential = started
+        .finish(Duration::from_secs(10), 1_000)
+        .await
+        .expect("signed in");
+    assert_eq!(visit.await.expect("visited").status(), 200);
+
+    assert_eq!(credential.issuer, format!("{base}/google"));
+    assert_eq!(credential.resources, servers);
+    assert_eq!(
+        credential.client_secret,
+        Some(Secret::from(String::from("shh")))
+    );
+    assert_eq!(
+        credential.refresh_token,
+        Some(Secret::from(String::from("gr1")))
+    );
+    let mut traded = None;
+    while let Ok((line, body)) = seen.try_recv() {
+        if line == "POST /google/token" {
+            traded = Some(body);
+        }
+    }
+    assert_eq!(form_all(&traded.expect("traded"), "resource"), servers);
+
+    let refreshed = refresh(&credential, 5_000).await.expect("refreshed");
+    assert_eq!(refreshed.access_token.expose(), "g2");
+}
+
+#[tokio::test]
+async fn a_server_that_publishes_its_sign_in_needs_a_login_even_when_the_probe_is_not_refused() {
+    let (base, _seen) = serve(google).await;
+    let started = start(&[format!("{base}/gmail/mcp/v1")], Wanted::default()).await;
+    assert!(
+        matches!(started, Err(NotStarted::NeedsClientId)),
+        "{started:?}"
+    );
+}
+
+#[tokio::test]
+async fn servers_that_name_different_authorization_servers_cannot_share_a_login() {
+    let (base, _seen) = serve(|base, method, path, body| {
+        if path == "/.well-known/oauth-protected-resource/calendar/mcp/v1" {
+            return (
+                200,
+                String::new(),
+                json!({ "resource": format!("{base}/calendar/mcp/v1"), "authorization_servers": ["https://other.example"] }).to_string(),
+            );
+        }
+        google(base, method, path, body)
+    })
+    .await;
+    let own = OwnClient {
+        id: String::from("mine"),
+        secret: None,
+    };
+    let started = start(
+        &[
+            format!("{base}/gmail/mcp/v1"),
+            format!("{base}/calendar/mcp/v1"),
+        ],
+        Wanted {
+            client: Some(&own),
+            ..Wanted::default()
+        },
+    )
+    .await;
+    assert!(matches!(started, Err(NotStarted::Failed(_))), "{started:?}");
+}
+
+#[test]
+fn google_is_asked_for_offline_access_and_consent_and_other_issuers_for_nothing_more() {
+    assert_eq!(
+        issuer_parameters("https://accounts.google.com/"),
+        [("access_type", "offline"), ("prompt", "consent")]
+    );
+    assert_eq!(
+        issuer_parameters("https://accounts.google.com"),
+        [("access_type", "offline"), ("prompt", "consent")]
+    );
+    assert!(issuer_parameters("https://mcp.notion.com").is_empty());
+}
+
+#[tokio::test]
+async fn a_part_that_takes_no_login_is_left_out_of_the_sign_in_of_the_others() {
+    let (guarded, _seen) = serve(google).await;
+    let (open, _seen) = serve(|_, method, _, _| match method {
+        "POST" => (200, String::new(), String::from("{}")),
+        _ => (404, String::new(), String::new()),
+    })
+    .await;
+    let own = OwnClient {
+        id: String::from("mine"),
+        secret: Some(Secret::new(String::from("hush"))),
+    };
+    let started = start(
+        &[format!("{open}/mcp"), format!("{guarded}/gmail/mcp/v1")],
+        Wanted {
+            client: Some(&own),
+            ..Wanted::default()
+        },
+    )
+    .await
+    .expect("the guarded part signs in");
+    let url = Url::parse(&started.authorize_url).expect("an address");
+    let resources: Vec<String> = url
+        .query_pairs()
+        .filter(|(key, _)| key == "resource")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(resources, [format!("{guarded}/gmail/mcp/v1")]);
+
+    assert!(matches!(
+        start(&[format!("{open}/mcp")], Wanted::default()).await,
+        Err(NotStarted::NotNeeded)
+    ));
+}
+
+#[test]
+fn secrets_stay_out_of_debug_output() {
+    let credential = Credential {
+        issuer: String::from("https://issuer.example"),
+        token_endpoint: String::from("https://issuer.example/token"),
+        client_id: String::from("client"),
+        client_secret: Some(Secret::new(String::from("client-secret-value"))),
+        resources: vec![String::from("https://server.example/mcp")],
+        scope: None,
+        access_token: Secret::new(String::from("access-token-value")),
+        refresh_token: Some(Secret::new(String::from("refresh-token-value"))),
+        expires_at_ms: None,
+    };
+    let own = OwnClient {
+        id: String::from("client"),
+        secret: Some(Secret::new(String::from("own-secret-value"))),
+    };
+    let shown = format!("{credential:?} {own:?}");
+    for secret in [
+        "client-secret-value",
+        "access-token-value",
+        "refresh-token-value",
+        "own-secret-value",
+    ] {
+        assert!(!shown.contains(secret), "{shown}");
+    }
+    assert!(shown.contains("client"));
 }

@@ -107,7 +107,7 @@ fn new_name(origin: &str) -> Result<String, String> {
 
 fn read(vault: &Vault, name: &str) -> Option<Account> {
     let text = vault.get(name).ok()??;
-    let account: Account = serde_json::from_str(&text).ok()?;
+    let account: Account = serde_json::from_str(text.expose()).ok()?;
     (origin_of(name) == Some(account.origin.as_str())).then_some(account)
 }
 

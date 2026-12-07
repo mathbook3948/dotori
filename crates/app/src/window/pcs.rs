@@ -14,6 +14,7 @@ use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
+use dotori_secret::Secret;
 use gpui::App;
 use gpui::ClipboardItem;
 use gpui::Context;
@@ -61,7 +62,7 @@ pub(crate) struct PcsView {
     seen: Seen,
     reaches: Vec<Reach>,
     via: Option<Route>,
-    invite: Option<(String, u64)>,
+    invite: Option<(Secret<String>, u64)>,
     invited_at: Option<u64>,
     opened_by_code: bool,
     flips: Option<usize>,
@@ -112,7 +113,7 @@ impl PcsView {
 
     #[cfg(test)]
     pub(super) fn shown_code(&self) -> Option<String> {
-        self.invite.as_ref().map(|(code, _)| code.clone())
+        self.invite.as_ref().map(|(code, _)| code.expose().clone())
     }
 
     /// The name typed for this PC, or nothing when the field is empty.
@@ -133,7 +134,12 @@ impl PcsView {
         }
         if let Some(at) = self.invited_at
             && let Some(joined) = book.peers.iter().find(|peer| {
-                peer.since >= at && !self.book.peers.iter().any(|known| known.key == peer.key)
+                peer.since >= at
+                    && !self
+                        .book
+                        .peers
+                        .iter()
+                        .any(|known| known.public_key == peer.public_key)
             })
         {
             self.invited_at = None;
@@ -152,7 +158,7 @@ impl PcsView {
     fn make_invite(&mut self, cx: &mut Context<Self>) {
         match self.issue() {
             Ok(invite) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(invite.0.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(invite.0.expose().clone()));
                 self.invite = Some(invite);
                 self.note = None;
                 self.show_copied(cx);
@@ -162,14 +168,14 @@ impl PcsView {
         cx.notify();
     }
 
-    fn issue(&mut self) -> Result<(String, u64), String> {
+    fn issue(&mut self) -> Result<(Secret<String>, u64), String> {
         let identity = Identity::load_or_make(&self.home.peer_key())?;
         self.reaches = peers::reaches();
         let made = now();
         let until = made + INVITE_OPEN;
         let (_, secret) = Invite::make(&self.home.invite(), until)?;
         let code = Code {
-            key: identity.public,
+            public_key: identity.public,
             secret,
             addresses: peers::offered(self.via, &self.reaches),
         };
@@ -241,7 +247,7 @@ impl PcsView {
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some((code, _)) = &self.invite {
-            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+            cx.write_to_clipboard(ClipboardItem::new_string(code.expose().clone()));
             self.show_copied(cx);
         }
     }
@@ -487,7 +493,7 @@ impl PcsView {
                                         .font_family(MONO)
                                         .text_xs()
                                         .text_color(theme.text)
-                                        .child(code.clone()),
+                                        .child(code.expose().clone()),
                                 )
                                 .child(copy_mark(theme, self.copied, 16.))
                                 .in_tab_order(theme)
@@ -532,7 +538,7 @@ impl PcsView {
             );
         }
         for peer in &self.book.peers {
-            let seen = self.seen.peers.get(&peer.key);
+            let seen = self.seen.peers.get(&peer.public_key);
             let linked = seen.is_some_and(|seen| seen.linked);
             let state = match seen {
                 Some(seen) if seen.linked => String::from(words.connected),
@@ -540,10 +546,10 @@ impl PcsView {
                 None => String::from(words.never_connected),
             };
             let name = shown_name(&peer.name, &peer.device);
-            let key = peer.key.clone();
+            let key = peer.public_key.clone();
             list = list.child(
                 div()
-                    .id(SharedString::from(format!("pc-{}", peer.key)))
+                    .id(SharedString::from(format!("pc-{}", peer.public_key)))
                     .flex()
                     .items_center()
                     .gap_3()
@@ -584,7 +590,7 @@ impl PcsView {
                     .child(
                         icon_button(
                             theme,
-                            SharedString::from(format!("remove-{}", peer.key)),
+                            SharedString::from(format!("remove-{}", peer.public_key)),
                             trash(theme),
                             true,
                         )

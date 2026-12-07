@@ -119,7 +119,7 @@ impl RoutinesView {
                         div()
                             .text_color(theme.danger)
                             .font_weight(FontWeight::MEDIUM)
-                            .child((strings.broken)(&broken.key)),
+                            .child((strings.broken)(&broken.stem)),
                     )
                     .child(div().text_color(theme.muted).child(prose(&broken.error))),
             );
@@ -129,7 +129,7 @@ impl RoutinesView {
 
     fn row(&self, routine: &Routine, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let strings = &words().routines;
-        let key = routine.key.clone();
+        let key = routine.stem.clone();
         let on = routine.meta.enabled;
         let group = SharedString::from(format!("routine-{key}"));
         let mark = |id: String, icon: &'static str, said: String| {
@@ -228,7 +228,7 @@ impl RoutinesView {
                     .child(
                         div().flex().child(
                             div()
-                                .id(SharedString::from(format!("routine-name-{}", routine.key)))
+                                .id(SharedString::from(format!("routine-name-{}", routine.stem)))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(if on { theme.text } else { theme.muted })
                                 .child(routine.meta.name.clone())

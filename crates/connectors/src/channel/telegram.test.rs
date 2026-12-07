@@ -261,7 +261,7 @@ fn log_in_card() -> Card {
         primary,
     };
     Card {
-        token: String::from("00112233445566778899aabb"),
+        tag: String::from("00112233445566778899aabb"),
         title: String::from("금고의 nid.naver.com (네이버) 계정으로 로그인해도 될까요?"),
         rows: vec![(
             String::from("계정"),
@@ -368,7 +368,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
     assert_eq!(
         pressed,
         Press {
-            token: String::from("00112233445566778899aabb"),
+            tag: String::from("00112233445566778899aabb"),
             button: 2,
             posted: Posted {
                 room: String::from("-100"),

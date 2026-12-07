@@ -16,6 +16,7 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::asked_from;
+use dotori_secret::Secret;
 
 use super::*;
 use crate::language::Language;
@@ -104,7 +105,7 @@ impl Desk {
 
     fn with(direct: Option<Place>) -> Self {
         speak(Language::Korean);
-        let (app, _) = AppChannel::bind("token").expect("bound");
+        let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
         let app = Arc::new(app);
         let (cards, screen) = RoomCards::new(Arc::clone(&app));
         let (posts, posts_seen) = mpsc::unbounded_channel();
@@ -152,7 +153,7 @@ impl Desk {
             .as_ref()
             .expect("connected")
             .send(Press {
-                token: card.token.clone(),
+                tag: card.tag.clone(),
                 button,
                 posted: Posted {
                     room: String::from("C1"),
@@ -414,7 +415,7 @@ async fn a_call_decided_before_its_card_was_posted_is_settled_once_it_is() {
 async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_done() {
     let mut desk = Desk::new();
     let stale = Card {
-        token: card::token().expect("random"),
+        tag: card::tag().expect("random"),
         title: String::new(),
         rows: Vec::new(),
         cut: false,
