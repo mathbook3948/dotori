@@ -129,6 +129,7 @@ use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
 use crate::window::parts::bolt;
+use crate::window::parts::link_line;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
@@ -483,9 +484,6 @@ impl Part {
     }
 }
 
-/// Asks the settings window to show a part, from a view inside it such as the routines card.
-pub(crate) struct GoTo(pub(crate) Part);
-
 /// Asks the window the settings are in to show the conversation again.
 pub(crate) struct BackToChat;
 
@@ -629,10 +627,6 @@ impl SettingsView {
             cx.new(|cx| PcsView::new(home, settings, cx))
         };
         let routines = cx.new(|cx| RoutinesView::new(&home, cx));
-        cx.subscribe(&routines, |view: &mut Self, _, GoTo(part): &GoTo, cx| {
-            view.go_to(*part, cx);
-        })
-        .detach();
         let zone = Routines::new(home.routines()).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
@@ -1159,6 +1153,7 @@ impl SettingsView {
     fn show_memory(&mut self, cx: &mut Context<Self>) {
         if self.memory.is_none() {
             let memory = cx.new(|cx| MemoryView::new(self.home.clone(), self.say.is_some(), cx));
+            cx.observe(&memory, |_, _, cx| cx.notify()).detach();
             cx.subscribe(&memory, |settings, _, event: &ForgetFact, cx| {
                 settings.ask_erase(event.id.clone(), event.text.clone(), cx);
             })
@@ -1598,17 +1593,7 @@ impl Render for SettingsView {
                             .flex_col()
                             .rounded_tl(px(16.))
                             .bg(theme.surface)
-                            .child(
-                                div()
-                                    .debug_selector(|| "section-title".to_owned())
-                                    .flex_none()
-                                    .px(px(PANE_EDGE))
-                                    .pt(px(28.))
-                                    .text_size(px(22.))
-                                    .line_height(px(30.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.section.label()),
-                            )
+                            .child(self.section_head(&theme, cx))
                             .child(
                                 div()
                                     .id("settings")
@@ -1637,6 +1622,73 @@ impl Render for SettingsView {
 }
 
 impl SettingsView {
+    fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let said = &words().settings;
+        let line = |words: &str| {
+            div()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(theme.muted)
+                .child(prose(words))
+        };
+        let (about, action) = match self.section {
+            Section::Elsewhere => (Some(line(&(said.elsewhere_about)())), None),
+            Section::Connectors if self.connector_form.is_none() => (
+                Some(line(said.connectors_about)),
+                Some(
+                    add_button(theme, "connector-new", said.add_connector)
+                        .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
+                ),
+            ),
+            Section::Memory => (
+                self.memory
+                    .as_ref()
+                    .is_some_and(|memory| !memory.read(cx).remembers_nothing())
+                    .then(|| line(&(words().memory.about)())),
+                None,
+            ),
+            Section::Routines => {
+                let said = &words().routines;
+                let zone = link_line(
+                    theme,
+                    "zone-general",
+                    said.zone_moved,
+                    cx.listener(|view, _, _, cx| view.go_to(Part::Zone, cx)),
+                )
+                .text_size(px(13.))
+                .line_height(px(18.));
+                (Some(line(&(said.caption)()).child(zone)), None)
+            }
+            _ => (None, None),
+        };
+        div()
+            .debug_selector(|| "section-title".to_owned())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px(px(PANE_EDGE))
+            .pt(px(28.))
+            .when(about.is_some(), |head| head.pb_2())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(22.))
+                            .line_height(px(30.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.section.label()),
+                    )
+                    .children(about),
+            )
+            .children(action)
+    }
+
     fn shown_parts(&self, cx: &App) -> Vec<Part> {
         Part::ALL
             .into_iter()
@@ -1664,13 +1716,7 @@ impl SettingsView {
                     Part::SubSessions => {
                         self.sub_sessions_card(theme, window, cx).into_any_element()
                     }
-                    Part::Slack => div()
-                        .flex()
-                        .flex_col()
-                        .gap_5()
-                        .child(elsewhere_head(theme))
-                        .child(self.slack_card(theme, window, cx))
-                        .into_any_element(),
+                    Part::Slack => self.slack_card(theme, window, cx).into_any_element(),
                     Part::Telegram => self.telegram_card(theme, window, cx).into_any_element(),
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
@@ -5513,23 +5559,6 @@ impl SettingsView {
                     ),
                 )
         });
-        let heading = || {
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.connectors_about),
-                )
-                .child(
-                    add_button(theme, "connector-new", said.add_connector)
-                        .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
-                )
-        };
         if let Some(form) = form {
             return form;
         }
@@ -5537,7 +5566,6 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_5()
-            .child(heading())
             .when(!cards.is_empty(), |card| {
                 card.child(
                     div()
@@ -5588,13 +5616,6 @@ fn connector_address_fits(address: &str) -> bool {
     address.starts_with("http://") || address.starts_with("https://")
 }
 
-fn elsewhere_head(theme: &Theme) -> Div {
-    div()
-        .text_xs()
-        .text_color(theme.muted)
-        .child(prose(&(words().settings.elsewhere_about)()))
-}
-
 fn channel_card(
     theme: &Theme,
     title: &'static str,
@@ -5613,7 +5634,12 @@ fn channel_card(
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
                     .child(
                         div()
                             .text_xs()

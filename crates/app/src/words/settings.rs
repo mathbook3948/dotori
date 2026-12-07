@@ -332,7 +332,7 @@ pub(crate) const KOREAN: Settings = Settings {
             identity::called(Particle::Subject)
         )
     },
-    slack_about: || channel_about_ko("Slack", "채널"),
+    slack_about: || channel_about_ko("채널"),
     slack_steps: [
         "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
         "봇 권한 app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read, groups:read를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
@@ -343,7 +343,7 @@ pub(crate) const KOREAN: Settings = Settings {
     slack_owner: "내 Slack 멤버 ID",
     slack_owner_hint: "Slack에서 내 프로필을 열고 더보기 메뉴의 \"멤버 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
     slack_owner_shape: "Slack 멤버 ID는 U012AB3CD처럼 U나 W로 시작하는 대문자와 숫자예요",
-    telegram_about: || channel_about_ko("Telegram", "그룹"),
+    telegram_about: || channel_about_ko("그룹"),
     telegram_steps: [
         "Telegram에서 @BotFather에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요.",
         "토큰을 아래에 붙여 넣어 주세요.",
@@ -352,7 +352,7 @@ pub(crate) const KOREAN: Settings = Settings {
     telegram_owner: "내 Telegram 사용자 ID",
     telegram_owner_hint: "@userinfobot에게 아무 말이나 보내면 알려 줘요. 이 사람의 말만 들어요.",
     telegram_owner_shape: "Telegram 사용자 ID는 123456789처럼 숫자예요",
-    discord_about: || channel_about_ko("Discord", "서버"),
+    discord_about: || channel_about_ko("서버"),
     discord_steps: [
         "discord.com/developers/applications에서 앱을 만들고 Bot 메뉴에서 토큰을 받아 주세요. 같은 화면에서 Message Content Intent를 켜 주세요.",
         "OAuth2 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요.",
@@ -543,7 +543,7 @@ pub(crate) const ENGLISH: Settings = Settings {
             identity::name()
         )
     },
-    slack_about: || channel_about_en("Slack", "channel"),
+    slack_about: || channel_about_en("channel"),
     slack_steps: [
         "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
         "Give the bot the app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read and groups:read scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
@@ -554,7 +554,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     slack_owner: "Your Slack member ID",
     slack_owner_hint: "Open your profile in Slack and choose \"Copy member ID\" from the more menu. I only listen to this person.",
     slack_owner_shape: "A Slack member ID starts with U or W and has only capital letters and digits, like U012AB3CD.",
-    telegram_about: || channel_about_en("Telegram", "group"),
+    telegram_about: || channel_about_en("group"),
     telegram_steps: [
         "Send /newbot to @BotFather in Telegram to make a bot and get its token.",
         "Paste the token below.",
@@ -563,7 +563,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     telegram_owner: "Your Telegram user ID",
     telegram_owner_hint: "Send anything to @userinfobot and it replies with your ID. I only listen to this person.",
     telegram_owner_shape: "A Telegram user ID is a number, like 123456789.",
-    discord_about: || channel_about_en("Discord", "server"),
+    discord_about: || channel_about_en("server"),
     discord_steps: [
         "Create an app at discord.com/developers/applications and get a token from the Bot menu. Turn on Message Content Intent on the same page.",
         "In OAuth2 URL Generator, pick the bot scope and the View Channels, Send Messages and Read Message History permissions, then invite the bot to your server.",
@@ -656,16 +656,10 @@ fn object(word: &str) -> &'static str {
     }
 }
 
-fn channel_about_ko(channel: &str, place: &str) -> String {
-    format!(
-        "{channel}에서도 {} 말할 수 있어요. DM을 보내거나 {place}에서 부르면 같은 대화로 이어져요.",
-        identity::called(Particle::With)
-    )
+fn channel_about_ko(place: &str) -> String {
+    format!("DM을 보내거나 {place}에서 부르면 같은 대화로 이어져요.")
 }
 
-fn channel_about_en(channel: &str, place: &str) -> String {
-    format!(
-        "You can talk to {} in {channel} too. Send a DM or mention the bot in a {place} to pick up the same conversation.",
-        identity::name()
-    )
+fn channel_about_en(place: &str) -> String {
+    format!("Send a DM or mention the bot in a {place} to pick up the same conversation.")
 }

@@ -291,7 +291,7 @@ impl MemoryView {
         }
     }
 
-    fn remembers_nothing(&self) -> bool {
+    pub(crate) fn remembers_nothing(&self) -> bool {
         !self.searching && self.overview.is_some() && self.facts.is_empty()
     }
 
@@ -472,21 +472,11 @@ impl Render for MemoryView {
         if self.remembers_nothing() {
             return nothing_yet(&theme).into_any_element();
         }
-        let mut part = div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child((said.about)()),
-            )
-            .child(
-                search_field(&theme, window, cx, &self.query)
-                    .flex_1()
-                    .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
-            );
+        let mut part = div().flex().flex_col().gap_5().child(
+            search_field(&theme, window, cx, &self.query)
+                .flex_1()
+                .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
+        );
         if let Some(overview) = &self.overview
             && overview.records > 0
         {
