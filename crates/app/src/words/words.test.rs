@@ -327,7 +327,8 @@ fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
             let enough = ["면 돼요", "면 되요", "면 됩니다"]
                 .iter()
                 .any(|said| text.contains(said));
-            let allowed = text.starts_with("You can ") || text.contains(". You can ");
+            let lower = text.to_lowercase();
+            let allowed = lower.contains("you can ") || lower.contains("you may ");
             assert!(
                 !(enough || allowed),
                 "{name} tells the owner what is enough or allowed instead of suggesting it: {text}"
@@ -337,7 +338,7 @@ fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
 }
 
 #[test]
-fn every_korean_sentence_ends_in_haeyo() {
+fn no_korean_string_is_formal_or_a_bare_order() {
     let words = of(Language::Korean);
     let functions = every_function(words)
         .into_iter()

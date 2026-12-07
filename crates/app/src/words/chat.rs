@@ -496,7 +496,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     filled: |title| format!("You filled in {title}"),
     linked_site: |site| format!("{site} account"),
     linked: "Linked",
-    unlink_in_vault: "It stays linked until you unlink it in Settings, under Vault.",
+    unlink_in_vault: "It stays linked until you unlink it in Settings, under Vault",
     chose_later: "You chose to do this later",
     lapsed: |title| format!("I closed the {title} card because it got no answer"),
     logged_in_with_kept: |site| format!("I logged in with your {site} account from the vault"),

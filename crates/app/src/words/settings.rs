@@ -586,7 +586,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     instructions_title: "Instructions",
     instructions_about: || {
         format!(
-            "Rules {} keeps in every reply. Or ask me in the chat to change them.",
+            "Rules {} keeps in every reply. Ask me in the chat to change them.",
             identity::name()
         )
     },

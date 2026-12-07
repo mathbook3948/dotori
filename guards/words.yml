@@ -12,5 +12,7 @@ ignores:
   - crates/app/src/window/picker.rs
   - crates/app/src/window/identity.rs
 rule:
-  kind: string_literal
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
   regex: '[가-힣]'

@@ -137,7 +137,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     address_label: "API 주소",
     model_label: "모델",
     key_label: "API 키",
-    key_optional: "필요할 때만 넣어 주세요",
+    key_optional: "필요할 때만 넣어 보세요",
     key_safe: "키는 PC에 암호화되어 보관돼요.",
     key_refused: "키가 맞지 않아요. 다시 확인해 보세요.",
     no_anthropic: "Anthropic에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",

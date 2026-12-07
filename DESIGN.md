@@ -422,7 +422,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Sentence case everywhere, buttons and titles too.
 - Plain words and contractions: "You can change it later."
 - dotori says "I" when it speaks for itself and "you" to the owner.
-- Buttons that do something start with a verb, and buttons that answer dotori are what the owner would say, such as I'm done. Buttons have no period. Sentences end with a period.
+- Buttons that do something start with a verb, and buttons that answer dotori are what the owner would say, such as I'm done. Buttons have no period, and neither does a line on a card that reports what happened, such as Also sent to Slack. Other sentences end with a period.
 - No "please" or "sorry" as filler, and no "successfully".
 - A suggestion is a plain imperative or starts with Try, such as "Ask me in the chat" or "Try again in a moment", never "You can …".
 
