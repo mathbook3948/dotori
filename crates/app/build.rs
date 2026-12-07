@@ -1,5 +1,6 @@
 //! Builds the icon of the Windows program from the acorn the windows draw, so the taskbar and the
-//! file show it. Other systems take their icon from the desktop file or the app bundle.
+//! file show it. Linux takes its icon from the desktop file, and on macOS the windows put it in the
+//! Dock as they start.
 
 use std::env;
 use std::fs;
