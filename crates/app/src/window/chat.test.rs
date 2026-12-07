@@ -1304,6 +1304,20 @@ fn a_fill_card_takes_its_note_as_a_kind_the_window_words(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn an_empty_conversation_gives_way_to_a_waiting_card(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    browser_state(&view, cx, &wired, fill_card());
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+
+    assert_eq!(asks(&view, cx), "card");
+    assert!(
+        cx.debug_bounds("welcome").is_none(),
+        "the greeting for a new conversation stays away while a card waits"
+    );
+}
+
+#[gpui::test]
 fn keeping_the_account_is_the_owners_tick_and_goes_with_the_button(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

@@ -747,9 +747,6 @@ impl Browser {
         let page = Page { running: &running };
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
-        if !typed.is_empty() && done.is_ok() {
-            time::sleep(SEAL_WAIT).await;
-        }
         let past_login =
             logs_in && !typed.is_empty() && done.is_ok() && past_login(&page, card).await;
         let cleared = if typed.is_empty() {

@@ -638,13 +638,13 @@ impl ChatView {
                     cx.notify();
                 }
             }))
-            .child(self.conversation(theme, cx))
+            .child(self.conversation(theme, card.is_some(), cx))
             .children(card)
             .into_any_element()
     }
 
-    fn conversation(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        if self.lines.is_empty() && self.link == LinkState::Connected && !self.busy {
+    fn conversation(&self, theme: &Theme, asking: bool, cx: &mut Context<Self>) -> AnyElement {
+        if self.lines.is_empty() && self.link == LinkState::Connected && !self.busy && !asking {
             return empty(theme).into_any_element();
         }
         let marks = marks(&self.lines, &self.zone, today(&self.zone));
@@ -2886,6 +2886,7 @@ fn say_to() -> SharedString {
 
 fn empty(theme: &Theme) -> impl IntoElement {
     div()
+        .debug_selector(|| String::from("welcome"))
         .flex()
         .flex_col()
         .items_center()
