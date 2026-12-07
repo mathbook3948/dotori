@@ -1,4 +1,5 @@
 use dotori_core::llm::Failure;
+use dotori_mcp::card::Note;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -88,6 +89,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "chat.log_in_note",
             (chat.log_in_note)("Dotori", "example.com", "/login"),
+        ),
+        (
+            "chat.fill_note",
+            [Note::Kept, Note::Secret, Note::Code]
+                .map(|note| (chat.fill_note)(note))
+                .join(" "),
         ),
         ("chat.log_in_as", (chat.log_in_as)("minji")),
         ("common.onboarding_title", (common.onboarding_title)()),
