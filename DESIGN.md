@@ -336,6 +336,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - dotori's replies use `reply`, everything else in the conversation uses `body`, and labels and notes use `small` or `caption`. Hints under fields use `hint`.
 - Headings in replies and window titles inside a window use `title`. The greeting of the onboarding window uses `display` and its other screens use `heading`. Headings are never colored.
 - The settings window names the open section in `heading` above its pane, the same for every section, and no part inside repeats that name.
+- A section whose parts carry no titles of their own says what it is for in `small` `muted` words right under its name, never in a loose line above its first part. An add action for the whole section sits at the right of the name.
 - Korean text breaks only between words.
 - Bold marks a few words that matter, such as the time of an event.
 

@@ -24,11 +24,8 @@ use crate::routines::Routines;
 use crate::window::parts::SCRIPT_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
-use crate::window::parts::link_line;
 use crate::window::parts::prose;
 use crate::window::parts::tip;
-use crate::window::settings::GoTo;
-use crate::window::settings::Part;
 use crate::window::settings::switch;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -37,8 +34,6 @@ const REFRESH: Duration = Duration::from_secs(5);
 const MARK: f32 = 13.;
 const BUTTON: f32 = 28.;
 const BUTTON_ICON: f32 = 15.;
-
-impl gpui::EventEmitter<GoTo> for RoutinesView {}
 
 /// The routines card in the settings window: what dotori does at set times, where each sends
 /// its results, and a way to pause or remove each.
@@ -317,29 +312,6 @@ impl Render for RoutinesView {
                 .text_xs()
                 .child(prose(&failed))
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((strings.caption)()),
-                    )
-                    .child(link_line(
-                        &theme,
-                        "zone-general",
-                        strings.zone_moved,
-                        cx.listener(|_, _, _, cx| cx.emit(GoTo(Part::Zone))),
-                    )),
-            )
-            .child(list)
-            .children(failed)
+        div().flex().flex_col().gap_4().child(list).children(failed)
     }
 }
