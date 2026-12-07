@@ -35,8 +35,8 @@ const LINE: u64 = 256;
 pub(crate) enum Shown {
     /// The window shows.
     Yes,
-    /// The process is ending with its last window, so the launch opens the window once it is
-    /// gone.
+    /// The process is ending with its last window, so the launch asks again until it takes the
+    /// lock itself or reaches the process that comes next.
     Closing,
     /// The window could not open.
     Failed,
@@ -126,10 +126,10 @@ fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Ask>)
         if asked.send(Ask { which, shown }).is_err() {
             return;
         }
-        let answer: &[u8] = match showing.recv_timeout(CALL_WAIT) {
+        let answer: &[u8] = match showing.recv() {
             Ok(Shown::Yes) => b"ok\n",
-            Ok(Shown::Closing) | Err(std_mpsc::RecvTimeoutError::Disconnected) => b"closing\n",
-            Ok(Shown::Failed) | Err(std_mpsc::RecvTimeoutError::Timeout) => b"failed\n",
+            Ok(Shown::Closing) | Err(_) => b"closing\n",
+            Ok(Shown::Failed) => b"failed\n",
         };
         let _ = stream.write_all(answer);
     }

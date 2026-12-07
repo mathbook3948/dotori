@@ -65,3 +65,39 @@ fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestApp
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_launch_told_the_windows_are_closing_reaches_the_process_that_comes_next() {
+    let root = std::env::temp_dir().join(format!("dotori-next-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let home = Home { root: root.clone() };
+    let held = Exclusive::take(&home.windows_lock()).expect("the first process holds the lock");
+    let answering = |shown: Shown| {
+        let (asked, mut asks) = mpsc::unbounded_channel::<front::Ask>();
+        let front = Front::open(&home, asked).expect("listens");
+        std::thread::spawn(move || {
+            while let Some(ask) = asks.blocking_recv() {
+                ask.answer(shown);
+            }
+        });
+        front
+    };
+    let closing = answering(Shown::Closing);
+    let launch = {
+        let home = home.clone();
+        std::thread::spawn(move || take_or_hand_over(&home, Which::Chat))
+    };
+
+    std::thread::sleep(Duration::from_millis(100));
+    drop(closing);
+    let _next = answering(Shown::Yes);
+
+    let handed = launch.join().expect("the launch ends");
+    assert!(
+        matches!(handed, Ok(None)),
+        "the next process shows the window, so the launch opens none"
+    );
+    drop(held);
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -111,18 +111,8 @@ impl Which {
 /// to show it when one already runs. The process ends with its last window.
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     event_loop::may_start_here()?;
-    let lock = home.windows_lock();
-    let _windows_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-        Some(taken) => taken,
-        None => match front::ask(&home, which) {
-            Some(Shown::Yes) => return Ok(()),
-            Some(Shown::Failed) => return Err(format!("cannot open the {} window", which.name())),
-            Some(Shown::Closing) => Exclusive::take_when_free(&lock)?,
-            None => match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-                Some(taken) => taken,
-                None => return Err(String::from("the windows do not answer")),
-            },
-        },
+    let Some(_windows_lock) = take_or_hand_over(&home, which)? else {
+        return Ok(());
     };
     let (asked, mut asks) = mpsc::unbounded_channel();
     let mut reachable = Front::open(&home, asked)
@@ -204,6 +194,25 @@ pub(crate) fn show(which: Which, cx: &mut App) -> Shown {
 fn closed(cx: &mut App) -> bool {
     let left = cx.windows();
     cx.update_global(|windows: &mut Windows, _| windows.keep_only(&left))
+}
+
+fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, String> {
+    let lock = home.windows_lock();
+    loop {
+        if let Some(taken) = Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+            return Ok(Some(taken));
+        }
+        match front::ask(home, which) {
+            Some(Shown::Yes) => return Ok(None),
+            Some(Shown::Failed) => return Err(format!("cannot open the {} window", which.name())),
+            Some(Shown::Closing) => {}
+            None => {
+                return Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?
+                    .map(Some)
+                    .ok_or_else(|| String::from("the windows do not answer"));
+            }
+        }
+    }
 }
 
 struct Windows {
