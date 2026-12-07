@@ -14,6 +14,7 @@ const MAX_TASK: usize = 1000;
 const MAX_DESCRIPTION: usize = 200;
 const MAX_KEY: usize = 40;
 const MAX_DEPTH: usize = 16;
+const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const HEAD: &str = "const meta";
 
 /// Where a routine's results go. The chat window always shows them as well.
@@ -138,16 +139,28 @@ pub(crate) struct Parsed {
     pub(crate) checks: bool,
 }
 
-/// Reads a routine's file.
+/// Reads a routine's file. A file that would wake the model more often than a routine without a
+/// check may is not a routine, however it was written.
 pub(crate) fn parse(source: &str) -> Result<Parsed, String> {
     if source.len() > MAX_FILE {
         return Err(format!("the file is larger than {MAX_FILE} bytes"));
     }
     let (value, _) = meta_literal(source)?;
-    Ok(Parsed {
-        meta: Meta::parse(&value)?,
-        checks: has_check(source),
-    })
+    let meta = Meta::parse(&value)?;
+    let checks = has_check(source);
+    if !checks
+        && meta
+            .schedule
+            .every_minutes()
+            .is_some_and(|minutes| minutes < FEWEST_MINUTES_WITHOUT_CHECK)
+    {
+        return Err(format!(
+            "a routine without a check wakes the model each time, so it runs at most every \
+             {FEWEST_MINUTES_WITHOUT_CHECK} minutes; give it a `check` that returns something \
+             only when the model is needed"
+        ));
+    }
+    Ok(Parsed { meta, checks })
 }
 
 /// A new file for `meta` and the check, if there is one.

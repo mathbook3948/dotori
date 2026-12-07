@@ -466,12 +466,37 @@ fn the_routines_of_an_older_dotori_become_files() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-struct Pushed(mpsc::UnboundedSender<Incoming>);
+type Book = Arc<Mutex<Vec<(String, String)>>>;
+
+struct Pushed(mpsc::UnboundedSender<Incoming>, Book);
 
 impl Inbox for Pushed {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        self.1
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((
+                incoming.place.as_str().to_owned(),
+                incoming.content.as_str().to_owned(),
+            ));
         let _ = self.0.send(incoming);
         Box::pin(async { Ok(()) })
+    }
+}
+
+struct Kept(Book);
+
+impl RunRecord for Kept {
+    fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>> {
+        let found = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .rev()
+            .find(|(ran, _)| ran == place)
+            .map(|(_, text)| text.clone());
+        Box::pin(async move { found })
     }
 }
 
@@ -600,16 +625,18 @@ impl Desk {
             id: ChannelId::parse("telegram").expect("valid"),
             sent: sent_to,
         });
+        let book = Book::default();
         let channel = RoutineChannel::new(
             Arc::clone(&routines),
             Arc::new(Price(Mutex::new(prices))),
             vec![telegram],
             screen,
+            Arc::new(Kept(Arc::clone(&book))),
         );
         Self {
             routines,
             channel,
-            inbox: Arc::new(Pushed(pushed_to)),
+            inbox: Arc::new(Pushed(pushed_to, book)),
             pushed,
             shown,
             sent,
@@ -733,7 +760,7 @@ async fn a_check_that_keeps_failing_pauses_its_routine_and_says_so() {
     assert!(desk.pushed.try_recv().is_err());
     let said = (words().routines.stopped)("가격", 3);
     let shown = desk.shown.try_recv().expect("shown");
-    assert_eq!(shown.text, said);
+    assert_eq!(shown.text, tagged(Deliver::Telegram, &said));
     assert_eq!(shown.address.place.as_str(), "가격");
     assert_eq!(
         desk.sent.try_recv().expect("sent"),
@@ -746,12 +773,18 @@ async fn a_routines_answer_goes_where_it_says() {
     let mut desk = Desk::new(Vec::new());
     desk.add(json!({
         "name": "텔레그램",
-        "schedule": { "at": "08:00" },
+        "schedule": { "every_minutes": 30 },
         "task": "a",
         "deliver_to": "telegram",
     }));
-    desk.add(json!({ "name": "채팅", "schedule": { "at": "09:00" }, "task": "b" }));
+    desk.add(json!({ "name": "채팅", "schedule": { "every_minutes": 30 }, "task": "b" }));
+    desk.again();
+    desk.look().await;
 
+    desk.channel
+        .deliver(Place::new("아무 회차 없음"), String::from("답"))
+        .await
+        .expect("kept in the chat without a run");
     desk.channel
         .deliver(Place::new("텔레그램"), String::from("답"))
         .await
@@ -812,10 +845,23 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
         .deliver(Place::new("한 번"), String::from("답"))
         .await
         .expect("delivered");
-
     assert_eq!(
         desk.sent.try_recv().expect("sent"),
         (Place::new("dm"), String::from("답"))
+    );
+
+    desk.channel
+        .bound
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
+    desk.channel
+        .deliver(Place::new("한 번"), String::from("다시"))
+        .await
+        .expect("delivered after a restart");
+    assert_eq!(
+        desk.sent.try_recv().expect("sent from the record"),
+        (Place::new("dm"), String::from("다시"))
     );
 }
 
@@ -859,5 +905,44 @@ fn a_check_is_a_declared_function_and_not_words_in_the_task() {
             .expect("a check")
             .check()
             .is_some()
+    );
+}
+
+#[test]
+fn a_busy_file_without_a_check_is_not_a_routine_however_it_came() {
+    let routines = routines();
+    std::fs::create_dir_all(&routines.folder).expect("folder");
+    std::fs::write(
+        routines.path_of("매분"),
+        "const meta = { name: '매분', schedule: { every_minutes: 1 }, task: 'a' };\n",
+    )
+    .expect("written");
+    let copy = RoutinesCopy {
+        defined_ms: Timestamp::now().as_millisecond() + 60_000,
+        files: vec![FileCopy {
+            key: String::from("다른-pc"),
+            source: String::from(
+                "const meta = { name: '다른 PC', schedule: { every_minutes: 5 }, task: 'b' };\n",
+            ),
+        }],
+        runs: Vec::new(),
+        zone: None,
+    };
+    routines.take(&copy).expect("taken");
+    std::fs::write(
+        routines.path_of("매분"),
+        "const meta = { name: '매분', schedule: { every_minutes: 1 }, task: 'a' };\n",
+    )
+    .expect("written again");
+
+    let listing = routines.list().expect("listed");
+
+    assert!(listing.routines.is_empty(), "neither runs");
+    assert_eq!(listing.broken.len(), 2);
+    assert!(
+        listing
+            .broken
+            .iter()
+            .all(|broken| broken.error.contains("at most every 30 minutes"))
     );
 }

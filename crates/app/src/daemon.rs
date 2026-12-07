@@ -109,6 +109,7 @@ use crate::room_cards::RoomCards;
 use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
+use crate::routines::RunRecord;
 use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
@@ -216,6 +217,7 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
     ));
     let records = open_record(&home).await?;
+    let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
     let routines = Routines::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
@@ -674,6 +676,7 @@ pub(crate) async fn serve(
             Arc::clone(&web),
             slots.all(),
             Arc::clone(&app) as Arc<dyn AppWindow>,
+            Arc::clone(&runs),
         )) as Arc<dyn Channel>);
         channels.push(Arc::clone(&decision) as Arc<dyn Channel>);
         let joined = linked

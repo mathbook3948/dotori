@@ -575,6 +575,34 @@ impl SqliteStore {
         .await
     }
 
+    /// The text of the newest message heard on `channel` in `place`, if one is kept.
+    pub async fn last_heard(
+        &self,
+        channel: &str,
+        place: &str,
+    ) -> Result<Option<String>, RecordError> {
+        let (channel, place) = (channel.to_owned(), place.to_owned());
+        self.with(move |book, folder, _| {
+            for year in years(folder)?.into_iter().rev() {
+                let found = book
+                    .year(folder, year)?
+                    .query_row(
+                        "SELECT text FROM records WHERE kind = 'heard' AND channel = ?1 \
+                         AND place = ?2 ORDER BY id DESC LIMIT 1",
+                        [&channel, &place],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(fail)?;
+                if found.is_some() {
+                    return Ok(found);
+                }
+            }
+            Ok(None)
+        })
+        .await
+    }
+
     /// Every record forgotten here.
     pub async fn forgotten(&self) -> Result<Vec<Forgotten>, RecordError> {
         self.with(|book, folder, _| {

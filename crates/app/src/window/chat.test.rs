@@ -1877,6 +1877,16 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
             "<routine_delivery>chat</routine_delivery>\n일정",
         ),
         line("아침", "dotori", "일정이 없어요"),
+        line(
+            "가격",
+            "dotori",
+            "<routine_delivery>chat</routine_delivery>\n멈췄어요",
+        ),
+        line(
+            "저녁",
+            "dotori",
+            "<routine_delivery>discord</routine_delivery>\n멈췄어요",
+        ),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -1889,5 +1899,13 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
     assert!(
         cx.debug_bounds("also-sent-3").is_none(),
         "the run stayed in the chat"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-4").is_none(),
+        "a line that says where it went is taken at its word"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-5").is_some(),
+        "even without a run before it"
     );
 }

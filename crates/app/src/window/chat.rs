@@ -873,6 +873,8 @@ impl ChatView {
         }
         let routine = channel == ROUTINE;
         let mine = who != "dotori" && !routine;
+        let tagged = routine.then(|| routines::delivery(text)).flatten();
+        let text = tagged.map_or(text, |(_, rest)| rest);
         let said = !text.trim().is_empty();
         let logo = |icon: &'static str| {
             svg()
@@ -894,7 +896,11 @@ impl ChatView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(SharedString::from(place.to_owned())),
             );
-            if let Some(deliver) = self.sent_with(n, place) {
+            let sent = match tagged {
+                Some((deliver, _)) => Some(deliver).filter(|deliver| *deliver != Deliver::Chat),
+                None => self.sent_with(n, place),
+            };
+            if let Some(deliver) = sent {
                 head = head.children(channel_icon(deliver.name()).map(logo)).child(
                     div()
                         .debug_selector(move || format!("also-sent-{n}"))

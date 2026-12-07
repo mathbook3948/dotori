@@ -23,6 +23,7 @@ use std::time::Duration;
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -70,7 +71,6 @@ const MAX_ROUTINES: usize = 30;
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const STOP_AFTER: i64 = 3;
-const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const EXTENSION: &str = "js";
 const VERSION: i64 = 3;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
@@ -400,7 +400,7 @@ impl Routines {
         meta.enabled = true;
         let check = input.get("check").and_then(Value::as_str);
         let source = file::write(&meta, check);
-        self.allowed(&meta, checks(&source, check)?, now_ms)?;
+        self.allowed(&source, check, now_ms)?;
         let listing = self.list()?;
         if listing.routines.len() + listing.broken.len() >= MAX_ROUTINES {
             return Err(format!(
@@ -450,7 +450,7 @@ impl Routines {
             Some(check) => file::write(&meta, Some(check)),
             None => file::with_meta(&self.source(&routine.key)?, &meta)?,
         };
-        self.allowed(&meta, checks(&source, new_check)?, now_ms)?;
+        self.allowed(&source, new_check, now_ms)?;
         if meta.name != routine.meta.name
             && self
                 .list()?
@@ -491,19 +491,14 @@ impl Routines {
         fields
     }
 
-    fn allowed(&self, meta: &Meta, checks: bool, now_ms: i64) -> Result<(), String> {
-        if !checks
-            && meta
-                .schedule
-                .every_minutes()
-                .is_some_and(|minutes| minutes < FEWEST_MINUTES_WITHOUT_CHECK)
-        {
-            return Err(format!(
-                "a routine without a check wakes the model each time, so it runs at most every \
-                 {FEWEST_MINUTES_WITHOUT_CHECK} minutes; give it a `check` that returns something \
-                 only when the model is needed"
+    fn allowed(&self, source: &str, given: Option<&str>, now_ms: i64) -> Result<(), String> {
+        if given.is_some_and(|check| !check.trim().is_empty()) && !file::has_check(source) {
+            return Err(String::from(
+                "`check` declares `async function check({ fetch, state, now })` at the start of a \
+                 line; nothing was saved",
             ));
         }
+        let meta = file::parse(source)?.meta;
         if meta.schedule.once()
             && let Ok(now) = Timestamp::from_millisecond(now_ms)
             && meta.schedule.last(&self.zone(), now).is_some()
@@ -775,17 +770,6 @@ impl Routines {
     }
 }
 
-fn checks(source: &str, given: Option<&str>) -> Result<bool, String> {
-    let checks = file::has_check(source);
-    if !checks && given.is_some_and(|check| !check.trim().is_empty()) {
-        return Err(String::from(
-            "`check` declares `async function check({ fetch, state, now })` at the start of a \
-             line; nothing was saved",
-        ));
-    }
-    Ok(checks)
-}
-
 fn join(ours: Option<&Run>, theirs: &Run, newer: bool) -> Run {
     let Some(ours) = ours else {
         return theirs.clone();
@@ -1051,8 +1035,23 @@ pub(crate) struct RoutineChannel {
     web: Arc<dyn Web>,
     outlets: Vec<Arc<dyn Cards>>,
     app: Arc<dyn AppWindow>,
+    record: Arc<dyn RunRecord>,
     running: Arc<Mutex<HashSet<String>>>,
     bound: Arc<Mutex<HashMap<String, Deliver>>>,
+}
+
+/// Where the routine channel finds a run that this process no longer remembers, such as one from
+/// before a restart or from the PC that ran the main session before: the record, which keeps
+/// every run's message.
+pub(crate) trait RunRecord: Send + Sync {
+    /// The message of the newest run in the routine's thread `place`.
+    fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>>;
+}
+
+impl RunRecord for SqliteStore {
+    fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move { self.last_heard(ROUTINE, place).await.ok().flatten() })
+    }
 }
 
 impl RoutineChannel {
@@ -1061,6 +1060,7 @@ impl RoutineChannel {
         web: Arc<dyn Web>,
         outlets: Vec<Arc<dyn Cards>>,
         app: Arc<dyn AppWindow>,
+        record: Arc<dyn RunRecord>,
     ) -> Self {
         Self {
             id: ChannelId::parse(ROUTINE).expect("a valid channel id"),
@@ -1068,6 +1068,7 @@ impl RoutineChannel {
             web,
             outlets,
             app,
+            record,
             running: Arc::default(),
             bound: Arc::default(),
         }
@@ -1200,6 +1201,16 @@ async fn stop(
         eprintln!("dotori: routine {} was not paused: {error}", routine.key);
     }
     let said = (words().routines.stopped)(&routine.meta.name, STOP_AFTER);
+    let went = match deliver_to(outlets, routine.meta.deliver_to, said.clone()).await {
+        Ok(()) => routine.meta.deliver_to,
+        Err(error) => {
+            eprintln!(
+                "dotori: routine {} could not say it stopped: {error}",
+                routine.key
+            );
+            Deliver::Chat
+        }
+    };
     let _ = app
         .show(Traffic {
             address: Address {
@@ -1207,15 +1218,9 @@ async fn stop(
                 place: Place::new(routine.meta.name.clone()),
             },
             who: String::from("dotori"),
-            text: said.clone(),
+            text: tagged(went, &said),
         })
         .await;
-    if let Err(error) = deliver_to(outlets, routine.meta.deliver_to, said).await {
-        eprintln!(
-            "dotori: routine {} could not say it stopped: {error}",
-            routine.key
-        );
-    }
 }
 
 async fn deliver_to(
@@ -1267,16 +1272,12 @@ impl Channel for RoutineChannel {
             let deliver = match bound {
                 Some(deliver) => deliver,
                 None => self
-                    .routines
-                    .list()
-                    .ok()
-                    .and_then(|listing| {
-                        listing
-                            .routines
-                            .into_iter()
-                            .find(|routine| routine.meta.name == place.as_str())
-                    })
-                    .map_or(Deliver::Chat, |routine| routine.meta.deliver_to),
+                    .record
+                    .last_run(place.as_str())
+                    .await
+                    .as_deref()
+                    .and_then(delivery)
+                    .map_or(Deliver::Chat, |(deliver, _)| deliver),
             };
             deliver_to(&self.outlets, deliver, text).await
         })
@@ -1288,11 +1289,7 @@ impl Channel for RoutineChannel {
 }
 
 fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incoming> {
-    let mut text = format!(
-        "{DELIVERY_OPEN}{}{DELIVERY_CLOSE}\n{}",
-        routine.meta.deliver_to.name(),
-        routine.meta.task
-    );
+    let mut text = tagged(routine.meta.deliver_to, &routine.meta.task);
     if let Some(fired) = fired {
         let data = serde_json::to_string_pretty(fired).unwrap_or_default();
         text.push_str(&format!(
@@ -1316,12 +1313,22 @@ fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incom
 /// routine named when it ran. `None` for a run that went to the chat window only, or for a
 /// message that is not a run.
 pub(crate) fn delivered_to(text: &str) -> Option<Deliver> {
-    let (name, _) = text
+    delivery(text)
+        .map(|(deliver, _)| deliver)
+        .filter(|deliver| *deliver != Deliver::Chat)
+}
+
+/// A routine line's `<routine_delivery>` and the text after it, if it starts with one.
+pub(crate) fn delivery(text: &str) -> Option<(Deliver, &str)> {
+    let (name, rest) = text
         .strip_prefix(DELIVERY_OPEN)?
         .split_once(DELIVERY_CLOSE)?;
-    Deliver::parse(name)
-        .ok()
-        .filter(|deliver| *deliver != Deliver::Chat)
+    let deliver = Deliver::parse(name).ok()?;
+    Some((deliver, rest.strip_prefix('\n').unwrap_or(rest)))
+}
+
+fn tagged(deliver: Deliver, text: &str) -> String {
+    format!("{DELIVERY_OPEN}{}{DELIVERY_CLOSE}\n{text}", deliver.name())
 }
 
 /// Where checks fetch when this PC cannot make a web client.
