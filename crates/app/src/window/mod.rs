@@ -2,7 +2,7 @@ pub(crate) mod app_icon;
 mod browser;
 mod chat;
 mod chrome;
-pub(crate) mod event_loop;
+mod event_loop;
 mod front;
 pub(crate) mod identity;
 mod input;
