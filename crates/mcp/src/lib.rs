@@ -14,6 +14,7 @@ pub mod memory;
 pub mod oauth;
 mod playwright;
 pub mod relay;
+pub mod routine;
 pub mod screen;
 mod script;
 pub mod server;

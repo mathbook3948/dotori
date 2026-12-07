@@ -627,7 +627,7 @@ impl SettingsView {
             cx.new(|cx| PcsView::new(home, settings, cx))
         };
         let routines = cx.new(|cx| RoutinesView::new(&home, cx));
-        let zone = Routines::new(home.routines()).zone_name().ok().flatten();
+        let zone = Routines::of(&home).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
@@ -836,6 +836,10 @@ impl SettingsView {
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
             view.open_section(Section::Memory, cx);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
+            view.open_section(Section::Routines, cx);
         }
         view
     }
@@ -1130,10 +1134,7 @@ impl SettingsView {
         self.note = None;
         self.open_picker = None;
         if section == Section::General {
-            self.zone = Routines::new(self.home.routines())
-                .zone_name()
-                .ok()
-                .flatten();
+            self.zone = Routines::of(&self.home).zone_name().ok().flatten();
         }
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
@@ -4349,7 +4350,7 @@ impl SettingsView {
     }
 
     fn set_zone(&mut self, name: Option<String>, cx: &mut Context<Self>) {
-        let routines = Routines::new(self.home.routines());
+        let routines = Routines::of(&self.home);
         match routines.set_zone(name.as_deref(), now_ms()) {
             Ok(()) => {
                 self.zone = routines.zone_name().ok().flatten();
@@ -5653,7 +5654,7 @@ fn channel_card(
 
 pub(super) fn switch(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     on: bool,
     flipped: Option<usize>,
 ) -> gpui::Stateful<gpui::Div> {
@@ -5689,9 +5690,10 @@ pub(super) fn switch(
             .into_any_element(),
         None => drawn(inner, to).into_any_element(),
     };
+    let id: SharedString = id.into();
     div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
+        .id(id.clone())
+        .debug_selector(move || id.to_string())
         .flex_none()
         .w(px(40.))
         .h(px(22.))

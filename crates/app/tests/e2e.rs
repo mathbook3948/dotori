@@ -256,14 +256,22 @@ fn recorded(home: &Path) -> Vec<String> {
 }
 
 fn routines_named(home: &Path, name: &str) -> i64 {
-    let routines = rusqlite::Connection::open(home.join("routines.sqlite3")).expect("routines");
-    routines
-        .query_row(
-            "SELECT count(*) FROM routines WHERE name = ?1",
-            [name],
-            |row| row.get(0),
-        )
-        .expect("counted")
+    let named = format!("\"name\": \"{name}\"");
+    let Ok(files) = std::fs::read_dir(home.join("routines")) else {
+        return 0;
+    };
+    let count = files
+        .filter_map(Result::ok)
+        .filter(|file| {
+            file.path()
+                .extension()
+                .is_some_and(|extension| extension == "js")
+        })
+        .filter(|file| {
+            std::fs::read_to_string(file.path()).is_ok_and(|source| source.contains(&named))
+        })
+        .count();
+    i64::try_from(count).unwrap_or(i64::MAX)
 }
 
 #[tokio::test(flavor = "multi_thread")]

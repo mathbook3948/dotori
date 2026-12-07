@@ -13,7 +13,6 @@ use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_core::llm::CheckError;
-use gpui::AnyView;
 use gpui::App;
 use gpui::Bounds;
 use gpui::Corner;
@@ -46,11 +45,11 @@ use crate::window::input::Up;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::SEARCH_ICON;
+use crate::window::parts::tip;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
-use crate::window::tokens::TOOLTIP;
 use crate::words::words;
 
 const CLAUDE_MODELS: [(&str, &str); 4] = [
@@ -228,38 +227,6 @@ struct Picker {
     searchable: bool,
     prefix: Option<&'static str>,
     input: Option<Entity<TextInput>>,
-}
-
-struct Tip {
-    lines: Vec<SharedString>,
-}
-
-impl Render for Tip {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window);
-        div()
-            .debug_selector(|| String::from("tooltip"))
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .max_w(px(TOOLTIP))
-            .px_2()
-            .py_1p5()
-            .rounded_md()
-            .bg(theme.canvas)
-            .lifted(&theme)
-            .text_color(theme.text)
-            .text_xs()
-            .children(self.lines.clone())
-    }
-}
-
-fn tip(lines: Vec<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |_, cx| {
-        AnyView::from(cx.new(|_| Tip {
-            lines: lines.clone(),
-        }))
-    }
 }
 
 fn tip_lines(label: &SharedString, value: &str) -> Vec<SharedString> {

@@ -27,6 +27,7 @@ use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_core::BoxFuture;
+use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::llm::Model;
@@ -108,6 +109,7 @@ use crate::room_cards::RoomCards;
 use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
+use crate::routines::RunRecord;
 use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
@@ -117,6 +119,8 @@ use crate::vault;
 use crate::vault::Vault;
 use crate::window::identity;
 use crate::window::identity::Identity;
+use dotori_mcp::fetch::WebFetch;
+use dotori_mcp::routine::Web;
 
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
@@ -213,8 +217,16 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
     ));
     let records = open_record(&home).await?;
+    let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
-    let routines = Routines::new(home.routines());
+    let routines = Routines::of(&home);
+    let web: Arc<dyn Web> = match WebFetch::new() {
+        Ok(web) => Arc::new(web),
+        Err(error) => {
+            eprintln!("dotori: routine checks cannot reach the web: {error}");
+            Arc::new(routines::NoWeb)
+        }
+    };
     let live_model = LiveModel::new(model);
     let activity = Activity::new();
     let model: Arc<dyn Model> = Arc::new(MainModel {
@@ -402,6 +414,7 @@ pub(crate) async fn serve(
         store: records.clone(),
         settings: home.settings(),
         routines: Arc::clone(&routines),
+        web: Arc::clone(&web),
         sites: Some(Arc::new(LinkedSites::new(Arc::clone(&vault)))),
         shared: Arc::new(Previewed {
             inner: Arc::new(Waits {
@@ -658,7 +671,13 @@ pub(crate) async fn serve(
             .into_iter()
             .map(|chat| chat as Arc<dyn Channel>)
             .collect();
-        channels.push(Arc::new(RoutineChannel::new(Arc::clone(&routines))) as Arc<dyn Channel>);
+        channels.push(Arc::new(RoutineChannel::new(
+            Arc::clone(&routines),
+            Arc::clone(&web),
+            slots.all(),
+            Arc::clone(&app) as Arc<dyn AppWindow>,
+            Arc::clone(&runs),
+        )) as Arc<dyn Channel>);
         channels.push(Arc::clone(&decision) as Arc<dyn Channel>);
         let joined = linked
             .as_ref()

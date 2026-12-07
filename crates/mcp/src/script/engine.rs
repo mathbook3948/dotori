@@ -148,6 +148,7 @@ fn untimed<T>(wait: impl FnOnce() -> T) -> T {
 
 fn engine_thread(
     code: String,
+    globals: String,
     up: UnboundedSender<Up>,
     settled: mpsc::Receiver<Settled>,
     replies: mpsc::Receiver<String>,
@@ -161,7 +162,7 @@ fn engine_thread(
             done: None,
         });
     });
-    if let Err(stop) = drive(&code, &settled) {
+    if let Err(stop) = drive(&code, &globals, &settled) {
         let done = match stop {
             Stop::Parse(error) => json!({ "ok": false, "parse": true, "error": error }),
             Stop::Engine(error) => json!({ "ok": false, "engine": error }),
@@ -182,9 +183,10 @@ impl From<String> for Stop {
     }
 }
 
-fn drive(code: &str, settled: &mpsc::Receiver<Settled>) -> Result<(), Stop> {
+fn drive(code: &str, globals: &str, settled: &mpsc::Receiver<Settled>) -> Result<(), Stop> {
     let mut js = quickjs::start()?;
     timed(|| js.eval(PRELUDE))?;
+    timed(|| js.eval(&format!("__bind({globals});")))?;
     let main = format!("globalThis.__main = async function () {{\n{code}\n}};");
     timed(|| js.eval(&main)).map_err(Stop::Parse)?;
     timed(|| js.eval("__start();"))?;
@@ -357,19 +359,51 @@ fn call_future<'a>(
     })
 }
 
+/// Runs `code` with `page` as the script's `page`, and says what it logged and returned.
 pub(crate) async fn run(code: &str, host: &dyn Host, page: Native) -> Result<Outcome, String> {
+    let (logs, ended) = evaluate(code, host, vec![("page", page)]).await?;
+    match ended {
+        Ok(value) => {
+            let value = (!matches!(value, Value::Undefined)).then(|| cut(&shown(&value)));
+            Ok(Outcome { logs, value })
+        }
+        Err(error) => {
+            let mut said = logs.join("\n");
+            if !said.is_empty() {
+                said.push_str("\n\n");
+            }
+            Err(format!("{said}{error}"))
+        }
+    }
+}
+
+/// Runs `code` as the body of an async function, with each of `globals` bound to its name, and
+/// gives back what it logged and either the value it returned or why it failed. The outer `Err`
+/// means the engine itself did not run.
+pub(crate) async fn evaluate(
+    code: &str,
+    host: &dyn Host,
+    globals: Vec<(&'static str, Native)>,
+) -> Result<(Vec<String>, Result<Value, String>), String> {
     let (up_tx, mut up_rx): (UnboundedSender<Up>, UnboundedReceiver<Up>) =
         tokio::sync::mpsc::unbounded_channel();
     let (settled_tx, settled_rx) = mpsc::channel();
     let (replies_tx, replies_rx) = mpsc::channel();
     let owned = code.to_owned();
+    let names = Json::Array(
+        globals
+            .iter()
+            .map(|(name, native)| json!([name, native.kind]))
+            .collect(),
+    )
+    .to_string();
     std::thread::Builder::new()
         .name(String::from("dotori-js"))
         .stack_size(THREAD_STACK)
-        .spawn(move || engine_thread(owned, up_tx, settled_rx, replies_rx))
+        .spawn(move || engine_thread(owned, names, up_tx, settled_rx, replies_rx))
         .map_err(|error| format!("the script engine could not start: {error}"))?;
 
-    let mut natives = vec![page];
+    let mut natives: Vec<Native> = globals.into_iter().map(|(_, native)| native).collect();
     let mut calls: FuturesUnordered<BoxFuture<'_, Answer>> = FuturesUnordered::new();
     let mut timers = FuturesUnordered::new();
     let mut logs: Vec<String> = Vec::new();
@@ -454,21 +488,17 @@ pub(crate) async fn run(code: &str, host: &dyn Host, page: Native) -> Result<Out
 
     if finished.get("ok").and_then(Json::as_bool) == Some(true) {
         let value = decode(finished.get("value").unwrap_or(&Json::Null), &natives);
-        let value = (!matches!(value, Value::Undefined)).then(|| cut(&shown(&value)));
-        return Ok(Outcome { logs, value });
+        return Ok((logs, Ok(value)));
     }
     let error = decode(finished.get("error").unwrap_or(&Json::Null), &natives);
-    let mut said = logs.join("\n");
-    if !said.is_empty() {
-        said.push_str("\n\n");
-    }
-    if let Some(engine) = finished.get("engine").and_then(Json::as_str) {
-        return Err(format!("{said}{engine}"));
-    }
-    if finished.get("parse").and_then(Json::as_bool) == Some(true) {
-        return Err(format!("the code does not parse: {}", error_text(&error)));
-    }
-    Err(format!("{said}Uncaught {}", error_text(&error)))
+    let failed = if let Some(engine) = finished.get("engine").and_then(Json::as_str) {
+        engine.to_owned()
+    } else if finished.get("parse").and_then(Json::as_bool) == Some(true) {
+        format!("the code does not parse: {}", error_text(&error))
+    } else {
+        format!("Uncaught {}", error_text(&error))
+    };
+    Ok((logs, Err(failed)))
 }
 
 #[cfg(test)]

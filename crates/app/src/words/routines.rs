@@ -15,17 +15,42 @@ pub(crate) struct Routines {
     pub(crate) empty: &'static str,
     pub(crate) empty_ask: &'static str,
     pub(crate) remove: &'static str,
+    /// The word before when a routine runs next.
+    pub(crate) next: &'static str,
+    /// Where a routine also sends its results, from the name of the connection.
+    pub(crate) sent_to: fn(&str) -> String,
+    /// What the mark of a routine that runs a check before it wakes the model means.
+    pub(crate) checks: &'static str,
+    /// Why the last check of a routine failed, from the error.
+    pub(crate) check_failed: fn(&str) -> String,
+    /// A routine's file that cannot be read, from its name.
+    pub(crate) broken: fn(&str) -> String,
     pub(crate) every_day: &'static str,
     pub(crate) weekdays: &'static str,
     pub(crate) weekend: &'static str,
     /// The short name of a weekday, as a list of the days a routine runs shows it.
     pub(crate) weekday_short: fn(Weekday) -> &'static str,
-    /// A routine that runs once, on that day.
-    pub(crate) once: fn(Date) -> String,
-    /// A routine that runs once, on a day kept in a form that does not read as a date.
-    pub(crate) once_raw: fn(&str) -> String,
+    /// A routine that runs once, on that day at that time.
+    pub(crate) once: fn(Date, &str) -> String,
+    /// A routine on days of each month, from 1 to 31 with -1 for the last day.
+    pub(crate) month_days: fn(&[i8]) -> String,
+    /// A routine on one weekday of each month, the first to the fifth or with -1 the last.
+    pub(crate) month_weekday: fn(i8, Weekday) -> String,
+    /// A routine every so many weeks, on the days said.
+    pub(crate) every_weeks: fn(u8, &str) -> String,
+    /// A routine that repeats every so many minutes.
+    pub(crate) every_minutes: fn(u16) -> String,
+    /// The part of a day a repeating routine runs in, from the start to the end.
+    pub(crate) between: fn(&str, &str) -> String,
+    /// The last day a routine runs.
+    pub(crate) until: fn(Date) -> String,
+    /// What goes between the parts of when a routine runs.
+    pub(crate) separator: &'static str,
     pub(crate) today: &'static str,
     pub(crate) yesterday: &'static str,
+    pub(crate) tomorrow: &'static str,
+    /// A day in a few words, as when a routine runs next.
+    pub(crate) short_day: fn(Date) -> String,
     /// The line above the first message of a day in this year.
     pub(crate) day_this_year: fn(Date) -> String,
     /// The line above the first message of a day in another year.
@@ -34,6 +59,8 @@ pub(crate) struct Routines {
     pub(crate) clock: fn(i8, i8) -> String,
     /// Who says a routine's task when it comes due, as the conversation shows the sender.
     pub(crate) sender: &'static str,
+    /// What dotori says when it paused a routine whose check failed so many times in a row.
+    pub(crate) stopped: fn(&str, i64) -> String,
 }
 
 fn twelve(hour: i8) -> i8 {
@@ -67,6 +94,17 @@ fn english_weekday(day: Weekday) -> &'static str {
     }
 }
 
+fn english_ordinal(day: i64) -> String {
+    let suffix = match (day % 10, day % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{day}{suffix}")
+}
+
 fn english_month(month: i8) -> &'static str {
     match month {
         1 => "January",
@@ -88,7 +126,7 @@ pub(crate) const KOREAN: Routines = Routines {
     title: "루틴",
     caption: || {
         format!(
-            "정해 둔 시간에 {} 알아서 하는 일이에요. 결과는 채팅창에 보여요.",
+            "정해 둔 시간에 {} 알아서 하는 일이에요. 결과는 채팅창에 보이고, 루틴마다 정한 곳에도 보내요.",
             called(Particle::Subject)
         )
     },
@@ -96,14 +134,59 @@ pub(crate) const KOREAN: Routines = Routines {
     empty: "아직 루틴이 없어요",
     empty_ask: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요",
     remove: "지우기",
+    next: "다음",
+    sent_to: |name| format!("{name}에도 보내요"),
+    checks: "조건을 스크립트로 확인한 뒤에 실행해요",
+    check_failed: |error| format!("마지막 확인이 실패했어요: {error}"),
+    broken: |key| format!("routines/{key}.js 파일을 읽지 못했어요"),
     every_day: "매일",
     weekdays: "평일",
     weekend: "주말",
     weekday_short: korean_weekday,
-    once: |day| format!("{}년 {}월 {}일 한 번", day.year(), day.month(), day.day()),
-    once_raw: |day| format!("{day} 한 번"),
+    once: |day, at| {
+        format!(
+            "{}년 {}월 {}일 {at} 한 번",
+            day.year(),
+            day.month(),
+            day.day()
+        )
+    },
+    month_days: |days| {
+        let days: Vec<String> = days
+            .iter()
+            .map(|day| match day {
+                -1 => String::from("말일"),
+                day => format!("{day}일"),
+            })
+            .collect();
+        format!("매월 {}", days.join(", "))
+    },
+    month_weekday: |nth, day| {
+        let nth = match nth {
+            1 => "첫째",
+            2 => "둘째",
+            3 => "셋째",
+            4 => "넷째",
+            5 => "다섯째",
+            _ => "마지막",
+        };
+        format!("매월 {nth} {}요일", korean_weekday(day))
+    },
+    every_weeks: |weeks, days| format!("{weeks}주마다 {days}"),
+    every_minutes: |minutes| {
+        if minutes % 60 == 0 {
+            format!("{}시간마다", minutes / 60)
+        } else {
+            format!("{minutes}분마다")
+        }
+    },
+    between: |start, end| format!("{start}부터 {end}까지"),
+    until: |day| format!("{}년 {}월 {}일까지", day.year(), day.month(), day.day()),
+    separator: " ",
     today: "오늘",
     yesterday: "어제",
+    tomorrow: "내일",
+    short_day: |day| format!("{}월 {}일", day.month(), day.day()),
     day_this_year: |day| {
         format!(
             "{}월 {}일 {}요일",
@@ -126,17 +209,29 @@ pub(crate) const KOREAN: Routines = Routines {
         format!("{half} {}:{minute:02}", twelve(hour))
     },
     sender: "예약",
+    stopped: |name, times| {
+        format!(
+            "\"{name}\" 루틴의 확인 스크립트가 {times}번 연달아 실패해서 루틴을 멈췄어요. 설정의 루틴에서 이유를 보고 다시 켤 수 있어요."
+        )
+    },
 };
 
 pub(crate) const ENGLISH: Routines = Routines {
     title: "Routines",
     caption: || {
-        String::from("Things I do on my own at set times. You'll see the results in the chat.")
+        String::from(
+            "Things I do on my own at set times. You'll see the results in the chat, and each routine can send them elsewhere too.",
+        )
     },
     zone_moved: ["Change the time zone in", "General", "."],
     empty: "No routines yet.",
     empty_ask: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
     remove: "Remove",
+    next: "Next",
+    sent_to: |name| format!("Also sent to {name}"),
+    checks: "Runs only when its check script says so",
+    check_failed: |error| format!("The last check failed: {error}"),
+    broken: |key| format!("Couldn't read routines/{key}.js"),
     every_day: "Every day",
     weekdays: "Weekdays",
     weekend: "Weekends",
@@ -149,17 +244,56 @@ pub(crate) const ENGLISH: Routines = Routines {
         Weekday::Saturday => "Sat",
         Weekday::Sunday => "Sun",
     },
-    once: |day| {
+    once: |day, at| {
         format!(
-            "Once on {} {}, {}",
+            "Once on {} {}, {} at {at}",
             &english_month(day.month())[..3],
             day.day(),
             day.year()
         )
     },
-    once_raw: |day| format!("Once on {day}"),
+    month_days: |days| {
+        let days: Vec<String> = days
+            .iter()
+            .map(|day| match day {
+                -1 => String::from("last day"),
+                day => english_ordinal(i64::from(*day)),
+            })
+            .collect();
+        format!("Monthly on the {}", days.join(", "))
+    },
+    month_weekday: |nth, day| {
+        let nth = match nth {
+            1 => "first",
+            2 => "second",
+            3 => "third",
+            4 => "fourth",
+            5 => "fifth",
+            _ => "last",
+        };
+        format!("The {nth} {} of each month", english_weekday(day))
+    },
+    every_weeks: |weeks, days| format!("Every {weeks} weeks on {days}"),
+    every_minutes: |minutes| match minutes {
+        60 => String::from("every hour"),
+        minutes if minutes % 60 == 0 => format!("every {} hours", minutes / 60),
+        1 => String::from("every minute"),
+        minutes => format!("every {minutes} minutes"),
+    },
+    between: |start, end| format!("from {start} to {end}"),
+    until: |day| {
+        format!(
+            "until {} {}, {}",
+            &english_month(day.month())[..3],
+            day.day(),
+            day.year()
+        )
+    },
+    separator: ", ",
     today: "Today",
     yesterday: "Yesterday",
+    tomorrow: "Tomorrow",
+    short_day: |day| format!("{} {}", &english_month(day.month())[..3], day.day()),
     day_this_year: |day| {
         format!(
             "{}, {} {}",
@@ -182,4 +316,9 @@ pub(crate) const ENGLISH: Routines = Routines {
         format!("{}:{minute:02} {half}", twelve(hour))
     },
     sender: "Schedule",
+    stopped: |name, times| {
+        format!(
+            "The check of the \"{name}\" routine failed {times} times in a row, so I paused it. You can see why and turn it back on in Settings, under Routines."
+        )
+    },
 };

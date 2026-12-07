@@ -88,8 +88,13 @@ pub(crate) struct Chat {
     /// The note under a value cut short, given how many characters the whole has.
     pub(crate) cut_note: fn(usize) -> String,
     pub(crate) routine_channel: &'static str,
+    /// Where else a routine's answer went, from the name of the connection.
+    pub(crate) also_sent: fn(&str) -> String,
+    /// Above what the assistant said on another connection, from the connection's name.
+    pub(crate) sent_to: fn(&str) -> String,
+    /// Above what the owner said on another connection, from the connection's name.
+    pub(crate) sent_from: fn(&str) -> String,
     pub(crate) decision_channel: &'static str,
-    pub(crate) owner_only: &'static str,
     /// A thread in the given room.
     pub(crate) thread: fn(&str) -> String,
     pub(crate) tool_row: &'static str,
@@ -211,8 +216,10 @@ pub(crate) const KOREAN: Chat = Chat {
     carriers_shown_field: "함께 지울 기록",
     cut_note: |total| format!("(전체 {total}자 중 앞부분)"),
     routine_channel: "루틴",
+    also_sent: |name| format!("{name}에도 보냈어요"),
+    sent_to: |name| format!("{name}에 보낸 메시지"),
+    sent_from: |name| format!("{name}에서 보낸 메시지"),
     decision_channel: "허락한 일",
-    owner_only: "주인에게만",
     thread: |room| format!("{room} 스레드"),
     tool_row: "도구",
     decided_by: |owner, allowed| {
@@ -349,8 +356,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     carriers_shown_field: "Also erased",
     cut_note: |total| format!("(first part of {total} characters)"),
     routine_channel: "Routine",
+    also_sent: |name| format!("Also sent to {name}"),
+    sent_to: |name| format!("Sent to {name}"),
+    sent_from: |name| format!("Sent from {name}"),
     decision_channel: "Approvals",
-    owner_only: "Only you",
     thread: |room| format!("{room} thread"),
     tool_row: "Tool",
     decided_by: |owner, allowed| {

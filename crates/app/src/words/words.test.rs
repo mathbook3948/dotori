@@ -37,6 +37,9 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     );
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
+        ("chat.also_sent", (chat.also_sent)("Telegram")),
+        ("chat.sent_to", (chat.sent_to)("Slack")),
+        ("chat.sent_from", (chat.sent_from)("Slack")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         ("chat.related_records", (chat.related_records)(2)),
         ("chat.more_records", (chat.more_records)(3)),
@@ -121,8 +124,29 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             .map(|day| (routines.weekday_short)(day))
             .join(" "),
         ),
-        ("routines.once", (routines.once)(date(2026, 12, 24))),
-        ("routines.once_raw", (routines.once_raw)("12/24")),
+        ("routines.once", (routines.once)(date(2026, 12, 24), "8:00")),
+        ("routines.month_days", (routines.month_days)(&[1, 15, -1])),
+        (
+            "routines.month_weekday",
+            (routines.month_weekday)(-1, Weekday::Friday),
+        ),
+        ("routines.every_weeks", (routines.every_weeks)(2, "mon")),
+        (
+            "routines.every_minutes",
+            [1, 15, 60, 120]
+                .map(|minutes| (routines.every_minutes)(minutes))
+                .join(" "),
+        ),
+        ("routines.between", (routines.between)("9:00", "15:30")),
+        ("routines.until", (routines.until)(date(2027, 1, 31))),
+        ("routines.sent_to", (routines.sent_to)("Telegram")),
+        ("routines.check_failed", (routines.check_failed)("no price")),
+        ("routines.broken", (routines.broken)("price")),
+        (
+            "routines.short_day",
+            (routines.short_day)(date(2026, 12, 24)),
+        ),
+        ("routines.stopped", (routines.stopped)("price", 3)),
         (
             "routines.day_this_year",
             (routines.day_this_year)(date(2026, 11, 2)),

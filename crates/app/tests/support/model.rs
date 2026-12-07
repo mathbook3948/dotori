@@ -263,8 +263,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     json!({
                         "name": "치과 알림",
                         "task": "오전 10시 30분 치과 예약을 알려 주기",
-                        "time": "08:00",
-                        "date": REMINDER_DATE
+                        "schedule": { "date": REMINDER_DATE, "at": "08:00" }
                     }),
                 );
             }

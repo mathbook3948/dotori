@@ -94,7 +94,7 @@ impl Setup {
             std::env::temp_dir().join(format!("dotori-extraction-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("a folder");
-        let routines = Routines::new(folder.join("routines.sqlite3"));
+        let routines = Routines::new(folder.join("routines.sqlite3"), folder.join("routines"));
         routines.set_zone(Some("UTC"), 0).expect("a zone");
         Self {
             store: SqliteStore::new(folder.join("record"), "here"),

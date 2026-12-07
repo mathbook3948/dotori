@@ -1,0 +1,934 @@
+use std::future;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use dotori_connectors::channel::card::Card;
+use dotori_connectors::channel::card::Posted;
+use dotori_connectors::channel::card::Press;
+use dotori_core::channel::InboxClosedError;
+use dotori_mcp::fetch::WebAnswer;
+use dotori_mcp::fetch::WebRequest;
+use dotori_mcp::routine::WebFuture;
+use jiff::civil::Date;
+use jiff::civil::date;
+use jiff::tz::offset;
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::language::Language;
+use crate::words::speak;
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+fn folder() -> PathBuf {
+    let n = NEXT.fetch_add(1, Ordering::SeqCst);
+    let folder = std::env::temp_dir().join(format!("dotori-routines-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+fn routines() -> Arc<Routines> {
+    let folder = folder();
+    Routines::new(folder.join("routines.sqlite3"), folder.join("routines"))
+}
+
+fn seoul() -> TimeZone {
+    TimeZone::fixed(offset(9))
+}
+
+fn at(day: Date, hour: i8, minute: i8) -> Timestamp {
+    day.at(hour, minute, 0, 0)
+        .to_zoned_datetime(seoul())
+        .expect("a time")
+        .timestamp()
+}
+
+fn routine(meta: Value) -> Routine {
+    let mut meta = meta;
+    meta["name"] = json!("아침 브리핑");
+    meta["task"] = json!("오늘 일정 알려줘");
+    Routine {
+        key: String::from("아침-브리핑"),
+        meta: Meta::parse(&meta).expect("meta"),
+        checks: false,
+        run: Run::default(),
+    }
+}
+
+fn add(routines: &Routines, input: Value, now_ms: i64) -> Result<(), String> {
+    let draft = routines.draft_add(&input, now_ms)?;
+    routines.save(&draft, now_ms)
+}
+
+fn edit(routines: &Routines, input: Value, now_ms: i64) -> Result<(), String> {
+    let draft = routines.draft_edit(&input, now_ms)?;
+    routines.save(&draft, now_ms)
+}
+
+fn names(routines: &Routines) -> Vec<String> {
+    routines
+        .list()
+        .expect("listed")
+        .routines
+        .into_iter()
+        .map(|routine| routine.meta.name)
+        .collect()
+}
+
+#[test]
+fn a_routine_is_due_once_in_the_half_hour_after_its_time() {
+    let monday = date(2026, 11, 23);
+    let mut daily = routine(json!({ "schedule": { "at": "08:00" } }));
+    let slot = at(monday, 8, 0).as_millisecond();
+
+    assert_eq!(daily.due(&seoul(), at(monday, 7, 59)), None);
+    assert_eq!(daily.due(&seoul(), at(monday, 8, 0)), Some(slot));
+    assert_eq!(daily.due(&seoul(), at(monday, 8, 29)), Some(slot));
+    assert_eq!(daily.due(&seoul(), at(monday, 8, 31)), None);
+
+    daily.run.fired_ms = slot;
+    assert_eq!(daily.due(&seoul(), at(monday, 8, 10)), None);
+
+    daily.run.since_ms = at(date(2026, 11, 24), 8, 1).as_millisecond();
+    assert_eq!(daily.due(&seoul(), at(date(2026, 11, 24), 8, 5)), None);
+
+    daily.run.since_ms = 0;
+    daily.meta.enabled = false;
+    assert_eq!(daily.due(&seoul(), at(date(2026, 11, 24), 8, 5)), None);
+    assert_eq!(daily.next(&seoul(), at(date(2026, 11, 24), 8, 5)), None);
+}
+
+#[test]
+fn a_one_time_routine_whose_time_went_by_long_ago_is_over() {
+    let once = routine(json!({ "schedule": { "date": "2026-12-24", "at": "14:00" } }));
+    let daily = routine(json!({ "schedule": { "at": "14:00" } }));
+    let day = date(2026, 12, 24);
+
+    assert!(!once.over(&seoul(), at(day, 13, 0)));
+    assert!(!once.over(&seoul(), at(day, 14, 20)));
+    assert!(once.over(&seoul(), at(day, 14, 31)));
+    assert!(!daily.over(&seoul(), at(day, 20, 0)));
+}
+
+#[test]
+fn a_routine_is_a_file_that_is_added_edited_and_removed() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+
+    add(
+        &routines,
+        json!({
+            "name": "아침 브리핑",
+            "schedule": { "at": "08:00", "days": ["mon", "tue", "wed", "thu", "fri"] },
+            "task": "오늘 일정 알려줘",
+            "deliver_to": "telegram",
+        }),
+        now,
+    )
+    .expect("added");
+
+    let path = routines.path_of("아침-브리핑");
+    let written = std::fs::read_to_string(&path).expect("a file");
+    assert!(written.starts_with("const meta = {\n  \"name\": \"아침 브리핑\""));
+    let listed = routines.find("아침 브리핑").expect("found");
+    assert_eq!(listed.meta.deliver_to, Deliver::Telegram);
+    assert_eq!(listed.run.since_ms, now);
+
+    edit(
+        &routines,
+        json!({ "name": "아침 브리핑", "new_name": "출근 브리핑", "schedule": { "at": "07:30" } }),
+        now,
+    )
+    .expect("edited");
+
+    assert!(!path.exists());
+    let edited = routines.find("출근 브리핑").expect("found");
+    assert_eq!(edited.key, "출근-브리핑");
+    assert_eq!(edited.meta.task, "오늘 일정 알려줘");
+    assert_eq!(edited.meta.deliver_to, Deliver::Telegram);
+    assert_eq!(edited.meta.schedule.to_json(), json!({ "at": ["07:30"] }));
+
+    routines
+        .set_enabled(&edited.key, false, now)
+        .expect("paused");
+    assert!(!routines.find("출근 브리핑").expect("found").meta.enabled);
+    assert!(routines.listed().contains("; paused"));
+
+    assert_eq!(
+        routines.remove("출근 브리핑", now),
+        Ok(String::from("Removed the routine \"출근 브리핑\"."))
+    );
+    assert!(names(&routines).is_empty());
+    assert_eq!(routines.listed(), "The owner has no routines.");
+}
+
+#[test]
+fn an_edit_keeps_the_check_unless_it_brings_a_new_one() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+    let check = "async function check({ state }) {\n  return undefined;\n}";
+    add(
+        &routines,
+        json!({
+            "name": "가격",
+            "schedule": { "every_minutes": 5 },
+            "task": "알려줘",
+            "check": check,
+        }),
+        now,
+    )
+    .expect("added");
+
+    edit(
+        &routines,
+        json!({ "name": "가격", "task": "가격 알려줘" }),
+        now,
+    )
+    .expect("edited");
+
+    let source = routines.source("가격").expect("read");
+    assert!(source.ends_with(&format!("{check}\n")));
+    assert!(routines.find("가격").expect("found").checks);
+
+    let dropped = routines.draft_edit(&json!({ "name": "가격", "check": "" }), now);
+    assert!(
+        dropped
+            .expect_err("refused")
+            .contains("at most every 30 minutes")
+    );
+}
+
+#[test]
+fn a_time_already_past_a_name_already_used_and_a_busy_schedule_are_refused() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+
+    let past = routines.draft_add(
+        &json!({ "name": "지난 일", "schedule": { "date": "2020-01-01", "at": "08:00" }, "task": "a" }),
+        now,
+    );
+    assert!(past.expect_err("past").contains("already passed"));
+
+    add(
+        &routines,
+        json!({ "name": "브리핑", "schedule": { "at": "08:00" }, "task": "a" }),
+        now,
+    )
+    .expect("added");
+    let again = routines.draft_add(
+        &json!({ "name": "브리핑", "schedule": { "at": "09:00" }, "task": "b" }),
+        now,
+    );
+    assert!(
+        again
+            .expect_err("taken")
+            .contains("already a routine named")
+    );
+
+    let busy = routines.draft_add(
+        &json!({ "name": "자주", "schedule": { "every_minutes": 10 }, "task": "b" }),
+        now,
+    );
+    assert!(busy.expect_err("busy").contains("`check`"));
+}
+
+#[test]
+fn every_other_week_counts_from_the_day_it_was_made() {
+    let routines = routines();
+    routines.set_zone(Some("Asia/Seoul"), 1).expect("set");
+    let made = at(date(2026, 11, 25), 12, 0).as_millisecond();
+
+    let draft = routines
+        .draft_add(
+            &json!({
+                "name": "격주",
+                "schedule": { "at": "08:00", "days": ["mon"], "every_weeks": 2 },
+                "task": "a",
+            }),
+            made,
+        )
+        .expect("drafted");
+
+    assert_eq!(draft.meta.schedule.to_json()["from"], json!("2026-11-25"));
+}
+
+#[test]
+fn a_file_changed_by_hand_starts_again_and_a_broken_one_is_listed() {
+    let routines = routines();
+    add(
+        &routines,
+        json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "a" }),
+        100,
+    )
+    .expect("added");
+    let routine = routines.find("아침").expect("found");
+    routines.fired(&routine, 5_000, 200).expect("ran");
+
+    let path = routines.path_of("아침");
+    let source = std::fs::read_to_string(&path).expect("read");
+    std::fs::write(&path, source.replace("08:00", "09:00")).expect("written");
+    std::fs::write(routines.path_of("깨진"), "const meta = { name: ").expect("written");
+
+    let listing = routines.listed_at(900).expect("listed");
+    assert_eq!(listing.routines.len(), 1);
+    assert_eq!(listing.routines[0].run.since_ms, 900);
+    assert_eq!(listing.routines[0].run.fired_ms, 5_000);
+    assert_eq!(listing.broken.len(), 1);
+    assert_eq!(listing.broken[0].key, "깨진");
+    assert!(
+        routines
+            .listed()
+            .contains("the file 깨진.js is not a routine")
+    );
+}
+
+#[test]
+fn a_one_time_routine_goes_away_once_it_ran() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+    add(
+        &routines,
+        json!({ "name": "한 번", "schedule": { "date": "2099-01-01", "at": "08:00" }, "task": "a" }),
+        now,
+    )
+    .expect("added");
+    let routine = routines.find("한 번").expect("found");
+
+    routines.fired(&routine, 5_000, now).expect("ran");
+
+    assert!(names(&routines).is_empty());
+}
+
+#[test]
+fn the_files_changed_last_win_and_a_new_pc_takes_nothing_away() {
+    let here = routines();
+    let there = routines();
+    let fresh = routines();
+    add(
+        &here,
+        json!({ "name": "여기", "schedule": { "at": "08:00" }, "task": "a" }),
+        100,
+    )
+    .expect("added");
+    add(
+        &there,
+        json!({ "name": "저기", "schedule": { "at": "09:00" }, "task": "b" }),
+        200,
+    )
+    .expect("added");
+
+    assert!(!here.take(&fresh.copy().expect("copy")).expect("took"));
+    assert_eq!(names(&here), ["여기"]);
+
+    assert_eq!(here.take(&there.copy().expect("copy")), Ok(true));
+    assert_eq!(there.take(&here.copy().expect("copy")), Ok(false));
+    assert_eq!(names(&here), ["저기"]);
+    assert_eq!(here.copy().expect("copy"), there.copy().expect("copy"));
+}
+
+#[test]
+fn a_newer_copy_never_takes_back_a_run_or_a_checks_state() {
+    let here = routines();
+    let there = routines();
+    add(
+        &here,
+        json!({ "name": "매일", "schedule": { "at": "08:00" }, "task": "a" }),
+        100,
+    )
+    .expect("added");
+    there.take(&here.copy().expect("copy")).expect("taken");
+    let routine = here.find("매일").expect("found");
+    here.fired(&routine, 5_000, 200).expect("ran");
+    here.checked(
+        "매일",
+        &Ok(json!({ "price": 1 })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()),
+        300,
+    )
+    .expect("checked");
+    add(
+        &there,
+        json!({ "name": "다른 것", "schedule": { "at": "09:00" }, "task": "b" }),
+        400,
+    )
+    .expect("added");
+
+    assert_eq!(here.take(&there.copy().expect("copy")), Ok(true));
+
+    let kept = here.find("매일").expect("found");
+    assert_eq!(kept.run.fired_ms, 5_000);
+    assert_eq!(kept.run.state, r#"{"price":1}"#);
+    assert_eq!(names(&here).len(), 2);
+
+    assert_eq!(there.take(&here.copy().expect("copy")), Ok(true));
+    assert_eq!(there.find("매일").expect("found").run.fired_ms, 5_000);
+}
+
+#[test]
+fn a_file_from_another_pc_cannot_climb_out_of_the_folder() {
+    let here = routines();
+    let copy = RoutinesCopy {
+        defined_ms: 10,
+        files: vec![FileCopy {
+            key: String::from("../escape"),
+            source: String::from("const meta = {};"),
+        }],
+        runs: Vec::new(),
+        zone: None,
+    };
+
+    here.take(&copy).expect("took");
+
+    assert!(
+        !here
+            .folder
+            .parent()
+            .map(|up| up.join("escape.js"))
+            .is_some_and(|path| path.exists())
+    );
+    assert!(here.list().expect("listed").broken.is_empty());
+}
+
+#[test]
+fn the_owner_sets_one_time_zone_for_every_pc() {
+    let here = routines();
+    let there = routines();
+    assert_eq!(
+        here.zone_name().expect("read"),
+        None,
+        "each PC's own at first"
+    );
+
+    here.set_zone(Some(" asia/seoul "), 10).expect("set");
+
+    assert_eq!(here.zone().iana_name(), Some("Asia/Seoul"));
+    assert!(there.take(&here.copy().expect("copy")).expect("took"));
+    assert_eq!(
+        there.zone_name().expect("read").as_deref(),
+        Some("Asia/Seoul")
+    );
+
+    here.set_zone(None, 20).expect("cleared");
+    assert!(there.take(&here.copy().expect("copy")).expect("took"));
+    assert_eq!(there.zone_name().expect("read"), None);
+
+    let refused = here.set_zone(Some("Mars/Olympus"), 30);
+    assert!(refused.expect_err("refused").contains("not a time zone"));
+}
+
+#[test]
+fn the_routines_of_an_older_dotori_become_files() {
+    let folder = folder();
+    let path = folder.join("routines.sqlite3");
+    std::fs::create_dir_all(&folder).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE routines (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, \
+         time TEXT NOT NULL, days INTEGER NOT NULL, date TEXT, task TEXT NOT NULL, \
+         made_ms INTEGER NOT NULL, fired_ms INTEGER NOT NULL); \
+         CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL); \
+         CREATE TABLE options (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
+         INSERT INTO routines (name, time, days, date, task, made_ms, fired_ms) \
+         VALUES ('아침 브리핑', '08:00', 31, NULL, '오늘 일정 알려줘', 10, 20), \
+         ('아침 브리핑', '09:00', 0, '2099-01-01', '한 번만', 30, 0); \
+         INSERT INTO meta (key, value) VALUES ('changed_ms', 50); \
+         INSERT INTO options (key, value) VALUES ('zone', 'Asia/Seoul'); \
+         PRAGMA user_version = 2;",
+    )
+    .expect("an older file");
+    drop(old);
+
+    let routines = Routines::new(path.clone(), folder.join("routines"));
+    let listing = routines.list().expect("listed");
+
+    assert_eq!(listing.routines.len(), 2);
+    let daily = routines.find("아침-브리핑").expect("found");
+    assert_eq!(
+        daily.meta.schedule.to_json(),
+        json!({ "at": ["08:00"], "days": ["mon", "tue", "wed", "thu", "fri"] })
+    );
+    assert_eq!(daily.run.since_ms, 10);
+    assert_eq!(daily.run.fired_ms, 20);
+    let once = routines.find("아침-브리핑-2").expect("found");
+    assert!(once.meta.schedule.once());
+    assert_eq!(
+        routines.zone_name().expect("read").as_deref(),
+        Some("Asia/Seoul")
+    );
+    assert_eq!(routines.copy().expect("copy").defined_ms, 50);
+    let version: i64 = Connection::open(&path)
+        .expect("opened")
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(version, VERSION);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+type Book = Arc<Mutex<Vec<(String, String)>>>;
+
+struct Pushed(mpsc::UnboundedSender<Incoming>, Book);
+
+impl Inbox for Pushed {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        self.1
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((
+                incoming.place.as_str().to_owned(),
+                incoming.content.as_str().to_owned(),
+            ));
+        let _ = self.0.send(incoming);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct Kept(Book);
+
+impl RunRecord for Kept {
+    fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>> {
+        let found = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .rev()
+            .find(|(ran, _)| ran == place)
+            .map(|(_, text)| text.clone());
+        Box::pin(async move { found })
+    }
+}
+
+struct Screen {
+    id: ChannelId,
+    shown: mpsc::UnboundedSender<Traffic>,
+}
+
+impl Channel for Screen {
+    fn id(&self) -> &ChannelId {
+        &self.id
+    }
+
+    fn run(&self, _inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(future::pending())
+    }
+
+    fn deliver(&self, _place: Place, _text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn private_place(&self) -> Place {
+        Place::new("owner")
+    }
+}
+
+impl AppWindow for Screen {
+    fn show(&self, traffic: Traffic) -> BoxFuture<'_, Result<(), ChannelError>> {
+        let _ = self.shown.send(traffic);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct Messenger {
+    id: ChannelId,
+    sent: mpsc::UnboundedSender<(Place, String)>,
+}
+
+impl Channel for Messenger {
+    fn id(&self) -> &ChannelId {
+        &self.id
+    }
+
+    fn run(&self, _inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(future::pending())
+    }
+
+    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+        let _ = self.sent.send((place, text));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn private_place(&self) -> Place {
+        Place::new("dm")
+    }
+}
+
+impl Cards for Messenger {
+    fn post(&self, _place: Place, _card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {
+        Box::pin(async {
+            Err(ChannelError {
+                detail: String::from("no cards here"),
+            })
+        })
+    }
+
+    fn settle(
+        &self,
+        _posted: Posted,
+        _card: Option<Card>,
+        _said: String,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn presses(&self) -> mpsc::UnboundedReceiver<Press> {
+        mpsc::unbounded_channel().1
+    }
+
+    fn direct_place(&self) -> Option<Place> {
+        Some(Place::new("dm"))
+    }
+}
+
+struct Price(Mutex<Vec<&'static str>>);
+
+impl Web for Price {
+    fn send(&self, _request: WebRequest) -> WebFuture<'_> {
+        let body = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop()
+            .unwrap_or("");
+        Box::pin(async move {
+            Ok(WebAnswer {
+                status: 200,
+                headers: Vec::new(),
+                body: String::from(body),
+            })
+        })
+    }
+}
+
+struct Desk {
+    routines: Arc<Routines>,
+    channel: RoutineChannel,
+    inbox: Arc<dyn Inbox>,
+    pushed: mpsc::UnboundedReceiver<Incoming>,
+    shown: mpsc::UnboundedReceiver<Traffic>,
+    sent: mpsc::UnboundedReceiver<(Place, String)>,
+}
+
+impl Desk {
+    fn new(prices: Vec<&'static str>) -> Self {
+        speak(Language::Korean);
+        let routines = routines();
+        let (pushed_to, pushed) = mpsc::unbounded_channel();
+        let (shown_to, shown) = mpsc::unbounded_channel();
+        let (sent_to, sent) = mpsc::unbounded_channel();
+        let screen = Arc::new(Screen {
+            id: ChannelId::parse("app").expect("valid"),
+            shown: shown_to,
+        });
+        let telegram: Arc<dyn Cards> = Arc::new(Messenger {
+            id: ChannelId::parse("telegram").expect("valid"),
+            sent: sent_to,
+        });
+        let book = Book::default();
+        let channel = RoutineChannel::new(
+            Arc::clone(&routines),
+            Arc::new(Price(Mutex::new(prices))),
+            vec![telegram],
+            screen,
+            Arc::new(Kept(Arc::clone(&book))),
+        );
+        Self {
+            routines,
+            channel,
+            inbox: Arc::new(Pushed(pushed_to, book)),
+            pushed,
+            shown,
+            sent,
+        }
+    }
+
+    fn add(&self, input: Value) {
+        add(&self.routines, input, Timestamp::now().as_millisecond()).expect("added");
+        self.again();
+    }
+
+    fn again(&self) {
+        self.routines
+            .with(|connection| connection.execute("UPDATE runs SET since_ms = 0, fired_ms = 0", []))
+            .expect("reset");
+    }
+
+    async fn look(&self) {
+        self.channel.look(&self.inbox).await.expect("looked");
+        for _ in 0..500 {
+            if self
+                .channel
+                .running
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+            {
+                return;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the check did not finish");
+    }
+}
+
+const BELOW: &str = "async function check({ fetch, state }) {\n  \
+    const price = Number(await (await fetch('https://example.com/price')).text());\n  \
+    if (price < 100 && !state.get('told')) { state.set('told', true); return { price }; }\n}";
+
+#[tokio::test]
+async fn a_routine_without_a_check_hands_its_task_to_the_model() {
+    let mut desk = Desk::new(Vec::new());
+    desk.add(json!({ "name": "매분", "schedule": { "every_minutes": 30 }, "task": "할 일" }));
+    desk.routines
+        .with(|connection| connection.execute("UPDATE runs SET since_ms = 0", []))
+        .expect("reset");
+
+    desk.look().await;
+
+    let incoming = desk.pushed.try_recv().expect("pushed");
+    assert_eq!(
+        incoming.content.as_str(),
+        "<routine_delivery>chat</routine_delivery>\n할 일"
+    );
+    assert_eq!(delivered_to(incoming.content.as_str()), None);
+    assert_eq!(incoming.place.as_str(), "매분");
+    assert_eq!(incoming.sender_name, "예약");
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "once per time");
+}
+
+#[tokio::test]
+async fn a_check_wakes_the_model_only_when_it_returns_something() {
+    let mut desk = Desk::new(vec!["90", "90", "120"]);
+    desk.add(json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 1 },
+        "task": "가격을 알려줘",
+        "check": BELOW,
+    }));
+
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "120 is not below");
+
+    desk.again();
+    desk.look().await;
+    let incoming = desk.pushed.try_recv().expect("pushed");
+    assert!(incoming.content.as_str().starts_with(
+        "<routine_delivery>chat</routine_delivery>\n가격을 알려줘\n\n<routine_check>"
+    ));
+    assert!(incoming.content.as_str().contains("\"price\": 90"));
+    assert_eq!(
+        desk.routines.find("가격").expect("found").run.state,
+        r#"{"told":true}"#
+    );
+
+    desk.again();
+    desk.look().await;
+    assert!(
+        desk.pushed.try_recv().is_err(),
+        "the state remembers it told"
+    );
+}
+
+#[tokio::test]
+async fn a_check_that_keeps_failing_pauses_its_routine_and_says_so() {
+    let mut desk = Desk::new(Vec::new());
+    desk.add(json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 1 },
+        "task": "가격을 알려줘",
+        "deliver_to": "telegram",
+        "check": "async function check() { throw new Error('no price'); }",
+    }));
+
+    for _ in 0..3 {
+        desk.again();
+        desk.look().await;
+    }
+
+    let routine = desk.routines.find("가격").expect("found");
+    assert!(!routine.meta.enabled);
+    assert_eq!(routine.run.failures, 3);
+    assert!(
+        routine
+            .run
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("no price"))
+    );
+    assert!(desk.pushed.try_recv().is_err());
+    let said = (words().routines.stopped)("가격", 3);
+    let shown = desk.shown.try_recv().expect("shown");
+    assert_eq!(shown.text, tagged(Deliver::Telegram, &said));
+    assert_eq!(shown.address.place.as_str(), "가격");
+    assert_eq!(
+        desk.sent.try_recv().expect("sent"),
+        (Place::new("dm"), said)
+    );
+}
+
+#[tokio::test]
+async fn a_routines_answer_goes_where_it_says() {
+    let mut desk = Desk::new(Vec::new());
+    desk.add(json!({
+        "name": "텔레그램",
+        "schedule": { "every_minutes": 30 },
+        "task": "a",
+        "deliver_to": "telegram",
+    }));
+    desk.add(json!({ "name": "채팅", "schedule": { "every_minutes": 30 }, "task": "b" }));
+    desk.again();
+    desk.look().await;
+
+    desk.channel
+        .deliver(Place::new("아무 회차 없음"), String::from("답"))
+        .await
+        .expect("kept in the chat without a run");
+    desk.channel
+        .deliver(Place::new("텔레그램"), String::from("답"))
+        .await
+        .expect("delivered");
+    desk.channel
+        .deliver(Place::new("채팅"), String::from("답"))
+        .await
+        .expect("kept in the chat");
+
+    assert_eq!(
+        desk.sent.try_recv().expect("sent"),
+        (Place::new("dm"), String::from("답"))
+    );
+    assert!(desk.sent.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_check_is_tried_before_it_is_saved() {
+    let tried = try_check(BELOW, &Price(Mutex::new(vec!["50"])))
+        .await
+        .expect("tried");
+    assert!(tried.contains("returned {\"price\":50}"));
+
+    let failed = try_check("async function check() { throw new Error('no'); }", &NoWeb).await;
+    assert!(failed.expect_err("failed").contains("nothing was saved"));
+}
+
+#[tokio::test]
+async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() {
+    let mut desk = Desk::new(Vec::new());
+    let due = (Timestamp::now() - jiff::SignedDuration::from_mins(5))
+        .to_zoned_datetime(desk.routines.zone());
+    let meta = Meta::parse(&json!({
+        "name": "한 번",
+        "schedule": {
+            "date": due.date().to_string(),
+            "at": format!("{:02}:{:02}", due.hour(), due.minute()),
+        },
+        "task": "a",
+        "deliver_to": "telegram",
+    }))
+    .expect("meta");
+    std::fs::create_dir_all(&desk.routines.folder).expect("folder");
+    std::fs::write(desk.routines.path_of("한-번"), file::write(&meta, None)).expect("written");
+    desk.routines.list().expect("listed");
+    desk.again();
+
+    desk.look().await;
+    let pushed = desk.pushed.try_recv().expect("pushed");
+    assert_eq!(pushed.place.as_str(), "한 번");
+    assert_eq!(
+        delivered_to(pushed.content.as_str()),
+        Some(Deliver::Telegram),
+        "the run says where its answer goes"
+    );
+    assert!(desk.routines.find("한 번").is_err(), "its file is gone");
+    desk.channel
+        .deliver(Place::new("한 번"), String::from("답"))
+        .await
+        .expect("delivered");
+    assert_eq!(
+        desk.sent.try_recv().expect("sent"),
+        (Place::new("dm"), String::from("답"))
+    );
+}
+
+#[test]
+fn a_check_is_a_declared_function_and_not_words_in_the_task() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+    let input = |task: &str, check: Option<&str>| {
+        let mut input = json!({ "name": "가격", "schedule": { "every_minutes": 5 }, "task": task });
+        if let Some(check) = check {
+            input["check"] = json!(check);
+        }
+        input
+    };
+
+    let draft = routines
+        .draft_add(
+            &json!({ "name": "회의", "schedule": { "at": "08:00" }, "task": "function check(x) 설명해 줘" }),
+            now,
+        )
+        .expect("a plain routine");
+    assert!(draft.check().is_none());
+    assert!(
+        routines
+            .draft_add(&input("가격", Some("const check = async () => 1;")), now)
+            .expect_err("not declared")
+            .contains("async function check")
+    );
+    assert!(
+        routines
+            .draft_add(&input("가격 function check() 봐 줘", None), now)
+            .expect_err("no check")
+            .contains("at most every 30 minutes")
+    );
+    assert!(
+        routines
+            .draft_add(
+                &input("가격", Some("async function check() { return 1; }")),
+                now
+            )
+            .expect("a check")
+            .check()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_busy_file_without_a_check_is_not_a_routine_however_it_came() {
+    let routines = routines();
+    std::fs::create_dir_all(&routines.folder).expect("folder");
+    std::fs::write(
+        routines.path_of("매분"),
+        "const meta = { name: '매분', schedule: { every_minutes: 1 }, task: 'a' };\n",
+    )
+    .expect("written");
+    let copy = RoutinesCopy {
+        defined_ms: Timestamp::now().as_millisecond() + 60_000,
+        files: vec![FileCopy {
+            key: String::from("다른-pc"),
+            source: String::from(
+                "const meta = { name: '다른 PC', schedule: { every_minutes: 5 }, task: 'b' };\n",
+            ),
+        }],
+        runs: Vec::new(),
+        zone: None,
+    };
+    routines.take(&copy).expect("taken");
+    std::fs::write(
+        routines.path_of("매분"),
+        "const meta = { name: '매분', schedule: { every_minutes: 1 }, task: 'a' };\n",
+    )
+    .expect("written again");
+
+    let listing = routines.list().expect("listed");
+
+    assert!(listing.routines.is_empty(), "neither runs");
+    assert_eq!(listing.broken.len(), 2);
+    assert!(
+        listing
+            .broken
+            .iter()
+            .all(|broken| broken.error.contains("at most every 30 minutes"))
+    );
+}

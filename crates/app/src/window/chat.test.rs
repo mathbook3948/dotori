@@ -1586,20 +1586,6 @@ fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext)
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[gpui::test]
-fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "side");
-
-    click(cx, "side-routines");
-
-    assert!(view.read_with(cx, |view, _| view.in_settings));
-    assert!(
-        cx.debug_bounds("part-routines").is_some(),
-        "the routines are shown"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 #[test]
 fn a_restored_line_names_a_failure_as_an_error_and_not_as_a_result() {
     let chat = &words().chat;
@@ -1863,4 +1849,63 @@ fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) 
         "the model part opens"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let line = |place: &str, who: &str, text: &str| {
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("routine"),
+            place: String::from(place),
+            who: String::from(who),
+            text: String::from(text),
+            at: 0,
+        })
+    };
+    for update in [
+        line(
+            "가격",
+            "예약",
+            "<routine_delivery>telegram</routine_delivery>\n가격 알려줘",
+        ),
+        line("가격", "dotori", "90원이에요"),
+        line(
+            "아침",
+            "예약",
+            "<routine_delivery>chat</routine_delivery>\n일정",
+        ),
+        line("아침", "dotori", "일정이 없어요"),
+        line(
+            "가격",
+            "dotori",
+            "<routine_delivery>chat</routine_delivery>\n멈췄어요",
+        ),
+        line(
+            "저녁",
+            "dotori",
+            "<routine_delivery>discord</routine_delivery>\n멈췄어요",
+        ),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("also-sent-1").is_some(),
+        "the run went to Telegram too"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-3").is_none(),
+        "the run stayed in the chat"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-4").is_none(),
+        "a line that says where it went is taken at its word"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-5").is_some(),
+        "even without a run before it"
+    );
 }

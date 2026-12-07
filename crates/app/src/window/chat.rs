@@ -64,7 +64,9 @@ use crate::home::Home;
 use crate::link;
 use crate::link::Link;
 use crate::link::Update;
-use crate::routines::Routines;
+use crate::routines;
+use crate::routines::Deliver;
+use crate::routines::ROUTINE;
 use crate::screen_link::ScreenLink;
 use crate::settings::Settings;
 use crate::window::Title;
@@ -96,6 +98,7 @@ use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
+use crate::window::parts::channel_icon;
 use crate::window::parts::copy_mark;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
@@ -119,7 +122,6 @@ use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
 use crate::window::tokens::FORM;
 use crate::window::tokens::PICTURE;
-use crate::window::tokens::SIDEBAR;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
@@ -131,6 +133,7 @@ const TURN_SPACE: f32 = 18.;
 const RECORDS_FIRST: usize = 5;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
+const CHANNEL_ICON: f32 = 12.;
 const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
@@ -188,31 +191,9 @@ pub(crate) struct ChatView {
     title: Title,
     _pump: Task<()>,
     home: Option<Home>,
-    glance: Glance,
-    _glance: Option<Task<()>>,
     settings: Option<Entity<SettingsView>>,
     in_settings: bool,
 }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Glance {
-    routines: Vec<(String, String)>,
-}
-
-impl Glance {
-    fn read(home: &Home) -> Self {
-        Self {
-            routines: Routines::new(home.routines())
-                .list()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|routine| (routine.time, routine.name))
-                .collect(),
-        }
-    }
-}
-
-const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq, Eq)]
 enum LinkState {
@@ -240,8 +221,8 @@ impl LinkState {
 }
 
 impl ChatView {
-    /// The window with the conversation, its side panel read from `home`, and the settings
-    /// opening in it. With `settings_first` it opens on the settings.
+    /// The window with the conversation, and the settings opening in it. With `settings_first`
+    /// it opens on the settings.
     pub(crate) fn new(
         link: Link,
         screen: ScreenLink,
@@ -250,31 +231,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
-        if let Some(home) = home {
-            view.glance = Glance::read(&home);
-            view._glance = Some(cx.spawn({
-                let home = home.clone();
-                async move |view, cx| {
-                    loop {
-                        cx.background_executor().timer(GLANCE_EVERY).await;
-                        let home = home.clone();
-                        let read = cx
-                            .background_spawn(async move { Glance::read(&home) })
-                            .await;
-                        let kept = view.update(cx, |view, cx| {
-                            if view.glance != read {
-                                view.glance = read;
-                                cx.notify();
-                            }
-                        });
-                        if kept.is_err() {
-                            return;
-                        }
-                    }
-                }
-            }));
-            view.home = Some(home);
-        }
+        view.home = home;
         if settings_first {
             view.open_settings(None, cx);
         }
@@ -342,63 +299,6 @@ impl ChatView {
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
         }))
-    }
-
-    fn side_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let heading =
-            |id: &'static str, words: &'static str, part: Part, cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .px_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted)
-                    .cursor_pointer()
-                    .child(words)
-                    .on_click(cx.listener(move |view, _, _, cx| view.open_settings(Some(part), cx)))
-            };
-        let quiet =
-            |words: &'static str| div().px_1().text_xs().text_color(theme.muted).child(words);
-        let glance = &self.glance;
-        let all = words();
-        div()
-            .id("side")
-            .flex_none()
-            .w(px(SIDEBAR))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .px_3()
-            .pt(px(TOP_HEIGHT + 8.))
-            .pb_4()
-            .overflow_y_scroll()
-            .child(heading(
-                "side-routines",
-                all.routines.title,
-                Part::Routines,
-                cx,
-            ))
-            .when(glance.routines.is_empty(), |side| {
-                side.child(quiet(all.routines.empty))
-            })
-            .children(glance.routines.iter().map(|(time, name)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.surface)
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(time.clone()),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-            }))
     }
 
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
@@ -485,8 +385,6 @@ impl ChatView {
             title: Title::new(identity::name),
             _pump: pump,
             home: None,
-            glance: Glance::default(),
-            _glance: None,
             settings: None,
             in_settings: false,
         }
@@ -934,6 +832,9 @@ impl ChatView {
             } if channel == DECISION && WAITS_FOR_OWNER.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
             }
+            ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
+                return None;
+            }
             ToWindow::Traffic {
                 channel,
                 place,
@@ -970,52 +871,108 @@ impl ChatView {
         if channel == DECISION {
             return self.decided_row(theme, n, (place, text), mark, pen, cx);
         }
+        let routine = channel == ROUTINE;
+        let mine = who != "dotori" && !routine;
+        let tagged = routine.then(|| routines::delivery(text)).flatten();
+        let text = tagged.map_or(text, |(_, rest)| rest);
         let said = !text.trim().is_empty();
+        let logo = |icon: &'static str| {
+            svg()
+                .path(icon)
+                .flex_none()
+                .size(px(CHANNEL_ICON))
+                .text_color(theme.muted)
+        };
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .h(px(18.))
+            .text_xs()
+            .text_color(theme.muted);
+        if routine {
+            head = head.child(logo(CLOCK_ICON)).child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(SharedString::from(place.to_owned())),
+            );
+            let sent = match tagged {
+                Some((deliver, _)) => Some(deliver).filter(|deliver| *deliver != Deliver::Chat),
+                None => self.sent_with(n, place),
+            };
+            if let Some(deliver) = sent {
+                head = head.children(channel_icon(deliver.name()).map(logo)).child(
+                    div()
+                        .debug_selector(move || format!("also-sent-{n}"))
+                        .child(SharedString::from((words().chat.also_sent)(&channel_name(
+                            deliver.name(),
+                        )))),
+                );
+            }
+        } else {
+            let at = match room_name(place) {
+                Some(room) => format!("{} {room}", channel_name(channel)),
+                None => channel_name(channel),
+            };
+            head = head
+                .children(channel_icon(channel).map(logo))
+                .child(SharedString::from(if mine {
+                    (words().chat.sent_from)(&at)
+                } else {
+                    (words().chat.sent_to)(&at)
+                }));
+        }
+        let bubble = if mine {
+            div()
+                .max_w(relative(0.8))
+                .px_3p5()
+                .py_2()
+                .rounded_2xl()
+                .bg(theme.bubble)
+                .text_color(theme.text)
+                .child(prose_in(text, Some(pen)))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .max_w(relative(0.8))
+                .px_3p5()
+                .py_2()
+                .rounded_xl()
+                .card(theme)
+                .child(prose_in(text, Some(pen)))
+        };
+        let under = self.under(theme, n, Some(text), mark, cx);
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(18.))
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(SharedString::from(channel_name(channel))),
-                    )
-                    .child(SharedString::from(room_name(place)))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(SharedString::from(if who == "dotori" {
-                                identity::name()
-                            } else {
-                                who.to_owned()
-                            })),
-                    ),
-            )
+            .when(mine, |traffic| traffic.items_end())
+            .child(head)
             .when(said, |traffic| {
-                traffic.child(
-                    div().flex().child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .max_w(relative(0.8))
-                            .px_3p5()
-                            .py_2()
-                            .rounded_xl()
-                            .card(theme)
-                            .child(prose_in(text, Some(pen))),
-                    ),
-                )
+                if mine {
+                    traffic.child(bubble)
+                } else {
+                    traffic.child(div().flex().child(bubble))
+                }
             })
-            .child(self.under(theme, n, Some(text), mark, cx))
+            .child(if mine { under.justify_end() } else { under })
+    }
+
+    fn sent_with(&self, n: usize, place: &str) -> Option<Deliver> {
+        self.lines[..n].iter().rev().find_map(|line| match line {
+            ToWindow::Traffic {
+                channel,
+                place: ran,
+                who,
+                text,
+                ..
+            } if channel == ROUTINE && ran == place && who != "dotori" => {
+                Some(routines::delivered_to(text))
+            }
+            _ => None,
+        })?
     }
 
     fn decided_row(
@@ -2584,9 +2541,6 @@ impl Render for ChatView {
                     .min_h_0()
                     .relative()
                     .flex()
-                    .when(self.home.is_some(), |row| {
-                        row.child(self.side_panel(&theme, cx))
-                    })
                     .child(conversation)
                     .child(
                         div()
@@ -3183,21 +3137,19 @@ fn channel_name(channel: &str) -> String {
     }
 }
 
-fn room_name(place: &str) -> String {
+fn room_name(place: &str) -> Option<String> {
     let (room, thread) = match place.split_once('/') {
         Some((room, _)) => (room, true),
         None => (place, false),
     };
-    let named = match room {
-        "@owner" => String::from(words().chat.owner_only),
-        direct if direct.starts_with('D') => String::from("DM"),
-        other => other.to_owned(),
-    };
-    if thread {
-        (words().chat.thread)(&named)
-    } else {
-        named
+    if room == "@owner" || room.starts_with('D') {
+        return None;
     }
+    Some(if thread {
+        (words().chat.thread)(room)
+    } else {
+        room.to_owned()
+    })
 }
 
 #[cfg(test)]

@@ -970,3 +970,39 @@ fn a_failure_from_before_it_had_a_cause_is_read_as_another_error() {
         }
     );
 }
+
+fn heard_in(channel: &str, place: &str, text: &str) -> Record {
+    let mut heard = said_on(channel, text);
+    if let Entry::Heard { message, .. } = &mut heard.entry {
+        message.address.place = Place::new(place);
+        message.content = Content::parse(text).expect("non-empty");
+    }
+    heard
+}
+
+#[tokio::test]
+async fn the_last_message_heard_in_a_place_is_found() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    assert_eq!(
+        store.last_heard("routine", "가격").await.expect("looked"),
+        None
+    );
+    store
+        .append(vec![
+            heard_in("routine", "가격", "first"),
+            heard_in("routine", "아침", "other"),
+            heard_in("app", "가격", "elsewhere"),
+            heard_in("routine", "가격", "second"),
+        ])
+        .await
+        .expect("appended");
+
+    assert_eq!(
+        store.last_heard("routine", "가격").await.expect("looked"),
+        Some(String::from("second"))
+    );
+    assert_eq!(
+        store.last_heard("routine", "저녁").await.expect("looked"),
+        None
+    );
+}
