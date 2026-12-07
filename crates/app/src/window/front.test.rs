@@ -20,17 +20,49 @@ fn sent(home: &Home, line: &[u8]) -> Vec<u8> {
     reply
 }
 
+fn showing(mut asks: mpsc::UnboundedReceiver<Ask>, shown: bool) -> std_mpsc::Receiver<Which> {
+    let (asked, heard) = std_mpsc::channel();
+    thread::spawn(move || {
+        while let Some(ask) = asks.blocking_recv() {
+            let _ = asked.send(ask.which);
+            if shown {
+                ask.answer(true);
+            }
+        }
+    });
+    heard
+}
+
 #[test]
 fn another_launch_hands_its_window_to_the_open_process() {
     let home = home("asks");
-    let (asked, mut told) = mpsc::unbounded_channel();
+    let (asked, asks) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
+    let heard = showing(asks, true);
 
     assert!(ask(&home, Which::Settings));
     assert!(ask(&home, Which::Chat));
 
-    assert_eq!(told.blocking_recv(), Some(Which::Settings));
-    assert_eq!(told.blocking_recv(), Some(Which::Chat));
+    assert_eq!(
+        heard.try_iter().collect::<Vec<_>>(),
+        [Which::Settings, Which::Chat]
+    );
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn a_launch_whose_window_never_shows_is_not_told_it_did() {
+    let home = home("unshown");
+    let (asked, asks) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
+    let heard = showing(asks, false);
+
+    assert!(
+        !ask(&home, Which::Chat),
+        "a process that ends before showing the window leaves the launch to open it"
+    );
+    assert_eq!(heard.try_iter().next(), Some(Which::Chat));
+
     let _ = fs::remove_dir_all(&home.root);
 }
 

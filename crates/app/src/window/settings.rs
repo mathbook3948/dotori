@@ -804,7 +804,9 @@ impl SettingsView {
             forward: true,
             checking: None,
             check: check_model,
-            open_chat: |cx| crate::window::show(crate::window::Which::Chat, cx),
+            open_chat: |cx| {
+                crate::window::show(crate::window::Which::Chat, cx);
+            },
             join: None,
             joiner: join_in_background,
             section: Section::General,

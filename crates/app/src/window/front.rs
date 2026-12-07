@@ -11,6 +11,7 @@ use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::path::PathBuf;
+use std::sync::mpsc as std_mpsc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -28,6 +29,21 @@ const ASK_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(10);
 const LINE: u64 = 256;
 
+/// A launch's ask for the window of `which`. It is answered only once the window shows, so a
+/// process that ends before then leaves the launch to open the window itself.
+#[derive(Debug)]
+pub(crate) struct Ask {
+    pub(crate) which: Which,
+    shown: std_mpsc::Sender<bool>,
+}
+
+impl Ask {
+    /// Tells the launch whether its window now shows.
+    pub(crate) fn answer(self, shown: bool) {
+        let _ = self.shown.send(shown);
+    }
+}
+
 /// The line another launch asks for a window on, kept for as long as any window is open.
 #[derive(Debug)]
 pub(crate) struct Front {
@@ -35,9 +51,9 @@ pub(crate) struct Front {
 }
 
 impl Front {
-    /// Listens for another launch, telling `asked` which window it asks for, and writes the
+    /// Listens for another launch, handing `asked` each window it asks for, and writes the
     /// address at which it is reached.
-    pub(crate) fn open(home: &Home, asked: mpsc::UnboundedSender<Which>) -> Result<Self, String> {
+    pub(crate) fn open(home: &Home, asked: mpsc::UnboundedSender<Ask>) -> Result<Self, String> {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .map_err(|error| format!("cannot listen for another launch: {error}"))?;
         let port = listener
@@ -79,7 +95,7 @@ pub(crate) fn ask(home: &Home, which: Which) -> bool {
     }
 }
 
-fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Which>) {
+fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Ask>) {
     for mut stream in listener.incoming().flatten() {
         let Some(line) = line_sent(&mut stream) else {
             continue;
@@ -93,10 +109,13 @@ fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Which
         let Some(which) = Which::named(name) else {
             continue;
         };
-        if asked.send(which).is_err() {
+        let (shown, showing) = std_mpsc::channel();
+        if asked.send(Ask { which, shown }).is_err() {
             return;
         }
-        let _ = stream.write_all(b"ok\n");
+        if showing.recv_timeout(CALL_WAIT) == Ok(true) {
+            let _ = stream.write_all(b"ok\n");
+        }
     }
 }
 

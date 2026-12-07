@@ -154,8 +154,10 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 return;
             }
             cx.spawn(async move |cx| {
-                while let Some(which) = asks.recv().await {
-                    let _ = cx.update(|cx| show(which, cx));
+                while let Some(ask) = asks.recv().await {
+                    let which = ask.which;
+                    let shown = cx.update(|cx| show(which, cx)).unwrap_or(false);
+                    ask.answer(shown);
                 }
             })
             .detach();
@@ -167,9 +169,11 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
-                if cx.windows().is_empty() {
+                let left = cx.windows();
+                if left.is_empty() {
                     cx.quit();
                 }
+                cx.update_global(|windows: &mut Windows, _| windows.keep_only(&left));
             })
             .detach();
         });
@@ -180,13 +184,17 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
 }
 
 /// Shows the window of `which` in this process: brings it to the front if it is open, or else
-/// opens it.
-pub(crate) fn show(which: Which, cx: &mut App) {
+/// opens it. Tells whether it shows.
+pub(crate) fn show(which: Which, cx: &mut App) -> bool {
     if !cx.has_global::<Windows>() {
-        return;
+        return false;
     }
-    if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
-        eprintln!("dotori: cannot open a window: {error}");
+    match cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("dotori: cannot open a window: {error}");
+            false
+        }
     }
 }
 
@@ -203,6 +211,10 @@ impl Windows {
             home,
             open: HashMap::new(),
         }
+    }
+
+    fn keep_only(&mut self, left: &[AnyWindowHandle]) {
+        self.open.retain(|_, handle| left.contains(handle));
     }
 
     fn show(&mut self, which: Which, cx: &mut App) -> Result<(), String> {
@@ -337,6 +349,9 @@ fn close_with_dotori(lock: PathBuf, handle: WindowHandle<SettingsView>, cx: &mut
                 .background_executor()
                 .spawn(async move { Exclusive::held(&path) })
                 .await;
+            if handle.update(cx, |_, _, _| ()).is_err() {
+                return;
+            }
             let Ok(held) = held else {
                 continue;
             };
