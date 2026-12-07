@@ -1206,7 +1206,7 @@ impl Watched {
     }
 }
 
-fn login_card(keep: bool) -> Value {
+fn login_card() -> Value {
     json!({
         "title": "Shop",
         "site": "Shop",
@@ -1216,8 +1216,7 @@ fn login_card(keep: bool) -> Value {
         ],
         "checks": [{ "ref": 3, "label": "Stay" }],
         "submit": { "ref": 4, "label": "Log in" },
-        "links": [{ "ref": 5, "label": "Forgot" }],
-        "keep": keep
+        "links": [{ "ref": 5, "label": "Forgot" }]
     })
 }
 
@@ -1253,7 +1252,7 @@ fn the_tools_that_reach_the_owner_are_kept_apart_from_the_shared_ones() {
 #[tokio::test]
 async fn a_card_with_no_window_to_show_it_is_refused_before_the_browser_starts() {
     let tools = browser().owner_tools();
-    let refused = tools[1].call(login_card(false)).await.expect_err("refused");
+    let refused = tools[1].call(login_card()).await.expect_err("refused");
 
     assert!(refused.contains("No dotori chat window"), "{refused}");
 }
@@ -1267,7 +1266,7 @@ async fn the_owner_fills_a_card_and_the_model_never_sees_what_they_typed() {
     assert!(read.contains("[1] input email"), "{read}");
     assert!(read.contains("[4] button: Log in"), "{read}");
 
-    let filling = window.call(FILL, login_card(false));
+    let filling = window.call(FILL, login_card());
     let card = window.card().await;
     assert_eq!(card["kind"], "fill");
     assert_eq!(card["host"], "shop.test");
@@ -1308,7 +1307,7 @@ async fn a_link_on_the_card_is_clicked_and_nothing_is_filled() {
     window.open("https://shop.test/login").await;
     window.read().await;
 
-    let filling = window.call(FILL, login_card(false));
+    let filling = window.call(FILL, login_card());
     let card = window.card().await;
     window
         .answer(json!({
@@ -1338,7 +1337,7 @@ async fn a_card_on_elements_that_are_missing_or_of_the_wrong_kind_is_refused() {
     window.open("https://shop.test/login").await;
     window.read().await;
     let refused = |change: fn(&mut Value)| {
-        let mut asked = login_card(false);
+        let mut asked = login_card();
         change(&mut asked);
         window.call(FILL, asked)
     };
@@ -1433,7 +1432,7 @@ async fn a_page_not_sent_over_https_gets_no_card() {
     window.read().await;
 
     let refused = window
-        .call(FILL, login_card(false))
+        .call(FILL, login_card())
         .await
         .expect("joined")
         .expect_err("refused");
@@ -1458,7 +1457,7 @@ async fn a_page_the_model_ran_code_on_gets_no_card_until_it_loads_again() {
     window.read().await;
 
     let refused = window
-        .call(FILL, login_card(false))
+        .call(FILL, login_card())
         .await
         .expect("joined")
         .expect_err("refused");
@@ -1470,7 +1469,7 @@ async fn a_page_the_model_ran_code_on_gets_no_card_until_it_loads_again() {
         .await
         .expect("joined")
         .expect("moved");
-    let shown = window.call(FILL, login_card(false));
+    let shown = window.call(FILL, login_card());
     let mut window = window;
     let card = window.card().await;
 
@@ -1499,7 +1498,7 @@ async fn clicks_and_keys_of_the_model_leave_a_page_clean_for_a_card() {
         .expect("ran");
     window.read().await;
 
-    let shown = window.call(FILL, login_card(false));
+    let shown = window.call(FILL, login_card());
     let mut window = window;
     let card = window.card().await;
 
@@ -1516,7 +1515,7 @@ async fn no_code_runs_while_a_card_waits_or_on_a_page_dotori_typed_into() {
     let mut window = watched(&[("/login", LOGIN)], None).await;
     window.open("https://shop.test/login").await;
     window.read().await;
-    let shown = window.call(FILL, login_card(false));
+    let shown = window.call(FILL, login_card());
     let card = window.card().await;
 
     let waiting = window
@@ -1559,7 +1558,7 @@ async fn a_page_that_changed_since_the_card_was_shown_is_not_filled() {
     window.open("https://shop.test/login").await;
     window.read().await;
 
-    let filling = window.call(FILL, login_card(false));
+    let filling = window.call(FILL, login_card());
     let card = window.card().await;
     window.open("https://shop.test/other").await;
     window
@@ -1813,7 +1812,7 @@ async fn a_page_the_model_s_code_moved_to_counts_as_touched_and_is_never_run_aga
         .expect("joined");
     window.read().await;
     let refused = window
-        .call(FILL, login_card(false))
+        .call(FILL, login_card())
         .await
         .expect("joined")
         .expect_err("refused");
@@ -1859,7 +1858,7 @@ async fn another_window_refuses_a_card_until_read_page_reloads_and_one_opened_du
     assert_eq!(pages(Arc::clone(&window.browser)).await, 1);
 
     let refused = window
-        .call(FILL, login_card(false))
+        .call(FILL, login_card())
         .await
         .expect("joined")
         .expect_err("refused");
@@ -1876,7 +1875,7 @@ async fn another_window_refuses_a_card_until_read_page_reloads_and_one_opened_du
         0,
         "read_page with a url closes the other windows first"
     );
-    let filling = window.call(FILL, login_card(false));
+    let filling = window.call(FILL, login_card());
     let card = window.card().await;
     open_another(Arc::clone(&window.browser)).await;
     window
@@ -2266,4 +2265,336 @@ async fn ordinary_javascript_runs_beside_the_page() {
         "{refused}"
     );
     let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+const POSTS_HOME: &str = "<html><body><form method=post action=\"/home\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const HOME: &str = "<html><body><h1>Welcome</h1></body></html>";
+
+const RETRY: &str = "<html><body><form method=post action=\"/login-again\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const TWO_FACTOR: &str = "<html><body><form method=post action=\"/code\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const CODE: &str = "<html><body><form method=post action=\"/home\">\
+<input type=text aria-label=Code><button>Check</button></form></body></html>";
+
+const SPA: &str = "<html><body><form id=f method=post action=\"/session\" \
+onsubmit=\"event.preventDefault();history.pushState({}, '', '/done');this.remove()\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const EMAIL: &str = "<html><body><form method=post action=\"/password\">\
+<input type=email aria-label=Email><button>Next</button></form></body></html>";
+
+const PASSWORD: &str = "<html><body><form method=post action=\"/home\">\
+<input type=password aria-label=Password><button>Log in</button></form></body></html>";
+
+const EMAIL_SAYS: &str = "<html><body><p id=said>nothing yet</p><form method=post action=\"/password\" \
+onsubmit=\"event.preventDefault();document.getElementById('said').textContent='got '+this.elements[0].value\">\
+<input type=email aria-label=Email><button>Next</button></form></body></html>";
+
+fn card_of(fields: &[(u64, &str)], submit: u64) -> Value {
+    json!({
+        "title": "Shop",
+        "fields": fields
+            .iter()
+            .map(|(at, kind)| json!({ "ref": at, "label": kind, "kind": kind }))
+            .collect::<Vec<_>>(),
+        "submit": { "ref": submit, "label": "Go" }
+    })
+}
+
+fn ids(accounts: &KeptHere) -> Vec<(String, Option<String>)> {
+    accounts
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .map(|account| (account.origin.clone(), account.id.clone()))
+        .collect()
+}
+
+impl Watched {
+    async fn press(&mut self, input: Value, values: &[(u64, &str)], keep: bool) -> (Value, String) {
+        self.read().await;
+        let pressing = self.call(FILL, input.clone());
+        let card = self.card().await;
+        let submit = input["submit"]["ref"].clone();
+        self.answer(json!({
+            "kind": "fill", "id": card["id"], "press": submit, "keep": keep,
+            "values": values
+                .iter()
+                .map(|(at, value)| json!({ "ref": at, "value": value }))
+                .collect::<Vec<_>>()
+        }))
+        .await;
+        let told = pressing.await.expect("joined").expect("pressed");
+        (card, told)
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn keeping_starts_ticked_for_a_new_origin_and_the_owner_decides_it() {
+    let accounts = Arc::new(KeptHere::default());
+    let mut window = watched(
+        &[("/login", POSTS_HOME), ("/home", HOME)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    let login = card_of(&[(1, "text"), (2, "secret")], 3);
+
+    window.open("https://shop.test/login").await;
+    let (card, told) = window
+        .press(
+            login.clone(),
+            &[(1, "me@example.com"), (2, "hunter22!")],
+            true,
+        )
+        .await;
+    assert_eq!(card["keep"], json!({ "on": true, "id": null }));
+    assert!(told.contains("금고에 shop.test 계정을 넣었어요"), "{told}");
+    assert_eq!(
+        ids(&accounts),
+        [(
+            String::from(SHOP_ORIGIN),
+            Some(String::from("me@example.com"))
+        )]
+    );
+    assert_eq!(
+        accounts.0.lock().expect("unpoisoned")[0].site,
+        "shop.test",
+        "the host names an account the model gave no site for"
+    );
+
+    window.open("https://shop.test/login").await;
+    let (card, told) = window
+        .press(login, &[(1, "family@example.com"), (2, "second!")], false)
+        .await;
+    assert_eq!(
+        card["keep"],
+        json!({ "on": false, "id": null }),
+        "a vault that keeps an account here starts unticked"
+    );
+    assert!(told.contains("금고에 넣지 않기로 했어요"), "{told}");
+    assert_eq!(ids(&accounts).len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
+    let accounts = Arc::new(KeptHere::default());
+    let mut window = watched(
+        &[
+            ("/stays", LOGIN),
+            ("/retry", RETRY),
+            ("/login-again", POSTS_HOME),
+            ("/two-factor", TWO_FACTOR),
+            ("/code", CODE),
+            ("/app", SPA),
+        ],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    let login = card_of(&[(1, "text"), (2, "secret")], 3);
+
+    window.open("https://shop.test/stays").await;
+    let (_, stayed) = window
+        .press(
+            card_of(&[(1, "text"), (2, "secret")], 4),
+            &[(1, "me@example.com"), (2, "wrong!")],
+            true,
+        )
+        .await;
+    window.open("https://shop.test/retry").await;
+    let (_, asked_again) = window
+        .press(login.clone(), &[(1, "me@example.com"), (2, "wrong!")], true)
+        .await;
+    assert!(
+        stayed.contains("로그인이 끝나지 않은 것 같아")
+            && asked_again.contains("로그인이 끝나지 않은 것 같아"),
+        "{stayed}\n{asked_again}"
+    );
+    assert!(ids(&accounts).is_empty());
+
+    window.open("https://shop.test/two-factor").await;
+    let (_, code) = window
+        .press(login.clone(), &[(1, "me@example.com"), (2, "right!")], true)
+        .await;
+    assert!(code.contains("금고에 shop.test 계정을 넣었어요"), "{code}");
+
+    window.open("https://shop.test/app").await;
+    let (_, moved) = window
+        .press(login, &[(1, "family@example.com"), (2, "right!")], true)
+        .await;
+    assert!(
+        moved.contains("금고에 shop.test 계정을 넣었어요"),
+        "{moved}"
+    );
+    assert_eq!(ids(&accounts).len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_origin() {
+    let accounts = Arc::new(KeptHere::default());
+    let mut window = watched(
+        &[
+            ("/email", EMAIL),
+            ("/password", PASSWORD),
+            ("/login", POSTS_HOME),
+            ("/home", HOME),
+        ],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    let email = card_of(&[(1, "text")], 2);
+    let password = card_of(&[(1, "secret")], 2);
+
+    window.open("https://other.test/email").await;
+    window
+        .press(email.clone(), &[(1, "far@example.com")], false)
+        .await;
+    window.open("https://shop.test/password").await;
+    let (elsewhere, _) = window.press(password.clone(), &[(1, "pass!")], false).await;
+    assert_eq!(
+        elsewhere["keep"],
+        json!({ "on": true, "id": null }),
+        "an id typed on another origin does not carry"
+    );
+
+    window.open("https://shop.test/email").await;
+    let (first, _) = window
+        .press(email.clone(), &[(1, "me@example.com")], false)
+        .await;
+    assert!(first["keep"].is_null(), "an id alone is no account to keep");
+    let (second, told) = window
+        .press(password.clone(), &[(1, "hunter22!")], true)
+        .await;
+    assert_eq!(
+        second["keep"],
+        json!({ "on": true, "id": "me@example.com" })
+    );
+    assert!(told.contains("금고에 shop.test 계정을 넣었어요"), "{told}");
+    assert_eq!(
+        ids(&accounts),
+        [(
+            String::from(SHOP_ORIGIN),
+            Some(String::from("me@example.com"))
+        )]
+    );
+
+    window.open("https://shop.test/password").await;
+    let (used, _) = window
+        .press(password.clone(), &[(1, "again!")], false)
+        .await;
+    assert!(
+        used["keep"].is_null(),
+        "a carried id is used once, and the origin keeps an account now"
+    );
+
+    window.open("https://shop.test/email").await;
+    window
+        .press(email, &[(1, "family@example.com")], false)
+        .await;
+    window.open("https://shop.test/login").await;
+    let (own, _) = window
+        .press(
+            card_of(&[(1, "text"), (2, "secret")], 3),
+            &[(1, "kid@example.com"), (2, "kid!")],
+            true,
+        )
+        .await;
+    assert_eq!(own["keep"], json!({ "on": false, "id": null }));
+    window.open("https://shop.test/password").await;
+    let (after, _) = window.press(password, &[(1, "x!")], false).await;
+    assert!(
+        after["keep"].is_null(),
+        "a card with its own id field drops the carried id"
+    );
+    let kept: Vec<Option<String>> = ids(&accounts).into_iter().map(|(_, id)| id).collect();
+    assert_eq!(
+        kept,
+        [
+            Some(String::from("me@example.com")),
+            Some(String::from("kid@example.com"))
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn fill_login_types_the_one_kept_id_on_a_page_that_asks_for_it_alone() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&account("me@example.com", "first-pass"))
+        .expect("kept");
+    let window = watched(
+        &[("/email", EMAIL_SAYS)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    window.open("https://shop.test/email").await;
+    window.read().await;
+
+    let told = window
+        .call(FILL_LOGIN, json!({ "id": 1, "submit": 2 }))
+        .await
+        .expect("joined")
+        .expect("typed without a card");
+
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "got me@example.com"
+    );
+    assert!(
+        told.contains("me@example.com") && !told.contains("first-pass"),
+        "{told}"
+    );
+    assert!(told.contains("`account`"), "{told}");
+    assert!(window.browser.screen.state.lock().expect("unpoisoned")["card"].is_null());
+    assert!(
+        !accounts.0.lock().expect("unpoisoned")[0].trusted,
+        "typing the id never stops the asking"
+    );
+
+    accounts
+        .keep(&account("family@example.com", "second-pass"))
+        .expect("kept");
+    window.open("https://shop.test/email").await;
+    window.read().await;
+    let refused = window
+        .call(FILL_LOGIN, json!({ "id": 1, "submit": 2 }))
+        .await
+        .expect("joined")
+        .expect_err("refused");
+    assert!(refused.contains("several accounts"), "{refused}");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "nothing yet"
+    );
+    window
+        .call(
+            FILL_LOGIN,
+            json!({ "id": 1, "submit": 2, "account": "family@example.com" }),
+        )
+        .await
+        .expect("joined")
+        .expect("typed the named one");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "got family@example.com"
+    );
 }

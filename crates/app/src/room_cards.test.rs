@@ -636,7 +636,7 @@ fn fill_state(id: u64, ticket: u64, keep: bool) -> Value {
             ],
             "submit": { "ref": 5, "label": "로그인" },
             "note": "대화하는 AI는 비밀번호를 보지 못해요.",
-            "keep": keep,
+            "keep": keep.then(|| json!({ "on": true, "id": null })),
         },
     })
 }

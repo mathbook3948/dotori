@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use std::time::Instant;
 
 use reqwest::Url;
 use serde::Deserialize;
@@ -32,10 +33,13 @@ use crate::card;
 use crate::card::Account;
 use crate::card::Accounts;
 use crate::card::Answer;
+use crate::card::Carried;
 use crate::card::FillSpec;
 use crate::card::Hidden;
+use crate::card::Keeping;
 use crate::card::Kept;
 use crate::card::LogInSpec;
+use crate::card::Offer;
 use crate::card::Role;
 use crate::cdp::Cdp;
 use crate::chrome;
@@ -61,6 +65,7 @@ const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 800;
 const WORLD: &str = "dotori";
 const PIPED: &str = r#"exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null"#;
+const ASKS_PASSWORD: &str = "({ href: location.href, asks: Array.from(document.querySelectorAll('input[type=password]')).some((el) => { const style = getComputedStyle(el); const rect = el.getBoundingClientRect(); return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0; }) })";
 
 /// The tool that runs Playwright-style code in dotori's browser.
 pub const RUN: &str = "run_in_browser";
@@ -196,6 +201,7 @@ pub struct Browser {
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: std::sync::Mutex<Hidden>,
+    carried: std::sync::Mutex<Option<Carried>>,
 }
 
 struct Waiting {
@@ -213,10 +219,16 @@ struct Checked {
     origin: String,
     host: String,
     path: String,
+    url: String,
     ticked: Vec<(u64, bool)>,
     loader: String,
     roles: Vec<(u64, Role)>,
     nodes: Vec<(u64, i64)>,
+}
+
+struct Ran {
+    page: String,
+    past_login: bool,
 }
 
 enum Step {
@@ -379,6 +391,7 @@ impl Browser {
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: std::sync::Mutex::new(Hidden::default()),
+            carried: std::sync::Mutex::new(None),
         });
         if tokio::runtime::Handle::try_current().is_ok() {
             tokio::spawn(Arc::clone(&browser).listen(asks));
@@ -692,6 +705,7 @@ impl Browser {
             origin,
             host: text("host")?,
             path: text("path").unwrap_or_default(),
+            url: text("href")?,
             ticked,
             loader,
             roles: roles.to_vec(),
@@ -716,7 +730,7 @@ impl Browser {
         waited
     }
 
-    async fn run_card(&self, card: &Checked, steps: Vec<Step>) -> Result<String, String> {
+    async fn run_card(&self, card: &Checked, steps: Vec<Step>) -> Result<Ran, String> {
         if self.owner.lock().await.is_some() {
             return Err(String::from(
                 "the owner is using the browser now, so dotori filled nothing; ask again once they hand it back",
@@ -728,12 +742,13 @@ impl Browser {
         let page = Page { running: &running };
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
+        if !typed.is_empty() && done.is_ok() {
+            time::sleep(SEAL_WAIT).await;
+        }
+        let past_login = !typed.is_empty() && done.is_ok() && past_login(&page, card).await;
         let cleared = if typed.is_empty() {
             Ok(())
         } else {
-            if done.is_ok() {
-                time::sleep(SEAL_WAIT).await;
-            }
             clear_typed(&page, card, &typed).await
         };
         let shown = match (cleared, page.guard().await) {
@@ -751,10 +766,13 @@ impl Browser {
         done?;
         let shown = self.released(&shown?, &stored)?;
         let shown = fetch::window(&shown, 0, SHOWN);
-        Ok(if still {
-            format!("{shown}\n\n{STILL_SEALED}")
-        } else {
-            shown
+        Ok(Ran {
+            page: if still {
+                format!("{shown}\n\n{STILL_SEALED}")
+            } else {
+                shown
+            },
+            past_login,
         })
     }
 
@@ -917,20 +935,24 @@ impl Browser {
     async fn fill(&self, arguments: Value) -> Result<String, String> {
         let spec = FillSpec::parse(&arguments)?;
         self.card_seen()?;
-        if spec.keep && self.config.accounts.is_none() {
-            return Err(String::from("this dotori keeps no accounts"));
-        }
         let id = self.next_card.fetch_add(1, Ordering::SeqCst);
         let card = self.check_card(id, &spec.roles()).await?;
-        if spec.keep
-            && let Some(accounts) = &self.config.accounts
-        {
-            accounts.room(&card.origin)?;
-        }
-        let mut shown = spec.shown(id, &card.host, &card.ticked);
+        let carried = self
+            .carried
+            .lock()
+            .expect("unpoisoned")
+            .take()
+            .and_then(|carried| carried.to(&card.origin, Instant::now()));
+        let offer = self.offer(&spec, &card.origin, carried);
+        let mut shown = spec.shown(id, &card.host, &card.ticked, offer.as_ref());
         shown["ticket"] = ticket_of(&arguments);
-        let (at, values, checks) = match self.wait_card(id, shown).await {
-            Waited::Answer(Answer::Press { at, values, checks }) => (at, values, checks),
+        let (at, values, checks, keep) = match self.wait_card(id, shown).await {
+            Waited::Answer(Answer::Press {
+                at,
+                values,
+                checks,
+                keep,
+            }) => (at, values, checks, keep),
             Waited::Answer(_) => return Ok(card::closed(&spec.title, false)),
             Waited::Lapsed => return Ok(card::closed(&spec.title, true)),
             Waited::Replaced => {
@@ -974,23 +996,35 @@ impl Browser {
             }
         }
         steps.push(Step::Click(at));
-        let account = (spec.keep && !link).then(|| account_of(&spec, &card, typed));
-        let shown = self.run_card(&card, steps).await?;
-        let kept = match (account, &self.config.accounts) {
-            (Some(Ok(account)), Some(accounts)) => {
-                accounts.keep(&account).map(|()| Some(account.site.clone()))
-            }
-            (Some(Err(error)), _) => Err(error),
-            _ => Ok(None),
+        let account = match (&offer, link) {
+            (Some(offer), false) => Some(keep.then(|| account_of(&spec, &card, typed, offer))),
+            _ => None,
         };
-        let told = card::pressed(
-            &spec,
-            at,
-            &filled,
-            &set,
-            kept.as_ref().map(Option::as_deref).map_err(String::as_str),
-        );
-        Ok(format!("{told}\n\nThe page now:\n{shown}"))
+        let ran = self.run_card(&card, steps).await?;
+        if !link && let Some(field) = spec.id_only() {
+            *self.carried.lock().expect("unpoisoned") =
+                Carried::new(&card.origin, &typed(field.at), Instant::now());
+        }
+        let keeping = match (account, &self.config.accounts) {
+            (None, _) | (_, None) => Keeping::Unoffered,
+            (Some(None), _) => Keeping::Left,
+            (Some(Some(Err(error))), _) => Keeping::Failed(error),
+            (Some(Some(Ok(_))), _) if !ran.past_login => Keeping::Unfinished,
+            (Some(Some(Ok(account))), Some(accounts)) => match accounts.keep(&account) {
+                Ok(()) => Keeping::Kept(account.site),
+                Err(error) => Keeping::Failed(error),
+            },
+        };
+        let told = card::pressed(&spec, at, &filled, &set, &keeping);
+        Ok(format!("{told}\n\nThe page now:\n{}", ran.page))
+    }
+
+    fn offer(&self, spec: &FillSpec, origin: &str, carried: Option<String>) -> Option<Offer> {
+        let accounts = self.config.accounts.as_ref()?;
+        spec.login()?;
+        accounts.room(origin).ok()?;
+        let kept = accounts.find(origin).ok()?;
+        Offer::of(spec, &kept, carried)
     }
 
     async fn log_in(&self, arguments: Value) -> Result<String, String> {
@@ -1014,13 +1048,16 @@ impl Browser {
             .collect();
         if kept.is_empty() {
             return Err(format!(
-                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled; to link one, show the owner a login card with ask_owner_to_fill and `keep`",
+                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled; to link one, show the owner a login card with ask_owner_to_fill",
                 spec.account
                     .as_deref()
                     .map(|id| format!(" with the id {id}"))
                     .unwrap_or_default()
             ));
         }
+        let Some(password) = spec.password else {
+            return self.type_id(&card, &spec, &kept).await;
+        };
         let on_its_page = |account: &&Account| account.page.as_deref() == Some(card.path.as_str());
         let trusted: Vec<&Account> = kept.iter().filter(|account| account.trusted).collect();
         let (account, asked) = match trusted.as_slice() {
@@ -1037,12 +1074,41 @@ impl Browser {
         if let (Some(at), Some(id)) = (spec.id, account.id.clone()) {
             steps.push(Step::Type(at, id, false));
         }
-        steps.push(Step::Type(spec.password, account.password.clone(), true));
+        steps.push(Step::Type(password, account.password.clone(), true));
         steps.push(Step::Click(spec.submit));
-        let shown = self.run_card(&card, steps).await?;
+        let ran = self.run_card(&card, steps).await?;
         Ok(format!(
-            "{}\n\nThe page now:\n{shown}",
-            card::logged_in(&account.site, account.id.as_deref(), asked)
+            "{}\n\nThe page now:\n{}",
+            card::logged_in(&account.site, account.id.as_deref(), asked),
+            ran.page
+        ))
+    }
+
+    async fn type_id(
+        &self,
+        card: &Checked,
+        spec: &LogInSpec,
+        kept: &[Account],
+    ) -> Result<String, String> {
+        let [account] = kept else {
+            return Err(format!(
+                "the vault keeps several accounts for {}; give `account`, the id the owner wants, so nothing was filled",
+                card.origin
+            ));
+        };
+        let (Some(at), Some(id)) = (spec.id, account.id.clone()) else {
+            return Err(String::from("the kept account has no id to type"));
+        };
+        let ran = self
+            .run_card(
+                card,
+                vec![Step::Type(at, id.clone(), false), Step::Click(spec.submit)],
+            )
+            .await?;
+        Ok(format!(
+            "{}\n\nThe page now:\n{}",
+            card::typed_id(&account.site, &id),
+            ran.page
         ))
     }
 
@@ -1907,6 +1973,18 @@ async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(
     ))
 }
 
+async fn past_login(page: &Page<'_>, card: &Checked) -> bool {
+    let Ok((_, loader)) = page.document().await else {
+        return false;
+    };
+    let Ok(now) = page.evaluate(ASKS_PASSWORD).await else {
+        return false;
+    };
+    let moved =
+        loader != card.loader || now.get("href").and_then(Value::as_str) != Some(card.url.as_str());
+    moved && now.get("asks").and_then(Value::as_bool) == Some(false)
+}
+
 async fn other_pages(page: &Page<'_>) -> Result<Vec<String>, String> {
     let targets = page
         .running
@@ -1986,21 +2064,24 @@ fn account_of(
     spec: &FillSpec,
     card: &Checked,
     typed: impl Fn(u64) -> String,
+    offer: &Offer,
 ) -> Result<card::Account, String> {
-    let field = |kind: card::Kind| spec.fields.iter().find(|field| field.kind == kind);
-    let secret = field(card::Kind::Secret).ok_or("the card has no password field")?;
+    let (id_field, secret) = spec.login().ok_or("the card is not a login")?;
     let password = typed(secret.at);
     if password.trim().is_empty() {
         return Err(String::from("the owner left the password empty"));
     }
-    let id = field(card::Kind::Text).map(|field| (field.label.clone(), typed(field.at)));
+    let id = match id_field {
+        Some(field) => Some((Some(field.label.clone()), typed(field.at))),
+        None => offer.id.clone().map(|id| (None, id)),
+    };
     if id.as_ref().is_some_and(|(_, id)| id.trim().is_empty()) {
         return Err(String::from("the owner left the id empty"));
     }
     Ok(card::Account {
-        site: spec.site.clone().unwrap_or_default(),
+        site: spec.site.clone().unwrap_or_else(|| card.host.clone()),
         origin: card.origin.clone(),
-        id_label: id.as_ref().map(|(label, _)| label.clone()),
+        id_label: id.as_ref().and_then(|(label, _)| label.clone()),
         id: id.map(|(_, id)| id.trim().to_owned()),
         password_label: secret.label.clone(),
         password,
@@ -2487,19 +2568,25 @@ impl Tool for BrowserTool {
                  button or one of its links. Only on an https page that no evaluate of yours ran on since \
                  it loaded; clicks and typing are fine. Name its elements by their \
                  [n]; a secret field must be a password field. You cannot put values in the card, \
-                 and what the owner types goes to the page, never to you. With `keep` and `site`, \
-                 the account (one password field and at most one id field) is sealed in the vault \
-                 for fill_login. The owner answers in the chat window on their PC, not on Telegram, \
-                 Slack or Discord; when they talk to you there, ask them to do it on their PC. You \
-                 learn which button or link they pressed, which fields were filled, and the page after."
+                 and what the owner types goes to the page, never to you. On a login card (one \
+                 password field and at most one id field) the owner may choose to keep the account \
+                 in the vault for fill_login. A site that asks for the id and the password on two \
+                 screens gets a card for each: the id from the first card is kept with the \
+                 password from the next card on the same origin. The owner answers in the chat \
+                 window on their PC, not on Telegram, Slack or Discord; when they talk to you there, \
+                 ask them to do it on their PC. You learn which button or link they pressed, which \
+                 fields were filled, and the page after."
             }
             Action::LogIn => {
                 "Logs in to the page open in your browser with the account the vault keeps for its \
                  origin: the id and password fields you name by their [n] are filled and `submit` is \
                  pressed. Unless the owner said not to ask again for this site, the owner is asked \
                  first, in the chat window and in the room they asked you from, and picks the \
-                 account when the site has several. Only on the origin the account was kept for, and \
-                 you never see the id or the password. Same page rules as ask_owner_to_fill. Fails \
+                 account when the site has several. On a page that asks for the id alone, leave out \
+                 `password`: the kept id is typed and `submit` pressed without asking, when the site \
+                 keeps one account or you name it with `account`; on the password page that follows, \
+                 call fill_login again with that `account`. Only on the origin the account was kept \
+                 for, and you never see the password. Same page rules as ask_owner_to_fill. Fails \
                  when the vault keeps no account for the page."
             }
         }
@@ -2542,7 +2629,7 @@ impl Tool for BrowserTool {
                     "properties": {
                         "title": { "type": "string", "description": "The card's title, such as `쿠팡 로그인`." },
                         "hint": { "type": "string", "description": "One short line under the title, such as `휴대폰으로 받은 인증번호를 적어 주세요`." },
-                        "site": { "type": "string", "description": "The name the owner knows the site by, such as `쿠팡`. Required with `keep`." },
+                        "site": { "type": "string", "description": "The name the owner knows the site by, such as `쿠팡`, kept with the account. The page's host stands in without it." },
                         "fields": {
                             "type": "array",
                             "items": {
@@ -2557,8 +2644,7 @@ impl Tool for BrowserTool {
                         },
                         "checks": { "type": "array", "items": named, "description": "Checkboxes the owner may tick, such as `로그인 상태 유지`." },
                         "submit": named,
-                        "links": { "type": "array", "items": named, "description": "Links the owner may press instead, such as `비밀번호 찾기`." },
-                        "keep": { "type": "boolean", "description": "Keep the account in the vault for fill_login. Only for a login on an https page." }
+                        "links": { "type": "array", "items": named, "description": "Links the owner may press instead, such as `비밀번호 찾기`." }
                     },
                     "required": ["title", "fields", "submit"]
                 })
@@ -2567,11 +2653,11 @@ impl Tool for BrowserTool {
                 "type": "object",
                 "properties": {
                     "id": { "type": "integer", "description": "The [n] of the id field, when the page shows one." },
-                    "password": { "type": "integer", "description": "The [n] of the password field." },
+                    "password": { "type": "integer", "description": "The [n] of the password field. Leave it out on a page that asks for the id alone." },
                     "submit": { "type": "integer", "description": "The [n] of the button that logs in." },
-                    "account": { "type": "string", "description": "The id of the kept account to log in with, when the site has several and the owner named one." }
+                    "account": { "type": "string", "description": "The id of the kept account to log in with, when the site has several and the owner named one, or the id typed on the page before." }
                 },
-                "required": ["password", "submit"]
+                "required": ["submit"]
             }),
         }
     }

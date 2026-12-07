@@ -1283,9 +1283,48 @@ fn fill_card() -> serde_json::Value {
             "checks": [{ "ref": 15, "label": "로그인 상태 유지", "on": false }],
             "submit": { "ref": 16, "label": "로그인" },
             "links": [{ "ref": 18, "label": "비밀번호 찾기" }],
-            "note": "금고에 안전하게 보관돼요. 대화하는 AI는 보지 못해요."
+            "note": "금고에 안전하게 보관돼요. 대화하는 AI는 보지 못해요.",
+            "keep": { "on": true, "id": null }
         }
     })
+}
+
+#[gpui::test]
+fn keeping_the_account_is_the_owners_tick_and_goes_with_the_button(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, fill_card());
+    click(cx, "card-submit");
+    let ticked = wired.browser.try_recv().expect("an answer");
+
+    let mut unticked = fill_card();
+    unticked["card"]["id"] = serde_json::json!(8);
+    unticked["card"]["keep"] = serde_json::json!({ "on": false, "id": "me@example.com" });
+    browser_state(&view, cx, &wired, unticked);
+    click(cx, "card-submit");
+    let left = wired.browser.try_recv().expect("an answer");
+
+    let mut turned = fill_card();
+    turned["card"]["id"] = serde_json::json!(9);
+    browser_state(&view, cx, &wired, turned);
+    click(cx, "card-keep");
+    click(cx, "card-submit");
+    let turned_off = wired.browser.try_recv().expect("an answer");
+
+    let mut none = fill_card();
+    none["card"]["id"] = serde_json::json!(10);
+    none["card"]["keep"] = serde_json::Value::Null;
+    browser_state(&view, cx, &wired, none);
+    click(cx, "card-submit");
+    let offered_nothing = wired.browser.try_recv().expect("an answer");
+
+    assert_eq!(ticked["keep"], true, "ticked when the card starts ticked");
+    assert_eq!(
+        left["keep"], false,
+        "unticked when the card starts unticked"
+    );
+    assert_eq!(turned_off["keep"], false, "the owner's tick wins");
+    assert_eq!(offered_nothing["keep"], false);
 }
 
 #[gpui::test]
@@ -1339,6 +1378,7 @@ fn a_link_on_the_card_sends_nothing_the_owner_typed(cx: &mut TestAppContext) {
     let answered = wired.browser.try_recv().expect("an answer");
     assert_eq!(answered["press"], 18);
     assert_eq!(answered["values"], serde_json::json!([]));
+    assert_eq!(answered["keep"], false, "a link keeps no account");
     assert!(!answered.to_string().contains("me@example.com"));
 }
 

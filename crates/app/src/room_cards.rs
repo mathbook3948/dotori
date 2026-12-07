@@ -600,15 +600,7 @@ fn said(owner: &str, ok: Option<bool>) -> String {
 }
 
 fn logs_in(shown: &Value) -> bool {
-    let secret = shown
-        .get("fields")
-        .and_then(Value::as_array)
-        .is_some_and(|fields| {
-            fields
-                .iter()
-                .any(|field| field.get("kind").and_then(Value::as_str) == Some("secret"))
-        });
-    secret && shown.get("keep").and_then(Value::as_bool) == Some(true)
+    shown.get("keep").is_some_and(Value::is_object)
 }
 
 fn log_in(subject: &str, host: &str, site: &str, path: &str, ids: &[Option<String>]) -> Face {

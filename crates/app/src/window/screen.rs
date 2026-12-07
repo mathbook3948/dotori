@@ -80,6 +80,7 @@ pub(crate) enum CardShown {
         submit: (u64, String),
         links: Vec<(u64, String)>,
         note: Option<String>,
+        keep: Option<(bool, Option<String>)>,
     },
     LogIn {
         id: u64,
@@ -109,6 +110,7 @@ pub(crate) struct ScreenView {
     card: Option<Value>,
     card_inputs: Vec<(u64, Entity<TextInput>)>,
     card_checks: Vec<(u64, bool)>,
+    card_keep: bool,
     trust: bool,
     chosen: usize,
     answered: Vec<u64>,
@@ -151,6 +153,7 @@ impl ScreenView {
             card: None,
             card_inputs: Vec::new(),
             card_checks: Vec::new(),
+            card_keep: false,
             trust: false,
             chosen: 0,
             answered: Vec::new(),
@@ -275,6 +278,15 @@ impl ScreenView {
                 submit: card.get("submit").and_then(named)?,
                 links: list("links").iter().filter_map(named).collect(),
                 note: Some(text(card, "note")).filter(|note| !note.is_empty()),
+                keep: card
+                    .get("keep")
+                    .filter(|keep| keep.is_object())
+                    .map(|keep| {
+                        (
+                            self.card_keep,
+                            keep.get("id").and_then(Value::as_str).map(str::to_owned),
+                        )
+                    }),
             }),
             Some("log_in") => Some(CardShown::LogIn {
                 id,
@@ -306,6 +318,12 @@ impl ScreenView {
         cx.notify();
     }
 
+    /// Turns keeping the card's account in the vault on or off.
+    pub(crate) fn toggle_keep(&mut self, cx: &mut Context<Self>) {
+        self.card_keep = !self.card_keep;
+        cx.notify();
+    }
+
     /// Turns "이 계정은 다음부터 묻지 않기" on or off.
     pub(crate) fn toggle_trust(&mut self, cx: &mut Context<Self>) {
         self.trust = !self.trust;
@@ -315,9 +333,13 @@ impl ScreenView {
     /// Presses the element `at` of the card: its button, which sends what the owner typed, or
     /// one of its links, which sends nothing typed.
     pub(crate) fn press_card(&mut self, at: u64, cx: &mut Context<Self>) {
-        let Some(CardShown::Fill { id, submit, .. }) = self.card() else {
+        let Some(CardShown::Fill {
+            id, submit, keep, ..
+        }) = self.card()
+        else {
             return;
         };
+        let keep = at == submit.0 && keep.is_some_and(|(on, _)| on);
         let values: Vec<Value> = if at == submit.0 {
             self.card_inputs
                 .iter()
@@ -335,7 +357,7 @@ impl ScreenView {
             Vec::new()
         };
         self.say(
-            json!({ "kind": "fill", "id": id, "press": at, "values": values, "checks": checks }),
+            json!({ "kind": "fill", "id": id, "press": at, "values": values, "checks": checks, "keep": keep }),
         );
         self.close_card(id, cx);
     }
@@ -385,6 +407,7 @@ impl ScreenView {
         self.card = None;
         self.card_inputs.clear();
         self.card_checks.clear();
+        self.card_keep = false;
         self.trust = false;
         cx.notify();
     }
@@ -436,6 +459,11 @@ impl ScreenView {
                     ))
                 })
                 .collect();
+            self.card_keep = card
+                .as_ref()
+                .and_then(|card| card.pointer("/keep/on"))
+                .and_then(Value::as_bool)
+                == Some(true);
             self.trust = false;
             self.chosen = 0;
         }

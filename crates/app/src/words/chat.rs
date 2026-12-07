@@ -134,6 +134,9 @@ pub(crate) struct Chat {
     pub(crate) without_id: &'static str,
     /// Where a chat room's owner picks from the accounts left, naming the assistant's window.
     pub(crate) rest_on_pc: fn() -> String,
+    /// The checkbox that keeps a login card's account in the vault, given the host and the id it
+    /// keeps when the card has no id field.
+    pub(crate) keep_account: fn(&str, Option<&str>) -> String,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -279,6 +282,10 @@ pub(crate) const KOREAN: Chat = Chat {
     log_in_without_id: "아이디 없는 계정으로 로그인",
     without_id: "아이디 없이",
     rest_on_pc: || format!("나머지는 PC의 {} 창에서 골라 주세요", identity::name()),
+    keep_account: |host, id| match id {
+        Some(id) => format!("{host}에 아이디 {id}로 이 계정 저장"),
+        None => format!("{host}에 이 계정 저장"),
+    },
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -430,5 +437,9 @@ pub(crate) const ENGLISH: Chat = Chat {
             "Pick from the rest in the {} window on your PC.",
             identity::name()
         )
+    },
+    keep_account: |host, id| match id {
+        Some(id) => format!("Save this account for {host} as {id}"),
+        None => format!("Save this account for {host}"),
     },
 };

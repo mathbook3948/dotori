@@ -1856,6 +1856,7 @@ impl ChatView {
                 submit,
                 links,
                 note,
+                keep,
             } => {
                 if self.focus_card {
                     self.focus_card = false;
@@ -1929,6 +1930,26 @@ impl ChatView {
                             screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
                         })
                 });
+                let keep = keep.map(|(on, id)| {
+                    let screen = self.screen.clone();
+                    div()
+                        .id("card-keep")
+                        .debug_selector(|| String::from("card-keep"))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .child(tick(theme, on))
+                        .child(SharedString::from((words().chat.keep_account)(
+                            &host,
+                            id.as_deref(),
+                        )))
+                        .on_click(move |_, _, cx| {
+                            screen.update(cx, |screen, cx| screen.toggle_keep(cx));
+                        })
+                });
                 let links = links.into_iter().map(|(at, label)| {
                     let screen = self.screen.clone();
                     div()
@@ -1987,6 +2008,7 @@ impl ChatView {
                             )
                             .children(rows)
                             .children(checks)
+                            .children(keep)
                             .child(div().flex().flex_wrap().gap_x_3().children(links))
                             .children(note.map(|note| {
                                 div()

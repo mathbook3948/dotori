@@ -50,6 +50,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.other_build", (chat.other_build)()),
         ("chat.input_card_on_pc", (chat.input_card_on_pc)()),
         ("chat.rest_on_pc", (chat.rest_on_pc)()),
+        (
+            "chat.keep_account",
+            [None, Some("minji")]
+                .map(|id| (chat.keep_account)("example.com", id))
+                .join(" "),
+        ),
         ("chat.log_in_to", (chat.log_in_to)("example.com")),
         ("chat.say_to", (chat.say_to)()),
         ("chat.cut_note", (chat.cut_note)(700)),
