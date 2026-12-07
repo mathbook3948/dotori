@@ -1950,6 +1950,9 @@ name = "dotori-native"
 version = "0.1.0"
 dependencies = [
  "libmimalloc-sys",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "windows 0.61.3",
 ]
 

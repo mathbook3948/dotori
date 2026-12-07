@@ -130,6 +130,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             let failed = failure;
+            app_icon::show_in_dock();
             let fonts = FONT_FILES.iter().map(|file| Cow::Borrowed(*file)).collect();
             if let Err(error) = cx.text_system().add_fonts(fonts) {
                 eprintln!("dotori: the windows write in the system font: {error}");
@@ -357,6 +358,7 @@ fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Option<i64>, c
             }
             let refreshed = cx.update(|cx| {
                 if new_icon {
+                    app_icon::show_in_dock();
                     for window in cx.windows() {
                         let _ = window.update(cx, |_, window, _| app_icon::show_on(window));
                     }

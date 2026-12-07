@@ -1,6 +1,6 @@
 //! The picture the OS shows for dotori: the assistant's picture the owner chose, cut to the
-//! rounded square the windows draw it in, or else the acorn. The tray shows it, and on Windows
-//! each window's taskbar button too.
+//! rounded square the windows draw it in, or else the acorn. The tray shows it, on Windows each
+//! window's taskbar button too, and on macOS the Dock while a window is open.
 
 use image::RgbaImage;
 use image::imageops::FilterType;
@@ -67,8 +67,9 @@ fn acorn(side: u32) -> RgbaImage {
     image
 }
 
-/// Shows the picture on the window's taskbar button and in its corner, on Windows. Elsewhere the
-/// desktop takes the app's own icon, and asking GPUI for an X11 window's handle panics.
+/// Shows the picture on the window's taskbar button and in its corner, on Windows. Elsewhere a
+/// window has no icon of its own: macOS shows the app's in the Dock, Linux takes the desktop
+/// file's, and asking GPUI for an X11 window's handle panics.
 pub(crate) fn show_on(window: &gpui::Window) {
     if !cfg!(target_os = "windows") {
         return;
@@ -89,6 +90,22 @@ pub(crate) fn show_on(window: &gpui::Window) {
         eprintln!("dotori: the window keeps its old icon: {error}");
     }
 }
+
+/// Shows the picture as the app's icon in the Dock, on macOS, where a program without an app
+/// bundle would get a generic one. Elsewhere it does nothing.
+pub(crate) fn show_in_dock() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let Some(png) = png(DOCK_SIDE) else {
+        return;
+    };
+    if let Err(error) = dotori_native::set_dock_icon(&png) {
+        eprintln!("dotori: the Dock keeps its old icon: {error}");
+    }
+}
+
+const DOCK_SIDE: u32 = 512;
 
 fn png(side: u32) -> Option<Vec<u8>> {
     let image = RgbaImage::from_raw(side, side, rgba(side))?;

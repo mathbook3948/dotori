@@ -63,6 +63,9 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     ));
     let quit = Rc::new(RefCell::new(Some(quit)));
     application.run(move |cx: &mut App| {
+        if let Err(error) = dotori_native::keep_out_of_dock() {
+            eprintln!("dotori: the tray shows in the Dock too: {error}");
+        }
         let on_quit = Rc::clone(&quit);
         cx.on_app_quit(move |_| {
             if let Some(quit) = on_quit.borrow_mut().take() {

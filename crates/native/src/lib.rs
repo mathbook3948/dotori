@@ -43,6 +43,34 @@ pub fn set_window_icon(
     }
 }
 
+/// Shows `png`, a whole PNG image, as the app's icon in the Dock on macOS, in place of the one
+/// macOS gives a program without an app bundle. It must be called on the main thread once the
+/// app has started. Elsewhere it does nothing, since the desktop finds the app's own icon.
+pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_dock::set_icon(png)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = png;
+        Ok(())
+    }
+}
+
+/// Keeps the app out of the Dock and the app switcher on macOS, so that it shows only in the menu
+/// bar. It must be called on the main thread once the app has started. Elsewhere it does nothing.
+pub fn keep_out_of_dock() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_dock::keep_out()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(())
+    }
+}
+
 /// Reads `bytes` that a console program wrote, such as `cmd`, in the code page Windows gives
 /// console programs, when they are not UTF-8. Elsewhere than on Windows, or when Windows cannot
 /// read them, it gives nothing.
@@ -55,6 +83,45 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
     {
         let _ = bytes;
         None
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_dock {
+    use objc2::AnyThread;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    use objc2_app_kit::NSImage;
+    use objc2_foundation::NSData;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    fn app() -> Result<objc2::rc::Retained<NSApplication>, String> {
+        MainThreadMarker::new()
+            .map(NSApplication::sharedApplication)
+            .ok_or_else(|| String::from("only the main thread may change the Dock"))
+    }
+
+    pub(super) fn set_icon(png: &[u8]) -> Result<(), String> {
+        if !png.starts_with(PNG) {
+            return Err(String::from("the Dock icon must be a PNG"));
+        }
+        let app = app()?;
+        let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png))
+            .ok_or_else(|| String::from("macOS cannot read the icon"))?;
+        // ast-grep-ignore
+        // SAFETY: the image is a live NSImage, never nil, and the app keeps its own reference to it.
+        unsafe { app.setApplicationIconImage(Some(&image)) };
+        Ok(())
+    }
+
+    pub(super) fn keep_out() -> Result<(), String> {
+        if app()?.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
+            Ok(())
+        } else {
+            Err(String::from("macOS keeps the app in the Dock"))
+        }
     }
 }
 
