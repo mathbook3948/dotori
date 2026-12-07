@@ -132,7 +132,7 @@ pub(crate) const PRESETS: [Preset; 7] = [
 pub(crate) type Abouts = [&'static str; PRESETS.len()];
 
 pub(crate) const KOREAN: Abouts = [
-    "Gmail, 캘린더, 드라이브, 문서, 시트, 슬라이드, 할 일, 연락처를 다뤄요.",
+    "메일, 일정, 드라이브 문서, 할 일을 다뤄요.",
     "PlayMCP 도구함의 도구를 써요.",
     "페이지와 데이터베이스를 읽고 써요.",
     "할 일을 보고 정리해요.",
@@ -142,7 +142,7 @@ pub(crate) const KOREAN: Abouts = [
 ];
 
 pub(crate) const ENGLISH: Abouts = [
-    "Work with Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks and Contacts.",
+    "Work with mail, calendar, Drive files and tasks.",
     "Use the tools in your PlayMCP toolbox.",
     "Read and write pages and databases.",
     "View and organize your tasks.",
