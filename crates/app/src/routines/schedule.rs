@@ -491,7 +491,11 @@ impl Schedule {
                 }
             }
         }
-        parts.join(strings.separator)
+        let said = parts.join(strings.separator);
+        let mut chars = said.chars();
+        chars.next().map_or(said.clone(), |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
     }
 }
 

@@ -253,7 +253,7 @@ fn a_schedule_reads_the_way_the_owner_would_say_it() {
     );
     assert_eq!(
         schedule(json!({ "every_minutes": 15, "until": "2027-01-31" })).said(),
-        "every 15 minutes, until Jan 31, 2027"
+        "Every 15 minutes, until Jan 31, 2027"
     );
     speak(Language::Korean);
 }

@@ -5168,7 +5168,7 @@ fn channel_card(
 
 pub(super) fn switch(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     on: bool,
     flipped: Option<usize>,
 ) -> gpui::Stateful<gpui::Div> {
@@ -5204,9 +5204,10 @@ pub(super) fn switch(
             .into_any_element(),
         None => drawn(inner, to).into_any_element(),
     };
+    let id: SharedString = id.into();
     div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
+        .id(id.clone())
+        .debug_selector(move || id.to_string())
         .flex_none()
         .w(px(40.))
         .h(px(22.))

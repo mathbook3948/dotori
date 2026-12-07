@@ -429,6 +429,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Field**: a `canvas` fill on a `surface` card, a label above and at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Picker**: a field that names its choice with a `muted` chevron, opening its list right under or above it.
 - **Switch**: a raised segment or a knob that slides with `motion.switch`.
+- **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows. Rows start at the same edge as the text above them, with no fill or inset of their own.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
@@ -439,6 +440,8 @@ These parts are shared by every window. Build a screen from them before making a
 
 - Do keep the main button for the action the owner most likely takes next, one per screen.
 - Do show a state only when it needs the owner, and say it in words.
+- Do turn something on and off with a switch, never with a button that names the action, such as pause or resume.
+- Do keep a remove button out of sight until the pointer rests on its row, in a place kept for it so nothing moves.
 - Don't show status with colored dots.
 - Don't put borders around cards or buttons. In the dark look the `rim` along a card's top edge is the one line they carry.
 - Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.

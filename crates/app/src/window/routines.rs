@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -20,8 +21,6 @@ use crate::routines::Deliver;
 use crate::routines::Listing;
 use crate::routines::Routine;
 use crate::routines::Routines;
-use crate::window::parts::PAUSE_ICON;
-use crate::window::parts::PLAY_ICON;
 use crate::window::parts::SCRIPT_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
@@ -30,11 +29,11 @@ use crate::window::parts::prose;
 use crate::window::parts::tip;
 use crate::window::settings::GoTo;
 use crate::window::settings::Part;
+use crate::window::settings::switch;
 use crate::window::theme::Theme;
 use crate::words::words;
 
 const REFRESH: Duration = Duration::from_secs(5);
-const PILL: f32 = 84.;
 const MARK: f32 = 13.;
 const BUTTON: f32 = 28.;
 const BUTTON_ICON: f32 = 15.;
@@ -48,6 +47,7 @@ pub(crate) struct RoutinesView {
     shown: Listing,
     zone: TimeZone,
     failed: Option<String>,
+    flips: HashMap<String, usize>,
     _refresh: Task<()>,
 }
 
@@ -67,6 +67,7 @@ impl RoutinesView {
             zone: routines.zone(),
             routines,
             failed: None,
+            flips: HashMap::new(),
             _refresh: refresh,
         }
     }
@@ -88,6 +89,7 @@ impl RoutinesView {
     }
 
     fn turn(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
+        *self.flips.entry(key.to_owned()).or_default() += 1;
         self.failed = self.routines.set_enabled(key, on, now_ms()).err();
         self.reload(cx);
         cx.notify();
@@ -97,7 +99,7 @@ impl RoutinesView {
         let strings = &words().routines;
         let key = routine.key.clone();
         let on = routine.meta.enabled;
-        let (day, clock) = self.next(routine);
+        let group = SharedString::from(format!("routine-{key}"));
         let mark = |id: String, icon: &'static str, said: String| {
             div()
                 .id(SharedString::from(id))
@@ -121,6 +123,17 @@ impl RoutinesView {
                 String::from(strings.checks),
             )
         });
+        let next = self
+            .next(routine)
+            .filter(|_| on && !routine.meta.schedule.once())
+            .map(|when| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap_1()
+                    .child(strings.next)
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(when))
+            });
         let error = routine
             .run
             .error
@@ -132,130 +145,90 @@ impl RoutinesView {
                     .text_color(theme.danger)
                     .child(prose(&(strings.check_failed)(&error)))
             });
-        let button = |id: String, icon: &'static str, said: &'static str, danger: bool| {
-            div()
-                .id(SharedString::from(id))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(BUTTON))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|button| {
-                    if danger {
-                        button.bg(theme.danger_soft)
-                    } else {
-                        button.bg(theme.bubble)
-                    }
-                })
-                .child(
-                    svg()
-                        .path(icon)
-                        .size(px(BUTTON_ICON))
-                        .text_color(theme.muted),
-                )
-                .tooltip(tip(vec![SharedString::new_static(said)]))
-        };
-        let toggle_key = key.clone();
-        div()
-            .id(SharedString::from(format!("routine-{key}")))
+        let remove = div()
+            .id(SharedString::from(format!("routine-remove-{key}")))
+            .debug_selector({
+                let key = key.clone();
+                move || format!("routine-remove-{key}")
+            })
             .flex()
-            .items_start()
-            .gap_3()
-            .px_3()
-            .py_2p5()
-            .rounded_xl()
-            .hover(|row| row.bg(theme.canvas))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(BUTTON))
+            .rounded_md()
+            .cursor_pointer()
+            .opacity(0.)
+            .group_hover(group.clone(), |button| button.opacity(1.))
+            .hover(|button| button.bg(theme.danger_soft))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .w(px(PILL))
-                    .py_1()
-                    .rounded_lg()
-                    .bg(if on { theme.selection } else { theme.bubble })
-                    .text_color(if on { theme.text } else { theme.muted })
-                    .children(day.map(|day| div().text_xs().child(day)))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(clock)),
+                svg()
+                    .path(TRASH_ICON)
+                    .size(px(BUTTON_ICON))
+                    .text_color(theme.muted),
             )
+            .tooltip(tip(vec![SharedString::new_static(strings.remove)]))
+            .on_click(cx.listener({
+                let key = key.clone();
+                move |view, _, _, cx| view.remove(&key, cx)
+            }));
+        let turn = switch(
+            theme,
+            format!("routine-switch-{key}"),
+            on,
+            self.flips.get(&key).copied(),
+        )
+        .on_click(cx.listener(move |view, _, _, cx| view.turn(&key, !on, cx)));
+        div()
+            .group(group)
+            .flex()
+            .items_center()
+            .gap_3()
+            .py_3()
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
+                    .child(
+                        div().flex().child(
+                            div()
+                                .id(SharedString::from(format!("routine-name-{}", routine.key)))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if on { theme.text } else { theme.muted })
+                                .child(routine.meta.name.clone())
+                                .tooltip(tip(vec![SharedString::from(routine.meta.task.clone())])),
+                        ),
+                    )
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(if on { theme.text } else { theme.muted })
-                                    .child(routine.meta.name.clone()),
-                            )
+                            .gap_x_3()
+                            .gap_y_0p5()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(routine.meta.schedule.said())
+                            .children(next)
                             .children(delivered)
                             .children(checks),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(routine.meta.schedule.said()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(prose(&routine.meta.task)),
-                    )
                     .children(error),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_0p5()
-                    .child(
-                        button(
-                            format!("routine-turn-{key}"),
-                            if on { PAUSE_ICON } else { PLAY_ICON },
-                            if on { strings.pause } else { strings.resume },
-                            false,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.turn(&toggle_key, !on, cx);
-                        })),
-                    )
-                    .child(
-                        button(
-                            format!("routine-remove-{key}"),
-                            TRASH_ICON,
-                            strings.remove,
-                            true,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| view.remove(&key, cx))),
-                    ),
-            )
+            .child(remove)
+            .child(turn)
     }
 
-    fn next(&self, routine: &Routine) -> (Option<String>, String) {
+    fn next(&self, routine: &Routine) -> Option<String> {
         let strings = &words().routines;
         let now = Timestamp::now();
-        let Some(at) = routine
+        let at = routine
             .next(&self.zone, now)
-            .and_then(|next| Timestamp::from_millisecond(next).ok())
-        else {
-            return (None, String::from(strings.paused));
-        };
-        let at = at.to_zoned_datetime(self.zone.clone());
+            .and_then(|next| Timestamp::from_millisecond(next).ok())?
+            .to_zoned_datetime(self.zone.clone());
         let today = now.to_zoned_datetime(self.zone.clone()).date();
         let day = if at.date() == today {
             String::from(strings.today)
@@ -266,7 +239,7 @@ impl RoutinesView {
         } else {
             format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
         };
-        (Some(day), (strings.clock)(at.hour(), at.minute()))
+        Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
     }
 }
 
@@ -291,7 +264,7 @@ impl Render for RoutinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let strings = &words().routines;
-        let mut list = div().flex().flex_col().gap_1();
+        let mut list = div().flex().flex_col();
         if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
             list = list.child(
                 div()
@@ -307,7 +280,10 @@ impl Render for RoutinesView {
             );
         }
         let routines = self.shown.routines.clone();
-        for routine in &routines {
+        for (n, routine) in routines.iter().enumerate() {
+            if n > 0 {
+                list = list.child(div().h(px(1.)).bg(theme.line));
+            }
             list = list.child(self.row(routine, &theme, cx));
         }
         for broken in &self.shown.broken {
@@ -316,6 +292,7 @@ impl Render for RoutinesView {
                     .flex()
                     .flex_col()
                     .gap_0p5()
+                    .mt_2()
                     .px_3()
                     .py_2()
                     .rounded_lg()

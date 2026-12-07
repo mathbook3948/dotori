@@ -955,6 +955,9 @@ impl ChatView {
             } if channel == DECISION && WAITS_FOR_OWNER.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
             }
+            ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
+                return None;
+            }
             ToWindow::Traffic {
                 channel,
                 place,
@@ -992,9 +995,6 @@ impl ChatView {
             return self.decided_row(theme, n, (place, text), mark, pen, cx);
         }
         let routine = channel == ROUTINE;
-        if routine && who != "dotori" {
-            return routine_started(theme, place, text);
-        }
         let mine = who != "dotori" && !routine;
         let said = !text.trim().is_empty();
         let logo = |icon: &'static str| {
@@ -3225,37 +3225,6 @@ fn counted<'a>(text: &'a str, head: &str) -> Option<(&'a str, &'a str)> {
         .nth(count)
         .map_or(rest.len(), |(at, _)| at);
     (rest.chars().count() >= count).then(|| (&rest[..end], &rest[end..]))
-}
-
-fn routine_started(theme: &Theme, name: &str, text: &str) -> Div {
-    let task = text.split("\n\n<routine_check>").next().unwrap_or_default();
-    div()
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .h(px(20.))
-        .min_w_0()
-        .text_xs()
-        .text_color(theme.muted)
-        .child(
-            svg()
-                .path(CLOCK_ICON)
-                .flex_none()
-                .size(px(CHANNEL_ICON))
-                .text_color(theme.muted),
-        )
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::MEDIUM)
-                .child(SharedString::from(name.to_owned())),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .child(SharedString::from(task.replace('\n', " "))),
-        )
 }
 
 fn channel_name(channel: &str) -> String {

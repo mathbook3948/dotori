@@ -3909,3 +3909,31 @@ fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
     view.read_with(cx, |view, _| assert!(view.ask.is_none()));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("routine-switch", json!({}));
+    let routines = crate::routines::Routines::of(&home);
+    let draft = routines
+        .draft_add(
+            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "task": "Say hi" }),
+            0,
+        )
+        .expect("a routine");
+    routines.save(&draft, 0).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-routines");
+
+    let moved = moved_while(cx, |cx| click(cx, "routine-switch-morning"));
+
+    assert_eq!(moved, ["switch"], "only the switch slides");
+    let listed = routines.list().expect("listed");
+    assert!(!listed.routines[0].meta.enabled, "the routine is off");
+    assert!(
+        cx.debug_bounds("routine-remove-morning").is_some(),
+        "it can still be removed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

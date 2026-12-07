@@ -350,21 +350,9 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
     }
 }
 
-/// Two bars, for pausing something that runs on its own.
-pub(crate) const PAUSE_ICON: &str = "icons/pause.svg";
-/// A triangle pointing right, for starting again what was paused.
-pub(crate) const PLAY_ICON: &str = "icons/play.svg";
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
-const ICONS: [(&str, &str); 47] = [
-    (
-        PAUSE_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></svg>"#,
-    ),
-    (
-        PLAY_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><path d="M8 5.5v13l10.5-6.5z"/></svg>"#,
-    ),
+const ICONS: [(&str, &str); 45] = [
     (
         SCRIPT_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5"/></svg>"#,
