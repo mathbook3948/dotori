@@ -51,7 +51,7 @@ pub fn set_window_icon(
 pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos_dock::set_icon(png)
+        macos_app::set_icon(png)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -68,7 +68,7 @@ pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
 pub fn run_tray_loop(every: Duration, tick: impl FnMut() -> bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos_dock::run_tray_loop(every, tick)
+        macos_app::run_tray_loop(every, tick)
     }
     #[cfg(target_os = "windows")]
     {
@@ -101,12 +101,13 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-mod macos_dock {
-    use objc2::AnyThread;
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::NSApplication;
+mod macos_app {
     use std::time::Duration;
 
+    use objc2::AnyThread;
+    use objc2::MainThreadMarker;
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::NSApplication;
     use objc2_app_kit::NSApplicationActivationPolicy;
     use objc2_app_kit::NSEventMask;
     use objc2_app_kit::NSImage;
@@ -148,17 +149,20 @@ mod macos_dock {
         // SAFETY: NSDefaultRunLoopMode is a constant string AppKit sets up before any code runs.
         let mode = unsafe { NSDefaultRunLoopMode };
         loop {
-            let mut until = NSDate::dateWithTimeIntervalSinceNow(every.as_secs_f64());
-            while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
-                NSEventMask::Any,
-                Some(&until),
-                mode,
-                true,
-            ) {
-                app.sendEvent(&event);
-                until = NSDate::distantPast();
-            }
-            if !tick() {
+            let going = autoreleasepool(|_| {
+                let mut until = NSDate::dateWithTimeIntervalSinceNow(every.as_secs_f64());
+                while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                    NSEventMask::Any,
+                    Some(&until),
+                    mode,
+                    true,
+                ) {
+                    app.sendEvent(&event);
+                    until = NSDate::distantPast();
+                }
+                tick()
+            });
+            if !going {
                 return Ok(());
             }
         }
