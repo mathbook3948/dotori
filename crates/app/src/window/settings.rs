@@ -4811,8 +4811,7 @@ impl SettingsView {
             },
             ask,
             token_name: kept.clone(),
-            login: None,
-            client_id: None,
+            ..RelaySettings::default()
         });
         if let Err(error) = self.save_connectors(&fresh.mcp) {
             if let Some(kept) = &kept {
@@ -4855,10 +4854,9 @@ impl SettingsView {
                 {
                     self.connector_login = None;
                 }
-                gone.into_iter()
-                    .flat_map(|gone| [gone.token_name, gone.login])
-                    .flatten()
-                    .find_map(|kept| self.vault.remove(&kept, now_ms()).err())
+                gone.iter()
+                    .flat_map(RelaySettings::vault_names)
+                    .find_map(|kept| self.vault.remove(kept, now_ms()).err())
                     .map(|error| SharedString::from(vault_failed(false, &error)))
             }
             Err(error) => Some(SharedString::from(error)),
@@ -4871,9 +4869,15 @@ impl SettingsView {
         let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
             return;
         };
-        let Some(url) = server.url.clone() else {
+        let urls: Vec<String> = server.addresses().into_iter().map(str::to_owned).collect();
+        if urls.is_empty() {
             return;
-        };
+        }
+        let scope = server.scope.clone();
+        let stored_secret = server
+            .client_secret_name
+            .as_deref()
+            .and_then(|kept| self.vault.get(kept).ok().flatten());
         let typed_id = self
             .connector_login
             .as_ref()
@@ -4904,13 +4908,16 @@ impl SettingsView {
         let (stop, stopped) = oneshot::channel::<()>();
         let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
         let signing_in = async move {
-            let own = client_id.map(|id| oauth::OwnClient { id, secret: None });
+            let own = client_id.map(|id| oauth::OwnClient {
+                id,
+                secret: stored_secret,
+            });
             let started = oauth::start(
-                &[url],
+                &urls,
                 oauth::Wanted {
                     earlier: earlier.as_ref(),
                     client: own.as_ref(),
-                    scope: None,
+                    scope: scope.as_deref(),
                 },
             )
             .await?;

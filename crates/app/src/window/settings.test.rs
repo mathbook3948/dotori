@@ -3009,6 +3009,58 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_the_vault(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-clears",
+        json!({
+            "mcp": [{
+                "name": "google",
+                "parts": [
+                    {"name": "gmail", "url": "https://a.example/mcp"},
+                    {"name": "calendar", "url": "https://b.example/mcp"}
+                ],
+                "token_name": "connector:google#t",
+                "login": "connector:google#l",
+                "client_id": "mine.apps",
+                "client_secret_name": "connector:google#s"
+            }]
+        }),
+    );
+    let vault = Vault::new(&root);
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        vault.set(name, "kept", 1).expect("kept");
+    }
+    vault.set("connector:other#l", "kept", 1).expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.remove_connector("google", cx));
+
+    for name in [
+        "connector:google#t",
+        "connector:google#l",
+        "connector:google#s",
+    ] {
+        assert_eq!(vault.get(name).expect("read"), None, "{name}");
+    }
+    assert!(vault.get("connector:other#l").expect("read").is_some());
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .mcp
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     cx: &mut TestAppContext,
 ) {
