@@ -23,7 +23,6 @@ use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Value;
 use serde_json::json;
-use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time;
 
@@ -37,44 +36,16 @@ const FORWARD_TRIES: usize = 120;
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
 /// main session: the one here, or, once this PC no longer runs it, the one on the PC that does,
 /// after recording the result here as the PC that started it.
+#[derive(Default)]
 pub(crate) struct Handoff {
     running: Mutex<Vec<(u64, SubSessionSpec, [AbortHandle; 2])>>,
-    titles: watch::Sender<Vec<String>>,
     next: AtomicU64,
     current: Mutex<Option<Returns>>,
     peers: OnceLock<(Linked, Arc<dyn RecordStore>)>,
     quitting: AtomicBool,
 }
 
-impl Default for Handoff {
-    fn default() -> Self {
-        Self {
-            running: Mutex::default(),
-            titles: watch::channel(Vec::new()).0,
-            next: AtomicU64::default(),
-            current: Mutex::default(),
-            peers: OnceLock::new(),
-            quitting: AtomicBool::default(),
-        }
-    }
-}
-
 impl Handoff {
-    /// The titles of the sub-sessions running, now and whenever one starts or ends, for telling
-    /// the windows.
-    pub(crate) fn titles(&self) -> watch::Receiver<Vec<String>> {
-        self.titles.subscribe()
-    }
-
-    fn tell(&self, running: &[(u64, SubSessionSpec, [AbortHandle; 2])]) {
-        self.titles.send_replace(
-            running
-                .iter()
-                .map(|(_, spec, _)| spec.title.clone())
-                .collect(),
-        );
-    }
-
     /// Lets results go to the other PCs once they are linked, recording them in `records` first.
     pub(crate) fn link(&self, linked: Linked, records: Arc<dyn RecordStore>) {
         let _ = self.peers.set((linked, records));
@@ -104,19 +75,18 @@ impl Handoff {
 
     /// Ends every sub-session still running. Call after the agent shut down.
     pub(crate) fn stop_all(&self) {
-        let mut running = self.running.lock().expect("unpoisoned");
-        for (_, _, tasks) in running.drain(..) {
+        for (_, _, tasks) in self.running.lock().expect("unpoisoned").drain(..) {
             for task in tasks {
                 task.abort();
             }
         }
-        self.tell(&running);
     }
 
     fn done(&self, id: u64) {
-        let mut running = self.running.lock().expect("unpoisoned");
-        running.retain(|(known, _, _)| *known != id);
-        self.tell(&running);
+        self.running
+            .lock()
+            .expect("unpoisoned")
+            .retain(|(known, _, _)| *known != id);
     }
 
     fn current(&self) -> Option<Returns> {
@@ -203,7 +173,6 @@ impl Handoff {
             handoff.settle(id, spec, outcome).await;
         });
         held.push((id, running, [task.abort_handle(), stops]));
-        self.tell(&held);
     }
 }
 

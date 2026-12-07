@@ -294,14 +294,10 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         home: home.clone(),
     };
     let mut window = Window::open(&home).await;
-    let (mut live, mut greeted, mut handed) = (false, false, false);
+    let (mut live, mut greeted) = (false, false);
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Handed { titles } => {
-                    assert!(titles.is_empty(), "no sub-session runs yet");
-                    handed = true;
-                }
                 ToWindow::Live => live = true,
                 ToWindow::Traffic {
                     channel, who, text, ..
@@ -313,10 +309,6 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
             (live && greeted).then_some(())
         })
         .await;
-    assert!(
-        handed,
-        "a window that connects is told which sub-sessions run"
-    );
 
     window
         .say("내일 오전 10시 30분에 치과 예약 있어. 아침 8시에 알려 줘")

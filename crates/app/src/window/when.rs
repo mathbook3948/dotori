@@ -33,7 +33,6 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 ToWindow::BrowserAt { .. }
                 | ToWindow::Live
                 | ToWindow::Working { .. }
-                | ToWindow::Handed { .. }
                 | ToWindow::Decided { .. }
                 | ToWindow::Lapsed { .. }
                 | ToWindow::Ran { .. }

@@ -94,15 +94,6 @@ impl Window {
     }
 
     async fn next_raw(&mut self) -> Option<ToWindow> {
-        loop {
-            match self.next_all().await? {
-                ToWindow::Handed { .. } => continue,
-                event => return Some(event),
-            }
-        }
-    }
-
-    async fn next_all(&mut self) -> Option<ToWindow> {
         let line = time::timeout(WAIT, self.lines.next_line())
             .await
             .expect("in time")
@@ -221,33 +212,6 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
-    );
-}
-
-#[tokio::test]
-async fn windows_hear_which_sub_sessions_run_when_they_connect_and_whenever_that_changes() {
-    let (channel, address, _inbox) = start().await;
-    channel.handed_off(vec![String::from("Read the news")]);
-    let mut window = Window::open(address, "secret").await;
-
-    let mut heard = None;
-    while let Some(event) = window.next_all().await {
-        match event {
-            ToWindow::Handed { titles } => heard = Some(titles),
-            ToWindow::Live => break,
-            _ => {}
-        }
-    }
-    assert_eq!(
-        heard,
-        Some(vec![String::from("Read the news")]),
-        "a window that connects late is told before the backlog ends"
-    );
-
-    channel.handed_off(Vec::new());
-    assert_eq!(
-        window.next_all().await,
-        Some(ToWindow::Handed { titles: Vec::new() })
     );
 }
 

@@ -1929,12 +1929,6 @@ fn a_morning_routine(home: &Home) {
     routines.save(&draft, 0).expect("saved");
 }
 
-fn handed(titles: &[&str]) -> Update {
-    Update::Event(ToWindow::Handed {
-        titles: titles.iter().map(|title| String::from(*title)).collect(),
-    })
-}
-
 fn wide(cx: &mut VisualTestContext) {
     cx.simulate_resize(gpui::size(px(1400.), px(800.)));
     cx.run_until_parked();
@@ -1950,17 +1944,17 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
     let home = Home { root: root.clone() };
     a_morning_routine(&home);
     let AtHome {
-        view, cx, updates, ..
+        view,
+        cx,
+        updates: _updates,
+        ..
     } = wired_in(cx, home, root.clone());
-    updates.send(handed(&["Read the news"])).expect("sent");
-    cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
         assert!(
             !view.held.routines.is_empty(),
             "the window holds what it read"
         );
-        assert_eq!(view.handed, ["Read the news"]);
     });
     assert!(cx.debug_bounds("side").is_none(), "but draws no panel");
 
@@ -1976,7 +1970,6 @@ fn the_side_panel_is_not_drawn_while_dotori_holds_nothing(cx: &mut TestAppContex
 
     view.read_with(cx, |view, _| {
         assert_eq!(view.held, side::Held::default());
-        assert!(view.handed.is_empty());
     });
     assert!(cx.debug_bounds("side").is_none());
     let _ = std::fs::remove_dir_all(&root);
@@ -2018,42 +2011,5 @@ fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppCo
     click(cx, "side-memory");
     assert!(view.read_with(cx, |view, _| view.in_settings));
     assert!(cx.debug_bounds("part-memory").is_some(), "the memory opens");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn the_side_panel_shows_the_sub_sessions_the_daemon_says_run(cx: &mut TestAppContext) {
-    let AtHome {
-        view,
-        cx,
-        root,
-        updates,
-        ..
-    } = wired_at_home(cx, "side-handed");
-    wide(cx);
-    assert!(cx.debug_bounds("side").is_none());
-
-    updates
-        .send(handed(&["Read the news", "Sort the photos"]))
-        .expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert_eq!(view.handed, ["Read the news", "Sort the photos"]);
-    });
-    assert!(cx.debug_bounds("side-handed-1").is_some());
-
-    updates.send(handed(&[])).expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| assert!(view.handed.is_empty()));
-
-    updates.send(handed(&["Read the news"])).expect("sent");
-    updates.send(Update::Connected).expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(
-            view.handed.is_empty(),
-            "a new link starts from what the daemon says next"
-        );
-    });
     let _ = std::fs::remove_dir_all(&root);
 }
