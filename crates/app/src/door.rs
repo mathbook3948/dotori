@@ -12,7 +12,8 @@ use crate::replace::replace;
 /// Only the user can read it, because the token lets a window speak as the owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Door {
-    pub(crate) port: u16,    pub(crate) token: Secret<String>,
+    pub(crate) port: u16,
+    pub(crate) token: Secret<String>,
 }
 
 impl Door {
