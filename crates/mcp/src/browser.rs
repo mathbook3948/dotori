@@ -281,7 +281,7 @@ pub(crate) struct Running {
     pub(crate) screen: Arc<Screen>,
     target: String,
     marks: Arc<std::sync::Mutex<Marks>>,
-    navigations: watch::Receiver<u64>,
+    shown_loader: watch::Receiver<Option<String>>,
 }
 
 #[derive(Default)]
@@ -289,7 +289,6 @@ struct Marks {
     touched: HashSet<String>,
     sealed: HashSet<String>,
     typed: HashMap<String, Vec<i64>>,
-    current: Option<String>,
 }
 
 struct Marked {
@@ -1361,7 +1360,7 @@ impl Browser {
         self.locked.lock().expect("unpoisoned").clear();
         self.screen.update(json!({ "login": null }));
         let marks: Arc<std::sync::Mutex<Marks>> = Arc::default();
-        let (navigated, navigations) = watch::channel(0);
+        let (navigated, shown_loader) = watch::channel(None);
         let watcher = tokio::spawn(watch(
             Arc::clone(&cdp),
             events,
@@ -1432,7 +1431,7 @@ impl Browser {
             world: Mutex::new(None),
             target,
             marks,
-            navigations,
+            shown_loader,
             watcher,
             screen: Arc::clone(&self.screen),
         })
@@ -1621,7 +1620,7 @@ async fn watch(
     shown: Arc<std::sync::Mutex<Option<Shown>>>,
     logins: SharedChallenges,
     (main_target, main_session, marks): (String, String, Arc<std::sync::Mutex<Marks>>),
-    navigated: watch::Sender<u64>,
+    navigated: watch::Sender<Option<String>>,
 ) {
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
@@ -1646,11 +1645,11 @@ async fn watch(
                     .map(str::to_owned);
                 let opened_here = info.get("type").and_then(Value::as_str) == Some("page");
                 let ours = target.as_deref() == Some(main_target.as_str());
-                if opened_here && !ours {
-                    let mut marks = marks.lock().expect("unpoisoned");
-                    if let Some(current) = marks.current.clone() {
-                        marks.touched.insert(current);
-                    }
+                if opened_here
+                    && !ours
+                    && let Some(current) = navigated.borrow().clone()
+                {
+                    marks.lock().expect("unpoisoned").touched.insert(current);
                 }
                 if let (false, Some(attached), Some(target)) = (ours, attached, target) {
                     let cdp = Arc::clone(&cdp);
@@ -1739,8 +1738,7 @@ async fn watch(
                 if session == Some(main_session.as_str())
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
-                    marks.lock().expect("unpoisoned").current = Some(loader.to_owned());
-                    navigated.send_modify(|count| *count += 1);
+                    navigated.send_replace(Some(loader.to_owned()));
                 }
                 if let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
                     screen.update(json!({ "url": url }));
@@ -2314,19 +2312,11 @@ impl Page<'_> {
     }
 
     async fn left(&self, loader: &str, wait: Duration) -> bool {
-        let mut navigations = self.running.navigations.clone();
-        let gone = async {
-            loop {
-                navigations.borrow_and_update();
-                if self.document().await.is_ok_and(|(_, now)| now != loader) {
-                    return;
-                }
-                if navigations.changed().await.is_err() {
-                    std::future::pending::<()>().await;
-                }
-            }
-        };
-        time::timeout(wait, gone).await.is_ok()
+        let mut shown = self.running.shown_loader.clone();
+        let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
+        time::timeout(wait, gone)
+            .await
+            .is_ok_and(|seen| seen.is_ok())
     }
 
     pub(crate) async fn guard(&self) -> Result<(), String> {
