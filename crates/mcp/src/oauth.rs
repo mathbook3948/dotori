@@ -99,7 +99,7 @@ pub fn now_ms() -> i64 {
 }
 
 /// A login to one or several servers of one authorization server, kept as JSON.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub issuer: String,
     pub token_endpoint: String,
@@ -114,6 +114,19 @@ pub struct Credential {
     pub refresh_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<i64>,
+}
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential")
+            .field("issuer", &self.issuer)
+            .field("token_endpoint", &self.token_endpoint)
+            .field("client_id", &self.client_id)
+            .field("resources", &self.resources)
+            .field("scope", &self.scope)
+            .field("expires_at_ms", &self.expires_at_ms)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Credential {
@@ -324,21 +337,26 @@ pub async fn publishes_login(server: &str) -> bool {
     let Ok(urls) = resource_metadata_urls(server) else {
         return false;
     };
-    for url in &urls {
-        if let Some(found) = fetch_json(&client, url).await
-            && !strings(&found, "authorization_servers").is_empty()
-        {
-            return true;
-        }
-    }
-    false
+    futures_util::future::join_all(urls.iter().map(|url| fetch_json(&client, url)))
+        .await
+        .iter()
+        .flatten()
+        .any(|found| !strings(found, "authorization_servers").is_empty())
 }
 
 /// A client the owner registered for dotori.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OwnClient {
     pub id: String,
     pub secret: Option<String>,
+}
+
+impl std::fmt::Debug for OwnClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnClient")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a login is asked for.
@@ -487,13 +505,18 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| failed(error.to_string()))?;
+    if servers.is_empty() {
+        return Err(failed(String::from("there is no server to sign in to")));
+    }
     let mut found: Vec<Found> = Vec::new();
     for server in servers {
-        found.push(protected_resource(&client, server, wanted.earlier).await?);
+        match protected_resource(&client, server, wanted.earlier).await {
+            Ok(guarded) => found.push(guarded),
+            Err(NotStarted::NotNeeded) => {}
+            Err(other) => return Err(other),
+        }
     }
-    let first = found
-        .first()
-        .ok_or_else(|| failed(String::from("there is no server to sign in to")))?;
+    let first = found.first().ok_or(NotStarted::NotNeeded)?;
     let named = canonical(&first.issuer).map_err(failed)?;
     for other in &found {
         if canonical(&other.issuer).map_err(failed)? != named {

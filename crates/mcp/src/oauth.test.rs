@@ -616,3 +616,67 @@ fn google_is_asked_for_offline_access_and_consent_and_other_issuers_for_nothing_
     );
     assert!(issuer_parameters("https://mcp.notion.com").is_empty());
 }
+
+#[tokio::test]
+async fn a_part_that_takes_no_login_is_left_out_of_the_sign_in_of_the_others() {
+    let (guarded, _seen) = serve(google).await;
+    let (open, _seen) = serve(|_, method, _, _| match method {
+        "POST" => (200, String::new(), String::from("{}")),
+        _ => (404, String::new(), String::new()),
+    })
+    .await;
+    let own = OwnClient {
+        id: String::from("mine"),
+        secret: Some(String::from("hush")),
+    };
+    let started = start(
+        &[format!("{open}/mcp"), format!("{guarded}/gmail/mcp/v1")],
+        Wanted {
+            client: Some(&own),
+            ..Wanted::default()
+        },
+    )
+    .await
+    .expect("the guarded part signs in");
+    let url = Url::parse(&started.authorize_url).expect("an address");
+    let resources: Vec<String> = url
+        .query_pairs()
+        .filter(|(key, _)| key == "resource")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(resources, [format!("{guarded}/gmail/mcp/v1")]);
+
+    assert!(matches!(
+        start(&[format!("{open}/mcp")], Wanted::default()).await,
+        Err(NotStarted::NotNeeded)
+    ));
+}
+
+#[test]
+fn secrets_stay_out_of_debug_output() {
+    let credential = Credential {
+        issuer: String::from("https://issuer.example"),
+        token_endpoint: String::from("https://issuer.example/token"),
+        client_id: String::from("client"),
+        client_secret: Some(String::from("client-secret-value")),
+        resources: vec![String::from("https://server.example/mcp")],
+        scope: None,
+        access_token: String::from("access-token-value"),
+        refresh_token: Some(String::from("refresh-token-value")),
+        expires_at_ms: None,
+    };
+    let own = OwnClient {
+        id: String::from("client"),
+        secret: Some(String::from("own-secret-value")),
+    };
+    let shown = format!("{credential:?} {own:?}");
+    for secret in [
+        "client-secret-value",
+        "access-token-value",
+        "refresh-token-value",
+        "own-secret-value",
+    ] {
+        assert!(!shown.contains(secret), "{shown}");
+    }
+    assert!(shown.contains("client"));
+}

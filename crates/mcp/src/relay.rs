@@ -841,35 +841,11 @@ impl Remote {
             skipped: Vec::new(),
             pending: asking::Pending::default(),
         };
-        if remote.wants_unused_login().await {
+        let (wants_login, listed) = tokio::join!(remote.wants_unused_login(), remote.listed());
+        if wants_login {
             return Err(format!("the server {NEEDS_LOGIN}"));
         }
-        remote.open().await?;
-        let mut listed = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..PAGES {
-            let params = match &cursor {
-                Some(cursor) => json!({ "cursor": cursor }),
-                None => json!({}),
-            };
-            let page = remote
-                .request("tools/list", params, Vec::new())
-                .await
-                .map_err(|failure| failure.say("tools/list"))?;
-            listed.extend(
-                page.get("tools")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            cursor = page
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            if cursor.is_none() {
-                break;
-            }
-        }
+        let listed = listed?;
         let over_http = matches!(remote.config.reach, Reach::Http { .. });
         for tool in listed {
             let Some(remote_name) = tool.get("name").and_then(Value::as_str) else {
@@ -919,6 +895,36 @@ impl Remote {
             });
         }
         Ok(remote)
+    }
+
+    async fn listed(&self) -> Result<Vec<Value>, String> {
+        self.open().await?;
+        let mut listed = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGES {
+            let params = match &cursor {
+                Some(cursor) => json!({ "cursor": cursor }),
+                None => json!({}),
+            };
+            let page = self
+                .request("tools/list", params, Vec::new())
+                .await
+                .map_err(|failure| failure.say("tools/list"))?;
+            listed.extend(
+                page.get("tools")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            cursor = page
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(listed)
     }
 
     async fn wants_unused_login(&self) -> bool {
