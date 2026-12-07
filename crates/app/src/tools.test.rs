@@ -24,9 +24,7 @@ impl Tool for Named {
     }
 }
 
-async fn listening(
-    names: &[&'static str],
-) -> (Arc<RwLock<Vec<Arc<dyn Tool>>>>, Arc<McpTools>, McpAddress) {
+async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress) {
     let server = Server::new(
         "secret",
         names
@@ -64,10 +62,7 @@ async fn child(program: &str, args: &[&str]) -> Child {
     child
 }
 
-async fn shared(
-    alive: bool,
-    names: &[&'static str],
-) -> (SharedTools, Arc<RwLock<Vec<Arc<dyn Tool>>>>) {
+async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
     let (offered, tools, address) = listening(names).await;
     let (_, owner, _) = listening(&[]).await;
     let child = if alive {
@@ -102,7 +97,9 @@ fn names(shared: &SharedTools) -> Vec<String> {
 #[tokio::test]
 async fn the_poll_reads_the_tools_the_server_lists_now() {
     let (shared, offered) = shared(true, &["one"]).await;
-    offered.write().await.push(Arc::new(Named("two")));
+    let mut more = offered.read().await.clone();
+    more.push(Arc::new(Named("two")));
+    offered.replace(more).await;
 
     shared.refresh().await.expect("listed");
 

@@ -632,6 +632,16 @@ pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     names
 }
 
+impl dotori_mcp::oauth::Store for Vault {
+    fn read(&self, name: &str) -> Option<String> {
+        lookup(self)(name)
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<(), String> {
+        self.set(name, value, now_ms())
+    }
+}
+
 /// Reads a key or token from the vault by the name it is kept under.
 pub(crate) fn lookup(vault: &Vault) -> impl Fn(&str) -> Option<String> + '_ {
     move |name| match vault.get(name) {

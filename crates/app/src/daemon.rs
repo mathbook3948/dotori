@@ -44,6 +44,7 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
+use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use serde_json::json;
 
@@ -57,6 +58,7 @@ use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
+use crate::connector_states;
 use crate::device;
 use crate::door;
 use crate::door::Door;
@@ -260,9 +262,11 @@ pub(crate) async fn serve(
         Err(_) => (settings.clone(), None),
     };
     let hidden = vault::secret_names(&relay_settings, &vault);
-    let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden);
+    let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+    let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
+    connector_states::write(&home.connector_states(true), &connected.states());
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
@@ -347,7 +351,9 @@ pub(crate) async fn serve(
         let asking = Arc::clone(&asking);
         let forget = Arc::clone(&forget);
         let connected = Arc::new(tokio::sync::Mutex::new(connected));
+        let states = home.connector_states(true);
         Arc::new(move |settings: Settings| {
+            let states = states.clone();
             let vault = Arc::clone(&vault);
             let guarded = Arc::clone(&guarded);
             let asking = Arc::clone(&asking);
@@ -356,7 +362,9 @@ pub(crate) async fn serve(
             tokio::spawn(async move {
                 let mut connected = connected.lock().await;
                 let hidden = vault::secret_names(&settings, &vault);
-                let (wanted, wrong) = settings.relays(vault::lookup(&vault), true, &hidden);
+                let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+                let (wanted, wrong) =
+                    settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
                     let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
                     all.extend(tools);
@@ -366,6 +374,7 @@ pub(crate) async fn serve(
                     guarding(connected.tools());
                 }
                 let failed = connected.connect(wanted).await;
+                connector_states::write(&states, &connected.states());
                 for problem in wrong.iter().chain(&failed) {
                     eprintln!("dotori: an MCP server is left out: {problem}");
                 }

@@ -2,6 +2,7 @@ use crate::settings::EMBEDDING_KEY;
 use crate::settings::MemorySettings;
 use crate::settings::local_model;
 use dotori_connectors::peer::hub::JoinError;
+use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
 use dotori_memory::LocalModel;
 use gpui::Modifiers;
@@ -2856,12 +2857,14 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
     assert_eq!(saved.mcp[0].token_name, None);
-    let (relayed, _) = saved.relays(vault::lookup(&Vault::new(&root)), false, &[]);
+    let kept = Arc::new(Vault::new(&root));
+    let logins: Arc<dyn dotori_mcp::oauth::Store> = Arc::clone(&kept) as _;
+    let (relayed, _) = saved.relays(vault::lookup(&kept), false, &[], &logins);
     assert_eq!(
         relayed[0].reach,
         Reach::Http {
             url: String::from("https://notes.example/mcp"),
-            token: None,
+            auth: Auth::None,
         },
         "a connector added without a token is sent none"
     );
@@ -3934,6 +3937,177 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
     assert!(
         cx.debug_bounds("routine-remove-morning").is_some(),
         "it can still be removed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn signed_in_credential(token: &str) -> Credential {
+    Credential {
+        issuer: String::from("https://auth.example"),
+        token_endpoint: String::from("https://auth.example/token"),
+        client_id: String::from("dotori"),
+        client_secret: None,
+        resource: String::from("https://notes.example/mcp"),
+        scope: None,
+        access_token: token.to_owned(),
+        refresh_token: Some(String::from("again")),
+        expires_at_ms: None,
+    }
+}
+
+#[gpui::test]
+fn a_connector_that_wants_a_login_offers_one_and_waits_for_the_browser(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "connector-login",
+        json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
+    );
+    connector_states::write(
+        &home.connector_states(false),
+        &[(String::from("notes"), State::NeedsLogin)],
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    click(cx, "connector-login-notes");
+    settle(cx);
+    assert!(
+        cx.debug_bounds("connector-logging-in-notes").is_some(),
+        "the row waits for the browser"
+    );
+    assert!(view.read_with(cx, |view, _| view.connector_login.is_some()));
+
+    click(cx, "connector-login-cancel-notes");
+    assert!(view.read_with(cx, |view, _| view.connector_login.is_none()));
+    click(cx, "connector-login-notes");
+    assert!(
+        view.read_with(cx, |view, _| view.connector_login.is_some()),
+        "a cancelled login can start again"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "connector-states",
+        json!({ "mcp": [
+            { "name": "notes", "url": "https://notes.example/mcp" },
+            { "name": "files", "command": "files-mcp" }
+        ] }),
+    );
+    connector_states::write(
+        &home.connector_states(true),
+        &[
+            (String::from("notes"), State::Connected { tools: 3 }),
+            (
+                String::from("files"),
+                State::Failed(String::from("the program ended")),
+            ),
+        ],
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    assert!(
+        cx.debug_bounds("connector-login-notes").is_none(),
+        "a connected connector offers no login"
+    );
+    assert!(
+        cx.debug_bounds("connector-login-files").is_none(),
+        "a program that failed offers no login"
+    );
+    assert_eq!(view.read_with(cx, |view, _| view.connector_states.len()), 2);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "connector-signed-in",
+        json!({ "mcp": [{
+            "name": "notes",
+            "url": "https://notes.example/mcp",
+            "login": "connector:notes#old"
+        }] }),
+    );
+    let vault = Vault::new(&root);
+    vault
+        .set(
+            "connector:notes#old",
+            &signed_in_credential("old").text(),
+            1,
+        )
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| {
+        view.login_connector("notes", cx);
+        view.signed_in(
+            "notes",
+            Some(String::from("typed")),
+            Ok(signed_in_credential("new")),
+            cx,
+        );
+    });
+
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    let kept = saved.mcp[0].login.clone().expect("a login");
+    assert_ne!(kept, "connector:notes#old");
+    assert_eq!(saved.mcp[0].client_id.as_deref(), Some("typed"));
+    let credential = vault
+        .get(&kept)
+        .expect("read")
+        .and_then(|text| Credential::read(&text))
+        .expect("the credential");
+    assert_eq!(credential.access_token, "new");
+    assert_eq!(vault.get("connector:notes#old").expect("read"), None);
+
+    view.update(cx, |view, cx| view.remove_connector("notes", cx));
+    assert_eq!(
+        vault.get(&kept).expect("read"),
+        None,
+        "removing the connector lets its login go"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "connector-client-id",
+        json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
+    );
+    connector_states::write(
+        &home.connector_states(false),
+        &[(String::from("notes"), State::NeedsLogin)],
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    view.update(cx, |view, cx| {
+        view.login_connector("notes", cx);
+        view.signed_in("notes", None, Err(NotStarted::NeedsClientId), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("connector-client-id-login-notes").is_some(),
+        "the row asks for the client ID"
+    );
+
+    view.update(cx, |view, cx| {
+        view.signed_in("notes", None, Err(NotStarted::NotNeeded), cx);
+    });
+    assert!(
+        view.read_with(cx, |view, _| view.connector_login.is_none()),
+        "the next answer for the row replaces the ask"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

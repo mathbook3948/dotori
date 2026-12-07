@@ -1,5 +1,12 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
+
+use std::collections::HashMap;
+
+use crate::oauth::Credential;
+use crate::oauth::Store;
 
 use super::*;
 
@@ -311,7 +318,7 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            token: Some(String::from("sesame")),
+            auth: Auth::Token(String::from("sesame")),
         },
     }])
     .await;
@@ -335,12 +342,12 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url,
-            token: Some(String::from("wrong")),
+            auth: Auth::Token(String::from("wrong")),
         },
     }])
     .await;
     assert!(none.is_empty());
-    assert!(failed[0].contains("401"), "{failed:?}");
+    assert!(failed[0].contains("needs a login"), "{failed:?}");
 }
 
 #[test]
@@ -445,7 +452,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            token: Some(token.to_owned()),
+            auth: Auth::Token(token.to_owned()),
         },
     };
     let mut set = RelaySet::default();
@@ -460,7 +467,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
     );
 
     let failed = set.connect(vec![config("wrong")]).await;
-    assert!(failed[0].contains("401"), "{failed:?}");
+    assert!(failed[0].contains("needs a login"), "{failed:?}");
     let names: Vec<String> = set
         .tools()
         .iter()
@@ -471,4 +478,670 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         set.tools()[0].call(json!({})).await.expect("still works"),
         "found it"
     );
+}
+
+const MODERN_FAKE: &str = r#"
+import json, sys
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
+def reply(message, result=None, error=None):
+    out = {"jsonrpc": "2.0", "id": message["id"]}
+    if error is None:
+        out["result"] = result
+    else:
+        out["error"] = error
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    meta = message.get("params", {}).get("_meta", {})
+    if meta.get("io.modelcontextprotocol/protocolVersion") != "2026-07-28" or "io.modelcontextprotocol/clientCapabilities" not in meta:
+        reply(message, error={"code": -32602, "message": "no _meta"})
+    elif method == "server/discover":
+        reply(message, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}, "ttlMs": 0, "cacheScope": "public"})
+    elif method == "tools/list":
+        reply(message, {"resultType": "complete", "ttlMs": 0, "cacheScope": "public", "tools": [
+            {"name": "look.up", "inputSchema": {"type": "object"}},
+            {"name": "panel", "inputSchema": {"type": "object"}, "_meta": {"ui": {"visibility": ["app"]}}},
+        ]})
+    elif method == "tools/call" and "requestState" not in message["params"]:
+        reply(message, {"resultType": "input_required", "requestState": "step-2"})
+    elif method == "tools/call" and message["params"]["requestState"] == "step-2":
+        reply(message, {"resultType": "complete", "content": [
+            {"type": "text", "text": "found"},
+            {"type": "image", "mimeType": "image/png", "data": "AAAA"},
+            {"type": "resource_link", "uri": "file:///a.txt", "name": "a.txt"},
+            {"type": "resource", "resource": {"uri": "file:///b.txt", "text": "inside b"}},
+        ]})
+    else:
+        reply(message, error={"code": -32602, "message": "bad state"})
+"#;
+
+const PINGS_FIRST: &str = r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    if method == "server/discover":
+        out = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32002, "message": "Server not initialized"}}
+    elif method == "initialize":
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "old"}}}
+    elif method == "tools/list":
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"tools": [{"name": "pong", "inputSchema": {"type": "object"}}]}}
+    else:
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": "p1", "method": "ping"}) + "\n")
+        sys.stdout.flush()
+        answer = json.loads(sys.stdin.readline())
+        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"content": [{"type": "text", "text": "pinged " + json.dumps(answer.get("result"))}]}}
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+"#;
+
+fn command(name: &str, python: String, script: &str) -> RelayConfig {
+    RelayConfig {
+        name: name.to_owned(),
+        reach: Reach::Command {
+            program: python,
+            args: vec![String::from("-c"), String::from(script)],
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_content_reaches_the_model()
+ {
+    let Some(python) = python() else {
+        return;
+    };
+
+    let (tools, failed) = relay(vec![command("docs", python, MODERN_FAKE)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    assert_eq!(
+        names,
+        ["docs__look_up", "docs__owner_answered"],
+        "a tool only an app sees stays hidden"
+    );
+    let said = tools[0].call(json!({})).await.expect("called");
+    assert_eq!(
+        said,
+        "found\n[image: image/png, about 3 bytes]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
+    );
+}
+
+#[tokio::test]
+async fn an_older_server_that_pings_before_it_answers_gets_its_pong() {
+    let Some(python) = python() else {
+        return;
+    };
+
+    let (tools, failed) = relay(vec![command("old", python, PINGS_FIRST)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
+}
+
+async fn modern_http_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let (seen_tx, seen) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let _ = seen_tx.send(head.clone());
+            let message: Value = serde_json::from_str(&body).expect("json");
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            let reply = match message.get("method").and_then(Value::as_str) {
+                Some("initialize") => (
+                    400,
+                    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32022, "message": "unsupported", "data": { "supported": ["2026-07-28"], "requested": "2025-11-25" } } }),
+                ),
+                Some("server/discover") => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "public" } }),
+                ),
+                Some("tools/list") => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "tools": [
+                        { "name": "weather", "inputSchema": { "type": "object", "properties": { "region": { "type": "string", "x-mcp-header": "Region" }, "place": { "type": "object", "properties": { "days": { "type": "integer", "x-mcp-header": "Days" } } } } } },
+                        { "name": "broken", "inputSchema": { "type": "object", "properties": { "many": { "type": "array", "items": { "type": "string", "x-mcp-header": "Many" } } } } }
+                    ] } }),
+                ),
+                _ => (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "resultType": "complete", "content": [{ "type": "text", "text": "sunny" }] } }),
+                ),
+            };
+            let body = reply.1.to_string();
+            let response = format!(
+                "HTTP/1.1 {} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                reply.0,
+                body.len(),
+                body
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    (format!("http://{address}/mcp"), seen)
+}
+
+#[tokio::test]
+async fn a_stateless_http_server_gets_its_routing_headers_and_a_tool_with_a_bad_header_is_left_out()
+{
+    let (url, mut seen) = modern_http_server().await;
+
+    let (tools, failed) = relay(vec![RelayConfig {
+        name: String::from("sky"),
+        reach: Reach::Http {
+            url,
+            auth: Auth::None,
+        },
+    }])
+    .await;
+
+    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    assert_eq!(names, ["sky__weather", "sky__owner_answered"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("sky: broken is left out"),
+        "{failed:?}"
+    );
+    while seen.try_recv().is_ok() {}
+    let said = tools[0]
+        .call(json!({ "region": "서울", "place": { "days": 3 } }))
+        .await
+        .expect("called");
+    assert_eq!(said, "sunny");
+    let head = seen.try_recv().expect("the call").to_ascii_lowercase();
+    for wanted in [
+        "mcp-protocol-version: 2026-07-28",
+        "mcp-method: tools/call",
+        "mcp-name: weather",
+        "mcp-param-region: =?base64?7isc7jq4?=",
+        "mcp-param-days: 3",
+    ] {
+        assert!(head.contains(wanted), "{wanted} in {head}");
+    }
+    assert!(!head.contains("mcp-session-id"));
+}
+
+#[test]
+fn header_values_are_plain_only_when_safe() {
+    assert_eq!(header_value("us-west1"), "us-west1");
+    assert_eq!(
+        header_value("Hello, 世界"),
+        "=?base64?SGVsbG8sIOS4lueVjA==?="
+    );
+    assert_eq!(header_value(" padded "), "=?base64?IHBhZGRlZCA=?=");
+    assert_eq!(header_value("=?base64?x?="), "=?base64?PT9iYXNlNjQ/eD89?=");
+}
+
+#[test]
+fn mirrored_headers_follow_only_chains_of_properties() {
+    let twice = json!({ "type": "object", "properties": {
+        "a": { "type": "string", "x-mcp-header": "Same" },
+        "b": { "type": "string", "x-mcp-header": "same" },
+    } });
+    assert!(mirrored(&twice).is_err());
+    let number = json!({ "type": "object", "properties": { "n": { "type": "number", "x-mcp-header": "N" } } });
+    assert!(mirrored(&number).is_err());
+    let spaced = json!({ "type": "object", "properties": { "n": { "type": "string", "x-mcp-header": "A B" } } });
+    assert!(mirrored(&spaced).is_err());
+    let through_one_of = json!({ "type": "object", "oneOf": [{ "properties": { "n": { "type": "string", "x-mcp-header": "N" } } }] });
+    assert!(mirrored(&through_one_of).is_err());
+}
+
+#[derive(Default)]
+struct Kept(std::sync::Mutex<HashMap<String, String>>);
+
+impl Store for Kept {
+    fn read(&self, name: &str) -> Option<String> {
+        self.0.lock().expect("unpoisoned").get(name).cloned()
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .insert(name.to_owned(), value.to_owned());
+        Ok(())
+    }
+}
+
+async fn signed_in_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let lower = head.to_ascii_lowercase();
+            let (status, extra, reply) = if lower.starts_with("post /token") {
+                if body.contains("refresh_token=r1") {
+                    (
+                        200,
+                        "",
+                        json!({ "access_token": "fresh", "expires_in": 3600 }).to_string(),
+                    )
+                } else {
+                    (400, "", json!({ "error": "invalid_grant" }).to_string())
+                }
+            } else if !lower.contains("authorization: bearer fresh") {
+                (
+                    401,
+                    "www-authenticate: Bearer scope=\"read\"\r\n",
+                    String::new(),
+                )
+            } else {
+                let message: Value = serde_json::from_str(&body).expect("json");
+                let id = message.get("id").cloned().unwrap_or(Value::Null);
+                let result = match message.get("method").and_then(Value::as_str) {
+                    Some("server/discover") => {
+                        json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "private" })
+                    }
+                    Some("tools/list") => {
+                        json!({ "resultType": "complete", "tools": [{ "name": "inbox", "inputSchema": { "type": "object" } }] })
+                    }
+                    _ => {
+                        json!({ "resultType": "complete", "content": [{ "type": "text", "text": "3 unread" }] })
+                    }
+                };
+                (
+                    200,
+                    "",
+                    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    base
+}
+
+#[tokio::test]
+async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
+    let base = signed_in_server().await;
+    let kept = Arc::new(Kept::default());
+    let stale = Credential {
+        issuer: base.clone(),
+        token_endpoint: format!("{base}/token"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resource: format!("{base}/mcp"),
+        scope: Some(String::from("read")),
+        access_token: String::from("stale"),
+        refresh_token: Some(String::from("r1")),
+        expires_at_ms: None,
+    };
+    kept.write("connector:mail#1", &stale.text()).expect("kept");
+    let config = RelayConfig {
+        name: String::from("mail"),
+        reach: Reach::Http {
+            url: format!("{base}/mcp"),
+            auth: Auth::Login(Login {
+                name: String::from("connector:mail#1"),
+                logins: Arc::clone(&kept) as Arc<dyn Store>,
+            }),
+        },
+    };
+    let mut set = RelaySet::default();
+
+    let failed = set.connect(vec![config]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        set.states(),
+        [(String::from("mail"), State::Connected { tools: 1 })]
+    );
+    assert_eq!(
+        set.tools()[0].call(json!({})).await.expect("called"),
+        "3 unread"
+    );
+    let now = Credential::read(&kept.read("connector:mail#1").expect("kept")).expect("a login");
+    assert_eq!(now.access_token, "fresh");
+    assert_eq!(now.refresh_token.as_deref(), Some("r1"));
+}
+
+#[tokio::test]
+async fn a_server_that_wants_a_login_dotori_lacks_is_marked_so() {
+    let base = signed_in_server().await;
+    let mut set = RelaySet::default();
+
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("mail"),
+            reach: Reach::Http {
+                url: format!("{base}/mcp"),
+                auth: Auth::None,
+            },
+        }])
+        .await;
+
+    assert_eq!(failed.len(), 1);
+    assert_eq!(set.states(), [(String::from("mail"), State::NeedsLogin)]);
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_start_is_marked_failed_without_its_name_again() {
+    let mut set = RelaySet::default();
+
+    set.connect(vec![RelayConfig {
+        name: String::from("ghost"),
+        reach: Reach::Command {
+            program: String::from("/nonexistent/dotori-mcp-ghost"),
+            args: Vec::new(),
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    }])
+    .await;
+
+    let states = set.states();
+    let [(name, State::Failed(why))] = states.as_slice() else {
+        panic!("{states:?}");
+    };
+    assert_eq!(name, "ghost");
+    assert!(why.starts_with("cannot start"), "{why}");
+}
+
+type Script = Arc<dyn Fn(&Value) -> Value + Send + Sync>;
+
+async fn scripted(
+    script: Script,
+) -> (
+    String,
+    tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let (seen_tx, seen) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let (head, body) = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break (head.to_owned(), body.to_owned());
+                    }
+                }
+            };
+            let message: Value = serde_json::from_str(&body).expect("json");
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            let reply = match message.get("method").and_then(Value::as_str) {
+                Some("server/discover") => {
+                    json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} }, "ttlMs": 0, "cacheScope": "public" })
+                }
+                _ => script(&message),
+            };
+            let _ = seen_tx.send((head.to_ascii_lowercase(), message));
+            let body = json!({ "jsonrpc": "2.0", "id": id, "result": reply }).to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes()).await;
+        }
+    });
+    (format!("http://{address}/mcp"), seen)
+}
+
+fn one_tool(name: &str) -> Value {
+    json!({ "resultType": "complete", "tools": [{ "name": name, "inputSchema": { "type": "object", "properties": { "where": { "type": "string" } } } }] })
+}
+
+async fn calls(
+    seen: &mut tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
+    method: &str,
+) -> Vec<(String, Value)> {
+    let mut found = Vec::new();
+    while let Ok(heard) = seen.try_recv() {
+        if heard.1["method"] == method {
+            found.push(heard);
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_the_call() {
+    let (url, mut seen) = scripted(Arc::new(|message: &Value| {
+        match message["method"].as_str().unwrap_or_default() {
+            "tools/list" => one_tool("book"),
+            _ => match message["params"].get("inputResponses") {
+                None => json!({
+                    "resultType": "input_required",
+                    "inputRequests": { "when": { "method": "elicitation/create", "params": {
+                        "mode": "form",
+                        "message": "Which day?",
+                        "requestedSchema": { "type": "object", "properties": { "date": { "type": "string", "format": "date" } }, "required": ["date"] },
+                    } } },
+                    "requestState": "s1",
+                }),
+                Some(answers) => json!({ "resultType": "complete", "content": [{ "type": "text", "text": format!(
+                    "booked {} with {}",
+                    answers["when"]["content"]["date"].as_str().unwrap_or("nothing"),
+                    message["params"]["requestState"].as_str().unwrap_or("no state"),
+                ) }] }),
+            },
+        }
+    }))
+    .await;
+    let mut set = RelaySet::default();
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("travel"),
+            reach: Reach::Http {
+                url,
+                auth: Auth::None,
+            },
+        }])
+        .await;
+    assert!(failed.is_empty(), "{failed:?}");
+    let tools = set.tools();
+    let book = tools
+        .iter()
+        .find(|tool| tool.name() == "travel__book")
+        .expect("book");
+    let answer = tools
+        .iter()
+        .find(|tool| tool.name() == "travel__owner_answered")
+        .expect("the answer tool");
+
+    let told = book.call(json!({ "where": "Jeju" })).await.expect("told");
+    assert!(told.contains("Which day?"), "{told}");
+    assert!(told.contains("`q1`"), "{told}");
+    assert!(!told.contains("s1"), "the server's state stays with dotori");
+    let first = calls(&mut seen, "tools/call").await;
+    assert_eq!(
+        first[0].1["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]["elicitation"],
+        json!({ "form": {}, "url": {} })
+    );
+
+    let wrong = answer
+        .call(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": {} } } }))
+        .await
+        .expect_err("refused");
+    assert!(wrong.contains("date"), "{wrong}");
+    assert!(
+        calls(&mut seen, "tools/call").await.is_empty(),
+        "an answer that does not fit the form is not sent"
+    );
+
+    let done = answer
+        .call(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": { "date": "2026-12-24" } } } }))
+        .await
+        .expect("finished");
+    assert_eq!(done, "booked 2026-12-24 with s1");
+    let retried = calls(&mut seen, "tools/call").await;
+    let (head, retry) = &retried[0];
+    assert_eq!(retry["params"]["arguments"], json!({ "where": "Jeju" }));
+    assert_ne!(retry["id"], first[0].1["id"], "the retry is a new request");
+    assert!(head.contains("mcp-name: book"), "{head}");
+
+    assert!(
+        answer
+            .call(json!({ "request": "q1", "answers": {} }))
+            .await
+            .is_err(),
+        "a question is answered once"
+    );
+}
+
+#[tokio::test]
+async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task() {
+    let gets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let updated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (url, mut seen) = scripted({
+        let gets = Arc::clone(&gets);
+        let updated = Arc::clone(&updated);
+        Arc::new(move |message: &Value| {
+            let task = |status: &str| json!({ "resultType": "complete", "taskId": "t1", "status": status, "pollIntervalMs": 10, "createdAt": "2026-12-06T00:00:00Z", "lastUpdatedAt": "2026-12-06T00:00:00Z", "ttlMs": null });
+            match message["method"].as_str().unwrap_or_default() {
+                "tools/list" => one_tool("render"),
+                "tools/call" => {
+                    let mut made = task("working");
+                    made["resultType"] = json!("task");
+                    made
+                }
+                "tasks/update" => {
+                    updated.store(true, Ordering::SeqCst);
+                    json!({ "resultType": "complete" })
+                }
+                _ => {
+                    let seen = gets.fetch_add(1, Ordering::SeqCst);
+                    let asking = || {
+                        let mut asking = task("input_required");
+                        asking["inputRequests"] = json!({ "go": { "method": "elicitation/create", "params": { "message": "Go on?", "requestedSchema": { "type": "object", "properties": { "go": { "type": "boolean" } } } } } });
+                        asking
+                    };
+                    match (updated.load(Ordering::SeqCst), seen) {
+                        (false, 0) => task("working"),
+                        (false, _) => asking(),
+                        (true, 2) => asking(),
+                        (true, _) => {
+                            let mut done = task("completed");
+                            done["result"] = json!({ "content": [{ "type": "text", "text": "rendered" }], "isError": false });
+                            done
+                        }
+                    }
+                }
+            }
+        })
+    })
+    .await;
+    let mut set = RelaySet::default();
+    set.connect(vec![RelayConfig {
+        name: String::from("films"),
+        reach: Reach::Http {
+            url,
+            auth: Auth::None,
+        },
+    }])
+    .await;
+    let tools = set.tools();
+    let render = tools
+        .iter()
+        .find(|tool| tool.name() == "films__render")
+        .expect("render");
+    let answer = tools
+        .iter()
+        .find(|tool| tool.name() == "films__owner_answered")
+        .expect("the answer tool");
+
+    let told = render.call(json!({})).await.expect("told");
+    assert!(told.contains("Go on?"), "{told}");
+    let called = calls(&mut seen, "tools/call").await;
+    assert_eq!(
+        called[0].1["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]["extensions"],
+        json!({ "io.modelcontextprotocol/tasks": {} })
+    );
+
+    let done = answer
+        .call(json!({ "request": "q1", "answers": { "go": { "action": "accept", "content": { "go": true } } } }))
+        .await
+        .expect("finished");
+    assert_eq!(
+        done, "rendered",
+        "an answered question the server still lists is not asked again"
+    );
+    let update = calls(&mut seen, "tasks/update").await;
+    let (head, update) = &update[0];
+    assert_eq!(update["params"]["taskId"], "t1");
+    assert_eq!(
+        update["params"]["inputResponses"],
+        json!({ "go": { "action": "accept", "content": { "go": true } } })
+    );
+    assert!(update["params"].get("requestState").is_none());
+    assert!(head.contains("mcp-name: t1"), "{head}");
 }

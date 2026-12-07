@@ -168,7 +168,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
         ("memory.about", (memory.about)()),
-        ("memory.empty_hint", (memory.empty_hint)()),
         ("memory.overview", (memory.overview)(87, 4)),
         ("settings.model_about", (settings.model_about)()),
         (
@@ -205,6 +204,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.connector_name_taken",
             (settings.connector_name_taken)("mail"),
+        ),
+        (
+            "settings.connector_failed",
+            (settings.connector_failed)("the program ended"),
+        ),
+        (
+            "settings.connector_login_failed",
+            (settings.connector_login_failed)("the browser did not come back"),
         ),
     ];
     said.push(("every string", format!("{words:?}")));

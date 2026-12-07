@@ -12,7 +12,7 @@ use rusqlite::params;
 
 use super::*;
 
-fn seeded(name: &str) -> (Home, String, PathBuf) {
+fn recorded(name: &str) -> (Home, PathBuf) {
     let root =
         std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -45,7 +45,11 @@ fn seeded(name: &str) -> (Home, String, PathBuf) {
         "{}",
     )
     .expect("a dictionary mark");
+    (home, root)
+}
 
+fn seeded(name: &str) -> (Home, String, PathBuf) {
+    let (home, root) = recorded(name);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -167,6 +171,30 @@ fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppCon
         assert!(view.facts.is_empty());
         assert!(view.detail.is_none());
     });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestAppContext) {
+    let (home, root) = recorded("empty");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.failed.is_none(), "{:?}", view.failed);
+        assert!(view.remembers_nothing());
+    });
+    assert!(cx.debug_bounds("memory-empty").is_some());
+
+    view.update(cx, |view, cx| view.reload(cx));
+    view.read_with(cx, |view, _| {
+        assert!(view.loading);
+        assert!(
+            view.remembers_nothing(),
+            "reading the graph again does not swap the empty state for a loading line"
+        );
+    });
+    cx.run_until_parked();
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::mem;
 use std::path::Path;
@@ -10,6 +11,10 @@ use std::time::Duration;
 use std::thread;
 
 use dotori_core::llm::CheckError;
+use dotori_mcp::oauth;
+use dotori_mcp::oauth::Credential;
+use dotori_mcp::oauth::NotStarted;
+use dotori_mcp::relay::State;
 use gpui::Animation;
 use gpui::AnimationExt;
 use gpui::AnyElement;
@@ -45,6 +50,7 @@ use tokio::sync::oneshot;
 
 use crate::accounts;
 use crate::accounts::Site;
+use crate::connector_states;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
@@ -185,6 +191,9 @@ pub(crate) struct SettingsView {
     connector_form: Option<ConnectorForm>,
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
+    connector_states: BTreeMap<String, State>,
+    connector_login: Option<ConnectorLogin>,
+    connector_said: Option<ConnectorSaid>,
     vault: Vault,
     kept: Vec<String>,
     sites: Vec<Site>,
@@ -235,6 +244,20 @@ pub(crate) struct SettingsView {
 struct Glide {
     part: Part,
     began: Option<(std::time::Instant, gpui::Pixels)>,
+}
+
+struct ConnectorLogin {
+    name: String,
+    asks_client_id: Option<Entity<TextInput>>,
+    url: Option<String>,
+    _stop: Option<oneshot::Sender<()>>,
+    _tasks: Vec<Task<()>>,
+}
+
+struct ConnectorSaid {
+    name: String,
+    text: SharedString,
+    alarm: bool,
 }
 
 struct ConnectorForm {
@@ -645,8 +668,10 @@ impl SettingsView {
         let vault = Vault::new(&home.root);
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
+        let connector_states = connector_states::read(&home);
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home.root));
+            let states_home = home.clone();
             cx.spawn(async move |view, cx| {
                 let mut seen = None;
                 loop {
@@ -656,6 +681,19 @@ impl SettingsView {
                         .await;
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
+                    let states_at = states_home.clone();
+                    let states = cx
+                        .background_spawn(async move { connector_states::read(&states_at) })
+                        .await;
+                    let shown = view.update(cx, |view, cx| {
+                        if view.connector_states != states {
+                            view.connector_states = states;
+                            cx.notify();
+                        }
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
                     if changed {
                         let vault = Arc::clone(&watched);
                         let (kept, sites) = cx
@@ -751,6 +789,9 @@ impl SettingsView {
             connector_form: None,
             connector_note: None,
             connector_bad: None,
+            connector_states,
+            connector_login: None,
+            connector_said: None,
             vault,
             kept,
             sites,
@@ -4645,6 +4686,8 @@ impl SettingsView {
             },
             ask,
             token_name: kept.clone(),
+            login: None,
+            client_id: None,
         });
         if let Err(error) = self.save_connectors(&fresh.mcp) {
             if let Some(kept) = &kept {
@@ -4672,12 +4715,223 @@ impl SettingsView {
         self.connector_note = match gone {
             Ok((fresh, gone)) => {
                 self.connectors = fresh.mcp;
-                gone.and_then(|gone| gone.token_name)
-                    .and_then(|kept| self.vault.remove(&kept, now_ms()).err())
+                self.connector_states.remove(name);
+                if self
+                    .connector_said
+                    .as_ref()
+                    .is_some_and(|said| said.name == name)
+                {
+                    self.connector_said = None;
+                }
+                if self
+                    .connector_login
+                    .as_ref()
+                    .is_some_and(|login| login.name == name)
+                {
+                    self.connector_login = None;
+                }
+                gone.into_iter()
+                    .flat_map(|gone| [gone.token_name, gone.login])
+                    .flatten()
+                    .find_map(|kept| self.vault.remove(&kept, now_ms()).err())
                     .map(|error| SharedString::from(vault_failed(false, &error)))
             }
             Err(error) => Some(SharedString::from(error)),
         };
+        self.kept = self.vault.names().unwrap_or_default();
+        cx.notify();
+    }
+
+    fn login_connector(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
+            return;
+        };
+        let Some(url) = server.url.clone() else {
+            return;
+        };
+        let typed_id = self
+            .connector_login
+            .as_ref()
+            .filter(|login| login.name == name)
+            .and_then(|login| login.asks_client_id.as_ref())
+            .map(|input| input.read(cx).text().trim().to_owned())
+            .filter(|typed| !typed.is_empty());
+        let client_id = typed_id.clone().or_else(|| server.client_id.clone());
+        let earlier = server
+            .login
+            .as_deref()
+            .and_then(|kept| self.vault.get(kept).ok().flatten())
+            .and_then(|text| Credential::read(&text));
+        self.connector_note = None;
+        self.connector_said = None;
+        if cfg!(test) {
+            self.connector_login = Some(ConnectorLogin {
+                name: name.to_owned(),
+                asks_client_id: None,
+                url: None,
+                _stop: None,
+                _tasks: Vec::new(),
+            });
+            cx.notify();
+            return;
+        }
+        let (opened, open) = oneshot::channel::<String>();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
+        let signing_in = async move {
+            let started = oauth::start(&url, earlier.as_ref(), client_id.as_deref()).await?;
+            let _ = opened.send(started.authorize_url.clone());
+            started
+                .finish(CONNECTOR_LOGIN_WAIT, oauth::now_ms())
+                .await
+                .map_err(NotStarted::Failed)
+        };
+        thread::spawn(move || {
+            let done = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime.block_on(async move {
+                    tokio::select! {
+                        done = signing_in => Some(done),
+                        _ = stopped => None,
+                    }
+                }),
+                Err(error) => Some(Err(NotStarted::Failed(error.to_string()))),
+            };
+            if let Some(done) = done {
+                let _ = finished.send(done);
+            }
+        });
+        let opening = name.to_owned();
+        let opener = cx.spawn(async move |view, cx| {
+            let Ok(url) = open.await else {
+                return;
+            };
+            let _ = view.update(cx, |view, cx| {
+                if let Some(login) = &mut view.connector_login
+                    && login.name == opening
+                {
+                    cx.open_url(&url);
+                    login.url = Some(url);
+                    cx.notify();
+                }
+            });
+        });
+        let signer = name.to_owned();
+        let task = cx.spawn(async move |view, cx| {
+            let Ok(done) = signing.await else {
+                return;
+            };
+            let _ = view.update(cx, |view, cx| view.signed_in(&signer, typed_id, done, cx));
+        });
+        self.connector_login = Some(ConnectorLogin {
+            name: name.to_owned(),
+            asks_client_id: None,
+            url: None,
+            _stop: Some(stop),
+            _tasks: vec![opener, task],
+        });
+        cx.notify();
+    }
+
+    fn cancel_connector_login(&mut self, cx: &mut Context<Self>) {
+        self.connector_login = None;
+        cx.notify();
+    }
+
+    fn signed_in(
+        &mut self,
+        name: &str,
+        client_id: Option<String>,
+        done: Result<Credential, NotStarted>,
+        cx: &mut Context<Self>,
+    ) {
+        let said = &words().settings;
+        if self
+            .connector_login
+            .as_ref()
+            .is_none_or(|login| login.name != name)
+        {
+            return;
+        }
+        let credential = match done {
+            Ok(credential) => credential,
+            Err(NotStarted::NeedsClientId) => {
+                let input = cx.new(|cx| TextInput::new("", cx));
+                self.connector_login = Some(ConnectorLogin {
+                    name: name.to_owned(),
+                    asks_client_id: Some(input),
+                    url: None,
+                    _stop: None,
+                    _tasks: Vec::new(),
+                });
+                self.connector_said = Some(ConnectorSaid {
+                    name: name.to_owned(),
+                    text: SharedString::from(said.connector_needs_client_id),
+                    alarm: false,
+                });
+                cx.notify();
+                return;
+            }
+            Err(NotStarted::NotNeeded) => {
+                self.connector_login = None;
+                self.connector_said = Some(ConnectorSaid {
+                    name: name.to_owned(),
+                    text: SharedString::from(said.connector_no_login),
+                    alarm: false,
+                });
+                cx.notify();
+                return;
+            }
+            Err(NotStarted::Failed(why)) => {
+                self.connector_login = None;
+                self.connector_said = Some(ConnectorSaid {
+                    name: name.to_owned(),
+                    text: SharedString::from((said.connector_login_failed)(&why)),
+                    alarm: true,
+                });
+                cx.notify();
+                return;
+            }
+        };
+        let kept = connector_token_name(name).and_then(|kept| {
+            self.vault.set(&kept, &credential.text(), now_ms())?;
+            Ok(kept)
+        });
+        let saved = kept.and_then(|kept| {
+            let mut fresh = Settings::load(&self.home.settings())?;
+            let Some(server) = fresh.mcp.iter_mut().find(|server| server.name == name) else {
+                let _ = self.vault.remove(&kept, now_ms());
+                return Err(String::from("the connector was removed meanwhile"));
+            };
+            let earlier = server.login.replace(kept.clone());
+            if client_id.is_some() {
+                server.client_id = client_id;
+            }
+            if let Err(error) = self.save_connectors(&fresh.mcp) {
+                let _ = self.vault.remove(&kept, now_ms());
+                return Err(error);
+            }
+            if let Some(earlier) = earlier {
+                let _ = self.vault.remove(&earlier, now_ms());
+            }
+            Ok(fresh)
+        });
+        self.connector_login = None;
+        match saved {
+            Ok(fresh) => {
+                self.connectors = fresh.mcp;
+                self.connector_states.remove(name);
+            }
+            Err(error) => {
+                self.connector_said = Some(ConnectorSaid {
+                    name: name.to_owned(),
+                    text: SharedString::from((said.connector_login_failed)(&error)),
+                    alarm: true,
+                });
+            }
+        }
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
     }
@@ -4800,39 +5054,239 @@ impl SettingsView {
                     .iter()
                     .find(|preset| preset.name == server.name)
                     .map_or(PLUG_ICON, |preset| preset.icon);
+                let login = self
+                    .connector_login
+                    .as_ref()
+                    .filter(|login| login.name == server.name);
+                let waiting = login.is_some_and(|login| login.asks_client_id.is_none());
+                let state = self.connector_states.get(&server.name);
+                let state_line = if waiting {
+                    Some(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .debug_selector({
+                                let name = name.clone();
+                                move || format!("connector-logging-in-{name}")
+                            })
+                            .child(spinner(
+                                theme,
+                                SharedString::from(format!("connector-spin-{name}")),
+                            ))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(said.connector_logging_in),
+                            ),
+                    )
+                } else {
+                    match state {
+                        Some(State::NeedsLogin) => Some(
+                            div()
+                                .text_xs()
+                                .text_color(theme.warn)
+                                .child(said.connector_needs_login),
+                        ),
+                        Some(State::Failed(why)) => Some(
+                            div()
+                                .text_xs()
+                                .text_color(theme.danger)
+                                .child((said.connector_failed)(why)),
+                        ),
+                        _ => None,
+                    }
+                };
+                let can_login = server.url.is_some()
+                    && login.is_none()
+                    && matches!(state, Some(State::NeedsLogin));
+                let button = if waiting {
+                    Some(
+                        text_button(
+                            theme,
+                            format!("connector-login-cancel-{name}"),
+                            said.connector_cancel,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.cancel_connector_login(cx))),
+                    )
+                } else if can_login {
+                    let signing = name.clone();
+                    Some(
+                        text_button(
+                            theme,
+                            format!("connector-login-{name}"),
+                            said.connector_login,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.login_connector(&signing, cx);
+                        })),
+                    )
+                } else {
+                    None
+                };
+                let mut below = div().flex().flex_col().gap_2().pl(px(50.)).pr_2();
+                let mut has_below = false;
+                if let Some(url) = login.and_then(|login| login.url.clone()) {
+                    has_below = true;
+                    let copy = url.clone();
+                    let open = url.clone();
+                    below = below.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .rounded_md()
+                                    .bg(theme.bubble)
+                                    .px_2()
+                                    .py_1()
+                                    .child(div().truncate().text_xs().child(short_url(&url))),
+                            )
+                            .child(
+                                text_button(
+                                    theme,
+                                    format!("connector-url-copy-{name}"),
+                                    said.account_copy,
+                                )
+                                .on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            copy.clone(),
+                                        ));
+                                    },
+                                )),
+                            )
+                            .child(
+                                text_button(
+                                    theme,
+                                    format!("connector-url-open-{name}"),
+                                    said.account_open,
+                                )
+                                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open))),
+                            ),
+                    );
+                }
+                if let Some(input) = login.and_then(|login| login.asks_client_id.as_ref()) {
+                    has_below = true;
+                    let signing = name.clone();
+                    below = below
+                        .child(field_ringed(
+                            theme,
+                            window,
+                            cx,
+                            said.connector_client_id,
+                            "",
+                            input,
+                            false,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    text_button(
+                                        theme,
+                                        format!("connector-client-id-cancel-{name}"),
+                                        said.connector_cancel,
+                                    )
+                                    .on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.cancel_connector_login(cx);
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "connector-client-id-login-{name}"
+                                        )))
+                                        .debug_selector({
+                                            let name = name.clone();
+                                            move || format!("connector-client-id-login-{name}")
+                                        })
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .main_button(theme)
+                                        .cursor_pointer()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .hover(|button| button.opacity(0.9))
+                                        .child(said.connector_login)
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.login_connector(&signing, cx);
+                                        })),
+                                ),
+                        );
+                }
+                if let Some(note) = self
+                    .connector_said
+                    .as_ref()
+                    .filter(|note| note.name == server.name)
+                {
+                    has_below = true;
+                    below = below.child(
+                        div()
+                            .text_xs()
+                            .text_color(if note.alarm {
+                                theme.danger
+                            } else {
+                                theme.muted
+                            })
+                            .child(note.text.clone()),
+                    );
+                }
                 div()
                     .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_2()
-                    .py_1p5()
-                    .rounded_lg()
-                    .hover(|row| row.bg(theme.bubble))
-                    .child(tile(mark, 30.))
+                    .flex_col()
+                    .gap_1()
+                    .pb(if has_below { px(8.) } else { px(0.) })
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().child(server.name.clone()))
+                            .items_center()
+                            .gap_3()
+                            .px_2()
+                            .py_1p5()
+                            .rounded_lg()
+                            .hover(|row| row.bg(theme.bubble))
+                            .child(tile(mark, 30.))
                             .child(
                                 div()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(under),
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().truncate().child(server.name.clone()))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .child(under),
+                                    )
+                                    .children(state_line),
+                            )
+                            .children(button)
+                            .child(
+                                action(
+                                    SharedString::from(format!("forget-connector-{name}")),
+                                    TRASH_ICON,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.remove_connector(&name, cx);
+                                    },
+                                )),
                             ),
                     )
-                    .child(
-                        action(
-                            SharedString::from(format!("forget-connector-{name}")),
-                            TRASH_ICON,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.remove_connector(&name, cx);
-                        })),
-                    )
+                    .when(has_below, |row| row.child(below))
                     .into_any_element()
             })
             .collect();
@@ -5102,13 +5556,19 @@ impl SettingsView {
                         .flex_col()
                         .gap_2()
                         .child(group(said.connectors_mine))
-                        .children(mine),
+                        .children(mine)
+                        .children(
+                            self.connector_note
+                                .clone()
+                                .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+                        ),
                 )
             })
     }
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
+const CONNECTOR_LOGIN_WAIT: Duration = Duration::from_secs(600);
 
 fn connector_name_fits(name: &str) -> bool {
     !name.is_empty()
@@ -5471,12 +5931,14 @@ pub(super) fn inline_field(
 
 fn text_button(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     text: impl Into<SharedString>,
 ) -> gpui::Stateful<Div> {
+    let id = id.into();
+    let selector = id.to_string();
     div()
         .id(id)
-        .debug_selector(move || id.to_owned())
+        .debug_selector(move || selector.clone())
         .flex_none()
         .px_2()
         .py_1()
