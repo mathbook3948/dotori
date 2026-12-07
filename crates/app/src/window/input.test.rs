@@ -187,3 +187,68 @@ fn korean_put_together_by_an_input_method_is_taken_back_a_word_at_a_time(cx: &mu
     cx.simulate_keystrokes("secondary-z");
     assert_eq!(text(&input, cx), "");
 }
+
+struct Wide {
+    input: Entity<TextInput>,
+}
+
+impl Render for Wide {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(240.)).child(self.input.clone())
+    }
+}
+
+fn shown_text(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext) -> String {
+    input.update_in(cx, |input, window, _| input.display(window).0.to_string())
+}
+
+fn handed_to_input_method(
+    input: &Entity<TextInput>,
+    cx: &mut gpui::VisualTestContext,
+) -> Option<String> {
+    input.update_in(cx, |input, window, cx| {
+        let all = input.range_to_utf16(&(0..input.content.len()));
+        input.text_for_range(all, &mut None, window, cx)
+    })
+}
+
+#[gpui::test]
+fn the_eye_shows_a_typed_password_on_screen_only_until_it_is_taken(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(bindings()));
+    let (view, cx) = cx.add_window_view(|_, cx| Wide {
+        input: cx.new(|cx| TextInput::masked("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("field-eye").is_none(),
+        "an empty field has no eye"
+    );
+
+    cx.simulate_input("hunter2");
+    assert_eq!(shown_text(&input, cx), "•••••••");
+    let eye = cx.debug_bounds("field-eye").expect("the eye is drawn");
+    cx.simulate_click(eye.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(shown_text(&input, cx), "hunter2");
+    assert_eq!(
+        handed_to_input_method(&input, cx).as_deref(),
+        Some("•••••••")
+    );
+    cx.simulate_keystrokes("secondary-a secondary-c");
+    assert_eq!(cx.read_from_clipboard(), None);
+    cx.simulate_input("!");
+    assert_eq!(text(&input, cx), "!", "the field keeps focus after the eye");
+
+    cx.simulate_click(eye.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(shown_text(&input, cx), "•");
+
+    cx.simulate_click(eye.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(input.update(cx, |input, cx| input.take(cx)), "!");
+    cx.simulate_input("again");
+    assert_eq!(shown_text(&input, cx), "•••••");
+}
