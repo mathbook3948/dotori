@@ -28,7 +28,7 @@ fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     let home = Home { root: root.clone() };
 
     cx.update(|cx| {
-        cx.set_global(Windows::new(home));
+        cx.set_global(Windows::new(home, |_| {}));
         show(Which::Chat, cx);
         show(Which::Settings, cx);
         show(Which::Chat, cx);

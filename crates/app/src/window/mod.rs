@@ -145,7 +145,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             cx.bind_keys(input::bindings());
             cx.bind_keys(chat::bindings());
             cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
-            cx.set_global(Windows::new(home));
+            cx.set_global(Windows::new(home, app_icon::show_on));
             if let Err(error) =
                 cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx))
             {
@@ -201,15 +201,17 @@ pub(crate) fn show(which: Which, cx: &mut App) -> bool {
 struct Windows {
     home: Home,
     open: HashMap<Which, AnyWindowHandle>,
+    dress: fn(&Window),
 }
 
 impl Global for Windows {}
 
 impl Windows {
-    fn new(home: Home) -> Self {
+    fn new(home: Home, dress: fn(&Window)) -> Self {
         Self {
             home,
             open: HashMap::new(),
+            dress,
         }
     }
 
@@ -247,6 +249,7 @@ impl Windows {
         cx: &mut App,
     ) -> Result<AnyWindowHandle, String> {
         let home = self.home.clone();
+        let dress = self.dress;
         let title = match which {
             Which::Chat | Which::Settings => identity::name(),
             Which::Onboarding => (words().common.onboarding_title)(),
@@ -287,7 +290,7 @@ impl Windows {
                         )
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
-                    app_icon::show_on(window);
+                    dress(window);
                     view
                 })
                 .map(AnyWindowHandle::from),
@@ -301,7 +304,7 @@ impl Windows {
                         SettingsView::onboarding(home, settings, cx)
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
-                    app_icon::show_on(window);
+                    dress(window);
                     view
                 })
                 .map(|handle| {
