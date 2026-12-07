@@ -3,6 +3,7 @@ mod browser;
 mod chat;
 mod chrome;
 mod event_loop;
+mod focus;
 mod front;
 pub(crate) mod identity;
 mod input;

@@ -95,6 +95,7 @@ use crate::vault::Vault;
 use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::chrome::TOP_HEIGHT;
+use crate::window::focus::FocusExt;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
@@ -1531,6 +1532,7 @@ impl Render for SettingsView {
             return self
                 .walk_view(step, &theme, window, cx)
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+                .tabs_through()
                 .into_any_element();
         }
         self.watch_fields(window, cx);
@@ -1538,7 +1540,9 @@ impl Render for SettingsView {
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
-        if let Some(ask) = &self.ask {
+        if let Some(ask) = &self.ask
+            && !ask.focus_handle().contains_focused(window, cx)
+        {
             window.focus(&ask.focus_handle());
         }
         let note = self.note.clone().map(|note| {
@@ -1575,6 +1579,7 @@ impl Render for SettingsView {
             .flatten();
         div()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+            .tabs_through()
             .flex()
             .flex_col()
             .size_full()
@@ -1619,7 +1624,7 @@ impl Render for SettingsView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .child(ask.render(&theme))
+                    .child(ask.render(&theme, cx))
             }))
             .into_any_element()
     }

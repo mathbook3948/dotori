@@ -1326,6 +1326,44 @@ fn what_the_owner_types_on_a_card_goes_only_to_the_browser(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn the_owner_fills_a_card_with_tab_space_and_enter_alone(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, fill_card());
+
+    click(cx, "card-field-12");
+    cx.simulate_input("me@example.com");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("hunter22");
+    cx.simulate_keystrokes("tab");
+    press_key(cx, "space");
+    cx.simulate_keystrokes("tab tab tab");
+    press_key(cx, "enter");
+
+    let answered = wired.browser.try_recv().expect("an answer");
+    assert_eq!(answered["press"], 16);
+    assert_eq!(
+        answered["values"],
+        serde_json::json!([
+            { "ref": 12, "value": "me@example.com" },
+            { "ref": 13, "value": "hunter22" }
+        ])
+    );
+    assert_eq!(
+        answered["checks"],
+        serde_json::json!([{ "ref": 15, "on": true }])
+    );
+}
+
+fn press_key(cx: &mut VisualTestContext, key: &str) {
+    cx.simulate_keystrokes(key);
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse(key).expect("a key"),
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
 fn a_link_on_the_card_sends_nothing_the_owner_typed(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

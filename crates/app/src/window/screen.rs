@@ -50,6 +50,8 @@ use tokio::sync::mpsc;
 use crate::screen_link::Picture;
 use crate::screen_link::ScreenLink;
 use crate::screen_link::Seen;
+use crate::window::focus::TabStopExt;
+use crate::window::focus::ring;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
@@ -817,6 +819,7 @@ impl ScreenView {
             Some((name, secret)) => (Some(name.clone()), Some(secret.clone())),
             None => (None, None),
         };
+        let ring = ring(theme, cx);
         let field = |id: &'static str, label: &'static str, input: Option<Entity<TextInput>>| {
             let target = input.clone();
             div()
@@ -984,6 +987,7 @@ impl ScreenView {
                             .child(
                                 div()
                                     .id("login-cancel")
+                                    .in_tab_order(ring)
                                     .px_3()
                                     .py_1p5()
                                     .rounded_lg()
@@ -998,6 +1002,7 @@ impl ScreenView {
                             .child(
                                 div()
                                     .id("login-go")
+                                    .in_tab_order(ring)
                                     .px_4()
                                     .py_1p5()
                                     .rounded_lg()

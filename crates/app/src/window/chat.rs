@@ -75,6 +75,10 @@ use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::chrome::round_button;
+use crate::window::focus::FocusExt;
+use crate::window::focus::Ring;
+use crate::window::focus::TabStopExt;
+use crate::window::focus::ring;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -1619,10 +1623,12 @@ impl ChatView {
             } => (false, Some((site, again, name, secret)), None),
             BrowserAsk::Page { asked, .. } => (false, None, Some(asked)),
         };
+        let ring = ring(theme, cx);
         let button = |id: &'static str, label: &'static str, primary: bool| {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
+                .in_tab_order(ring)
                 .flex_none()
                 .px_4()
                 .py_1p5()
@@ -1758,6 +1764,7 @@ impl ChatView {
                                 div()
                                     .id("login-in-browser")
                                     .debug_selector(|| String::from("login-in-browser"))
+                                    .in_tab_order(ring)
                                     .flex_1()
                                     .text_xs()
                                     .text_color(theme.text)
@@ -1845,6 +1852,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ring = ring(theme, cx);
         match card {
             CardShown::Fill {
                 id,
@@ -1914,26 +1922,31 @@ impl ChatView {
                     });
                 let checks = checks.into_iter().map(|(at, label, on)| {
                     let screen = self.screen.clone();
-                    div()
-                        .id(("card-check", at))
-                        .debug_selector(move || format!("card-check-{at}"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .child(tick(theme, on))
-                        .child(SharedString::from(label))
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
-                        })
+                    div().flex().child(
+                        div()
+                            .id(("card-check", at))
+                            .debug_selector(move || format!("card-check-{at}"))
+                            .in_tab_order(ring)
+                            .rounded_sm()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .child(tick(theme, on))
+                            .child(SharedString::from(label))
+                            .on_click(move |_, _, cx| {
+                                screen.update(cx, |screen, cx| screen.toggle_check(at, cx));
+                            }),
+                    )
                 });
                 let links = links.into_iter().map(|(at, label)| {
                     let screen = self.screen.clone();
                     div()
                         .id(("card-link", at))
                         .debug_selector(move || format!("card-link-{at}"))
+                        .in_tab_order(ring)
                         .text_size(px(13.))
                         .line_height(px(18.))
                         .text_color(theme.muted)
@@ -2008,6 +2021,7 @@ impl ChatView {
                                         div()
                                             .id("card-later")
                                             .debug_selector(|| String::from("card-later"))
+                                            .in_tab_order(ring)
                                             .px_3()
                                             .py_1p5()
                                             .rounded_md()
@@ -2024,13 +2038,12 @@ impl ChatView {
                                             }),
                                     )
                                     .child(
-                                        card_button(theme, "card-submit", submit.1, true).on_click(
-                                            move |_, _, cx| {
+                                        card_button(theme, ring, "card-submit", submit.1, true)
+                                            .on_click(move |_, _, cx| {
                                                 press.update(cx, |screen, cx| {
                                                     screen.press_card(submit_at, cx);
                                                 });
-                                            },
-                                        ),
+                                            }),
                                     ),
                             ),
                     )
@@ -2056,6 +2069,7 @@ impl ChatView {
                         .gap_2()
                         .when(several, |choice| {
                             choice
+                                .in_tab_order(ring)
                                 .cursor_pointer()
                                 .child(radio(theme, n == chosen))
                                 .on_click(move |_, _, cx| {
@@ -2142,6 +2156,8 @@ impl ChatView {
                                 div()
                                     .id("card-trust")
                                     .debug_selector(|| String::from("card-trust"))
+                                    .in_tab_order(ring)
+                                    .rounded_sm()
                                     .flex()
                                     .flex_1()
                                     .min_w_0()
@@ -2162,14 +2178,19 @@ impl ChatView {
                                     }),
                             )
                             .child(
-                                card_button(theme, "card-decline", words().chat.decline, false)
-                                    .on_click(move |_, _, cx| {
-                                        decline
-                                            .update(cx, |screen, cx| screen.allow_card(false, cx));
-                                    }),
+                                card_button(
+                                    theme,
+                                    ring,
+                                    "card-decline",
+                                    words().chat.decline,
+                                    false,
+                                )
+                                .on_click(move |_, _, cx| {
+                                    decline.update(cx, |screen, cx| screen.allow_card(false, cx));
+                                }),
                             )
                             .child(
-                                card_button(theme, "card-allow", words().chat.log_in, true)
+                                card_button(theme, ring, "card-allow", words().chat.log_in, true)
                                     .on_click(move |_, _, cx| {
                                         allow.update(cx, |screen, cx| screen.allow_card(true, cx));
                                     }),
@@ -2570,6 +2591,7 @@ impl Render for ChatView {
             .line_height(px(21.))
             .key_context(CHAT_KEYS)
             .track_focus(&self.keys)
+            .tabs_through()
             .on_action(cx.listener(Self::submit))
             .capture_action(cx.listener(Self::copy_selection))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
@@ -2594,6 +2616,7 @@ impl Render for ChatView {
 
 fn card_button(
     theme: &Theme,
+    ring: Ring,
     id: &'static str,
     label: impl Into<SharedString>,
     primary: bool,
@@ -2601,6 +2624,7 @@ fn card_button(
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
+        .in_tab_order(ring)
         .flex_none()
         .px_4()
         .py_1p5()

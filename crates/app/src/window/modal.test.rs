@@ -17,14 +17,14 @@ struct Host {
 }
 
 impl Render for Host {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         div()
             .size_full()
             .text_color(theme.text)
             .text_sm()
             .line_height(px(21.))
-            .child(self.modal.render(&theme))
+            .child(self.modal.render(&theme, cx))
     }
 }
 
@@ -119,4 +119,43 @@ fn escape_turns_the_modal_down(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 
     assert!(view.read_with(cx, |view, _| view.turned.get()));
+}
+
+#[gpui::test]
+fn tab_stays_on_the_modal_buttons(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| host(String::from("한 줄"), cx));
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.activate_window();
+        let focus = view.read(cx).modal.focus_handle();
+        window.focus(&focus);
+    });
+    cx.run_until_parked();
+
+    let mut reached = Vec::new();
+    for _ in 0..3 {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        let inside = cx.update(|window, cx| {
+            view.read(cx)
+                .modal
+                .focus_handle()
+                .contains_focused(window, cx)
+        });
+        assert!(inside, "the focus stays on the modal");
+        reached.push(cx.update(|window, cx| window.focused(cx)));
+    }
+    assert_ne!(reached[0], reached[1], "Tab moves between the two buttons");
+    assert_eq!(reached[0], reached[2], "and comes back around");
+
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.turned.get()),
+        "Enter presses the focused button, here the decline"
+    );
 }
