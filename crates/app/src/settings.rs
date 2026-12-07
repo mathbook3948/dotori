@@ -49,7 +49,7 @@ use crate::versioned::bump;
 use crate::versioned::immediate;
 use crate::words::words;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -329,10 +329,13 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) dimensions: Option<u32>,
 }
 
-/// One way to run a sub-session, under a label the main session names it by.
+/// One way to run a sub-session. The main session names it by `id`, a UUIDv7 this PC gave it
+/// when it was registered, which stays as the label changes and tells it apart from every other
+/// PC's providers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProviderSettings {
+    pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) kind: RunnerKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -385,13 +388,6 @@ impl SubSessionSettings {
     /// The providers the owner registered. Without one, no sub-session can run.
     pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
         self.providers.clone()
-    }
-
-    /// The label the main session gets when it names no provider.
-    pub(crate) fn first_label(&self) -> Option<String> {
-        self.providers
-            .first()
-            .map(|provider| provider.label.clone())
     }
 }
 
@@ -777,27 +773,7 @@ impl Settings {
         &self,
         key: impl Fn(&str) -> Option<String>,
     ) -> Result<Arc<dyn Model>, ModelError> {
-        let sessions = self.sub_sessions.clone().unwrap_or_default();
-        let providers = sessions.effective();
-        self.model_told(Some(self.main_system()), !providers.is_empty(), key)
-    }
-
-    fn main_system(&self) -> String {
-        let mut system = self.named(DEFAULT_SYSTEM);
-        let sessions = self.sub_sessions.clone().unwrap_or_default();
-        let providers = sessions.effective();
-        if providers.len() > 1 {
-            let labels = providers
-                .iter()
-                .map(|provider| format!("`{}`", provider.label))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let first = sessions.first_label().unwrap_or_default();
-            system.push_str(&format!(
-                "\n\nWhen you hand a job to a sub-session, name one of the owner's providers with `provider`: {labels}. Without one, `{first}` runs it."
-            ));
-        }
-        system
+        self.model_told(Some(self.named(DEFAULT_SYSTEM)), key)
     }
 
     fn named(&self, system: &str) -> String {
@@ -815,7 +791,6 @@ impl Settings {
     fn model_told(
         &self,
         system: Option<String>,
-        delegates: bool,
         key: impl Fn(&str) -> Option<String>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
@@ -842,7 +817,6 @@ impl Settings {
                 }
                 config.context_window = *context_window;
                 config.effort.clone_from(effort);
-                config.delegates = delegates;
                 if let Some(system) = system {
                     config.system = system;
                 }
@@ -860,7 +834,6 @@ impl Settings {
                 config.api_key = key(MODEL_KEY);
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
-                config.delegates = delegates;
                 if let Some(system) = system {
                     config.system = system;
                 }
@@ -1252,7 +1225,10 @@ fn open(path: &Path) -> Result<Connection, String> {
     Ok(connection)
 }
 
-fn upgrade(connection: &Connection, _found: i64) -> rusqlite::Result<()> {
+fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
+    if found < 4 {
+        give_provider_ids(connection)?;
+    }
     let kept: Option<String> = connection
         .query_row(
             "SELECT value FROM parts WHERE name = ?1",
@@ -1272,6 +1248,37 @@ fn upgrade(connection: &Connection, _found: i64) -> rusqlite::Result<()> {
         params![block, instructions::PART],
     )?;
     Ok(())
+}
+
+fn give_provider_ids(connection: &Connection) -> rusqlite::Result<()> {
+    let kept: Option<String> = connection
+        .query_row(
+            "SELECT value FROM parts WHERE name = 'sub_sessions'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(mut sessions) = kept.and_then(|kept| serde_json::from_str::<Value>(&kept).ok()) else {
+        return Ok(());
+    };
+    let Some(providers) = sessions.get_mut("providers").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    for provider in providers.iter_mut().filter_map(Value::as_object_mut) {
+        provider
+            .entry("id")
+            .or_insert_with(|| Value::String(new_provider_id()));
+    }
+    connection.execute(
+        "UPDATE parts SET value = ?1 WHERE name = 'sub_sessions'",
+        [sessions.to_string()],
+    )?;
+    Ok(())
+}
+
+/// A new provider's id.
+pub(crate) fn new_provider_id() -> String {
+    uuid::Uuid::now_v7().to_string()
 }
 
 fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {

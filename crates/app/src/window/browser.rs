@@ -15,6 +15,7 @@ use gpui::px;
 use gpui::size;
 
 use crate::window::Title;
+use crate::window::focus::FocusExt;
 use crate::window::parts::typeface;
 use crate::window::screen::ScreenView;
 use crate::window::theme::Theme;
@@ -37,6 +38,7 @@ impl Render for BrowserWindow {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
+            .keyboard_root()
             .child(self.screen.clone())
     }
 }

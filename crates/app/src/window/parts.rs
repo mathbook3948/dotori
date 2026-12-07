@@ -28,6 +28,7 @@ use gpui::svg;
 use image::ImageFormat;
 use image::imageops::FilterType;
 
+use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
@@ -624,6 +625,7 @@ pub(crate) fn link_line(
                         .underline()
                         .cursor_pointer()
                         .child(link)
+                        .in_tab_order(theme)
                         .on_click(on_click),
                 )
                 .child(after),

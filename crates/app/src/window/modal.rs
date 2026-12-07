@@ -17,6 +17,8 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::window::focus::FocusExt;
+use crate::window::focus::TabStopExt;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::prose;
@@ -85,6 +87,7 @@ impl Modal {
                 .text_color(theme.text)
                 .hover(|button| button.bg(theme.selection))
                 .child(label)
+                .in_tab_order(theme)
                 .on_click(move |event, window, cx| answer(event, window, cx))
         });
         let allow = div()
@@ -98,6 +101,7 @@ impl Modal {
             .main_button(theme)
             .hover(|button| button.opacity(0.9))
             .child(allow_label)
+            .in_tab_order(theme)
             .on_click(move |event, window, cx| allow(event, window, cx));
         let lines = self.lines.iter().map(|line| {
             div()
@@ -120,6 +124,7 @@ impl Modal {
             .card(theme)
             .text_color(theme.text)
             .track_focus(&self.focus)
+            .holds_tabs(&self.focus)
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     if let Some(answer) = &turn_down {

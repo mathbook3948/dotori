@@ -40,6 +40,7 @@ use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
 use crate::window::chrome::Frame;
+use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
 use crate::window::motion::GREET;
 use crate::window::motion::MESSAGE_ENTER;
@@ -467,6 +468,7 @@ impl SettingsView {
             .text_size(px(15.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(Step::Welcome.action())
+            .in_tab_order(theme)
             .on_click(cx.listener(Self::advance));
         let join = div()
             .id("join-pc")
@@ -476,6 +478,7 @@ impl SettingsView {
             .text_color(theme.muted)
             .cursor_pointer()
             .child(words.join_existing)
+            .in_tab_order(theme)
             .on_click(cx.listener(|view, _, window, cx| view.open_join(window, cx)));
         div()
             .flex_1()
@@ -826,6 +829,7 @@ impl SettingsView {
                     SharedString::new_static(label),
                     self.openai_compatible == openai,
                 )
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let head = div()
@@ -867,6 +871,7 @@ impl SettingsView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
                         .child(words.make_key)
+                        .in_tab_order(theme)
                         .on_click(|_, _, cx| cx.open_url(KEYS_PAGE)),
                 )
         } else {
@@ -1010,6 +1015,7 @@ impl SettingsView {
                             .text_color(theme.canvas),
                     ),
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {
                 if custom {
                     view.open_picker = if view.open_picker == Some(AVATAR_MENU) {
@@ -1100,14 +1106,14 @@ impl SettingsView {
                         .items_center()
                         .child(div().flex_1().child(name))
                         .child(
-                            switch(theme, id, on, self.flipped(id)).on_click(cx.listener(
-                                move |view, _, _, cx| {
+                            switch(theme, id, on, self.flipped(id))
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(move |view, _, _, cx| {
                                     view.slid(id, 0);
                                     flip(view);
                                     view.note = None;
                                     cx.notify();
-                                },
-                            )),
+                                })),
                         ),
                 )
                 .when(on, |row| {
@@ -1336,6 +1342,7 @@ impl SettingsView {
                                         .font_weight(FontWeight::MEDIUM)
                                         .bg(theme.bubble)
                                         .hover(|copy| copy.bg(theme.selection))
+                                        .in_tab_order(theme)
                                         .child(if copied {
                                             words.sandbox_copied
                                         } else {
@@ -1436,6 +1443,7 @@ impl SettingsView {
                                     back.cursor_pointer().hover(|back| back.bg(theme.bubble))
                                 })
                                 .child(words.back)
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(Self::go_back)),
                         )
                     })
@@ -1463,6 +1471,7 @@ impl SettingsView {
                                 Some(action) => action.into_any_element(),
                                 None => thinking(theme.canvas, "checking").into_any_element(),
                             })
+                            .in_tab_order(theme)
                             .on_click(cx.listener(Self::advance)),
                     ),
             )
@@ -1478,6 +1487,7 @@ impl SettingsView {
                     .text_color(theme.muted)
                     .cursor_pointer()
                     .child(words)
+                    .in_tab_order(theme)
                     .on_click(cx.listener(move |view, event, window, cx| match under {
                         Under::Join => view.open_join(window, cx),
                         Under::SetUpHere => view.set_up_here(event, window, cx),

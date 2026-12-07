@@ -19,6 +19,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::window::focus::TabStopExt;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::MAXIMIZE_ICON;
 use crate::window::parts::MINIMIZE_ICON;
@@ -211,6 +212,7 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
             }
             button
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .in_tab_order(theme)
                 .on_click(move |_, window, _| match area {
                     WindowControlArea::Min => window.minimize_window(),
                     WindowControlArea::Max => window.zoom_window(),

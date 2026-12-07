@@ -11,6 +11,7 @@ mod device;
 mod door;
 mod extraction;
 mod first_run;
+mod fleet;
 mod forget;
 mod greeting;
 mod handoff;

@@ -34,6 +34,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::home::Home;
+use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::motion::MESSAGE_ENTER;
@@ -360,6 +361,7 @@ impl MemoryView {
                                 .cursor_pointer()
                                 .hover(|button| button.bg(theme.canvas))
                                 .child(svg().path(TRASH_ICON).size(px(14.)).text_color(theme.muted))
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.stop_propagation();
                                     cx.emit(ForgetFact {
@@ -380,6 +382,7 @@ impl MemoryView {
                             .text_color(if chosen { theme.text } else { theme.muted }),
                     ),
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)));
         div()
             .id(SharedString::from(format!("memory-fact-{}", fact.id)))
@@ -625,6 +628,7 @@ fn related_row(
                 .text_color(theme.muted)
                 .child(SharedString::from(when)),
         )
+        .in_tab_order(theme)
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
 }
 

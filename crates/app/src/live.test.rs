@@ -178,7 +178,11 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         vault: Arc::new(Vault::new(&home.root)),
         home,
         main: LiveModel::new(Arc::new(Unbuilt(String::new()))),
-        sub_sessions: Arc::new(HandedOff::new(Arc::new(Handoff::default()), Arc::new(Idle))),
+        sub_sessions: Arc::new(HandedOff::new(
+            Arc::new(Handoff::default()),
+            Arc::new(Idle),
+            Arc::default(),
+        )),
         build_sub_sessions: Box::new(|_| Arc::new(Idle)),
         slots: Arc::new(ChannelSlots::new().expect("slots")),
         relayed_at,

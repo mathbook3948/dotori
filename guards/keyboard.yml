@@ -1,0 +1,19 @@
+id: clicks-are-tab-stops
+language: rust
+severity: error
+message: Everything in a window that takes a click is reachable with Tab. Put `.in_tab_order(theme)` on it.
+note: |
+  `in_tab_order` puts the element in the tab order, lets Enter and Space press it, and rings it
+  when the keys bring the focus to it. A builder that returns the element still needs it at the
+  place that adds the click.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/**/*.test.rs
+rule:
+  pattern: $RECV.on_click($$$ARGS)
+constraints:
+  RECV:
+    not:
+      regex: \.in_tab_order\(
+fix: $RECV.in_tab_order(theme).on_click($$$ARGS)
