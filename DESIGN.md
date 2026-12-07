@@ -327,7 +327,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
 - The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one.
-- Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors. Hovering it names the service in a tooltip.
+- Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
 
 ## Typography
 

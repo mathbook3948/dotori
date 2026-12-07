@@ -90,6 +90,10 @@ pub(crate) struct Chat {
     pub(crate) routine_channel: &'static str,
     /// Where else a routine's answer went, from the name of the connection.
     pub(crate) also_sent: fn(&str) -> String,
+    /// Above what the assistant said on another connection, from the connection's name.
+    pub(crate) sent_to: fn(&str) -> String,
+    /// Above what the owner said on another connection, from the connection's name.
+    pub(crate) sent_from: fn(&str) -> String,
     pub(crate) decision_channel: &'static str,
     /// A thread in the given room.
     pub(crate) thread: fn(&str) -> String,
@@ -213,6 +217,8 @@ pub(crate) const KOREAN: Chat = Chat {
     cut_note: |total| format!("(전체 {total}자 중 앞부분)"),
     routine_channel: "루틴",
     also_sent: |name| format!("{name}에도 보냈어요"),
+    sent_to: |name| format!("{name}에 보낸 메시지"),
+    sent_from: |name| format!("{name}에서 보낸 메시지"),
     decision_channel: "허락한 일",
     thread: |room| format!("{room} 스레드"),
     tool_row: "도구",
@@ -351,6 +357,8 @@ pub(crate) const ENGLISH: Chat = Chat {
     cut_note: |total| format!("(first part of {total} characters)"),
     routine_channel: "Routine",
     also_sent: |name| format!("Also sent to {name}"),
+    sent_to: |name| format!("Sent to {name}"),
+    sent_from: |name| format!("Sent from {name}"),
     decision_channel: "Approvals",
     thread: |room| format!("{room} thread"),
     tool_row: "Tool",

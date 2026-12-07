@@ -105,7 +105,6 @@ use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
-use crate::window::parts::tip;
 use crate::window::parts::typeface;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
@@ -998,19 +997,12 @@ impl ChatView {
         }
         let mine = who != "dotori" && !routine;
         let said = !text.trim().is_empty();
-        let mark_icon = |id: String, icon: &'static str, tip_text: String| {
-            div()
-                .id(SharedString::from(id))
-                .flex()
+        let logo = |icon: &'static str| {
+            svg()
+                .path(icon)
                 .flex_none()
-                .items_center()
-                .child(
-                    svg()
-                        .path(icon)
-                        .size(px(CHANNEL_ICON))
-                        .text_color(theme.muted),
-                )
-                .tooltip(tip(vec![SharedString::from(tip_text)]))
+                .size(px(CHANNEL_ICON))
+                .text_color(theme.muted)
         };
         let mut head = div()
             .flex()
@@ -1020,50 +1012,31 @@ impl ChatView {
             .text_xs()
             .text_color(theme.muted);
         if routine {
-            head = head
-                .child(mark_icon(
-                    format!("line-{n}-routine"),
-                    CLOCK_ICON,
-                    String::from(words().chat.routine_channel),
-                ))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(SharedString::from(place.to_owned())),
-                );
-            if let Some(deliver) = self.glance.sent.get(place)
-                && let Some(icon) = channel_icon(deliver.name())
-            {
-                head = head.child(mark_icon(
-                    format!("line-{n}-sent"),
-                    icon,
-                    (words().chat.also_sent)(&channel_name(deliver.name())),
-                ));
+            head = head.child(logo(CLOCK_ICON)).child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(SharedString::from(place.to_owned())),
+            );
+            if let Some(deliver) = self.glance.sent.get(place) {
+                head = head
+                    .child(div().w(px(CHANNEL_ICON)))
+                    .children(channel_icon(deliver.name()).map(logo))
+                    .child(SharedString::from((words().chat.also_sent)(&channel_name(
+                        deliver.name(),
+                    ))));
             }
         } else {
+            let at = match room_name(place) {
+                Some(room) => format!("{} {room}", channel_name(channel)),
+                None => channel_name(channel),
+            };
             head = head
-                .children(channel_icon(channel).map(|icon| {
-                    mark_icon(format!("line-{n}-channel"), icon, channel_name(channel))
-                }))
-                .when(channel_icon(channel).is_none(), |head| {
-                    head.child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(SharedString::from(channel_name(channel))),
-                    )
-                })
-                .children(room_name(place).map(SharedString::from));
-        }
-        if !mine {
-            head = head.child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(SharedString::from(if who == "dotori" {
-                        identity::name()
-                    } else {
-                        who.to_owned()
-                    })),
-            );
+                .children(channel_icon(channel).map(logo))
+                .child(SharedString::from(if mine {
+                    (words().chat.sent_from)(&at)
+                } else {
+                    (words().chat.sent_to)(&at)
+                }));
         }
         let bubble = if mine {
             div()

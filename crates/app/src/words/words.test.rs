@@ -38,6 +38,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
         ("chat.also_sent", (chat.also_sent)("Telegram")),
+        ("chat.sent_to", (chat.sent_to)("Slack")),
+        ("chat.sent_from", (chat.sent_from)("Slack")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         ("chat.related_records", (chat.related_records)(2)),
         ("chat.more_records", (chat.more_records)(3)),
