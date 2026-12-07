@@ -289,6 +289,17 @@ fn a_reply_with_a_call_or_no_text_is_not_unsent() {
 }
 
 #[test]
+fn text_given_as_content_parts_counts_as_text() {
+    let parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"It mostly stays the same."}]},"finish_reason":"stop"}]}"#;
+    let blank_parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"  "}]},"finish_reason":"stop"}]}"#;
+    assert!(
+        parse(parts).expect("parsed").unsent,
+        "text in content parts is text too"
+    );
+    assert!(!parse(blank_parts).expect("parsed").unsent);
+}
+
+#[test]
 fn an_empty_tool_call_list_is_not_replayed() {
     let message = replayed(
         r#"{"choices":[{"message":{"role":"assistant","content":"ok","tool_calls":[]},"finish_reason":"stop"}]}"#,

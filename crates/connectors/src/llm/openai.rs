@@ -460,10 +460,18 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
         })
 }
 
+fn wrote(content: &Value) -> bool {
+    let said = |text: &Value| text.as_str().is_some_and(|text| !text.trim().is_empty());
+    match content {
+        Value::Array(parts) => parts.iter().any(|part| part.get("text").is_some_and(said)),
+        text => said(text),
+    }
+}
+
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
     let choice = choice(text)?;
     let message: Message = serde_json::from_str(choice.message.get()).map_err(unreadable)?;
-    let wrote = matches!(&message.content, Some(Value::String(text)) if !text.trim().is_empty());
+    let wrote = message.content.as_ref().is_some_and(wrote);
     let uses: Vec<Use> = message
         .tool_calls
         .unwrap_or_default()
