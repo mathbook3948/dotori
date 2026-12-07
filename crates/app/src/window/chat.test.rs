@@ -1285,7 +1285,8 @@ fn fill_card() -> serde_json::Value {
             "checks": [{ "ref": 15, "label": "로그인 상태 유지", "on": false }],
             "submit": { "ref": 16, "label": "로그인" },
             "links": [{ "ref": 18, "label": "비밀번호 찾기" }],
-            "note": "kept"
+            "note": "kept",
+            "keep": { "on": true, "ask_id": null }
         }
     })
 }
@@ -1301,6 +1302,99 @@ fn a_fill_card_takes_its_note_as_a_kind_the_window_words(cx: &mut TestAppContext
         _ => panic!("a fill card"),
     });
     assert_eq!(note, Some(Note::Kept));
+}
+
+#[gpui::test]
+fn an_empty_conversation_gives_way_to_a_waiting_card(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    browser_state(&view, cx, &wired, fill_card());
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+
+    assert_eq!(asks(&view, cx), "card");
+    assert!(
+        cx.debug_bounds("welcome").is_none(),
+        "the greeting for a new conversation stays away while a card waits"
+    );
+}
+
+#[gpui::test]
+fn keeping_the_account_is_the_owners_tick_and_goes_with_the_button(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, fill_card());
+    click(cx, "card-submit");
+    let ticked = wired.browser.try_recv().expect("an answer");
+
+    let mut unticked = fill_card();
+    unticked["card"]["id"] = serde_json::json!(8);
+    unticked["card"]["keep"] = serde_json::json!({ "on": false, "ask_id": null });
+    browser_state(&view, cx, &wired, unticked);
+    click(cx, "card-submit");
+    let left = wired.browser.try_recv().expect("an answer");
+
+    let mut turned = fill_card();
+    turned["card"]["id"] = serde_json::json!(9);
+    browser_state(&view, cx, &wired, turned);
+    click(cx, "card-keep");
+    click(cx, "card-submit");
+    let turned_off = wired.browser.try_recv().expect("an answer");
+
+    let mut none = fill_card();
+    none["card"]["id"] = serde_json::json!(10);
+    none["card"]["keep"] = serde_json::Value::Null;
+    browser_state(&view, cx, &wired, none);
+    click(cx, "card-submit");
+    let offered_nothing = wired.browser.try_recv().expect("an answer");
+
+    assert_eq!(
+        ticked["keep"],
+        serde_json::json!({ "id": null }),
+        "ticked when the card starts ticked"
+    );
+    assert!(
+        left["keep"].is_null(),
+        "unticked when the card starts unticked"
+    );
+    assert!(turned_off["keep"].is_null(), "the owner's tick wins");
+    assert!(offered_nothing["keep"].is_null());
+}
+
+fn password_card(id: u64, ask_id: &str) -> serde_json::Value {
+    let mut card = fill_card();
+    card["card"]["id"] = serde_json::json!(id);
+    card["card"]["fields"] =
+        serde_json::json!([{ "ref": 13, "label": "비밀번호", "kind": "secret" }]);
+    card["card"]["keep"] = serde_json::json!({ "on": true, "ask_id": ask_id });
+    card
+}
+
+#[gpui::test]
+fn a_password_card_keeps_its_account_under_the_id_the_owner_gives(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(&view, cx, &wired, password_card(7, "me@example.com"));
+    click(cx, "card-submit");
+    let carried = wired.browser.try_recv().expect("an answer");
+
+    browser_state(&view, cx, &wired, password_card(8, ""));
+    click(cx, "card-keep-id");
+    cx.simulate_input("typed@example.com");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let given = wired.browser.try_recv().expect("an answer");
+
+    assert_eq!(
+        carried["keep"],
+        serde_json::json!({ "id": "me@example.com" }),
+        "the id from the card before stands unless the owner changes it"
+    );
+    assert_eq!(given["id"], 8);
+    assert_eq!(
+        given["keep"],
+        serde_json::json!({ "id": "typed@example.com" }),
+        "enter in the id field presses the card's button"
+    );
 }
 
 #[gpui::test]
@@ -1352,7 +1446,7 @@ fn the_owner_fills_a_card_with_tab_space_and_enter_alone(cx: &mut TestAppContext
     cx.simulate_input("hunter22");
     cx.simulate_keystrokes("tab");
     press_key(cx, "space");
-    cx.simulate_keystrokes("tab tab tab");
+    cx.simulate_keystrokes("tab tab tab tab");
     press_key(cx, "enter");
 
     let answered = wired.browser.try_recv().expect("an answer");
@@ -1367,6 +1461,11 @@ fn the_owner_fills_a_card_with_tab_space_and_enter_alone(cx: &mut TestAppContext
     assert_eq!(
         answered["checks"],
         serde_json::json!([{ "ref": 15, "on": true }])
+    );
+    assert_eq!(
+        answered["keep"],
+        serde_json::json!({ "id": null }),
+        "Tab passes the keep checkbox on the way to the button"
     );
 }
 
@@ -1392,6 +1491,7 @@ fn a_link_on_the_card_sends_nothing_the_owner_typed(cx: &mut TestAppContext) {
     let answered = wired.browser.try_recv().expect("an answer");
     assert_eq!(answered["press"], 18);
     assert_eq!(answered["values"], serde_json::json!([]));
+    assert!(answered["keep"].is_null(), "a link keeps no account");
     assert!(!answered.to_string().contains("me@example.com"));
 }
 

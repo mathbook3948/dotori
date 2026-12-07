@@ -4,6 +4,8 @@
 //! page and the vault, never back to the model.
 
 use std::fmt;
+use std::time::Duration;
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -21,6 +23,7 @@ const MAX_VALUE: usize = 1024;
 const HIDDEN_KEPT: usize = 64;
 const SHORTEST_ALONE: usize = 4;
 const SHOWN_ID: usize = 16;
+const CARRIED: Duration = Duration::from_secs(5 * 60);
 
 /// What a field of a card takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +97,6 @@ pub(crate) struct FillSpec {
     pub(crate) checks: Vec<Named>,
     pub(crate) submit: Named,
     pub(crate) links: Vec<Named>,
-    pub(crate) keep: bool,
 }
 
 impl FillSpec {
@@ -129,10 +131,6 @@ impl FillSpec {
             .iter()
             .map(|link| named(link, "links"))
             .collect::<Result<Vec<_>, String>>()?;
-        let keep = match input.get("keep") {
-            None => false,
-            Some(keep) => keep.as_bool().ok_or("`keep` is true or false")?,
-        };
         let spec = Self {
             title,
             hint,
@@ -141,7 +139,6 @@ impl FillSpec {
             checks,
             submit,
             links,
-            keep,
         };
         let mut seen: Vec<u64> = Vec::new();
         for (at, _) in spec.roles() {
@@ -150,23 +147,31 @@ impl FillSpec {
             }
             seen.push(at);
         }
-        if spec.keep {
-            if spec.site.is_none() {
-                return Err(String::from(
-                    "`site` is required with `keep`: the name the owner knows the site by",
-                ));
-            }
-            if spec.of(Kind::Secret).count() != 1 || spec.of(Kind::Text).count() > 1 {
-                return Err(String::from(
-                    "a card that keeps an account has one secret field for the password and at most one text field for the id",
-                ));
-            }
-        }
         Ok(spec)
     }
 
     fn of(&self, kind: Kind) -> impl Iterator<Item = &Field> {
         self.fields.iter().filter(move |field| field.kind == kind)
+    }
+
+    /// The id field, if any, and the password field of a card that logs in: one password field
+    /// and at most one id field.
+    pub(crate) fn login(&self) -> Option<(Option<&Field>, &Field)> {
+        let only = |kind: Kind| {
+            let mut fields = self.of(kind);
+            let first = fields.next();
+            fields.next().is_none().then_some(first)
+        };
+        Some((only(Kind::Text)?, only(Kind::Secret)??))
+    }
+
+    /// The one field of a card that asks for an id and nothing else, such as the first of a
+    /// login's two screens.
+    pub(crate) fn id_only(&self) -> Option<&Field> {
+        match self.fields.as_slice() {
+            [field] if field.kind == Kind::Text => Some(field),
+            _ => None,
+        }
     }
 
     /// Every element the card uses and what it must be.
@@ -180,10 +185,11 @@ impl FillSpec {
             .collect()
     }
 
-    /// What the card tells the owner about where their words go.
-    pub(crate) fn note(&self) -> Option<Note> {
+    /// What the card tells the owner about where their words go, given whether it offers to
+    /// keep the account.
+    pub(crate) fn note(&self, offered: bool) -> Option<Note> {
         let has = |kind: Kind| self.fields.iter().any(|field| field.kind == kind);
-        if self.keep {
+        if offered {
             Some(Note::Kept)
         } else if has(Kind::Secret) {
             Some(Note::Secret)
@@ -194,9 +200,15 @@ impl FillSpec {
         }
     }
 
-    /// The card as the chat window draws it, with the host the browser is on now and whether
-    /// each checkbox is ticked on the page.
-    pub(crate) fn shown(&self, id: u64, host: &str, ticked: &[(u64, bool)]) -> Value {
+    /// The card as the chat window draws it, with the host the browser is on now, whether each
+    /// checkbox is ticked on the page, and what it offers to keep.
+    pub(crate) fn shown(
+        &self,
+        id: u64,
+        host: &str,
+        ticked: &[(u64, bool)],
+        offer: Option<&Offer>,
+    ) -> Value {
         let checks: Vec<Value> = self
             .checks
             .iter()
@@ -215,8 +227,8 @@ impl FillSpec {
             "checks": checks,
             "submit": self.submit,
             "links": self.links,
-            "note": self.note(),
-            "keep": self.keep,
+            "note": self.note(offer.is_some()),
+            "keep": offer.map(|offer| json!({ "on": offer.on, "ask_id": offer.ask_id })),
         })
     }
 
@@ -247,12 +259,80 @@ impl FillSpec {
     }
 }
 
+/// A card's offer to keep the account it logs in with: ticked or not to begin with, and, for a
+/// card with no id field, the id the window asks the owner to keep it under, filled in with
+/// the id carried from the card before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) on: bool,
+    pub(crate) ask_id: Option<String>,
+}
+
+impl Offer {
+    /// What `spec` offers, given the accounts the vault keeps for its origin and the id carried
+    /// from the card before it. Keeping starts ticked only while the origin has none, so a
+    /// password that works is not replaced unless the owner says so.
+    pub(crate) fn of(spec: &FillSpec, kept: &[Account], carried: Option<String>) -> Option<Self> {
+        let (id_field, _) = spec.login()?;
+        Some(Self {
+            on: kept.is_empty(),
+            ask_id: id_field.is_none().then(|| carried.unwrap_or_default()),
+        })
+    }
+}
+
+/// The owner's choice to keep a card's account, with the id they gave in the window for a card
+/// that has no id field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Keep {
+    pub(crate) id: Option<String>,
+}
+
+impl Keep {
+    /// Why the id the owner gave is refused, when it is longer than a field takes.
+    pub(crate) fn too_long(&self) -> Option<String> {
+        self.id
+            .as_ref()
+            .filter(|id| id.chars().count() > MAX_VALUE)
+            .map(|_| {
+                format!(
+                    "the owner typed more than {MAX_VALUE} characters as the id to keep, so dotori filled nothing; ask them to check it"
+                )
+            })
+    }
+}
+
+/// The id the owner typed on a card that asked for nothing else, held for the next card on the
+/// same origin, which may ask for the password.
+pub(crate) struct Carried {
+    origin: String,
+    id: String,
+    at: Instant,
+}
+
+impl Carried {
+    pub(crate) fn new(origin: &str, id: &str, at: Instant) -> Option<Self> {
+        let id = id.trim();
+        (!id.is_empty()).then(|| Self {
+            origin: origin.to_owned(),
+            id: id.to_owned(),
+            at,
+        })
+    }
+
+    /// The id, for a card on `origin` shown at `now`.
+    pub(crate) fn to(self, origin: &str, now: Instant) -> Option<String> {
+        (self.origin == origin && now.saturating_duration_since(self.at) <= CARRIED)
+            .then_some(self.id)
+    }
+}
+
 /// Which elements of the page now take a kept account: the id field if the page shows one, the
-/// password field, and the button that logs in.
+/// password field unless the page asks for the id alone first, and the button that logs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LogInSpec {
     pub(crate) id: Option<u64>,
-    pub(crate) password: u64,
+    pub(crate) password: Option<u64>,
     pub(crate) submit: u64,
     pub(crate) account: Option<String>,
 }
@@ -271,7 +351,7 @@ impl LogInSpec {
         };
         let spec = Self {
             id: number("id")?,
-            password: number("password")?.ok_or("`password` is required")?,
+            password: number("password")?,
             submit: number("submit")?.ok_or("`submit` is required")?,
             account: match input.get("account") {
                 None | Some(Value::Null) => None,
@@ -285,6 +365,11 @@ impl LogInSpec {
                 ),
             },
         };
+        if spec.id.is_none() && spec.password.is_none() {
+            return Err(String::from(
+                "`password` is required, or `id` alone on a page that asks for the id first",
+            ));
+        }
         let roles = spec.roles();
         if roles
             .iter()
@@ -300,7 +385,8 @@ impl LogInSpec {
         self.id
             .map(|id| (id, Role::Id))
             .into_iter()
-            .chain([(self.password, Role::Secret), (self.submit, Role::Submit)])
+            .chain(self.password.map(|password| (password, Role::Secret)))
+            .chain(std::iter::once((self.submit, Role::Submit)))
             .collect()
     }
 }
@@ -313,6 +399,7 @@ pub(crate) enum Answer {
         at: u64,
         values: Vec<(u64, String)>,
         checks: Vec<(u64, bool)>,
+        keep: Option<Keep>,
     },
     Allow {
         trust: bool,
@@ -325,7 +412,12 @@ impl fmt::Debug for Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Later => f.write_str("Later"),
-            Self::Press { at, values, checks } => f
+            Self::Press {
+                at,
+                values,
+                checks,
+                keep,
+            } => f
                 .debug_struct("Press")
                 .field("at", at)
                 .field(
@@ -333,6 +425,7 @@ impl fmt::Debug for Answer {
                     &values.iter().map(|(at, _)| at).collect::<Vec<_>>(),
                 )
                 .field("checks", checks)
+                .field("keep", &keep.is_some())
                 .finish(),
             Self::Allow { trust, account } => f
                 .debug_struct("Allow")
@@ -387,7 +480,20 @@ pub(crate) fn answer_of(input: &Value) -> Option<(u64, Answer)> {
         .into_iter()
         .filter_map(|(at, pair)| Some((at, pair.get("on")?.as_bool()?)))
         .collect();
-    Some((id, Answer::Press { at, values, checks }))
+    Some((
+        id,
+        Answer::Press {
+            at,
+            values,
+            checks,
+            keep: input
+                .get("keep")
+                .filter(|keep| keep.is_object())
+                .map(|keep| Keep {
+                    id: keep.get("id").and_then(Value::as_str).map(str::to_owned),
+                }),
+        },
+    ))
 }
 
 /// What a card came to, as the chat window draws it. It heads what the model is told, as JSON on
@@ -425,14 +531,29 @@ impl Shown {
     }
 }
 
+/// What came of keeping the account a card logged in with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Keeping {
+    /// The card offered to keep nothing, or the owner pressed a link.
+    Unoffered,
+    /// The owner left keeping off.
+    Left,
+    /// The page still asked for a password, or stayed where it was, after the button.
+    Unfinished,
+    /// The account went into the vault under this site name.
+    Kept(String),
+    /// The vault refused the account, or the owner left a field empty, for this reason.
+    Failed(String),
+}
+
 /// What the model is told after the owner pressed `at` on the card `spec`, with the fields
-/// dotori filled, the checkboxes it set, and the site it kept the account for.
+/// dotori filled, the checkboxes it set, and what came of keeping the account.
 pub(crate) fn pressed(
     spec: &FillSpec,
     at: u64,
     filled: &[u64],
     checks: &[(u64, bool)],
-    kept: Result<Option<&str>, &str>,
+    keeping: &Keeping,
 ) -> String {
     let label = spec.label_of(at).unwrap_or_default().to_owned();
     let link = at != spec.submit.at;
@@ -452,7 +573,10 @@ pub(crate) fn pressed(
         link,
         filled: filled_labels.clone(),
         codes,
-        kept: kept.ok().flatten().map(str::to_owned),
+        kept: match keeping {
+            Keeping::Kept(site) => Some(site.clone()),
+            _ => None,
+        },
     };
     let mut said = format!("주인이 '{label}'{} 눌렀어요.", object(&label));
     if link {
@@ -473,12 +597,18 @@ pub(crate) fn pressed(
     if !set.is_empty() {
         said.push_str(&format!(" 체크: {}.", set.join(", ")));
     }
-    match kept {
-        Ok(Some(site)) => said.push_str(&format!(
+    match keeping {
+        Keeping::Unoffered => {}
+        Keeping::Left => said.push_str(" 주인이 계정을 금고에 넣지 않기로 했어요."),
+        Keeping::Unfinished => {
+            said.push_str(" 로그인이 끝나지 않은 것 같아 계정은 금고에 넣지 않았어요.");
+        }
+        Keeping::Kept(site) => said.push_str(&format!(
             " 금고에 {site} 계정을 넣었어요. 다음부터는 fill_login으로 로그인해요."
         )),
-        Ok(None) => {}
-        Err(error) => said.push_str(&format!(" 계정은 금고에 넣지 못했어요: {error}")),
+        Keeping::Failed(error) => {
+            said.push_str(&format!(" 계정은 금고에 넣지 못했어요: {error}"));
+        }
     }
     format!("{}\n{said}", shown.head())
 }
@@ -516,6 +646,15 @@ pub(crate) fn logged_in(site: &str, id: Option<&str>, asked: bool) -> String {
         )
     };
     format!("{}\n{said}", shown.head())
+}
+
+/// What the model is told after dotori typed the id of the account the vault keeps for `site`
+/// on a page that asks for the id alone, and pressed its button.
+pub(crate) fn typed_id(site: &str, id: &str) -> String {
+    format!(
+        "금고의 {site} 계정({id}) 아이디를 넣고 버튼을 눌렀어요. 비밀번호는 넣지 않았어요. \
+         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요."
+    )
 }
 
 /// What the model is told when the owner did not let dotori log in with the account for `site`.

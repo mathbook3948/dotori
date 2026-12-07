@@ -16,9 +16,31 @@ fn coupang() -> Value {
             { "ref": 17, "label": "아이디 찾기" },
             { "ref": 18, "label": "비밀번호 찾기" },
             { "ref": 19, "label": "회원가입" }
-        ],
-        "keep": true
+        ]
     })
+}
+
+fn kept(id: &str) -> Account {
+    Account {
+        site: String::from("쿠팡"),
+        origin: String::from("https://login.coupang.com"),
+        id_label: None,
+        id: Some(id.to_owned()),
+        password_label: String::from("비밀번호"),
+        password: String::from("hunter22"),
+        trusted: false,
+        page: None,
+        kept_ms: 0,
+    }
+}
+
+fn password_only() -> FillSpec {
+    FillSpec::parse(&json!({
+        "title": "쿠팡 로그인",
+        "fields": [{ "ref": 13, "label": "비밀번호", "kind": "secret" }],
+        "submit": { "ref": 16, "label": "로그인" }
+    }))
+    .expect("read")
 }
 
 #[test]
@@ -26,7 +48,6 @@ fn a_login_card_is_read_with_what_each_element_must_be() {
     let spec = FillSpec::parse(&coupang()).expect("read");
 
     assert_eq!(spec.title, "쿠팡 로그인");
-    assert!(spec.keep);
     assert_eq!(
         spec.roles(),
         [
@@ -39,7 +60,131 @@ fn a_login_card_is_read_with_what_each_element_must_be() {
             (19, Role::Link)
         ]
     );
-    assert_eq!(spec.note(), Some(Note::Kept));
+    assert_eq!(spec.note(true), Some(Note::Kept));
+    assert_eq!(spec.note(false), Some(Note::Secret));
+}
+
+#[test]
+fn the_model_cannot_ask_to_keep_an_account_and_its_keep_is_ignored() {
+    let mut asked = coupang();
+    asked["keep"] = json!(true);
+    asked.as_object_mut().expect("object").remove("site");
+
+    let spec = FillSpec::parse(&asked).expect("read");
+
+    let mut plain = coupang();
+    plain.as_object_mut().expect("object").remove("site");
+    assert_eq!(spec, FillSpec::parse(&plain).expect("read"));
+    assert!(spec.shown(1, "login.coupang.com", &[], None)["keep"].is_null());
+}
+
+#[test]
+fn keeping_starts_ticked_only_while_the_vault_keeps_no_account_for_the_origin() {
+    let spec = FillSpec::parse(&coupang()).expect("read");
+
+    assert_eq!(
+        Offer::of(&spec, &[], None),
+        Some(Offer {
+            on: true,
+            ask_id: None
+        })
+    );
+    assert_eq!(
+        Offer::of(&spec, &[kept("me@example.com")], None),
+        Some(Offer {
+            on: false,
+            ask_id: None
+        })
+    );
+    assert_eq!(
+        Offer::of(&spec, &[], Some(String::from("other@example.com"))),
+        Some(Offer {
+            on: true,
+            ask_id: None
+        }),
+        "a card with its own id field keeps the id typed there"
+    );
+    let shown = spec.shown(
+        1,
+        "login.coupang.com",
+        &[],
+        Some(&Offer {
+            on: false,
+            ask_id: None,
+        }),
+    );
+    assert_eq!(shown["keep"], json!({ "on": false, "ask_id": null }));
+}
+
+#[test]
+fn a_password_card_asks_the_owner_for_the_id_filled_in_with_the_carried_one() {
+    let spec = password_only();
+    let has = [kept("me@example.com")];
+
+    assert_eq!(
+        Offer::of(&spec, &[], None),
+        Some(Offer {
+            on: true,
+            ask_id: Some(String::new())
+        })
+    );
+    assert_eq!(
+        Offer::of(&spec, &has, None),
+        Some(Offer {
+            on: false,
+            ask_id: Some(String::new())
+        })
+    );
+    assert_eq!(
+        Offer::of(&spec, &has, Some(String::from("family@example.com"))),
+        Some(Offer {
+            on: false,
+            ask_id: Some(String::from("family@example.com"))
+        })
+    );
+    let not_a_login = FillSpec::parse(&json!({
+        "title": "쿠팡 본인 확인",
+        "fields": [{ "ref": 3, "label": "인증번호", "kind": "code" }],
+        "submit": { "ref": 4, "label": "확인" }
+    }))
+    .expect("read");
+    assert_eq!(Offer::of(&not_a_login, &[], None), None);
+    let two_ids = FillSpec::parse(&json!({
+        "title": "로그인",
+        "fields": [
+            { "ref": 1, "label": "아이디" },
+            { "ref": 2, "label": "이메일" },
+            { "ref": 3, "label": "비밀번호", "kind": "secret" }
+        ],
+        "submit": { "ref": 4, "label": "로그인" }
+    }))
+    .expect("read");
+    assert_eq!(Offer::of(&two_ids, &[], None), None);
+}
+
+#[test]
+fn an_id_carries_to_the_next_card_on_the_same_origin_for_a_while() {
+    let at = Instant::now();
+    let carried = || Carried::new("https://login.example.com", " me@example.com ", at);
+
+    assert_eq!(
+        carried()
+            .expect("an id")
+            .to("https://login.example.com", at + Duration::from_secs(60)),
+        Some(String::from("me@example.com"))
+    );
+    assert_eq!(
+        carried().expect("an id").to("https://login.live.com", at),
+        None
+    );
+    assert_eq!(
+        carried().expect("an id").to(
+            "https://login.example.com",
+            at + CARRIED + Duration::from_secs(1)
+        ),
+        None
+    );
+    assert!(Carried::new("https://login.example.com", "  ", at).is_none());
 }
 
 #[test]
@@ -48,7 +193,7 @@ fn the_card_shows_the_host_it_is_given_and_never_one_the_model_wrote() {
     asked["host"] = json!("evil.example");
     let spec = FillSpec::parse(&asked).expect("read");
 
-    let shown = spec.shown(7, "login.coupang.com", &[(15, true)]);
+    let shown = spec.shown(7, "login.coupang.com", &[(15, true)], None);
 
     assert_eq!(shown["host"], "login.coupang.com");
     assert_eq!(shown["id"], 7);
@@ -73,8 +218,6 @@ fn a_card_the_model_cannot_prefill_or_misname_is_refused() {
     assert!(
         refused(|asked| asked["fields"][0]["label"] = json!("a".repeat(41))).contains("at most")
     );
-    assert!(refused(|asked| asked["site"] = Value::Null).contains("site"));
-    assert!(refused(|asked| asked["fields"][0]["kind"] = json!("secret")).contains("one secret"));
     assert!(
         refused(|asked| {
             asked.as_object_mut().expect("object").remove("submit");
@@ -87,7 +230,7 @@ fn a_card_the_model_cannot_prefill_or_misname_is_refused() {
     let spec = FillSpec::parse(&prefilled).expect("read");
     assert!(
         !spec
-            .shown(1, "a.example", &[])
+            .shown(1, "a.example", &[], None)
             .to_string()
             .contains("me@example.com")
     );
@@ -115,21 +258,26 @@ fn each_card_says_what_happens_to_what_the_owner_types() {
     }))
     .expect("read");
 
-    assert_eq!(code.note(), Some(Note::Code));
-    assert_eq!(reset.note(), Some(Note::Secret));
+    assert_eq!(code.note(false), Some(Note::Code));
+    assert_eq!(reset.note(false), Some(Note::Secret));
     assert_eq!(
-        forgot.note(),
+        forgot.note(false),
         None,
         "a card with no secret field says nothing"
     );
-    assert!(!forgot.keep);
 }
 
 #[test]
 fn what_the_model_is_told_names_the_fields_but_never_their_values() {
     let spec = FillSpec::parse(&coupang()).expect("read");
 
-    let told = pressed(&spec, 16, &[12, 13], &[(15, true)], Ok(Some("쿠팡")));
+    let told = pressed(
+        &spec,
+        16,
+        &[12, 13],
+        &[(15, true)],
+        &Keeping::Kept(String::from("쿠팡")),
+    );
 
     assert!(
         told.contains(
@@ -152,7 +300,19 @@ fn what_the_model_is_told_names_the_fields_but_never_their_values() {
         }
     );
 
-    let link = pressed(&spec, 18, &[], &[], Ok(None));
+    let left = pressed(&spec, 16, &[12, 13], &[], &Keeping::Left);
+    assert!(left.contains("금고에 넣지 않기로 했어요"), "{left}");
+    let unfinished = pressed(&spec, 16, &[12, 13], &[], &Keeping::Unfinished);
+    assert!(
+        unfinished.contains("로그인이 끝나지 않은 것 같아 계정은 금고에 넣지 않았어요"),
+        "{unfinished}"
+    );
+    assert!(matches!(
+        Shown::read(&unfinished),
+        Some((Shown::Pressed { kept: None, .. }, _))
+    ));
+
+    let link = pressed(&spec, 18, &[], &[], &Keeping::Unoffered);
     assert!(
         link.contains("주인이 '비밀번호 찾기'를 눌렀어요."),
         "{link}"
@@ -168,7 +328,8 @@ fn an_answer_from_the_window_is_read_and_never_printed() {
     let (id, answer) = answer_of(&json!({
         "kind": "fill", "id": 4, "press": 16,
         "values": [{ "ref": 12, "value": "me@example.com" }, { "ref": 13, "value": "hunter22" }],
-        "checks": [{ "ref": 15, "on": true }]
+        "checks": [{ "ref": 15, "on": true }],
+        "keep": { "id": "me@example.com" }
     }))
     .expect("an answer");
 
@@ -182,8 +343,15 @@ fn an_answer_from_the_window_is_read_and_never_printed() {
                 (13, String::from("hunter22"))
             ],
             checks: vec![(15, true)],
+            keep: Some(Keep {
+                id: Some(String::from("me@example.com"))
+            }),
         }
     );
+    assert!(matches!(
+        answer_of(&json!({ "kind": "fill", "id": 4, "press": 18 })),
+        Some((4, Answer::Press { keep: None, .. }))
+    ));
     let printed = format!("{answer:?}");
     assert!(
         !printed.contains("hunter22") && !printed.contains("me@example"),
@@ -287,8 +455,10 @@ fn a_kept_account_logs_in_by_the_elements_the_model_names() {
     );
     let password_only = LogInSpec::parse(&json!({ "password": 13, "submit": 16 })).expect("read");
     assert_eq!(password_only.id, None);
+    let id_only = LogInSpec::parse(&json!({ "id": 12, "submit": 16 })).expect("read");
+    assert_eq!(id_only.roles(), [(12, Role::Id), (16, Role::Submit)]);
     assert!(LogInSpec::parse(&json!({ "id": 12, "password": 12, "submit": 16 })).is_err());
-    assert!(LogInSpec::parse(&json!({ "id": 12, "submit": 16 })).is_err());
+    assert!(LogInSpec::parse(&json!({ "submit": 16 })).is_err());
 }
 
 #[test]

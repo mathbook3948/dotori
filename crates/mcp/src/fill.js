@@ -78,7 +78,7 @@ function (command, arg, ...els) {
       const secret = sent.some(({ role }) => role === 'secret' || role === 'code');
       if (secret && String(method).toLowerCase() !== 'post') return { error: 'the form would put the password or code in the address, so dotori fills nothing on it' };
     }
-    return { origin: location.origin, host: location.host, path: location.pathname, checks };
+    return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, checks };
   }
   const el = els[0];
   if (!el || !el.isConnected) return { error: 'changed' };

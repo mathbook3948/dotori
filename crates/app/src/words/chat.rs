@@ -137,6 +137,10 @@ pub(crate) struct Chat {
     pub(crate) without_id: &'static str,
     /// Where a chat room's owner picks from the accounts left, naming the assistant's window.
     pub(crate) rest_on_pc: fn() -> String,
+    /// The checkbox that keeps a login card's account in the vault, given the host.
+    pub(crate) keep_account: fn(&str) -> String,
+    /// The field for the id a login card with no id field keeps its account under.
+    pub(crate) keep_id: &'static str,
     /// The heading of the side panel's routines that run next.
     pub(crate) side_routines: &'static str,
     /// The heading of the side panel's newest remembered facts.
@@ -279,7 +283,9 @@ pub(crate) const KOREAN: Chat = Chat {
         )
     },
     fill_note: |note| match note {
-        Note::Kept => "비밀번호는 금고에 안전하게 보관돼요. 대화하는 AI는 비밀번호를 보지 못해요.",
+        Note::Kept => {
+            "저장한 비밀번호는 금고에 안전하게 보관돼요. 대화하는 AI는 비밀번호를 보지 못해요."
+        }
         Note::Secret => "대화하는 AI는 비밀번호를 보지 못해요.",
         Note::Code => "인증번호는 보관하지 않아요.",
     },
@@ -291,6 +297,8 @@ pub(crate) const KOREAN: Chat = Chat {
     log_in_without_id: "아이디 없는 계정으로 로그인",
     without_id: "아이디 없이",
     rest_on_pc: || format!("나머지는 PC의 {} 창에서 골라 주세요", identity::name()),
+    keep_account: |host| format!("{host}에 이 계정 저장"),
+    keep_id: "저장할 아이디",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
 };
@@ -433,7 +441,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         format!("I fill in the login on {host}{path} myself. The AI model never sees the password.")
     },
     fill_note: |note| match note {
-        Note::Kept => "The vault keeps the password safe. The AI model never sees the password.",
+        Note::Kept => {
+            "A saved password stays safe in the vault. The AI model never sees the password."
+        }
         Note::Secret => "The AI model never sees the password.",
         Note::Code => "The code isn't kept.",
     },
@@ -450,6 +460,8 @@ pub(crate) const ENGLISH: Chat = Chat {
             identity::name()
         )
     },
+    keep_account: |host| format!("Save this account for {host}"),
+    keep_id: "ID to save",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
 };
