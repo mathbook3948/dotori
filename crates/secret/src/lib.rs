@@ -12,7 +12,7 @@ const MASK: &str = "***";
 /// A value that must never reach a log, an error, or a `{:?}` line. `Debug` prints a fixed mask,
 /// and there is no `Display` and no `Deref`, so the value leaves only through `expose`. Serde
 /// reads and writes the inner value as is, so a wrapped field keeps its JSON shape.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Secret<T>(T);
 
 impl<T> Secret<T> {
