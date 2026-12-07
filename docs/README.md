@@ -8,7 +8,7 @@
 - [브라우저](architecture/browser.md): 에이전트가 쓰는 브라우저를 어떻게 띄우고, 모델과 사용자가 어떻게 움직이는지 정한다.
 - [여러 PC](architecture/devices.md): 여러 PC에 설치한 dotori를 비서 하나로 묶는 방법을 정한다.
 - [Discord 연결](architecture/discord.md): Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
-- [문서 읽기](architecture/documents.md): 모델이 PDF, 워드, 한글 같은 문서 파일을 어떻게 읽는지 정한다.
+- [문서 읽기](architecture/documents.md): 모델이 PDF와 워드 문서 파일을 어떻게 읽는지 정한다.
 - [그래프 DB](architecture/graph.md): 메모리의 대상과 관계를 저장하고 질의하는 그래프 DB를 Rust로 직접 만든다.
 - [언어](architecture/language.md): dotori가 주인에게 어떤 언어로 말하는지 정한다.
 - [LLM 연결](architecture/llm.md): 메인 세션이 LLM API와 주고받는 방식을 정한다.
