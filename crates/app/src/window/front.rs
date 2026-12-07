@@ -1,6 +1,6 @@
-//! Brings an open window to the front when the owner asks for it again. Windows run as processes
-//! of their own, so a second launch speaks to the first over a line on this PC instead of opening
-//! another window.
+//! Hands a launch's window to the process that already holds the windows. Every window runs in
+//! that one process, so a second launch speaks to it over a line on this PC, and it opens the
+//! window or brings it to the front, instead of starting another.
 
 use std::fs;
 use std::io::BufRead;
@@ -11,6 +11,7 @@ use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::path::PathBuf;
+use std::sync::mpsc as std_mpsc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -24,24 +25,48 @@ use crate::window::Which;
 
 const CONNECT_WAIT: Duration = Duration::from_millis(500);
 const CALL_WAIT: Duration = Duration::from_secs(1);
-const RAISE_WAIT: Duration = Duration::from_secs(2);
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
+const ASK_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(10);
 const LINE: u64 = 256;
 
-/// The line that another launch calls a window on, kept for as long as the window is open.
+/// What came of a launch's ask for a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// The window shows.
+    Yes,
+    /// The process is ending with its last window, so the launch asks again until it takes the
+    /// lock itself or reaches the process that comes next.
+    Closing,
+    /// The window could not open.
+    Failed,
+}
+
+/// A launch's ask for the window of `which`. The launch hears only what the process answers, so a
+/// process that ends first never tells it a window shows.
+#[derive(Debug)]
+pub(crate) struct Ask {
+    pub(crate) which: Which,
+    shown: std_mpsc::Sender<Shown>,
+}
+
+impl Ask {
+    /// Tells the launch what came of its ask.
+    pub(crate) fn answer(self, shown: Shown) {
+        let _ = self.shown.send(shown);
+    }
+}
+
+/// The line another launch asks for a window on, kept for as long as any window is open.
 #[derive(Debug)]
 pub(crate) struct Front {
     path: PathBuf,
 }
 
 impl Front {
-    /// Listens for another launch, telling `raised` when one asks, and writes the address at
-    /// which it is reached.
-    pub(crate) fn open(
-        home: &Home,
-        which: Which,
-        raised: mpsc::UnboundedSender<()>,
-    ) -> Result<Self, String> {
+    /// Listens for another launch, handing `asked` each window it asks for, and writes the
+    /// address at which it is reached.
+    pub(crate) fn open(home: &Home, asked: mpsc::UnboundedSender<Ask>) -> Result<Self, String> {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .map_err(|error| format!("cannot listen for another launch: {error}"))?;
         let port = listener
@@ -52,9 +77,9 @@ impl Front {
             port,
             token: token()?,
         };
-        let path = home.window_front(which.name());
+        let path = home.windows_front();
         address.write(&path)?;
-        thread::spawn(move || keep(listener, address, raised));
+        thread::spawn(move || keep(listener, address, asked));
         Ok(Self { path })
     }
 }
@@ -65,56 +90,70 @@ impl Drop for Front {
     }
 }
 
-/// Asks the window of `which` that is already open to come to the front. Tells whether a window
-/// took the call, so a launch whose window just closed can open one instead.
-pub(crate) fn raise(home: &Home, which: Which) -> bool {
-    let path = home.window_front(which.name());
-    let until = Instant::now() + RAISE_WAIT;
+/// Asks the process that already holds the windows to show the window of `which`, and tells what
+/// came of it. `None` means no process took the call.
+pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
+    let path = home.windows_front();
+    let until = Instant::now() + ASK_WAIT;
     loop {
         if let Ok(address) = Door::read(&path)
-            && call(&address)
+            && let Some(shown) = call(&address, which)
         {
-            return true;
+            return Some(shown);
         }
         if Instant::now() >= until {
-            return false;
+            return None;
         }
         thread::sleep(RETRY);
     }
 }
 
-fn keep(listener: TcpListener, address: Door, raised: mpsc::UnboundedSender<()>) {
+fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Ask>) {
     for mut stream in listener.incoming().flatten() {
-        let Some(sent) = token_sent(&mut stream) else {
+        let Some(line) = line_sent(&mut stream) else {
             continue;
         };
-        if sent != address.token {
+        let Some((token, name)) = line.split_once(' ') else {
+            continue;
+        };
+        if token != address.token {
             continue;
         }
-        if raised.send(()).is_err() {
+        let Some(which) = Which::named(name) else {
+            continue;
+        };
+        let (shown, showing) = std_mpsc::channel();
+        if asked.send(Ask { which, shown }).is_err() {
             return;
         }
-        let _ = stream.write_all(b"ok\n");
+        let answer: &[u8] = match showing.recv() {
+            Ok(Shown::Yes) => b"ok\n",
+            Ok(Shown::Closing) | Err(_) => b"closing\n",
+            Ok(Shown::Failed) => b"failed\n",
+        };
+        let _ = stream.write_all(answer);
     }
 }
 
-fn token_sent(stream: &mut TcpStream) -> Option<String> {
+fn line_sent(stream: &mut TcpStream) -> Option<String> {
     stream.set_read_timeout(Some(CALL_WAIT)).ok()?;
     read_line(stream)
 }
 
-fn call(address: &Door) -> bool {
+fn call(address: &Door, which: Which) -> Option<Shown> {
     let target = SocketAddr::from(([127, 0, 0, 1], address.port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&target, CONNECT_WAIT) else {
-        return false;
-    };
-    let timed = stream.set_write_timeout(Some(CALL_WAIT)).is_ok()
-        && stream.set_read_timeout(Some(CALL_WAIT)).is_ok();
-    timed
-        && stream
-            .write_all(format!("{}\n", address.token).as_bytes())
-            .is_ok()
-        && read_line(&mut stream).as_deref() == Some("ok")
+    let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).ok()?;
+    stream.set_write_timeout(Some(CALL_WAIT)).ok()?;
+    stream.set_read_timeout(Some(ANSWER_WAIT)).ok()?;
+    stream
+        .write_all(format!("{} {}\n", address.token, which.name()).as_bytes())
+        .ok()?;
+    match read_line(&mut stream)?.as_str() {
+        "ok" => Some(Shown::Yes),
+        "closing" => Some(Shown::Closing),
+        "failed" => Some(Shown::Failed),
+        _ => None,
+    }
 }
 
 fn read_line(stream: &mut TcpStream) -> Option<String> {

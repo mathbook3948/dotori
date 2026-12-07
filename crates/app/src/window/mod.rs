@@ -26,6 +26,7 @@ mod when;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -35,8 +36,10 @@ use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Application;
+use gpui::BorrowAppContext;
 use gpui::Bounds;
 use gpui::Focusable;
+use gpui::Global;
 use gpui::KeyBinding;
 use gpui::SharedString;
 use gpui::TitlebarOptions;
@@ -59,6 +62,7 @@ use crate::lock::Exclusive;
 use crate::screen_link;
 use crate::window::chat::ChatView;
 use crate::window::front::Front;
+use crate::window::front::Shown;
 use crate::window::identity::Identity;
 use crate::window::parts::Assets;
 use crate::window::parts::FONT_FILES;
@@ -76,9 +80,9 @@ const UNSEEN_AT: f32 = -20_000.;
 const ICON_EVERY: u32 = 4;
 const WINDOW_LOCK_WAIT: Duration = Duration::from_millis(200);
 
-/// Which window the process opens. Each runs in a process of its own, so closing it frees
-/// everything GPUI held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which window to show. Every window runs in one process apart from the daemon, which ends with
+/// its last window, so closing them all frees everything GPUI held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Which {
     Chat,
     Settings,
@@ -86,7 +90,7 @@ pub(crate) enum Which {
 }
 
 impl Which {
-    /// The name its lock file goes by.
+    /// The name another launch asks for it by.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Chat => "chat",
@@ -94,31 +98,29 @@ impl Which {
             Self::Onboarding => "onboarding",
         }
     }
+
+    /// The window `name` asks for, if it names one.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        [Self::Chat, Self::Settings, Self::Onboarding]
+            .into_iter()
+            .find(|which| which.name() == name)
+    }
 }
 
+/// Opens the window of `which` in the one process that holds every window, or asks that process
+/// to show it when one already runs. The process ends with its last window.
 pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     event_loop::may_start_here()?;
-    let lock = home.window_lock(which.name());
-    let window_lock = match Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
-        Some(taken) => Some(taken),
-        None if front::raise(&home, which) => None,
-        None => Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?,
-    };
-    let Some(_window_lock) = window_lock else {
+    let Some(_windows_lock) = take_or_hand_over(&home, which)? else {
         return Ok(());
     };
-    let (raised, mut requests) = mpsc::unbounded_channel();
-    let mut reachable = Front::open(&home, which, raised)
+    let (asked, mut asks) = mpsc::unbounded_channel();
+    let mut reachable = Front::open(&home, asked)
         .inspect_err(|error| {
-            eprintln!("dotori: another launch cannot bring this window forward: {error}");
+            eprintln!("dotori: another launch cannot reach these windows: {error}");
         })
         .ok();
-    let settings = match which {
-        Which::Onboarding => Some(crate::settings::Settings::load(&home.settings())?),
-        Which::Chat | Which::Settings => None,
-    };
     let settings_path = home.settings();
-    let home_lock = home.lock();
     let icon_folder = home.icons();
     let seen = crate::settings::changes(&settings_path);
     apply_look(&settings_path);
@@ -138,87 +140,19 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             cx.bind_keys(input::bindings());
             cx.bind_keys(chat::bindings());
             cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
-            let title = match which {
-                Which::Chat | Which::Settings => identity::name(),
-                Which::Onboarding => (words().common.onboarding_title)(),
-            };
-            let (opens_at, smallest) = (WINDOW, WINDOW_MIN);
-            let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
-            let opens_as = size(px(opens_at.0), px(opens_at.1));
-            let bounds = if unseen {
-                Bounds::new(point(px(UNSEEN_AT), px(UNSEEN_AT)), opens_as)
-            } else {
-                Bounds::centered(None, opens_as, cx)
-            };
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                focus: !unseen,
-                window_min_size: Some(size(px(smallest.0), px(smallest.1))),
-                is_resizable: true,
-                titlebar: Some(TitlebarOptions {
-                    title: Some(SharedString::from(title)),
-                    appears_transparent: true,
-                    traffic_light_position: Some(point(px(16.), px(12.))),
-                }),
-                window_background: WindowBackgroundAppearance::Opaque,
-                window_decorations: Some(WindowDecorations::Client),
-                app_id: Some(String::from("dotori")),
-                ..WindowOptions::default()
-            };
-            let opened = match settings {
-                None => cx
-                    .open_window(options, |window, cx| {
-                        let view = cx.new(|cx| {
-                            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                                .detach();
-                            ChatView::new(
-                                link::open(home.clone()),
-                                screen_link::open(home.clone()),
-                                Some(home),
-                                which == Which::Settings,
-                                cx,
-                            )
-                        });
-                        window.focus(&view.read(cx).focus_handle(cx));
-                        app_icon::show_on(window);
-                        view
-                    })
-                    .map(AnyWindowHandle::from),
-                Some(settings) => cx
-                    .open_window(options, |window, cx| {
-                        let view = cx.new(|cx| {
-                            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                                .detach();
-                            match which {
-                                Which::Onboarding => SettingsView::onboarding(home, settings, cx),
-                                _ => SettingsView::new(home, settings, cx),
-                            }
-                        });
-                        if which == Which::Onboarding {
-                            window.focus(&view.read(cx).focus_handle(cx));
-                        }
-                        app_icon::show_on(window);
-                        view
-                    })
-                    .map(|handle| {
-                        close_with_dotori(home_lock.clone(), handle, cx);
-                        AnyWindowHandle::from(handle)
-                    }),
-            };
-            let handle = match opened {
-                Ok(handle) => handle,
-                Err(error) => {
-                    *failed.borrow_mut() = Some(error.to_string());
-                    cx.quit();
-                    return;
-                }
-            };
+            cx.set_global(Windows::new(home, app_icon::show_on));
+            if let Err(error) =
+                cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx))
+            {
+                *failed.borrow_mut() = Some(error);
+                cx.quit();
+                return;
+            }
             cx.spawn(async move |cx| {
-                while requests.recv().await.is_some() {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        window.activate_window();
-                        cx.activate(true);
-                    });
+                while let Some(ask) = asks.recv().await {
+                    let which = ask.which;
+                    let shown = cx.update(|cx| show(which, cx)).unwrap_or(Shown::Closing);
+                    ask.answer(shown);
                 }
             })
             .detach();
@@ -230,18 +164,180 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
-                if cx.windows().is_empty() {
-                    cx.quit();
+                if closed(cx) {
+                    cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
                 }
             })
             .detach();
-            if !unseen {
-                cx.activate(true);
-            }
         });
     match failed.take() {
         Some(error) => Err(format!("cannot open a window: {error}")),
         None => Ok(()),
+    }
+}
+
+/// Shows the window of `which` in this process: brings it to the front if it is open, or else
+/// opens it. Once the last window has closed the process is ending, and it opens none.
+pub(crate) fn show(which: Which, cx: &mut App) -> Shown {
+    if !cx.has_global::<Windows>() {
+        return Shown::Failed;
+    }
+    match cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
+        Ok(shown) => shown,
+        Err(error) => {
+            eprintln!("dotori: cannot open a window: {error}");
+            Shown::Failed
+        }
+    }
+}
+
+fn closed(cx: &mut App) -> bool {
+    let left = cx.windows();
+    cx.update_global(|windows: &mut Windows, _| windows.keep_only(&left))
+}
+
+fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, String> {
+    let lock = home.windows_lock();
+    loop {
+        if let Some(taken) = Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+            return Ok(Some(taken));
+        }
+        match front::ask(home, which) {
+            Some(Shown::Yes) => return Ok(None),
+            Some(Shown::Failed) => return Err(format!("cannot open the {} window", which.name())),
+            Some(Shown::Closing) => {}
+            None => {
+                return Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?
+                    .map(Some)
+                    .ok_or_else(|| String::from("the windows do not answer"));
+            }
+        }
+    }
+}
+
+struct Windows {
+    home: Home,
+    open: HashMap<Which, AnyWindowHandle>,
+    dress: fn(&Window),
+    closing: bool,
+}
+
+impl Global for Windows {}
+
+impl Windows {
+    fn new(home: Home, dress: fn(&Window)) -> Self {
+        Self {
+            home,
+            open: HashMap::new(),
+            dress,
+            closing: false,
+        }
+    }
+
+    fn keep_only(&mut self, left: &[AnyWindowHandle]) -> bool {
+        self.open.retain(|_, handle| left.contains(handle));
+        self.closing = left.is_empty();
+        self.closing
+    }
+
+    fn show(&mut self, which: Which, cx: &mut App) -> Result<Shown, String> {
+        if self.closing {
+            return Ok(Shown::Closing);
+        }
+        let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
+        let raised = self.open.get(&which).is_some_and(|handle| {
+            handle
+                .update(cx, |_, window, cx| {
+                    window.activate_window();
+                    if !unseen {
+                        cx.activate(true);
+                    }
+                })
+                .is_ok()
+        });
+        if raised {
+            return Ok(Shown::Yes);
+        }
+        let handle = self.open_window(which, unseen, cx)?;
+        self.open.insert(which, handle);
+        if !unseen {
+            cx.activate(true);
+        }
+        Ok(Shown::Yes)
+    }
+
+    fn open_window(
+        &self,
+        which: Which,
+        unseen: bool,
+        cx: &mut App,
+    ) -> Result<AnyWindowHandle, String> {
+        let home = self.home.clone();
+        let dress = self.dress;
+        let title = match which {
+            Which::Chat | Which::Settings => identity::name(),
+            Which::Onboarding => (words().common.onboarding_title)(),
+        };
+        let opens_as = size(px(WINDOW.0), px(WINDOW.1));
+        let bounds = if unseen {
+            Bounds::new(point(px(UNSEEN_AT), px(UNSEEN_AT)), opens_as)
+        } else {
+            Bounds::centered(None, opens_as, cx)
+        };
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            focus: !unseen,
+            window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
+            is_resizable: true,
+            titlebar: Some(TitlebarOptions {
+                title: Some(SharedString::from(title)),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(16.), px(12.))),
+            }),
+            window_background: WindowBackgroundAppearance::Opaque,
+            window_decorations: Some(WindowDecorations::Client),
+            app_id: Some(String::from("dotori")),
+            ..WindowOptions::default()
+        };
+        let opened = match which {
+            Which::Chat | Which::Settings => cx
+                .open_window(options, |window, cx| {
+                    let view = cx.new(|cx| {
+                        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                            .detach();
+                        ChatView::new(
+                            link::open(home.clone()),
+                            screen_link::open(home.clone()),
+                            Some(home),
+                            which == Which::Settings,
+                            cx,
+                        )
+                    });
+                    window.focus(&view.read(cx).focus_handle(cx));
+                    dress(window);
+                    view
+                })
+                .map(AnyWindowHandle::from),
+            Which::Onboarding => {
+                let settings = crate::settings::Settings::load(&home.settings())?;
+                let home_lock = home.lock();
+                cx.open_window(options, |window, cx| {
+                    let view = cx.new(|cx| {
+                        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                            .detach();
+                        SettingsView::onboarding(home, settings, cx)
+                    });
+                    window.focus(&view.read(cx).focus_handle(cx));
+                    dress(window);
+                    view
+                })
+                .map(|handle| {
+                    close_with_dotori(home_lock, handle, cx);
+                    AnyWindowHandle::from(handle)
+                })
+            }
+        };
+        opened.map_err(|error| error.to_string())
     }
 }
 
@@ -280,6 +376,9 @@ fn close_with_dotori(lock: PathBuf, handle: WindowHandle<SettingsView>, cx: &mut
                 .background_executor()
                 .spawn(async move { Exclusive::held(&path) })
                 .await;
+            if handle.update(cx, |_, _, _| ()).is_err() {
+                return;
+            }
             let Ok(held) = held else {
                 continue;
             };

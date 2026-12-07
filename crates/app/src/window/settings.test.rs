@@ -1012,7 +1012,7 @@ fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
         FirstRun::At(Step::Elsewhere)
     );
 
-    view.update(cx, |view, _| view.open_chat = || {});
+    view.update(cx, |view, _| view.open_chat = |_| {});
     click(cx, "next");
     assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
@@ -1073,7 +1073,7 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
             .update(cx, |input, cx| input.set_text("xapp-1", cx));
         view.slack_bot_token
             .update(cx, |input, cx| input.set_text("xoxb-1", cx));
-        view.open_chat = || {};
+        view.open_chat = |_| {};
     });
     click(cx, "next");
 
@@ -1214,7 +1214,7 @@ fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
         cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = || {};
+        view.open_chat = |_| {};
     });
     cx.run_until_parked();
 
@@ -1340,7 +1340,7 @@ fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
         cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = || panic!("the chat waits for the model");
+        view.open_chat = |_| panic!("the chat waits for the model");
     });
     cx.run_until_parked();
     click(cx, "join-pc");
