@@ -212,6 +212,7 @@ fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelEr
         "model": config.model,
         "messages": messages,
         "tools": tools,
+        "parallel_tool_calls": true,
     });
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);

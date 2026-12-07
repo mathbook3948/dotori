@@ -77,6 +77,7 @@ fn the_request_starts_with_the_system_prompt_and_lists_function_tools() {
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["function"]["name"], "say");
     assert_eq!(body["tools"][2]["function"]["parameters"]["type"], "object");
+    assert_eq!(body["parallel_tool_calls"], true);
 }
 
 #[test]
