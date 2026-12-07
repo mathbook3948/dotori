@@ -229,7 +229,7 @@ async fn complete_posts_to_chat_completions_with_the_bearer_key() {
     assert!(head.contains("authorization: bearer sk-test"));
 }
 
-const PARALLEL_REFUSED: &str = r#"{"error":{"message":"Unsupported parameter: 'parallel_tool_calls' is not supported with this model.","type":"invalid_request_error","param":"parallel_tool_calls","code":"unsupported_parameter"}}"#;
+const PARALLEL_REFUSED: &str = r#"{"error":{"message":"Unsupported parameter","type":"invalid_request_error","param":"parallel_tool_calls","code":"unsupported_parameter"}}"#;
 
 #[tokio::test]
 async fn a_server_that_turns_down_parallel_calls_is_asked_again_without_them_from_then_on() {

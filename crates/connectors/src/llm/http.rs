@@ -39,6 +39,7 @@ struct ErrorDetail {
     #[serde(rename = "type")]
     kind: Option<String>,
     message: Option<String>,
+    param: Option<String>,
 }
 
 pub(crate) fn client() -> Result<Client, String> {
@@ -159,13 +160,17 @@ fn passing(status: StatusCode) -> bool {
 
 fn status_detail(provider: &str, status: StatusCode, body: &str) -> String {
     match serde_json::from_str::<ErrorBody>(body) {
-        Ok(ErrorBody { error }) => format!(
-            "{provider} answered {status}: {} {}",
-            error.kind.unwrap_or_default(),
-            error.message.unwrap_or_default()
-        )
-        .trim_end()
-        .to_owned(),
+        Ok(ErrorBody { error }) => {
+            let param = error.param.map(|param| format!("(param `{param}`)"));
+            let said: Vec<String> = [error.kind, error.message, param]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect();
+            format!("{provider} answered {status}: {}", said.join(" "))
+                .trim_end()
+                .to_owned()
+        }
         Err(_) => {
             let body: String = body.trim().chars().take(BODY_SHOWN).collect();
             format!("{provider} answered {status}: {body}")
