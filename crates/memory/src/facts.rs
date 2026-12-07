@@ -258,7 +258,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let Some((graph, _)) = memory.caught_up(&mut state)? else {
+            let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok(Vec::new());
             };
             let mut ids = graph.live_facts_by_meaning(&meaning.model, &wanted)?;
@@ -276,7 +276,7 @@ impl Memory {
         limit: u64,
         meaning: Option<Meaning>,
     ) -> Result<FoundFacts, String> {
-        let Some((graph, analyzer)) = self.caught_up(state)? else {
+        let Some((graph, analyzer)) = self.worded(state)? else {
             return Ok(FoundFacts::default());
         };
         let terms = analyzer.terms(query);
@@ -305,7 +305,7 @@ impl Memory {
     /// before they are erased.
     pub fn facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
         let mut state = self.lock();
-        let (graph, _) = self
+        let graph = self
             .caught_up(&mut state)?
             .ok_or("the memory graph is not made yet")?;
         graph.found_facts(ids)
@@ -314,7 +314,7 @@ impl Memory {
     /// The facts that rest only on the records `ids`, which erasing those records takes along.
     pub fn facts_resting_only_on(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
         let mut state = self.lock();
-        let Some((graph, _)) = self.caught_up(&mut state)? else {
+        let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(Vec::new());
         };
         let found = graph.execute(
@@ -339,7 +339,7 @@ impl Memory {
             return Ok(Vec::new());
         }
         let mut state = self.lock();
-        let Some((graph, _)) = self.caught_up(&mut state)? else {
+        let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(Vec::new());
         };
         let found = graph.execute(
@@ -352,7 +352,7 @@ impl Memory {
     /// The fact `id` with the records it rests on and the facts it replaced or was replaced by.
     pub fn fact_detail(&self, id: &str) -> Result<Option<FactDetail>, String> {
         let mut state = self.lock();
-        let Some((graph, _)) = self.caught_up(&mut state)? else {
+        let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(None);
         };
         let Some(fact) = graph.found_facts(&[id.to_owned()])?.into_iter().next() else {
@@ -393,7 +393,7 @@ impl Memory {
     /// What the graph holds now.
     pub fn overview(&self) -> Result<MemoryOverview, String> {
         let mut state = self.lock();
-        let Some((graph, _)) = self.caught_up(&mut state)? else {
+        let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(MemoryOverview::default());
         };
         let count = |query: &str| -> Result<u64, String> {

@@ -140,6 +140,10 @@ pub(crate) struct Chat {
     /// The checkbox that keeps a login card's account in the vault, given the host and the id it
     /// keeps when the card has no id field.
     pub(crate) keep_account: fn(&str, Option<&str>) -> String,
+    /// The heading of the side panel's routines that run next.
+    pub(crate) side_routines: &'static str,
+    /// The heading of the side panel's newest remembered facts.
+    pub(crate) side_remembered: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -296,6 +300,8 @@ pub(crate) const KOREAN: Chat = Chat {
         Some(id) => format!("{host}에 아이디 {id}로 이 계정 저장"),
         None => format!("{host}에 이 계정 저장"),
     },
+    side_routines: "다음 루틴",
+    side_remembered: "최근 기억",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -459,4 +465,6 @@ pub(crate) const ENGLISH: Chat = Chat {
         Some(id) => format!("Save this account for {host} as {id}"),
         None => format!("Save this account for {host}"),
     },
+    side_routines: "Next routines",
+    side_remembered: "Remembered lately",
 };

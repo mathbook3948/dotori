@@ -89,16 +89,21 @@ pub(crate) struct MemoryView {
     _refresh: Task<()>,
 }
 
+/// The graph of `home`, opened to read beside the daemon that writes it.
+pub(crate) fn read_only(home: &Home) -> Arc<Memory> {
+    Memory::read_only(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: true,
+    })
+}
+
 impl MemoryView {
     pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
-        let memory = Memory::read_only(MemoryConfig {
-            record: home.record(),
-            graph: home.graph(),
-            dictionaries: home.dictionaries(),
-            embedding: None,
-            follows: false,
-            read_only: true,
-        });
+        let memory = read_only(&home);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
         let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
@@ -326,9 +331,15 @@ impl MemoryView {
                     .min_w_0()
                     .text_size(px(15.))
                     .line_height(px(24.))
-                    .truncate()
-                    .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
-                    .child(SharedString::from(one_line(&fact.text, budget))),
+                    .map(|text| {
+                        if chosen {
+                            text.font_weight(FontWeight::MEDIUM)
+                                .child(prose(&fact.text))
+                        } else {
+                            text.truncate()
+                                .child(SharedString::from(one_line(&fact.text, budget)))
+                        }
+                    }),
             )
             .child(
                 div()
@@ -716,4 +727,4 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
 
 #[cfg(test)]
 #[path = "memory.test.rs"]
-mod tests;
+pub(in crate::window) mod tests;
