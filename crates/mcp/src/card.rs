@@ -7,6 +7,7 @@ use std::fmt;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -690,7 +691,7 @@ pub struct Account {
     pub id_label: Option<String>,
     pub id: Option<String>,
     pub password_label: String,
-    pub password: String,
+    pub password: Secret<String>,
     #[serde(default)]
     pub trusted: bool,
     /// The path of the site's page the account was linked or allowed on, such as `/login`.

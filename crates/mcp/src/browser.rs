@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
 use serde::Serialize;
@@ -182,7 +183,7 @@ pub struct Logins {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LoginCopy {
     pub at: i64,
-    pub cookies: Vec<Value>,
+    pub cookies: Secret<Vec<Value>>,
 }
 
 /// One browser shared by every browser tool. It starts on first use and starts again if it died.
@@ -593,7 +594,7 @@ impl Browser {
             .unwrap_or_default()
             .into_iter()
             .map(|account| Kept {
-                value: account.password,
+                value: account.password.into_inner(),
                 origin: origin.to_owned(),
             })
             .collect()
@@ -1099,7 +1100,11 @@ impl Browser {
         if let (Some(at), Some(id)) = (spec.id, account.id.clone()) {
             steps.push(Step::Type(at, id, false));
         }
-        steps.push(Step::Type(password, account.password.clone(), true));
+        steps.push(Step::Type(
+            password,
+            account.password.expose().clone(),
+            true,
+        ));
         steps.push(Step::Click(spec.submit));
         let ran = self.run_card(&card, steps, false).await?;
         Ok(format!(
@@ -1266,7 +1271,7 @@ impl Browser {
             }
             let copy = LoginCopy {
                 at: now_ms(),
-                cookies: cookies.clone(),
+                cookies: Secret::new(cookies.clone()),
             };
             match write_privately(&logins.out, &copy) {
                 Ok(()) => written = Some(cookies),
@@ -1545,7 +1550,7 @@ async fn take_logins(cdp: &Cdp, logins: &Logins) {
         return;
     }
     let mut refused = 0;
-    for cookie in theirs.cookies.iter().map(settable) {
+    for cookie in theirs.cookies.expose().iter().map(settable) {
         if cdp
             .send("Storage.setCookies", json!({ "cookies": [cookie] }), None)
             .await
@@ -2118,7 +2123,7 @@ fn account_of(
         id_label: id.as_ref().and_then(|(label, _)| label.clone()),
         id: id.map(|(_, id)| id.trim().to_owned()),
         password_label: secret.label.clone(),
-        password,
+        password: Secret::new(password),
         trusted: false,
         page: Some(card.path.clone()),
         kept_ms: 0,

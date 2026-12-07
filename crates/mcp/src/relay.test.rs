@@ -136,7 +136,10 @@ async fn a_command_server_gets_its_own_token_and_none_of_the_hidden_variables() 
         reach: Reach::Command {
             program: python,
             args: vec![String::from("-c"), String::from(SHOWS_ENV)],
-            token: Some((String::from("DOTORI_GIVEN"), String::from("given"))),
+            token: Some((
+                String::from("DOTORI_GIVEN"),
+                Secret::new(String::from("given")),
+            )),
             hidden_env: vec![String::from("CARGO_PKG_NAME")],
         },
     };
@@ -327,7 +330,7 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            auth: Auth::Token(String::from("sesame")),
+            auth: Auth::Token(Secret::new(String::from("sesame"))),
         },
     }])
     .await;
@@ -351,7 +354,7 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
         name: String::from("search"),
         reach: Reach::Http {
             url,
-            auth: Auth::Token(String::from("wrong")),
+            auth: Auth::Token(Secret::new(String::from("wrong"))),
         },
     }])
     .await;
@@ -461,7 +464,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         name: String::from("search"),
         reach: Reach::Http {
             url: url.clone(),
-            auth: Auth::Token(token.to_owned()),
+            auth: Auth::Token(Secret::new(token.to_owned())),
         },
     };
     let mut set = RelaySet::default();
@@ -840,8 +843,8 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
         scope: Some(String::from("read")),
-        access_token: String::from("stale"),
-        refresh_token: Some(String::from("r1")),
+        access_token: Secret::new(String::from("stale")),
+        refresh_token: Some(Secret::new(String::from("r1"))),
         expires_at_ms: None,
     };
     kept.write("connector:mail#1", &stale.text()).expect("kept");
@@ -869,8 +872,8 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         "3 unread"
     );
     let now = Credential::read(&kept.read("connector:mail#1").expect("kept")).expect("a login");
-    assert_eq!(now.access_token, "fresh");
-    assert_eq!(now.refresh_token.as_deref(), Some("r1"));
+    assert_eq!(now.access_token.expose(), "fresh");
+    assert_eq!(now.refresh_token, Some(Secret::new(String::from("r1"))));
 }
 
 #[tokio::test]
@@ -1289,7 +1292,7 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
         scope: None,
-        access_token: String::from("revoked"),
+        access_token: Secret::new(String::from("revoked")),
         refresh_token: None,
         expires_at_ms: None,
     };
@@ -1328,14 +1331,14 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
 fn tokens_stay_out_of_debug_output() {
     let http = Reach::Http {
         url: String::from("https://server.example/mcp"),
-        auth: Auth::Token(String::from("pasted-token-value")),
+        auth: Auth::Token(Secret::new(String::from("pasted-token-value"))),
     };
     let command = Reach::Command {
         program: String::from("server"),
         args: Vec::new(),
         token: Some((
             String::from("SERVER_TOKEN"),
-            String::from("given-token-value"),
+            Secret::new(String::from("given-token-value")),
         )),
         hidden_env: Vec::new(),
     };

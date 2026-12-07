@@ -86,6 +86,23 @@ async fn in_page(running: &Running, expression: &str) -> Value {
 }
 
 #[test]
+fn a_login_copy_keeps_its_cookies_out_of_debug_output() {
+    let copy = LoginCopy {
+        at: 7,
+        cookies: Secret::new(vec![json!({ "name": "sid", "value": "cookie-value-9f3" })]),
+    };
+
+    let shown = format!("{copy:?}");
+
+    assert!(!shown.contains("cookie-value-9f3"), "{shown}");
+    assert!(
+        serde_json::to_string(&copy)
+            .expect("json")
+            .contains("cookie-value-9f3")
+    );
+}
+
+#[test]
 fn every_tool_has_a_distinct_name_and_an_object_schema() {
     let browser = browser();
     let mut tools = browser.tools();
@@ -719,7 +736,13 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         time::sleep(Duration::from_millis(100)).await;
     }
     let copied = read_copy(&out).expect("a wrote its logins");
-    assert!(copied.cookies.iter().any(|cookie| cookie["name"] == "sid"));
+    assert!(
+        copied
+            .cookies
+            .expose()
+            .iter()
+            .any(|cookie| cookie["name"] == "sid")
+    );
 
     let into = base.join("b").join("logins-in.json");
     std::fs::copy(&out, &into).expect("carried");
@@ -756,10 +779,12 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         .expect("stale set");
     let newer = LoginCopy {
         at: copied.at + 1,
-        cookies: vec![json!({ "name": "fresh", "value": "y", "domain": "example.net", "path": "/", "partitionKey": "broken" })]
-            .into_iter()
-            .chain(copied.cookies.clone())
-            .collect(),
+        cookies: Secret::new(
+            vec![json!({ "name": "fresh", "value": "y", "domain": "example.net", "path": "/", "partitionKey": "broken" })]
+                .into_iter()
+                .chain(copied.cookies.expose().clone())
+                .collect(),
+        ),
     };
     write_privately(&into, &newer).expect("carried");
     let logins = Logins {
@@ -982,7 +1007,7 @@ fn account(id: &str, password: &str) -> card::Account {
         id_label: Some(String::from("Email")),
         id: Some(id.to_owned()),
         password_label: String::from("Password"),
-        password: password.to_owned(),
+        password: Secret::new(password.to_owned()),
         trusted: false,
         page: Some(String::from("/login")),
         kept_ms: 0,

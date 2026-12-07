@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -28,19 +29,10 @@ const MAX_CONNECTIONS: usize = 16;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
 /// Where the daemon's channel listens on 127.0.0.1, and the token every ask sends.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonChannel {
     pub port: u16,
-    pub token: String,
-}
-
-impl std::fmt::Debug for DaemonChannel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DaemonChannel")
-            .field("port", &self.port)
-            .field("token", &"<hidden>")
-            .finish()
-    }
+    pub token: Secret<String>,
 }
 
 /// One search of memory.
@@ -70,7 +62,7 @@ pub enum Ask {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Asked {
-    token: String,
+    token: Secret<String>,
     ask: Ask,
 }
 
@@ -82,7 +74,12 @@ pub type Browser = Arc<dyn Fn(Browse) -> ToolFuture<'static> + Send + Sync>;
 /// Answers on `listener` until the future is dropped. Each connection sends one JSON line of
 /// `token` and `ask`, and gets one JSON line back, `{"Ok": text}` or `{"Err": why}`, before it is
 /// closed. A line with another token, or with anything but an ask, is closed without an answer.
-pub async fn serve(listener: TcpListener, token: String, search: Searcher, browse: Browser) {
+pub async fn serve(
+    listener: TcpListener,
+    token: Secret<String>,
+    search: Searcher,
+    browse: Browser,
+) {
     let token = Arc::new(token);
     let open = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
@@ -103,7 +100,7 @@ pub async fn serve(listener: TcpListener, token: String, search: Searcher, brows
     }
 }
 
-async fn answer(stream: TcpStream, token: &str, search: &Searcher, browse: &Browser) {
+async fn answer(stream: TcpStream, token: &Secret<String>, search: &Searcher, browse: &Browser) {
     let (read, mut write) = stream.into_split();
     let mut read = BufReader::new(read).take(MAX_LINE);
     let mut line = Vec::new();
@@ -116,7 +113,7 @@ async fn answer(stream: TcpStream, token: &str, search: &Searcher, browse: &Brow
     let Ok(asked) = serde_json::from_slice::<Asked>(&line) else {
         return;
     };
-    if asked.token != token {
+    if asked.token != *token {
         return;
     }
     let answered = match asked.ask {

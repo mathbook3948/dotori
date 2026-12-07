@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use base64::Engine as _;
+use dotori_secret::Secret;
 use reqwest::Url;
 use reqwest::header::WWW_AUTHENTICATE;
 use serde::Deserialize;
@@ -99,34 +100,21 @@ pub fn now_ms() -> i64 {
 }
 
 /// A login to one or several servers of one authorization server, kept as JSON.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub issuer: String,
     pub token_endpoint: String,
     pub client_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub client_secret: Option<String>,
+    pub client_secret: Option<Secret<String>>,
     pub resources: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
-    pub access_token: String,
+    pub access_token: Secret<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
+    pub refresh_token: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<i64>,
-}
-
-impl std::fmt::Debug for Credential {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Credential")
-            .field("issuer", &self.issuer)
-            .field("token_endpoint", &self.token_endpoint)
-            .field("client_id", &self.client_id)
-            .field("resources", &self.resources)
-            .field("scope", &self.scope)
-            .field("expires_at_ms", &self.expires_at_ms)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Credential {
@@ -272,33 +260,26 @@ fn strings(value: &Value, key: &str) -> Vec<String> {
 }
 
 /// A login that waits for the owner in the browser.
+#[derive(Debug)]
 pub struct Started {
     /// The page the owner opens to sign in.
     pub authorize_url: String,
     listener: TcpListener,
     back: Back,
-    verifier: String,
+    verifier: Secret<String>,
     redirect_uri: String,
     token_endpoint: String,
     client_id: String,
-    client_secret: Option<String>,
+    client_secret: Option<Secret<String>>,
     resources: Vec<String>,
     scope: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Back {
     state: String,
     issuer: String,
     iss_required: bool,
-}
-
-impl std::fmt::Debug for Started {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Started")
-            .field("authorize_url", &self.authorize_url)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Why a login could not start.
@@ -345,18 +326,10 @@ pub async fn publishes_login(server: &str) -> bool {
 }
 
 /// A client the owner registered for dotori.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnClient {
     pub id: String,
-    pub secret: Option<String>,
-}
-
-impl std::fmt::Debug for OwnClient {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OwnClient")
-            .field("id", &self.id)
-            .finish_non_exhaustive()
-    }
+    pub secret: Option<Secret<String>>,
 }
 
 /// What a login is asked for.
@@ -417,7 +390,7 @@ async fn protected_resource(
             .to_string(),
         );
     if let Some(earlier) = earlier {
-        probe = probe.bearer_auth(&earlier.access_token);
+        probe = probe.bearer_auth(earlier.access_token.expose());
     }
     let probed = probe
         .send()
@@ -587,7 +560,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         }
     };
     let state = random(32).map_err(failed)?;
-    let verifier = random(48).map_err(failed)?;
+    let verifier = Secret::new(random(48).map_err(failed)?);
     let mut authorize =
         Url::parse(&authorization_endpoint).map_err(|error| failed(error.to_string()))?;
     {
@@ -596,7 +569,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
             .append_pair("response_type", "code")
             .append_pair("client_id", &client_id)
             .append_pair("redirect_uri", &redirect_uri)
-            .append_pair("code_challenge", &code_challenge(&verifier))
+            .append_pair("code_challenge", &code_challenge(verifier.expose()))
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state);
         for resource in &resources {
@@ -632,7 +605,7 @@ async fn register(
     endpoint: &str,
     redirect_uri: &str,
     scope: Option<&str>,
-) -> Result<(String, Option<String>), String> {
+) -> Result<(String, Option<Secret<String>>), String> {
     let mut asked = json!({
         "client_name": "dotori",
         "application_type": "native",
@@ -669,7 +642,7 @@ async fn register(
     let secret = given
         .get("client_secret")
         .and_then(Value::as_str)
-        .map(str::to_owned);
+        .map(|secret| Secret::new(secret.to_owned()));
     Ok((client_id.to_owned(), secret))
 }
 
@@ -696,7 +669,7 @@ impl Started {
             ("code", code),
             ("redirect_uri", self.redirect_uri.clone()),
             ("client_id", self.client_id.clone()),
-            ("code_verifier", self.verifier.clone()),
+            ("code_verifier", self.verifier.expose().clone()),
         ];
         form.extend(
             self.resources
@@ -704,7 +677,7 @@ impl Started {
                 .map(|resource| ("resource", resource.clone())),
         );
         if let Some(secret) = &self.client_secret {
-            form.push(("client_secret", secret.clone()));
+            form.push(("client_secret", secret.expose().clone()));
         }
         let tokens = token_request(&client, &self.token_endpoint, &form)
             .await
@@ -719,7 +692,7 @@ impl Started {
                 client_secret: self.client_secret,
                 resources: self.resources,
                 scope: self.scope,
-                access_token: String::new(),
+                access_token: Secret::default(),
                 refresh_token: None,
                 expires_at_ms: None,
             },
@@ -854,10 +827,10 @@ async fn token_request(
 fn given(mut credential: Credential, tokens: &Value, now_ms: i64) -> Credential {
     let text = |key: &str| tokens.get(key).and_then(Value::as_str).map(str::to_owned);
     if let Some(access) = text("access_token") {
-        credential.access_token = access;
+        credential.access_token = Secret::new(access);
     }
     if let Some(refresh) = text("refresh_token") {
-        credential.refresh_token = Some(refresh);
+        credential.refresh_token = Some(Secret::new(refresh));
     }
     if let Some(scope) = text("scope") {
         credential.scope = Some(scope);
@@ -883,7 +856,7 @@ pub async fn refresh(credential: &Credential, now_ms: i64) -> Result<Credential,
         .map_err(|error| RefreshFailed::Unreached(error.to_string()))?;
     let mut form = vec![
         ("grant_type", String::from("refresh_token")),
-        ("refresh_token", refresh_token.clone()),
+        ("refresh_token", refresh_token.expose().clone()),
         ("client_id", credential.client_id.clone()),
     ];
     form.extend(
@@ -893,7 +866,7 @@ pub async fn refresh(credential: &Credential, now_ms: i64) -> Result<Credential,
             .map(|resource| ("resource", resource.clone())),
     );
     if let Some(secret) = &credential.client_secret {
-        form.push(("client_secret", secret.clone()));
+        form.push(("client_secret", secret.expose().clone()));
     }
     let tokens = token_request(&client, &credential.token_endpoint, &form).await?;
     Ok(given(credential.clone(), &tokens, now_ms))

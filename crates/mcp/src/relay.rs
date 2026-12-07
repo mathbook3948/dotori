@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use base64::Engine as _;
+use dotori_secret::Secret;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
@@ -67,23 +68,13 @@ const TASK_POLL_SLOWEST: Duration = Duration::from_secs(30);
 const TASKS: &str = "io.modelcontextprotocol/tasks";
 
 /// How dotori proves who it is to an HTTP server.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Auth {
     None,
     /// A token the owner pasted, sent as it is.
-    Token(String),
+    Token(Secret<String>),
     /// An OAuth login kept under a name, refreshed when it runs out.
     Login(Login),
-}
-
-impl std::fmt::Debug for Auth {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::None => f.write_str("None"),
-            Self::Token(_) => f.write_str("Token(..)"),
-            Self::Login(login) => f.debug_tuple("Login").field(login).finish(),
-        }
-    }
 }
 
 /// An OAuth login kept in `logins` under `name`. Two are the same when they name the same
@@ -211,7 +202,7 @@ impl States {
 /// How to reach one MCP server made elsewhere. A server started as a command is given `token`,
 /// the one secret it reads, by its variable's name and value, and inherits none of the variables
 /// in `hidden_env`, such as every other secret.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reach {
     Http {
         url: String,
@@ -220,33 +211,9 @@ pub enum Reach {
     Command {
         program: String,
         args: Vec<String>,
-        token: Option<(String, String)>,
+        token: Option<(String, Secret<String>)>,
         hidden_env: Vec<String>,
     },
-}
-
-impl std::fmt::Debug for Reach {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Http { url, auth } => f
-                .debug_struct("Http")
-                .field("url", url)
-                .field("auth", auth)
-                .finish(),
-            Self::Command {
-                program,
-                args,
-                token,
-                hidden_env,
-            } => f
-                .debug_struct("Command")
-                .field("program", program)
-                .field("args", args)
-                .field("token", &token.as_ref().map(|(variable, _)| variable))
-                .field("hidden_env", hidden_env)
-                .finish(),
-        }
-    }
 }
 
 /// One server to relay. Every tool it lists for the model is relayed.
@@ -994,7 +961,7 @@ impl Remote {
                     command.env_remove(hidden);
                 }
                 if let Some((name, value)) = token {
-                    command.env(name, value);
+                    command.env(name, value.expose());
                 }
                 let mut child = command
                     .args(args)
@@ -1115,8 +1082,8 @@ impl Remote {
                     Reach::Http {
                         auth: Auth::Token(token),
                         ..
-                    } => Some(token.clone()),
-                    _ => self.kept().map(|kept| kept.access_token),
+                    } => Some(token.expose().clone()),
+                    _ => self.kept().map(|kept| kept.access_token.expose().clone()),
                 };
                 let request = self.post(
                     client,
@@ -1262,17 +1229,17 @@ impl Remote {
         };
         let login = match auth {
             Auth::None => return None,
-            Auth::Token(token) => return Some(token.clone()),
+            Auth::Token(token) => return Some(token.expose().clone()),
             Auth::Login(login) => login,
         };
         let kept = self.kept()?;
         if !(refresh_now || kept.due(oauth::now_ms())) || kept.refresh_token.is_none() {
-            return Some(kept.access_token);
+            return Some(kept.access_token.into_inner());
         }
         let _one_at_a_time = self.refreshing.lock().await;
         let latest = self.kept()?;
         if latest.access_token != kept.access_token {
-            return Some(latest.access_token);
+            return Some(latest.access_token.into_inner());
         }
         match oauth::refresh(&latest, oauth::now_ms()).await {
             Ok(fresh) => {
@@ -1282,10 +1249,12 @@ impl Remote {
                         self.config.name
                     );
                 }
-                Some(fresh.access_token)
+                Some(fresh.access_token.into_inner())
             }
-            Err(RefreshFailed::Refused(_)) => self.kept().map(|kept| kept.access_token),
-            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token),
+            Err(RefreshFailed::Refused(_)) => {
+                self.kept().map(|kept| kept.access_token.into_inner())
+            }
+            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token.into_inner()),
         }
     }
 
