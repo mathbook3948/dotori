@@ -332,8 +332,8 @@ pub(crate) const DECLINED_ICON: &str = "icons/declined.svg";
 pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 /// An open eye, on a password field that shows dots, to show what was typed.
 pub(crate) const EYE_ICON: &str = "icons/eye.svg";
-/// A closed eye, on a password field that shows what was typed, to hide it again.
-pub(crate) const EYE_CLOSED_ICON: &str = "icons/eye-closed.svg";
+/// A struck-out eye, on a password field that shows what was typed, to hide it again.
+pub(crate) const EYE_OFF_ICON: &str = "icons/eye-off.svg";
 /// A small screen with a prompt, for what a call the owner allowed gave.
 pub(crate) const RESULT_ICON: &str = "icons/result.svg";
 /// An exclamation mark in a circle, for a call the owner allowed that failed.
@@ -383,11 +383,11 @@ const ICONS: [(&str, &str); 47] = [
     ),
     (
         EYE_ICON,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6" fill="black"/></svg>"##,
     ),
     (
-        EYE_CLOSED_ICON,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5S6 15 12 15s9.5-5.5 9.5-5.5M5.5 12.6l-1.8 2.2M9.3 14.5l-.8 2.7M14.7 14.5l.8 2.7M18.5 12.6l1.8 2.2"/></svg>"##,
+        EYE_OFF_ICON,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6" fill="black"/><path d="M4 3.5l16 17"/></svg>"##,
     ),
     (
         DECLINED_ICON,

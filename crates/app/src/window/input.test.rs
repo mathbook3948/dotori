@@ -219,7 +219,10 @@ fn the_eye_shows_a_typed_password_on_screen_only_until_it_is_taken(cx: &mut Test
         input: cx.new(|cx| TextInput::masked("", cx)),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
-    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&input.focus_handle(cx));
+    });
     cx.run_until_parked();
     assert!(
         cx.debug_bounds("field-eye").is_none(),
@@ -251,4 +254,38 @@ fn the_eye_shows_a_typed_password_on_screen_only_until_it_is_taken(cx: &mut Test
     assert_eq!(input.update(cx, |input, cx| input.take(cx)), "!");
     cx.simulate_input("again");
     assert_eq!(shown_text(&input, cx), "•••••");
+}
+
+#[gpui::test]
+fn a_shown_password_hides_again_once_emptied_or_left(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(bindings()));
+    let (view, cx) = cx.add_window_view(|_, cx| Wide {
+        input: cx.new(|cx| TextInput::masked("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&input.focus_handle(cx));
+    });
+    cx.run_until_parked();
+    let reveal = |cx: &mut gpui::VisualTestContext| {
+        let eye = cx.debug_bounds("field-eye").expect("the eye is drawn");
+        cx.simulate_click(eye.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+
+    cx.simulate_input("ab");
+    reveal(cx);
+    assert_eq!(shown_text(&input, cx), "ab");
+    cx.simulate_keystrokes("backspace backspace");
+    cx.simulate_input("cd");
+    assert_eq!(shown_text(&input, cx), "••", "emptying the field hid it");
+
+    reveal(cx);
+    assert_eq!(shown_text(&input, cx), "cd");
+    cx.update(|window, _| window.blur());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.run_until_parked();
+    assert_eq!(shown_text(&input, cx), "••", "leaving the field hid it");
 }

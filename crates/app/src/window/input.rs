@@ -49,8 +49,8 @@ use gpui::size;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::window::parts::EYE_CLOSED_ICON;
 use crate::window::parts::EYE_ICON;
+use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -84,7 +84,7 @@ actions!(
 
 const MAX_ROWS: f32 = 8.;
 const DOT: char = '•';
-const EYE_ICON_SIZE: f32 = 14.;
+const EYE_ICON_SIZE: f32 = 16.;
 const MAX_UNDO: usize = 200;
 
 #[derive(Clone)]
@@ -504,7 +504,7 @@ impl TextInput {
     }
 
     /// A field of one line that shows a dot for each character, for a password, with an eye that
-    /// shows what was typed until the text is taken. It never hands the input method the real
+    /// shows what was typed while the field holds the focus and some text. It never hands the input method the real
     /// text, nor copies it.
     pub(crate) fn masked(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
@@ -610,7 +610,7 @@ impl TextInput {
         let theme = Theme::of(window);
         let said = &words().common;
         let (id, icon, tip_words, ink) = if self.revealed {
-            ("eye-open", EYE_CLOSED_ICON, said.hide_typed, theme.text)
+            ("eye-open", EYE_OFF_ICON, said.hide_typed, theme.text)
         } else {
             ("eye-shut", EYE_ICON, said.show_typed, theme.muted)
         };
@@ -1144,6 +1144,10 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let held = self.focus_handle.is_focused(window) && window.is_window_active();
+        if self.content.is_empty() || !held {
+            self.revealed = false;
+        }
         let field = div()
             .flex()
             .key_context("TextInput")
