@@ -96,6 +96,7 @@ use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::FocusExt;
+use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
@@ -1532,7 +1533,7 @@ impl Render for SettingsView {
             return self
                 .walk_view(step, &theme, window, cx)
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
-                .tabs_through()
+                .keyboard_root()
                 .into_any_element();
         }
         self.watch_fields(window, cx);
@@ -1579,7 +1580,7 @@ impl Render for SettingsView {
             .flatten();
         div()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
-            .tabs_through()
+            .keyboard_root()
             .flex()
             .flex_col()
             .size_full()
@@ -1624,7 +1625,7 @@ impl Render for SettingsView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .child(ask.render(&theme, cx))
+                    .child(ask.render(&theme))
             }))
             .into_any_element()
     }
@@ -1646,6 +1647,7 @@ impl SettingsView {
                 Some(line(said.connectors_about)),
                 Some(
                     add_button(theme, "connector-new", said.add_connector)
+                        .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
                 ),
             ),
@@ -1816,6 +1818,7 @@ impl SettingsView {
                     .text_color(theme.muted),
             )
             .child(words().chat.back)
+            .in_tab_order(theme)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
         div()
             .flex_none()
@@ -1850,6 +1853,7 @@ impl SettingsView {
                             .text_color(if chosen { theme.text } else { theme.muted }),
                     )
                     .child(section.label())
+                    .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _, _, cx| view.open_section(section, cx)))
             }))
     }
@@ -1862,6 +1866,7 @@ impl SettingsView {
                     SharedString::new_static(label),
                     self.openai_compatible == openai,
                 )
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let words = &words().settings;
@@ -2078,6 +2083,7 @@ impl SettingsView {
                 .cursor_pointer()
                 .hover(|action| action.bg(theme.bubble))
                 .child(svg().path(TRASH_ICON).size(px(16.)).text_color(theme.muted))
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.remove_provider(at, cx);
                     cx.stop_propagation();
@@ -2143,6 +2149,7 @@ impl SettingsView {
                 )
             })
             .children(close)
+            .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {
                 if editing {
                     view.close_provider(cx);
@@ -2212,6 +2219,7 @@ impl SettingsView {
                     .cursor_pointer()
                     .hover(|close| close.bg(theme.bubble))
                     .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
+                    .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| view.close_provider(cx))),
             );
         div()
@@ -2365,6 +2373,7 @@ impl SettingsView {
                             ),
                     )
                     .child(words.provider_add)
+                    .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.open_picker = Some("provider-add");
                         cx.notify();
@@ -2427,6 +2436,7 @@ impl SettingsView {
                             )
                             .child(
                                 text_button(theme, "provider-account-add", words.account_add)
+                                    .in_tab_order(theme)
                                     .on_click(
                                         cx.listener(|view, _, _, cx| view.login_account(true, cx)),
                                     ),
@@ -2454,6 +2464,7 @@ impl SettingsView {
                     .gap_3()
                     .child(
                         text_button(theme, "provider-cancel", words.provider_cancel)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.close_provider(cx))),
                     )
                     .child(
@@ -2473,6 +2484,7 @@ impl SettingsView {
                             .when(form.login.is_none(), |add| {
                                 add.cursor_pointer()
                                     .hover(|add| add.opacity(0.9))
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(|view, _, _, cx| view.save_provider(cx)))
                             })
                             .when(form.login.is_some(), |add| add.opacity(0.5)),
@@ -2556,59 +2568,62 @@ impl SettingsView {
                 .hover(|button| button.bg(theme.bubble))
                 .child(svg().path(icon).size(px(14.)).text_color(theme.muted))
         };
-        let actions = match &id {
-            Some(id) if removing => {
-                let yes = id.clone();
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.account_remove_ask),
-                    )
-                    .child(
-                        text_button(theme, "provider-account-remove-yes", words.account_remove)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.remove_account(yes.clone(), cx);
+        let actions =
+            match &id {
+                Some(id) if removing => {
+                    let yes = id.clone();
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .child(words.account_remove_ask),
+                        )
+                        .child(
+                            text_button(theme, "provider-account-remove-yes", words.account_remove)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.remove_account(yes.clone(), cx);
+                                    cx.stop_propagation();
+                                })),
+                        )
+                        .child(
+                            text_button(theme, "provider-account-remove-no", words.account_cancel)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.cancel_remove_account(cx);
+                                    cx.stop_propagation();
+                                })),
+                        )
+                }
+                Some(id) => {
+                    let again = id.clone();
+                    let remove = id.clone();
+                    let again_id = format!("provider-account-again-{id}");
+                    let remove_id = format!("provider-account-remove-{id}");
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_1()
+                        .child(icon(again_id, REFRESH_ICON).in_tab_order(theme).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.login_account_for(again.clone(), cx);
                                 cx.stop_propagation();
-                            })),
-                    )
-                    .child(
-                        text_button(theme, "provider-account-remove-no", words.account_cancel)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.cancel_remove_account(cx);
+                            }),
+                        ))
+                        .child(icon(remove_id, TRASH_ICON).in_tab_order(theme).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.ask_remove_account(remove.clone(), cx);
                                 cx.stop_propagation();
-                            })),
-                    )
-            }
-            Some(id) => {
-                let again = id.clone();
-                let remove = id.clone();
-                let again_id = format!("provider-account-again-{id}");
-                let remove_id = format!("provider-account-remove-{id}");
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_1()
-                    .child(icon(again_id, REFRESH_ICON).on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.login_account_for(again.clone(), cx);
-                            cx.stop_propagation();
-                        },
-                    )))
-                    .child(icon(remove_id, TRASH_ICON).on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.ask_remove_account(remove.clone(), cx);
-                            cx.stop_propagation();
-                        },
-                    )))
-            }
-            None => div(),
-        };
+                            }),
+                        ))
+                }
+                None => div(),
+            };
         div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
@@ -2669,9 +2684,10 @@ impl SettingsView {
             )
             .child(actions)
             .when(!removing, |card| {
-                card.on_click(cx.listener(move |view, _, _, cx| {
-                    view.set_account(id.clone(), cx);
-                }))
+                card.in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.set_account(id.clone(), cx);
+                    }))
             })
             .into_any_element()
     }
@@ -2711,6 +2727,7 @@ impl SettingsView {
                     )
                     .child(
                         text_button(theme, "provider-login-cancel", words.account_cancel)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.cancel_login(cx))),
                     ),
             );
@@ -2742,16 +2759,17 @@ impl SettingsView {
                             ),
                     )
                     .child(
-                        text_button(theme, "provider-url-copy", words.account_copy).on_click(
-                            cx.listener(move |_, _, _, cx| {
+                        text_button(theme, "provider-url-copy", words.account_copy)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                     copy.clone(),
                                 ));
-                            }),
-                        ),
+                            })),
                     )
                     .child(
                         text_button(theme, "provider-url-open", words.account_open)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open))),
                     ),
             );
@@ -2781,13 +2799,13 @@ impl SettingsView {
                             .child(code.clone()),
                     )
                     .child(
-                        text_button(theme, "provider-code-copy", words.account_copy).on_click(
-                            cx.listener(move |_, _, _, cx| {
+                        text_button(theme, "provider-code-copy", words.account_copy)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                     copy.clone(),
                                 ));
-                            }),
-                        ),
+                            })),
                     ),
             );
         }
@@ -2821,6 +2839,7 @@ impl SettingsView {
                                 .cursor_pointer()
                                 .hover(|button| button.opacity(0.9))
                                 .child(words.account_continue)
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _, _, cx| view.enter_code(cx))),
                         ),
                 );
@@ -3822,6 +3841,7 @@ impl SettingsView {
                         })
                         .child(
                             action(SharedString::from(format!("unlink-{name}")), TRASH_ICON)
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.unlink(&name, cx);
                                 })),
@@ -4145,6 +4165,7 @@ impl SettingsView {
                             .text_color(theme.primary),
                     )
                 }))
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.set_look(name, look, cx)))
         });
         div().flex().flex_col().children(themes)
@@ -4167,6 +4188,7 @@ impl SettingsView {
                 SharedString::new_static(label),
                 chosen,
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx)))
         });
         let at = [Look::System, Look::Light, Look::Dark]
@@ -4313,6 +4335,7 @@ impl SettingsView {
                             .text_color(theme.text)
                             .hover(|button| button.bg(theme.bubble))
                             .child(said.browser_choose)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
                     ),
             )
@@ -4407,14 +4430,14 @@ impl SettingsView {
             theme,
             "Slack",
             (words.slack_about)(),
-            switch(theme, "slack-switch", on, self.flipped("slack-switch")).on_click(cx.listener(
-                |view, _, _, cx| {
+            switch(theme, "slack-switch", on, self.flipped("slack-switch"))
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
                     view.slid("slack-switch", 0);
                     view.slack_on = !view.slack_on;
                     view.note = None;
                     view.save_part("slack", true, cx);
-                },
-            )),
+                })),
         );
         if !on {
             return card;
@@ -4469,6 +4492,7 @@ impl SettingsView {
                 on,
                 self.flipped("telegram-switch"),
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(|view, _, _, cx| {
                 view.slid("telegram-switch", 0);
                 view.telegram_on = !view.telegram_on;
@@ -4516,14 +4540,14 @@ impl SettingsView {
             theme,
             "Discord",
             (words.discord_about)(),
-            switch(theme, "discord-switch", on, self.flipped("discord-switch")).on_click(
-                cx.listener(|view, _, _, cx| {
+            switch(theme, "discord-switch", on, self.flipped("discord-switch"))
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
                     view.slid("discord-switch", 0);
                     view.discord_on = !view.discord_on;
                     view.note = None;
                     view.save_part("discord", true, cx);
-                }),
-            ),
+                })),
         );
         if !on {
             return card;
@@ -5086,6 +5110,7 @@ impl SettingsView {
                         .size(px(14.))
                         .text_color(theme.muted),
                 )
+                .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
                 .into_any_element();
             cards.push(card);
@@ -5162,6 +5187,7 @@ impl SettingsView {
                             format!("connector-login-cancel-{name}"),
                             said.connector_cancel,
                         )
+                        .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.cancel_connector_login(cx))),
                     )
                 } else if can_login {
@@ -5172,6 +5198,7 @@ impl SettingsView {
                             format!("connector-login-{name}"),
                             said.connector_login,
                         )
+                        .in_tab_order(theme)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.login_connector(&signing, cx);
                         })),
@@ -5206,6 +5233,7 @@ impl SettingsView {
                                     format!("connector-url-copy-{name}"),
                                     said.account_copy,
                                 )
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(
@@ -5220,6 +5248,7 @@ impl SettingsView {
                                     format!("connector-url-open-{name}"),
                                     said.account_open,
                                 )
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open))),
                             ),
                     );
@@ -5249,6 +5278,7 @@ impl SettingsView {
                                         format!("connector-client-id-cancel-{name}"),
                                         said.connector_cancel,
                                     )
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(
                                         |view, _, _, cx| {
                                             view.cancel_connector_login(cx);
@@ -5273,6 +5303,7 @@ impl SettingsView {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .hover(|button| button.opacity(0.9))
                                         .child(said.connector_login)
+                                        .in_tab_order(theme)
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             view.login_connector(&signing, cx);
                                         })),
@@ -5333,6 +5364,7 @@ impl SettingsView {
                                     SharedString::from(format!("forget-connector-{name}")),
                                     TRASH_ICON,
                                 )
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
                                         view.remove_connector(&name, cx);
@@ -5361,6 +5393,7 @@ impl SettingsView {
                 said.connector_address.into(),
                 !form.by_program,
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(|view, _, _, cx| {
                 if let Some(form) = &mut view.connector_form {
                     form.by_program = false;
@@ -5374,6 +5407,7 @@ impl SettingsView {
                 said.connector_program.into(),
                 form.by_program,
             )
+            .in_tab_order(theme)
             .on_click(cx.listener(|view, _, _, cx| {
                 if let Some(form) = &mut view.connector_form {
                     form.by_program = true;
@@ -5445,6 +5479,7 @@ impl SettingsView {
                                 .cursor_pointer()
                                 .hover(|close| close.bg(theme.bubble))
                                 .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
                         ),
                 )
@@ -5503,6 +5538,7 @@ impl SettingsView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
                                 .child(format!("{shown} ↗"))
+                                .in_tab_order(theme)
                                 .on_click(move |_, _, cx| cx.open_url(page)),
                         )
                 }))
@@ -5542,6 +5578,7 @@ impl SettingsView {
                                 form.ask,
                                 self.flipped("connector-ask"),
                             )
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(form) = &mut view.connector_form {
                                     form.ask = !form.ask;
@@ -5564,6 +5601,7 @@ impl SettingsView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .hover(|add| add.opacity(0.9))
                             .child(said.connector_add)
+                            .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
                     ),
                 )

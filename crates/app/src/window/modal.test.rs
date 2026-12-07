@@ -17,14 +17,14 @@ struct Host {
 }
 
 impl Render for Host {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         div()
             .size_full()
             .text_color(theme.text)
             .text_sm()
             .line_height(px(21.))
-            .child(self.modal.render(&theme, cx))
+            .child(self.modal.render(&theme))
     }
 }
 

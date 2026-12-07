@@ -384,7 +384,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Nothing bounces, overshoots or spins without a label. Apart from `motion.working`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
-- Tab and Shift+Tab move the focus through the window's fields and the controls of a form or modal in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
+- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
 - Work that waits on a disk or the network never runs on the thread that draws the window.
 

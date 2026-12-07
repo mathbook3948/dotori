@@ -35,6 +35,7 @@ use crate::peers;
 use crate::peers::Reach;
 use crate::peers::Route;
 use crate::settings::Settings;
+use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::MONO;
@@ -396,6 +397,7 @@ impl PcsView {
                     .when(choosing, |way| {
                         way.cursor_pointer()
                             .child(div().mt(px(2.)).child(radio(theme, chosen)))
+                            .in_tab_order(theme)
                             .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
                     })
                     .child(
@@ -488,6 +490,7 @@ impl PcsView {
                                         .child(code.clone()),
                                 )
                                 .child(copy_mark(theme, self.copied, 16.))
+                                .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
                         )
                         .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
@@ -507,6 +510,7 @@ impl PcsView {
                                     .font_weight(FontWeight::MEDIUM)
                                     .hover(|button| button.bg(theme.selection))
                                     .child(words.cancel_invite)
+                                    .in_tab_order(theme)
                                     .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
                             ),
                         ),
@@ -584,6 +588,7 @@ impl PcsView {
                             trash(theme),
                             true,
                         )
+                        .in_tab_order(theme)
                         .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx))),
                     ),
             );
@@ -606,6 +611,7 @@ impl PcsView {
             words.reach_title,
             None,
             super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
+                .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
         );
         div()
@@ -637,6 +643,7 @@ impl Render for PcsView {
         };
         let invite = self.invite.is_none().then(|| {
             add_button(&theme, "invite", words.make_invite)
+                .in_tab_order(&theme)
                 .on_click(cx.listener(|view, _, _, cx| view.make_invite(cx)))
         });
         div()

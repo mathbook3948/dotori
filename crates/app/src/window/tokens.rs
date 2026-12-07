@@ -36,6 +36,8 @@ pub(crate) const FIELD_TALL: f32 = 96.;
 pub(crate) const COMPOSER_RADIUS: f32 = 18.;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
+/// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
+pub(crate) const RING_RADIUS: f32 = 8.;
 
 /// `tile`: the fill of the picture tile in the light look and in the dark one.
 pub(crate) const TILE_FILL: (Rgba, Rgba) = (hex(0xFCE8CCFF), hex(0x30241AFF));

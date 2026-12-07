@@ -108,6 +108,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
     cx.update(|cx| {
         cx.bind_keys(crate::window::input::bindings());
         cx.bind_keys(bindings());
+        crate::window::focus::install(cx);
     });
     let (view, cx) = cx.add_window_view(|_, cx| {
         ChatView::new(

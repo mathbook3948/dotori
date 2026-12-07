@@ -19,7 +19,6 @@ use gpui::px;
 
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
-use crate::window::focus::ring;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::prose;
@@ -73,8 +72,7 @@ impl Modal {
         self.focus.clone()
     }
 
-    pub(crate) fn render(&self, theme: &Theme, cx: &App) -> impl IntoElement + use<> {
-        let ring = ring(theme, cx);
+    pub(crate) fn render(&self, theme: &Theme) -> impl IntoElement + use<> {
         let (allow_label, allow) = self.allow.clone();
         let decline = self.decline.clone().map(|(label, answer)| {
             div()
@@ -88,8 +86,8 @@ impl Modal {
                 .bg(theme.bubble)
                 .text_color(theme.text)
                 .hover(|button| button.bg(theme.selection))
-                .in_tab_order(ring)
                 .child(label)
+                .in_tab_order(theme)
                 .on_click(move |event, window, cx| answer(event, window, cx))
         });
         let allow = div()
@@ -102,8 +100,8 @@ impl Modal {
             .font_weight(FontWeight::SEMIBOLD)
             .main_button(theme)
             .hover(|button| button.opacity(0.9))
-            .in_tab_order(ring)
             .child(allow_label)
+            .in_tab_order(theme)
             .on_click(move |event, window, cx| allow(event, window, cx));
         let lines = self.lines.iter().map(|line| {
             div()

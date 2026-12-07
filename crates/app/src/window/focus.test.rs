@@ -20,15 +20,15 @@ struct Form {
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ring = ring(&Theme::of(window), cx);
+        let theme = Theme::of(window);
         div()
-            .tabs_through()
+            .keyboard_root()
             .children(self.fields.iter().cloned())
             .child(
                 div()
                     .id("press")
                     .debug_selector(|| String::from("press"))
-                    .in_tab_order(ring)
+                    .in_tab_order(&theme)
                     .child("press")
                     .on_click(cx.listener(|form, _, _, _| form.pressed = true)),
             )
@@ -36,6 +36,7 @@ impl Render for Form {
 }
 
 fn form(cx: &mut TestAppContext) -> (Entity<Form>, &mut VisualTestContext) {
+    cx.update(install);
     let (view, cx) = cx.add_window_view(|_, cx| Form {
         fields: (0..3)
             .map(|_| cx.new(|cx| TextInput::new("", cx)))
@@ -104,9 +105,7 @@ fn tab_reaches_a_marked_control_and_enter_presses_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_ring_shows_only_while_the_keys_moved_the_focus(cx: &mut TestAppContext) {
     let (_view, cx) = form(cx);
-    let shown = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| ring(&Theme::of(window), cx).0.is_some())
-    };
+    let shown = |cx: &mut VisualTestContext| cx.update(|window, _| keyed(window));
     assert!(!shown(cx));
 
     cx.simulate_keystrokes("tab");
@@ -115,4 +114,29 @@ fn a_ring_shows_only_while_the_keys_moved_the_focus(cx: &mut TestAppContext) {
     let press = cx.debug_bounds("press").expect("drawn");
     cx.simulate_click(press.center(), gpui::Modifiers::none());
     assert!(!shown(cx), "a click puts the ring away");
+}
+
+#[gpui::test]
+fn tab_starts_at_the_first_stop_when_nothing_has_the_focus(cx: &mut TestAppContext) {
+    let (view, cx) = form(cx);
+    cx.update(|window, _| window.blur());
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("tab");
+
+    assert_eq!(on_field(&view, cx), Some(0));
+}
+
+#[gpui::test]
+fn the_keys_ring_only_the_window_they_moved_in(cx: &mut TestAppContext) {
+    let other = cx.add_empty_window().window_handle();
+    let (_view, cx) = form(cx);
+
+    cx.simulate_keystrokes("tab");
+
+    assert!(cx.update(|window, _| keyed(window)));
+    let elsewhere = cx
+        .update_window(other, |_, window, _| keyed(window))
+        .expect("open");
+    assert!(!elsewhere);
 }

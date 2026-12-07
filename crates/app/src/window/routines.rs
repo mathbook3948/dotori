@@ -21,6 +21,7 @@ use crate::routines::Deliver;
 use crate::routines::Listing;
 use crate::routines::Routine;
 use crate::routines::Routines;
+use crate::window::focus::TabStopExt;
 use crate::window::parts::SCRIPT_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
@@ -163,6 +164,7 @@ impl RoutinesView {
                     .text_color(theme.muted),
             )
             .tooltip(tip(vec![SharedString::new_static(strings.remove)]))
+            .in_tab_order(theme)
             .on_click(cx.listener({
                 let key = key.clone();
                 move |view, _, _, cx| view.remove(&key, cx)
@@ -173,6 +175,7 @@ impl RoutinesView {
             on,
             self.flips.get(&key).copied(),
         )
+        .in_tab_order(theme)
         .on_click(cx.listener(move |view, _, _, cx| view.turn(&key, !on, cx)));
         div()
             .group(group)

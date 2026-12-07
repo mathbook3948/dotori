@@ -38,7 +38,7 @@ impl Render for BrowserWindow {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .tabs_through()
+            .keyboard_root()
             .child(self.screen.clone())
     }
 }
