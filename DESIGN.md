@@ -196,9 +196,6 @@ colors:
       cap: "#8B5A2B"
       nut: "#D99A5B"
 typography:
-  reply:
-    fontSize: 15px
-    lineHeight: 24px
   body:
     fontSize: 14px
     lineHeight: 21px
@@ -333,7 +330,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - The windows write in Kakao Small Sans, bundled with the app under the SIL Open Font License, with its ligatures off. Code uses the fixed-width font each OS has.
 - Kakao Small Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
-- dotori's replies use `reply`, everything else in the conversation uses `body`, and labels and notes use `small` or `caption`. Hints under fields use `hint`.
+- Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size. Labels and notes use `small` or `caption`. Hints under fields use `hint`.
 - Headings in replies and window titles inside a window use `title`. The greeting of the onboarding window uses `display` and its other screens use `heading`. Headings are never colored.
 - The settings window names the open section in `heading` above its pane, the same for every section, and no part inside repeats that name.
 - A section whose parts carry no titles of their own says what it is for in `small` `muted` words right under its name, never in a loose line above its first part. An add action for the whole section sits at the right of the name.
@@ -345,6 +342,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, and each onboarding step in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
+- A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge and below the top strip, so it never meets the window's buttons. Its height follows its content. The conversation column is centered in the space left of it. The panel shows only in a window wide enough for it, its `spacing.xl` on each side and a whole conversation column: at least `size.sidebar` + `size.column` + 2 × `spacing.xl`. In a narrower window it is not drawn, the column is centered in the window, and the panel comes and goes without motion.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
 - The owner's message is a `bubble` on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
 - Everything on dotori's side of the conversation, replies, cards, results and other channels' lines, starts at the left edge of the conversation column.

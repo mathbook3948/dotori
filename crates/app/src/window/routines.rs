@@ -14,6 +14,8 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
 use crate::home::Home;
@@ -24,6 +26,7 @@ use crate::routines::Routines;
 use crate::window::parts::SCRIPT_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::channel_icon;
+use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::parts::tip;
 use crate::window::settings::switch;
@@ -90,6 +93,39 @@ impl RoutinesView {
         cx.notify();
     }
 
+    fn list(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let strings = &words().routines;
+        let mut list = div().flex().flex_col();
+        for (n, routine) in self.shown.routines.iter().enumerate() {
+            if n > 0 {
+                list = list.child(div().h(px(1.)).bg(theme.line));
+            }
+            list = list.child(self.row(routine, theme, cx));
+        }
+        for broken in &self.shown.broken {
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .mt_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(theme.danger_soft)
+                    .text_xs()
+                    .child(
+                        div()
+                            .text_color(theme.danger)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child((strings.broken)(&broken.key)),
+                    )
+                    .child(div().text_color(theme.muted).child(prose(&broken.error))),
+            );
+        }
+        list
+    }
+
     fn row(&self, routine: &Routine, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let strings = &words().routines;
         let key = routine.key.clone();
@@ -118,8 +154,7 @@ impl RoutinesView {
                 String::from(strings.checks),
             )
         });
-        let next = self
-            .next(routine)
+        let next = next_run(routine, &self.zone, Timestamp::now())
             .filter(|_| on && !routine.meta.schedule.once())
             .map(|when| {
                 div()
@@ -216,25 +251,41 @@ impl RoutinesView {
             .child(remove)
             .child(turn)
     }
+}
 
-    fn next(&self, routine: &Routine) -> Option<String> {
-        let strings = &words().routines;
-        let now = Timestamp::now();
-        let at = routine
-            .next(&self.zone, now)
-            .and_then(|next| Timestamp::from_millisecond(next).ok())?
-            .to_zoned_datetime(self.zone.clone());
-        let today = now.to_zoned_datetime(self.zone.clone()).date();
-        let day = if at.date() == today {
-            String::from(strings.today)
-        } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == at.date()) {
-            String::from(strings.tomorrow)
-        } else if at.year() == today.year() {
-            (strings.short_day)(at.date())
-        } else {
-            format!("{}.{:02}.{:02}", at.year(), at.month(), at.day())
-        };
-        Some(format!("{day} {}", (strings.clock)(at.hour(), at.minute())))
+fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    let at = next_at(routine, zone, now)?;
+    let today = now.to_zoned_datetime(zone.clone()).date();
+    Some(format!(
+        "{} {}",
+        coming_day(at.date(), today),
+        (words().routines.clock)(at.hour(), at.minute())
+    ))
+}
+
+/// When `routine` runs next, read in `zone`.
+pub(crate) fn next_at(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<DateTime> {
+    let next = routine.next(zone, now)?;
+    Some(
+        Timestamp::from_millisecond(next)
+            .ok()?
+            .to_zoned_datetime(zone.clone())
+            .datetime(),
+    )
+}
+
+/// The day of a coming run as the owner reads it: today, tomorrow, a short date, or the whole
+/// date in another year.
+pub(crate) fn coming_day(day: Date, today: Date) -> String {
+    let strings = &words().routines;
+    if day == today {
+        String::from(strings.today)
+    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
+        String::from(strings.tomorrow)
+    } else if day.year() == today.year() {
+        (strings.short_day)(day)
+    } else {
+        format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
     }
 }
 
@@ -259,51 +310,9 @@ impl Render for RoutinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let strings = &words().routines;
-        let mut list = div().flex().flex_col();
-        if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .py_4()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(strings.empty)
-                    .child(strings.empty_ask),
-            );
-        }
-        let routines = self.shown.routines.clone();
-        for (n, routine) in routines.iter().enumerate() {
-            if n > 0 {
-                list = list.child(div().h(px(1.)).bg(theme.line));
-            }
-            list = list.child(self.row(routine, &theme, cx));
-        }
-        for broken in &self.shown.broken {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .mt_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.danger_soft)
-                    .text_xs()
-                    .child(
-                        div()
-                            .text_color(theme.danger)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child((strings.broken)(&broken.key)),
-                    )
-                    .child(div().text_color(theme.muted).child(prose(&broken.error))),
-            );
-        }
         let failed = self.failed.clone().map(|failed| {
             div()
+                .debug_selector(|| String::from("routines-failed"))
                 .px_3()
                 .py_1p5()
                 .rounded_lg()
@@ -312,6 +321,22 @@ impl Render for RoutinesView {
                 .text_xs()
                 .child(prose(&failed))
         });
-        div().flex().flex_col().gap_4().child(list).children(failed)
+        let shown = if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
+            empty_state(&theme, strings.empty, strings.empty_hint)
+                .debug_selector(|| String::from("routines-empty"))
+                .into_any_element()
+        } else {
+            self.list(&theme, cx).into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(shown)
+            .children(failed)
     }
 }
+
+#[cfg(test)]
+#[path = "routines.test.rs"]
+mod tests;

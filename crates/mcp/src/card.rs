@@ -31,6 +31,19 @@ pub enum Kind {
     Code,
 }
 
+/// What a fill card tells the owner about where their words go. The window says it in the
+/// owner's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Note {
+    /// The vault keeps the account, and the model never sees the password.
+    Kept,
+    /// The model never sees the password.
+    Secret,
+    /// The one-time code is not kept.
+    Code,
+}
+
 /// A page element a card shows, by its number on the page and the label the card gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Named {
@@ -168,14 +181,14 @@ impl FillSpec {
     }
 
     /// What the card tells the owner about where their words go.
-    pub(crate) fn note(&self) -> Option<&'static str> {
+    pub(crate) fn note(&self) -> Option<Note> {
         let has = |kind: Kind| self.fields.iter().any(|field| field.kind == kind);
         if self.keep {
-            Some("비밀번호는 금고에 안전하게 보관돼요. 대화하는 AI는 비밀번호를 보지 못해요.")
+            Some(Note::Kept)
         } else if has(Kind::Secret) {
-            Some("대화하는 AI는 비밀번호를 보지 못해요.")
+            Some(Note::Secret)
         } else if has(Kind::Code) {
-            Some("인증번호는 보관하지 않아요.")
+            Some(Note::Code)
         } else {
             None
         }

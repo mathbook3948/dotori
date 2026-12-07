@@ -12,8 +12,10 @@ pub(crate) struct Routines {
     pub(crate) caption: fn() -> String,
     /// Where the time zone is set, as the words before the link, the link and the words after.
     pub(crate) zone_moved: [&'static str; 3],
+    /// The title of the part while there is no routine.
     pub(crate) empty: &'static str,
-    pub(crate) empty_ask: &'static str,
+    /// Under that title: how to make one.
+    pub(crate) empty_hint: &'static str,
     pub(crate) remove: &'static str,
     /// The word before when a routine runs next.
     pub(crate) next: &'static str,
@@ -57,17 +59,27 @@ pub(crate) struct Routines {
     pub(crate) day_other_year: fn(Date) -> String,
     /// The time a message was said, from the hour from 0 to 23 and the minute.
     pub(crate) clock: fn(i8, i8) -> String,
+    /// The same time in its two parts, the half of the day and the hour with its minute, for a
+    /// place that sets them apart.
+    pub(crate) clock_apart: fn(i8, i8) -> (&'static str, String),
     /// Who says a routine's task when it comes due, as the conversation shows the sender.
     pub(crate) sender: &'static str,
     /// What dotori says when it paused a routine whose check failed so many times in a row.
     pub(crate) stopped: fn(&str, i64) -> String,
 }
 
-fn twelve(hour: i8) -> i8 {
-    match hour % 12 {
+const KOREAN_HALVES: [&str; 2] = ["오전", "오후"];
+const ENGLISH_HALVES: [&str; 2] = ["AM", "PM"];
+
+fn twelve(hour: i8, minute: i8, halves: [&'static str; 2]) -> (&'static str, String) {
+    let face = match hour % 12 {
         0 => 12,
         other => other,
-    }
+    };
+    (
+        halves[usize::from(hour >= 12)],
+        format!("{face}:{minute:02}"),
+    )
 }
 
 fn korean_weekday(day: Weekday) -> &'static str {
@@ -132,7 +144,7 @@ pub(crate) const KOREAN: Routines = Routines {
     },
     zone_moved: ["시간대는", "일반", "에서 바꿀 수 있어요."],
     empty: "아직 루틴이 없어요",
-    empty_ask: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요",
+    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려줘\"처럼 부탁하면 돼요.",
     remove: "지우기",
     next: "다음",
     sent_to: |name| format!("{name}에도 보내요"),
@@ -205,9 +217,10 @@ pub(crate) const KOREAN: Routines = Routines {
         )
     },
     clock: |hour, minute| {
-        let half = if hour < 12 { "오전" } else { "오후" };
-        format!("{half} {}:{minute:02}", twelve(hour))
+        let (half, face) = twelve(hour, minute, KOREAN_HALVES);
+        format!("{half} {face}")
     },
+    clock_apart: |hour, minute| twelve(hour, minute, KOREAN_HALVES),
     sender: "예약",
     stopped: |name, times| {
         format!(
@@ -224,8 +237,8 @@ pub(crate) const ENGLISH: Routines = Routines {
         )
     },
     zone_moved: ["Change the time zone in", "General", "."],
-    empty: "No routines yet.",
-    empty_ask: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
+    empty: "No routines yet",
+    empty_hint: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
     remove: "Remove",
     next: "Next",
     sent_to: |name| format!("Also sent to {name}"),
@@ -312,9 +325,10 @@ pub(crate) const ENGLISH: Routines = Routines {
         )
     },
     clock: |hour, minute| {
-        let half = if hour < 12 { "AM" } else { "PM" };
-        format!("{}:{minute:02} {half}", twelve(hour))
+        let (half, face) = twelve(hour, minute, ENGLISH_HALVES);
+        format!("{face} {half}")
     },
+    clock_apart: |hour, minute| twelve(hour, minute, ENGLISH_HALVES),
     sender: "Schedule",
     stopped: |name, times| {
         format!(

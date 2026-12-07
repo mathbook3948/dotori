@@ -1,5 +1,6 @@
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
+use dotori_mcp::card::Note;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -91,6 +92,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "chat.log_in_note",
             (chat.log_in_note)("Dotori", "example.com", "/login"),
         ),
+        (
+            "chat.fill_note",
+            [Note::Kept, Note::Secret, Note::Code]
+                .map(|note| (chat.fill_note)(note))
+                .join(" "),
+        ),
         ("chat.log_in_as", (chat.log_in_as)("minji")),
         ("common.onboarding_title", (common.onboarding_title)()),
         ("common.browser_title", (common.browser_title)()),
@@ -161,6 +168,15 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "routines.clock",
             [(0, 5), (12, 0), (15, 7)]
                 .map(|(hour, minute)| (routines.clock)(hour, minute))
+                .join(" "),
+        ),
+        (
+            "routines.clock_apart",
+            [(0, 5), (12, 0), (15, 7)]
+                .map(|(hour, minute)| {
+                    let (half, face) = (routines.clock_apart)(hour, minute);
+                    format!("{half}|{face}")
+                })
                 .join(" "),
         ),
         ("screen.agent", (screen.agent)()),
@@ -239,6 +255,55 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     ];
     said.push(("every string", format!("{words:?}")));
     said
+}
+
+fn fixed_strings(words: &Words) -> Vec<(String, String)> {
+    let shown = format!("{words:?}");
+    let mut found = Vec::new();
+    let mut rest = shown.as_str();
+    while let Some(at) = rest.find(": \"") {
+        let name_from = rest[..at]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .map_or(0, |before| before + 1);
+        let name = rest[name_from..at].to_owned();
+        let body = &rest[at + 3..];
+        let mut escaped = false;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            })
+            .map_or(body.len(), |(end, _)| end);
+        found.push((name, body[..end].to_owned()));
+        rest = &body[(end + 1).min(body.len())..];
+    }
+    found
+}
+
+#[test]
+fn no_caption_says_what_an_empty_field_does() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        assert!(
+            fixed_strings(words)
+                .iter()
+                .any(|(name, _)| name == "connector_name_hint"),
+            "the fixed strings are read by name"
+        );
+        let functions = every_function(words)
+            .into_iter()
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let caption = name.ends_with("_hint") || name.ends_with("_about");
+            let empty = text.contains("비워") || text.to_lowercase().contains("empty");
+            assert!(
+                !(caption && empty),
+                "{name} says what an empty field does, which belongs in its placeholder: {text}"
+            );
+        }
+    }
 }
 
 #[test]

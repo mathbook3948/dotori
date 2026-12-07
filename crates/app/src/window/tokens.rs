@@ -19,7 +19,8 @@ pub(crate) const WALK: f32 = 560.;
 pub(crate) const FORM: f32 = 420.;
 /// `size.greet-text`: the column of the greeting on the left of the first screen.
 pub(crate) const GREET_TEXT: f32 = 380.;
-/// `size.sidebar`: the width of the settings window's list of sections.
+/// `size.sidebar`: the width of the settings window's list of sections and of the chat window's
+/// side panel.
 pub(crate) const SIDEBAR: f32 = 220.;
 /// `size.tooltip`: the widest a tooltip grows before its words wrap.
 pub(crate) const TOOLTIP: f32 = 320.;

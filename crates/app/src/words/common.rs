@@ -14,6 +14,10 @@ pub(crate) struct Common {
     pub(crate) light: &'static str,
     pub(crate) dark: &'static str,
     pub(crate) language: &'static str,
+    /// The tooltip of the eye in a password field while it shows dots.
+    pub(crate) show_typed: &'static str,
+    /// The tooltip of the eye while the field shows what was typed.
+    pub(crate) hide_typed: &'static str,
     /// The name of the theme DESIGN.md calls by the given name.
     pub(crate) theme: fn(&str) -> &'static str,
 }
@@ -28,6 +32,8 @@ pub(crate) const KOREAN: Common = Common {
     light: "밝게",
     dark: "어둡게",
     language: "언어",
+    show_typed: "보기",
+    hide_typed: "가리기",
     theme: |name| match name {
         "acorn" => "도토리",
         "graphite" => "그래파이트",
@@ -48,6 +54,8 @@ pub(crate) const ENGLISH: Common = Common {
     light: "Light",
     dark: "Dark",
     language: "Language",
+    show_typed: "Show",
+    hide_typed: "Hide",
     theme: |name| match name {
         "acorn" => "Acorn",
         "graphite" => "Graphite",

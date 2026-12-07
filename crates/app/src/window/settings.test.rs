@@ -4109,6 +4109,18 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn no_routines_say_so_the_way_an_empty_memory_does(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("routines-empty", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-routines");
+
+    assert!(cx.debug_bounds("routines-empty").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn signed_in_credential(token: &str) -> Credential {
     Credential {
         issuer: String::from("https://auth.example"),

@@ -281,6 +281,7 @@ pub(crate) struct Running {
     pub(crate) screen: Arc<Screen>,
     target: String,
     marks: Arc<std::sync::Mutex<Marks>>,
+    shown_loader: watch::Receiver<Option<String>>,
 }
 
 #[derive(Default)]
@@ -288,7 +289,6 @@ struct Marks {
     touched: HashSet<String>,
     sealed: HashSet<String>,
     typed: HashMap<String, Vec<i64>>,
-    current: Option<String>,
 }
 
 struct Marked {
@@ -731,9 +731,6 @@ impl Browser {
         let cleared = if typed.is_empty() {
             Ok(())
         } else {
-            if done.is_ok() {
-                time::sleep(SEAL_WAIT).await;
-            }
             clear_typed(&page, card, &typed).await
         };
         let shown = match (cleared, page.guard().await) {
@@ -896,9 +893,15 @@ impl Browser {
                 Step::Click(at) => click(at).await?,
             }
         }
-        time::sleep(PRESS_PAUSE).await;
-        page.settle().await?;
-        if !typed.is_empty() && page.document().await?.1 == loader {
+        if typed.is_empty() {
+            time::sleep(PRESS_PAUSE).await;
+            return page.settle().await;
+        }
+        if page.left(&loader, SEAL_WAIT).await {
+            page.loaded().await;
+            return Ok(());
+        }
+        if page.document().await?.1 == loader {
             let changed = changed_nodes(page, world).await.unwrap_or_default();
             let mut marks = page.running.marks.lock().expect("unpoisoned");
             let kept = marks.typed.entry(loader.clone()).or_default();
@@ -1357,6 +1360,7 @@ impl Browser {
         self.locked.lock().expect("unpoisoned").clear();
         self.screen.update(json!({ "login": null }));
         let marks: Arc<std::sync::Mutex<Marks>> = Arc::default();
+        let (navigated, shown_loader) = watch::channel(None);
         let watcher = tokio::spawn(watch(
             Arc::clone(&cdp),
             events,
@@ -1364,6 +1368,7 @@ impl Browser {
             Arc::clone(&self.shown),
             Arc::clone(&self.logins),
             (target.clone(), session.clone(), Arc::clone(&marks)),
+            navigated,
         ));
         let page = |method: &'static str, params: Value| {
             let cdp = Arc::clone(&cdp);
@@ -1426,6 +1431,7 @@ impl Browser {
             world: Mutex::new(None),
             target,
             marks,
+            shown_loader,
             watcher,
             screen: Arc::clone(&self.screen),
         })
@@ -1614,6 +1620,7 @@ async fn watch(
     shown: Arc<std::sync::Mutex<Option<Shown>>>,
     logins: SharedChallenges,
     (main_target, main_session, marks): (String, String, Arc<std::sync::Mutex<Marks>>),
+    navigated: watch::Sender<Option<String>>,
 ) {
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
@@ -1638,11 +1645,11 @@ async fn watch(
                     .map(str::to_owned);
                 let opened_here = info.get("type").and_then(Value::as_str) == Some("page");
                 let ours = target.as_deref() == Some(main_target.as_str());
-                if opened_here && !ours {
-                    let mut marks = marks.lock().expect("unpoisoned");
-                    if let Some(current) = marks.current.clone() {
-                        marks.touched.insert(current);
-                    }
+                if opened_here
+                    && !ours
+                    && let Some(current) = navigated.borrow().clone()
+                {
+                    marks.lock().expect("unpoisoned").touched.insert(current);
                 }
                 if let (false, Some(attached), Some(target)) = (ours, attached, target) {
                     let cdp = Arc::clone(&cdp);
@@ -1731,7 +1738,7 @@ async fn watch(
                 if session == Some(main_session.as_str())
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
-                    marks.lock().expect("unpoisoned").current = Some(loader.to_owned());
+                    navigated.send_replace(Some(loader.to_owned()));
                 }
                 if let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
                     screen.update(json!({ "url": url }));
@@ -2281,6 +2288,11 @@ impl Page<'_> {
 
     pub(crate) async fn settle(&self) -> Result<(), String> {
         time::sleep(SETTLE).await;
+        self.loaded().await;
+        Ok(())
+    }
+
+    async fn loaded(&self) {
         let ready = async {
             loop {
                 if self
@@ -2297,7 +2309,14 @@ impl Page<'_> {
             }
         };
         let _ = time::timeout(LOAD_WAIT, ready).await;
-        Ok(())
+    }
+
+    async fn left(&self, loader: &str, wait: Duration) -> bool {
+        let mut shown = self.running.shown_loader.clone();
+        let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
+        time::timeout(wait, gone)
+            .await
+            .is_ok_and(|seen| seen.is_ok())
     }
 
     pub(crate) async fn guard(&self) -> Result<(), String> {
@@ -2489,9 +2508,12 @@ impl Tool for BrowserTool {
                  [n]; a secret field must be a password field. You cannot put values in the card, \
                  and what the owner types goes to the page, never to you. With `keep` and `site`, \
                  the account (one password field and at most one id field) is sealed in the vault \
-                 for fill_login. The owner answers in the chat window on their PC, not on Telegram, \
-                 Slack or Discord; when they talk to you there, ask them to do it on their PC. You \
-                 learn which button or link they pressed, which fields were filled, and the page after."
+                 for fill_login. The card itself tells the owner what happens to what they type, \
+                 such as that you never see a password or that a code is not kept, so leave that \
+                 out of `title` and `hint`. The owner answers in the chat window on their PC, not \
+                 on Telegram, Slack or Discord; when they talk to you there, ask them to do it on \
+                 their PC. You learn which button or link they pressed, which fields were filled, \
+                 and the page after."
             }
             Action::LogIn => {
                 "Logs in to the page open in your browser with the account the vault keeps for its \
@@ -2541,7 +2563,12 @@ impl Tool for BrowserTool {
                     "type": "object",
                     "properties": {
                         "title": { "type": "string", "description": "The card's title, such as `쿠팡 로그인`." },
-                        "hint": { "type": "string", "description": "One short line under the title, such as `휴대폰으로 받은 인증번호를 적어 주세요`." },
+                        "hint": {
+                            "type": "string",
+                            "description": "One short line under the title on what to fill or do, \
+                                such as `휴대폰으로 받은 인증번호를 적어 주세요`. Not who sees the \
+                                values or whether they are kept: the card says that itself."
+                        },
                         "site": { "type": "string", "description": "The name the owner knows the site by, such as `쿠팡`. Required with `keep`." },
                         "fields": {
                             "type": "array",

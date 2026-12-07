@@ -72,7 +72,8 @@ fn clock(at: &ZonedDateTime) -> String {
     (words().routines.clock)(at.hour(), at.minute())
 }
 
-fn day_name(date: Date, today: Date) -> String {
+/// The day as the owner reads it: today, yesterday, or its date.
+pub(crate) fn day_name(date: Date, today: Date) -> String {
     let strings = &words().routines;
     if date == today {
         return String::from(strings.today);

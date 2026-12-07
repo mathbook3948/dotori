@@ -1,0 +1,116 @@
+use super::*;
+
+fn home(name: &str) -> (Home, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("dotori-side-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    (Home { root: root.clone() }, root)
+}
+
+fn add(home: &Home, name: &str, at: &str) {
+    let routines = Routines::of(home);
+    let draft = routines
+        .draft_add(
+            &serde_json::json!({ "name": name, "schedule": { "at": at }, "task": "Say hi" }),
+            0,
+        )
+        .expect("a routine");
+    routines.save(&draft, 0).expect("saved");
+}
+
+#[test]
+fn the_panel_needs_room_for_itself_and_a_whole_conversation_column() {
+    assert!(!fits(px(979.)));
+    assert!(fits(px(980.)));
+    assert!(!fits(px(880.)));
+}
+
+#[test]
+fn the_routines_come_soonest_first_and_at_most_three() {
+    let (home, root) = home("routines");
+    for (name, at) in [
+        ("A", "01:00"),
+        ("B", "06:00"),
+        ("C", "12:00"),
+        ("D", "18:00"),
+    ] {
+        add(&home, name, at);
+    }
+    let held = Keeper::of(&home).read();
+
+    assert_eq!(held.routines.len(), 3);
+    let routines = Routines::of(&home);
+    let now = Timestamp::now();
+    let zone = routines.zone();
+    let mut expected: Vec<_> = routines
+        .list()
+        .expect("listed")
+        .routines
+        .into_iter()
+        .filter_map(|routine| Some((routine.next(&zone, now)?, routine.meta.name)))
+        .collect();
+    expected.sort();
+    let expected: Vec<_> = expected.into_iter().take(3).map(|(_, name)| name).collect();
+    let said: Vec<_> = held
+        .routines
+        .iter()
+        .map(|coming| coming.name.clone())
+        .collect();
+    assert_eq!(said, expected);
+    assert!(held.remembered.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_paused_routine_is_not_listed() {
+    let (home, root) = home("paused");
+    add(&home, "Morning", "08:00");
+    Routines::of(&home)
+        .set_enabled("morning", false, 1)
+        .expect("paused");
+
+    assert!(Keeper::of(&home).read().routines.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_coming_run_is_named_by_its_day_from_today() {
+    let today = jiff::civil::date(2026, 12, 7);
+
+    assert_eq!(coming_day(today, today), words().routines.today);
+    assert_eq!(
+        coming_day(jiff::civil::date(2026, 12, 8), today),
+        words().routines.tomorrow
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2026, 12, 24), today),
+        (words().routines.short_day)(jiff::civil::date(2026, 12, 24))
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2027, 1, 2), today),
+        "2027.01.02"
+    );
+}
+
+#[test]
+fn the_routines_are_read_with_the_day_they_are_read_on() {
+    let (home, root) = home("days");
+    add(&home, "Soon", "08:00");
+    let zone = Routines::of(&home).zone();
+    let held = Keeper::of(&home).read();
+
+    assert_eq!(held.today, Timestamp::now().to_zoned_datetime(zone).date());
+    let coming = &held.routines[0];
+    assert_eq!(coming.name, "Soon");
+    assert_eq!((coming.at.hour(), coming.at.minute()), (8, 0));
+    assert!(coming.at.date() >= held.today);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_long_fact_is_cut_after_a_whole_word_with_an_ellipsis() {
+    assert_eq!(cut_at_word("짧은 글", 10), "짧은 글");
+    let cut = cut_at_word("one two three four five six", 12);
+    assert_eq!(cut, "one two…");
+    assert!(cut.chars().count() <= 13);
+}

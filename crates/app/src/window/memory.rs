@@ -41,13 +41,12 @@ use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::TRASH_ICON;
-use crate::window::parts::picture_tile;
+use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::settings::FIELD_RADIUS;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
-use crate::window::tokens::PICTURE;
 use crate::words::words;
 
 const LIST: u64 = 60;
@@ -89,16 +88,21 @@ pub(crate) struct MemoryView {
     _refresh: Task<()>,
 }
 
+/// The graph of `home`, opened to read beside the daemon that writes it.
+pub(crate) fn read_only(home: &Home) -> Arc<Memory> {
+    Memory::read_only(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: true,
+    })
+}
+
 impl MemoryView {
     pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
-        let memory = Memory::read_only(MemoryConfig {
-            record: home.record(),
-            graph: home.graph(),
-            dictionaries: home.dictionaries(),
-            embedding: None,
-            follows: false,
-            read_only: true,
-        });
+        let memory = read_only(&home);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
         let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
@@ -326,9 +330,15 @@ impl MemoryView {
                     .min_w_0()
                     .text_size(px(15.))
                     .line_height(px(24.))
-                    .truncate()
-                    .when(chosen, |text| text.font_weight(FontWeight::MEDIUM))
-                    .child(SharedString::from(one_line(&fact.text, budget))),
+                    .map(|text| {
+                        if chosen {
+                            text.font_weight(FontWeight::MEDIUM)
+                                .child(prose(&fact.text))
+                        } else {
+                            text.truncate()
+                                .child(SharedString::from(one_line(&fact.text, budget)))
+                        }
+                    }),
             )
             .child(
                 div()
@@ -523,28 +533,7 @@ impl Render for MemoryView {
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {
     let said = &words().memory;
-    div()
-        .debug_selector(|| String::from("memory-empty"))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .py_10()
-        .child(picture_tile(theme, PICTURE, 16.))
-        .child(
-            div()
-                .text_size(px(16.))
-                .line_height(px(24.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(said.empty),
-        )
-        .child(
-            div()
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(theme.muted)
-                .child(said.empty_hint),
-        )
+    empty_state(theme, said.empty, said.empty_hint).debug_selector(|| String::from("memory-empty"))
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
@@ -716,4 +705,4 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
 
 #[cfg(test)]
 #[path = "memory.test.rs"]
-mod tests;
+pub(in crate::window) mod tests;

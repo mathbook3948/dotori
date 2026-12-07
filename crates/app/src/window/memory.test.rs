@@ -48,7 +48,7 @@ fn recorded(name: &str) -> (Home, PathBuf) {
     (home, root)
 }
 
-fn seeded(name: &str) -> (Home, String, PathBuf) {
+pub(in crate::window) fn seeded(name: &str) -> (Home, String, PathBuf) {
     let (home, root) = recorded(name);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
