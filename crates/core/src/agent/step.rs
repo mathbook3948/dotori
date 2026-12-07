@@ -179,12 +179,13 @@ fn on_model_done(
     call: CallId,
     result: Result<ModelReply, ModelError>,
 ) -> Vec<Effect> {
-    let (after, answered) = match state.phase {
+    let (after, answered, reminded) = match state.phase {
         Phase::Thinking {
             call: current,
             after,
             answered,
-        } if current == call => (after, answered),
+            reminded,
+        } if current == call => (after, answered, reminded),
         _ => return Vec::new(),
     };
     let reply = match result {
@@ -220,6 +221,12 @@ fn on_model_done(
         };
     } else if after == AfterReply::CallAgain {
         effects.push(call_model(state));
+    } else if reply.unsent && !reminded {
+        let effect = call_model(state);
+        if let Phase::Thinking { reminded, .. } = &mut state.phase {
+            *reminded = true;
+        }
+        effects.push(effect);
     } else {
         state.phase = Phase::Idle;
         effects.extend(summarize_if_due(state));
@@ -604,6 +611,7 @@ fn call_model(state: &mut AgentState) -> Effect {
         call,
         after: AfterReply::Finish,
         answered: state.conversation.len(),
+        reminded: false,
     };
     Effect::CallModel {
         call,

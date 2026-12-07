@@ -465,6 +465,13 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
     let response = read(text)?;
     let blocks = blocks(&response)?;
     let blocks_empty = blocks.is_empty();
+    let wrote = blocks.iter().any(|block| {
+        block.kind == "text"
+            && block
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+    });
     let blank_text = blocks.iter().any(|block| {
         block.kind == "text"
             && block
@@ -488,17 +495,20 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             .unwrap_or_else(|| String::from("{}"));
         uses.push(Use { id, name, input });
     }
+    let unsent = wrote && uses.is_empty();
     let decided = reply::decide(uses);
     if blocks_empty || blank_text {
         return Ok(ModelReply {
             actions: decided.actions,
             trace: None,
+            unsent: false,
         });
     }
     let trace = Trace {
         raw: response.content.to_owned(),
         ids: decided.ids,
         rejected: decided.rejected,
+        unsent,
     };
     let data = serde_json::to_string(&trace).map_err(|error| {
         ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))
@@ -509,6 +519,7 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             provider: String::from(PROVIDER),
             data,
         }),
+        unsent,
     })
 }
 

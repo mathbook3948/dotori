@@ -186,6 +186,18 @@ fn an_empty_reply_keeps_no_trace() {
 }
 
 #[test]
+fn text_with_no_tool_use_is_unsent() {
+    let text_only = parse(
+        r#"{"content":[{"type":"thinking","thinking":"done","signature":"s"},{"type":"text","text":"It mostly stays the same."}],"stop_reason":"end_turn"}"#,
+    )
+    .expect("parsed");
+
+    assert!(text_only.unsent);
+    assert!(text_only.trace.is_some());
+    assert!(!parse(TOOL_REPLY).expect("parsed").unsent);
+}
+
+#[test]
 fn foreign_tool_ids_are_rewritten_into_what_claude_accepts() {
     assert_eq!(id_claude_accepts("call_ab.c:1"), "call_ab_c_1");
     assert_eq!(id_claude_accepts("toolu_01-x"), "toolu_01-x");

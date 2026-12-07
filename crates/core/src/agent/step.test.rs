@@ -120,6 +120,19 @@ impl Harness {
             Ok(ModelReply {
                 actions,
                 trace: None,
+                unsent: false,
+            }),
+        );
+    }
+
+    fn model_writes_text_only(&mut self) {
+        let call = self.call_in_flight();
+        self.answer(
+            call,
+            Ok(ModelReply {
+                actions: Vec::new(),
+                trace: None,
+                unsent: true,
             }),
         );
     }
@@ -584,6 +597,7 @@ fn result_of_a_cancelled_call_is_ignored() {
         Ok(ModelReply {
             actions: vec![say(thread, "stale")],
             trace: None,
+            unsent: false,
         }),
     );
 
@@ -1514,9 +1528,52 @@ fn no_summary_starts_while_stopping() {
         Ok(ModelReply {
             actions: Vec::new(),
             trace: None,
+            unsent: false,
         }),
     );
 
     assert!(h.summaries().is_empty());
     assert!(matches!(h.state.summarizing, Summarizing::Idle));
+}
+
+#[test]
+fn a_reply_of_text_alone_calls_the_model_once_more() {
+    let mut h = Harness::new();
+    h.owner_says("will the exam change");
+
+    h.model_writes_text_only();
+
+    assert_eq!(
+        h.model_calls().len(),
+        1,
+        "the model hears its text went nowhere"
+    );
+    let thread = h.thread_of("will the exam change");
+    h.model_answers(vec![say(thread, "mostly the same")]);
+    assert!(matches!(h.state.phase, Phase::Idle));
+}
+
+#[test]
+fn a_second_reply_of_text_alone_ends_the_turn() {
+    let mut h = Harness::new();
+    h.owner_says("will the exam change");
+    h.model_writes_text_only();
+
+    h.model_writes_text_only();
+
+    assert!(h.model_calls().is_empty(), "one reminder is enough");
+    assert!(matches!(h.state.phase, Phase::Idle));
+}
+
+#[test]
+fn the_next_message_gets_its_own_reminder() {
+    let mut h = Harness::new();
+    h.owner_says("will the exam change");
+    h.model_writes_text_only();
+    h.model_writes_text_only();
+    h.owner_says("hello?");
+
+    h.model_writes_text_only();
+
+    assert_eq!(h.model_calls().len(), 1);
 }

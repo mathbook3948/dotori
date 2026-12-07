@@ -254,6 +254,78 @@ fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
 }
 
 #[test]
+fn text_with_no_call_is_marked_unsent_and_the_next_request_says_so() {
+    let text_only = r#"{"choices":[{"message":{"role":"assistant","content":"It mostly stays the same.","tool_calls":[]},"finish_reason":"stop"}]}"#;
+    let reply = parse(text_only).expect("parsed");
+    assert!(reply.unsent);
+
+    let conversation = vec![
+        heard("hi"),
+        Entry::Acted {
+            actions: reply.actions,
+            answered: 1,
+            trace: reply.trace,
+        },
+    ];
+    let messages = &sent(&config(), &request(conversation))["messages"];
+
+    assert_eq!(messages[2]["content"], "It mostly stays the same.");
+    assert_eq!(messages[3]["role"], "user");
+    assert!(
+        messages[3]["content"]
+            .as_str()
+            .expect("text")
+            .contains("Nobody saw")
+    );
+}
+
+#[test]
+fn a_reply_with_a_call_or_no_text_is_not_unsent() {
+    let blank =
+        r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
+
+    assert!(!parse(TOOL_REPLY).expect("parsed").unsent);
+    assert!(!parse(blank).expect("parsed").unsent);
+}
+
+#[test]
+fn text_given_as_content_parts_counts_as_text() {
+    let parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"It mostly stays the same."}]},"finish_reason":"stop"}]}"#;
+    let blank_parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"  "}]},"finish_reason":"stop"}]}"#;
+    assert!(
+        parse(parts).expect("parsed").unsent,
+        "text in content parts is text too"
+    );
+    assert!(!parse(blank_parts).expect("parsed").unsent);
+    let thinking = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"thinking","text":"Let me think."}]},"finish_reason":"stop"}]}"#;
+    assert!(
+        !parse(thinking).expect("parsed").unsent,
+        "only text parts are text"
+    );
+}
+
+#[test]
+fn a_refusal_with_no_call_is_unsent_too() {
+    let refused = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#;
+    let refused_part = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]},"finish_reason":"stop"}]}"#;
+
+    assert!(parse(refused).expect("parsed").unsent);
+    assert!(parse(refused_part).expect("parsed").unsent);
+    let odd = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
+    assert!(
+        !parse(odd)
+            .expect("a refusal of another shape is still read")
+            .unsent,
+        "a refusal that is not text is not text"
+    );
+    assert_eq!(
+        replayed(refused)["content"],
+        "I can't help with that.",
+        "the model reads back what it refused with"
+    );
+}
+
+#[test]
 fn an_empty_tool_call_list_is_not_replayed() {
     let message = replayed(
         r#"{"choices":[{"message":{"role":"assistant","content":"ok","tool_calls":[]},"finish_reason":"stop"}]}"#,

@@ -26,6 +26,8 @@ const SAID: &str = "Queued for delivery. A failure arrives as a message of its o
 const DELEGATED: &str = "Started. The result arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
+const UNSENT: &str = "Nobody saw the text of your last reply, because it was not sent with \
+                      `say`. If it was meant for someone, send it with `say` now.";
 const LEFT_OUT: &str = "<earlier_conversation_left_out>The start of this conversation is not \
                         shown, to keep it short. Search memory for what was said \
                         before.</earlier_conversation_left_out>";
@@ -355,6 +357,7 @@ impl Builder {
             calls.push(Use { id, name, input });
         }
         let mut expected: Vec<String> = calls.iter().map(|call| call.id.clone()).collect();
+        let unsent = trace.as_ref().is_some_and(|trace| trace.unsent);
         let raw = match trace {
             Some(trace) => {
                 for rejected in trace.rejected {
@@ -382,6 +385,9 @@ impl Builder {
                 .push(Turn::User(vec![Part::Note(String::from(NOTHING_NEW))]));
         }
         self.turns.push(Turn::Assistant(Said { raw, calls }));
+        if unsent {
+            self.notes.push(String::from(UNSENT));
+        }
     }
 
     fn flush(&mut self) {
