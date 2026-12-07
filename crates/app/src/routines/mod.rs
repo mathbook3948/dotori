@@ -82,6 +82,8 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
 const ZONE: &str = "zone";
 const DEFINED: &str = "defined_ms";
 const FILES: &str = "files";
+const DELIVERY_OPEN: &str = "<routine_delivery>";
+const DELIVERY_CLOSE: &str = "</routine_delivery>";
 
 /// What happened to a routine while it ran.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1286,7 +1288,11 @@ impl Channel for RoutineChannel {
 }
 
 fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incoming> {
-    let mut text = routine.meta.task.clone();
+    let mut text = format!(
+        "{DELIVERY_OPEN}{}{DELIVERY_CLOSE}\n{}",
+        routine.meta.deliver_to.name(),
+        routine.meta.task
+    );
     if let Some(fired) = fired {
         let data = serde_json::to_string_pretty(fired).unwrap_or_default();
         text.push_str(&format!(
@@ -1304,6 +1310,18 @@ fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incom
         audience: Audience::Owner,
         at: None,
     })
+}
+
+/// Where the answer to a routine's run also went, as the run's message says: the place its
+/// routine named when it ran. `None` for a run that went to the chat window only, or for a
+/// message that is not a run.
+pub(crate) fn delivered_to(text: &str) -> Option<Deliver> {
+    let (name, _) = text
+        .strip_prefix(DELIVERY_OPEN)?
+        .split_once(DELIVERY_CLOSE)?;
+    Deliver::parse(name)
+        .ok()
+        .filter(|deliver| *deliver != Deliver::Chat)
 }
 
 /// Where checks fetch when this PC cannot make a web client.

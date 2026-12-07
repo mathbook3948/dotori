@@ -496,7 +496,8 @@ fn routine_specs() -> [ToolSpec; 3] {
                  set time, or when something changes, such as a price going below a line. When \
                  it runs, `task` comes to you as a message on the `routine` channel, in a thread \
                  named after the routine, with what the check returned if it has one: do the \
-                 task then and say the result in that thread. A routine that watches for a \
+                 task then and say the result in that thread. The message starts with \
+                 `<routine_delivery>`, which names where that answer also goes. A routine that watches for a \
                  change has a `check`, which is tried once before it is saved, and runs every \
                  few minutes without you. A routine without a check runs at most every 30 \
                  minutes.",

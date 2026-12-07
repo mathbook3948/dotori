@@ -660,7 +660,11 @@ async fn a_routine_without_a_check_hands_its_task_to_the_model() {
     desk.look().await;
 
     let incoming = desk.pushed.try_recv().expect("pushed");
-    assert_eq!(incoming.content.as_str(), "할 일");
+    assert_eq!(
+        incoming.content.as_str(),
+        "<routine_delivery>chat</routine_delivery>\n할 일"
+    );
+    assert_eq!(delivered_to(incoming.content.as_str()), None);
     assert_eq!(incoming.place.as_str(), "매분");
     assert_eq!(incoming.sender_name, "예약");
     desk.look().await;
@@ -683,12 +687,9 @@ async fn a_check_wakes_the_model_only_when_it_returns_something() {
     desk.again();
     desk.look().await;
     let incoming = desk.pushed.try_recv().expect("pushed");
-    assert!(
-        incoming
-            .content
-            .as_str()
-            .starts_with("가격을 알려줘\n\n<routine_check>")
-    );
+    assert!(incoming.content.as_str().starts_with(
+        "<routine_delivery>chat</routine_delivery>\n가격을 알려줘\n\n<routine_check>"
+    ));
     assert!(incoming.content.as_str().contains("\"price\": 90"));
     assert_eq!(
         desk.routines.find("가격").expect("found").run.state,
@@ -799,9 +800,12 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
     desk.again();
 
     desk.look().await;
+    let pushed = desk.pushed.try_recv().expect("pushed");
+    assert_eq!(pushed.place.as_str(), "한 번");
     assert_eq!(
-        desk.pushed.try_recv().expect("pushed").place.as_str(),
-        "한 번"
+        delivered_to(pushed.content.as_str()),
+        Some(Deliver::Telegram),
+        "the run says where its answer goes"
     );
     assert!(desk.routines.find("한 번").is_err(), "its file is gone");
     desk.channel

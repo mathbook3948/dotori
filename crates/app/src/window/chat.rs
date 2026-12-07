@@ -64,9 +64,9 @@ use crate::home::Home;
 use crate::link;
 use crate::link::Link;
 use crate::link::Update;
+use crate::routines;
 use crate::routines::Deliver;
 use crate::routines::ROUTINE;
-use crate::routines::Routines;
 use crate::screen_link::ScreenLink;
 use crate::settings::Settings;
 use crate::window::Title;
@@ -191,33 +191,9 @@ pub(crate) struct ChatView {
     title: Title,
     _pump: Task<()>,
     home: Option<Home>,
-    glance: Glance,
-    _glance: Option<Task<()>>,
     settings: Option<Entity<SettingsView>>,
     in_settings: bool,
 }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Glance {
-    sent: HashMap<String, Deliver>,
-}
-
-impl Glance {
-    fn read(home: &Home) -> Self {
-        Self {
-            sent: Routines::of(home)
-                .list()
-                .unwrap_or_default()
-                .routines
-                .into_iter()
-                .filter(|routine| routine.meta.deliver_to != Deliver::Chat)
-                .map(|routine| (routine.meta.name, routine.meta.deliver_to))
-                .collect(),
-        }
-    }
-}
-
-const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq, Eq)]
 enum LinkState {
@@ -245,8 +221,8 @@ impl LinkState {
 }
 
 impl ChatView {
-    /// The window with the conversation, its side panel read from `home`, and the settings
-    /// opening in it. With `settings_first` it opens on the settings.
+    /// The window with the conversation, and the settings opening in it. With `settings_first`
+    /// it opens on the settings.
     pub(crate) fn new(
         link: Link,
         screen: ScreenLink,
@@ -255,31 +231,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
-        if let Some(home) = home {
-            view.glance = Glance::read(&home);
-            view._glance = Some(cx.spawn({
-                let home = home.clone();
-                async move |view, cx| {
-                    loop {
-                        cx.background_executor().timer(GLANCE_EVERY).await;
-                        let home = home.clone();
-                        let read = cx
-                            .background_spawn(async move { Glance::read(&home) })
-                            .await;
-                        let kept = view.update(cx, |view, cx| {
-                            if view.glance != read {
-                                view.glance = read;
-                                cx.notify();
-                            }
-                        });
-                        if kept.is_err() {
-                            return;
-                        }
-                    }
-                }
-            }));
-            view.home = Some(home);
-        }
+        view.home = home;
         if settings_first {
             view.open_settings(None, cx);
         }
@@ -433,8 +385,6 @@ impl ChatView {
             title: Title::new(identity::name),
             _pump: pump,
             home: None,
-            glance: Glance::default(),
-            _glance: None,
             settings: None,
             in_settings: false,
         }
@@ -944,9 +894,13 @@ impl ChatView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(SharedString::from(place.to_owned())),
             );
-            if let Some(deliver) = self.glance.sent.get(place) {
+            if let Some(deliver) = self.sent_with(n, place) {
                 head = head.children(channel_icon(deliver.name()).map(logo)).child(
-                    SharedString::from((words().chat.also_sent)(&channel_name(deliver.name()))),
+                    div()
+                        .debug_selector(move || format!("also-sent-{n}"))
+                        .child(SharedString::from((words().chat.also_sent)(&channel_name(
+                            deliver.name(),
+                        )))),
                 );
             }
         } else {
@@ -998,6 +952,21 @@ impl ChatView {
                 }
             })
             .child(if mine { under.justify_end() } else { under })
+    }
+
+    fn sent_with(&self, n: usize, place: &str) -> Option<Deliver> {
+        self.lines[..n].iter().rev().find_map(|line| match line {
+            ToWindow::Traffic {
+                channel,
+                place: ran,
+                who,
+                text,
+                ..
+            } if channel == ROUTINE && ran == place && who != "dotori" => {
+                Some(routines::delivered_to(text))
+            }
+            _ => None,
+        })?
     }
 
     fn decided_row(

@@ -1850,3 +1850,44 @@ fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) 
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let line = |place: &str, who: &str, text: &str| {
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("routine"),
+            place: String::from(place),
+            who: String::from(who),
+            text: String::from(text),
+            at: 0,
+        })
+    };
+    for update in [
+        line(
+            "가격",
+            "예약",
+            "<routine_delivery>telegram</routine_delivery>\n가격 알려줘",
+        ),
+        line("가격", "dotori", "90원이에요"),
+        line(
+            "아침",
+            "예약",
+            "<routine_delivery>chat</routine_delivery>\n일정",
+        ),
+        line("아침", "dotori", "일정이 없어요"),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("also-sent-1").is_some(),
+        "the run went to Telegram too"
+    );
+    assert!(
+        cx.debug_bounds("also-sent-3").is_none(),
+        "the run stayed in the chat"
+    );
+}
