@@ -13,6 +13,18 @@ fn an_error_body_is_read_for_its_type_and_message() {
 }
 
 #[test]
+fn the_parameter_an_error_names_is_shown_too() {
+    let body = r#"{"error":{"type":"invalid_request_error","message":"Unsupported parameter","param":"parallel_tool_calls"}}"#;
+
+    let detail = status_detail("openai-compatible", StatusCode::BAD_REQUEST, body);
+
+    assert_eq!(
+        detail,
+        "openai-compatible answered 400 Bad Request: invalid_request_error Unsupported parameter (param `parallel_tool_calls`)"
+    );
+}
+
+#[test]
 fn an_unreadable_error_body_is_shown_cut_short() {
     let body = "x".repeat(10_000);
 

@@ -62,7 +62,7 @@ fn config() -> OpenAiConfig {
 }
 
 fn sent(config: &OpenAiConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, true).expect("body")).expect("json")
 }
 
 #[test]
@@ -77,6 +77,7 @@ fn the_request_starts_with_the_system_prompt_and_lists_function_tools() {
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["function"]["name"], "say");
     assert_eq!(body["tools"][2]["function"]["parameters"]["type"], "object");
+    assert_eq!(body["parallel_tool_calls"], true);
 }
 
 #[test]
@@ -226,6 +227,65 @@ async fn complete_posts_to_chat_completions_with_the_bearer_key() {
     let head = captured.head.to_ascii_lowercase();
     assert!(head.starts_with("post /v1/chat/completions http/1.1"));
     assert!(head.contains("authorization: bearer sk-test"));
+}
+
+const PARALLEL_REFUSED: &str = r#"{"error":{"message":"Unsupported parameter","type":"invalid_request_error","param":"parallel_tool_calls","code":"unsupported_parameter"}}"#;
+
+#[tokio::test]
+async fn a_server_that_turns_down_parallel_calls_is_asked_again_without_them_from_then_on() {
+    let (base_url, mut requests) = mock::serve(vec![
+        (400, PARALLEL_REFUSED),
+        (200, TOOL_REPLY),
+        (200, TOOL_REPLY),
+    ])
+    .await;
+    let mut connector =
+        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "o3-mini")).expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    let first = connector.complete(request(vec![heard("hi")])).await;
+    let second = connector.complete(request(vec![heard("hi")])).await;
+
+    assert_eq!(first.expect("first reply").actions.len(), 2);
+    assert_eq!(second.expect("second reply").actions.len(), 2);
+    let mut bodies = Vec::new();
+    for _ in 0..3 {
+        let captured = requests.recv().await.expect("request");
+        bodies.push(serde_json::from_str::<Value>(&captured.body).expect("json"));
+    }
+    assert_eq!(bodies[0]["parallel_tool_calls"], true);
+    assert!(bodies[1].get("parallel_tool_calls").is_none());
+    assert!(bodies[2].get("parallel_tool_calls").is_none());
+}
+
+#[tokio::test]
+async fn another_refusal_is_not_sent_again() {
+    let (base_url, _requests) = mock::serve(vec![
+        (
+            400,
+            r#"{"error":{"message":"bad model","type":"invalid_request_error"}}"#,
+        ),
+        (200, TOOL_REPLY),
+    ])
+    .await;
+    let mut connector =
+        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "gpt")).expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    let error = connector
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect_err("refused");
+
+    assert!(error.detail.contains("bad model"));
 }
 
 fn replayed(reply: &str) -> Value {
