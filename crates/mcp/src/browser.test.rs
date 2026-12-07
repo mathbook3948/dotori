@@ -812,16 +812,17 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
 }
 
 #[tokio::test]
-#[ignore = "starts a real Chrome and reaches httpbin.org"]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
-    let browser = browser();
+    let site = site(&[]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
     let running = browser.page().await.expect("started");
     let cdp = Arc::clone(&running.cdp);
     let session = running.session.clone();
     let going = tokio::spawn(async move {
         cdp.send(
             "Page.navigate",
-            json!({ "url": "https://httpbin.org/basic-auth/owner/secret" }),
+            json!({ "url": format!("https://shop.test{GUARDED}") }),
             Some(&session),
         )
         .await
@@ -839,7 +840,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
         panic!("no login asked");
     };
     let asked = waited(Arc::clone(&browser), 0).await;
-    assert_eq!(asked["origin"], "https://httpbin.org", "{asked}");
+    assert_eq!(asked["origin"], SHOP_ORIGIN, "{asked}");
     assert_eq!(asked["again"], false);
     let first = asked["id"].as_u64().expect("numbered");
 
@@ -869,8 +870,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
         .await
         .expect("read");
     assert!(
-        body.as_str()
-            .is_some_and(|text| text.contains("\"authenticated\": true")),
+        body.as_str().is_some_and(|text| text.contains("let in")),
         "{body}"
     );
     assert!(login(&browser).is_null());
@@ -994,6 +994,32 @@ struct Site {
     folder: PathBuf,
 }
 
+const GUARDED: &str = "/guarded";
+
+fn guarded(head: &str) -> String {
+    use base64::Engine as _;
+    let wanted = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("owner:secret")
+    );
+    let let_in = head.lines().any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| {
+            name.eq_ignore_ascii_case("authorization") && value.trim() == wanted
+        })
+    });
+    if let_in {
+        let body = "<html><body>let in</body></html>";
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    } else {
+        String::from(
+            "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Basic realm=\"shop\"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        )
+    }
+}
+
 async fn site(pages: &[(&'static str, &'static str)]) -> Site {
     use tokio::io::AsyncWriteExt;
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1049,6 +1075,11 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                if path == GUARDED {
+                    let _ = stream.write_all(guarded(&head).as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    return;
+                }
                 let body = pages
                     .iter()
                     .find(|(page, _)| *page == path)
