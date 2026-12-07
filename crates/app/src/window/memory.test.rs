@@ -206,6 +206,16 @@ fn a_long_fact_ends_with_an_ellipsis() {
     assert!(one_line("abcdefghijklmnopqrstuvwxyz", 40.).ends_with('…'));
 }
 
+#[test]
+fn an_opened_fact_keeps_its_whole_text_while_the_others_give_a_line() {
+    let long = "민수는 작년 봄에 서울에서 부산으로 이사했고, 지금은 해운대 근처 회사에서 일해요";
+    assert_eq!(head_line(long, true, 100.), HeadLine::Whole);
+    let HeadLine::Clipped(line) = head_line(long, false, 100.) else {
+        panic!("a fact that is not open gives one line");
+    };
+    assert!(line.ends_with('…'), "{line}");
+}
+
 #[gpui::test]
 fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("motion");
