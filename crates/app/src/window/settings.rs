@@ -2327,7 +2327,7 @@ impl SettingsView {
         form: &ProviderForm,
     ) -> Div {
         let words = &words().settings;
-        let mut fields = div().flex().flex_col().gap_3().px_2().pb_3().pt_1();
+        let mut fields = div().flex().flex_col().gap_4().px_2().pb_3().pt_1();
         fields = fields.child(
             div()
                 .flex()
@@ -5360,7 +5360,7 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap_2p5()
+                .gap_4()
                 .child(
                     div()
                         .flex()
@@ -5414,68 +5414,7 @@ impl SettingsView {
                         .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program]))
                 }))
                 .children(form.has_address().then_some(where_))
-                .children(form.asks_token().then(|| {
-                    field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_token,
-                        "",
-                        &form.token,
-                        self.connector_bad == Some(ConnectorBad::Token),
-                    )
-                }))
-                .children(
-                    matches!(form.sign_in(), Some(SignIn::OwnClient { .. })).then(|| {
-                        let bad = self.connector_bad == Some(ConnectorBad::Client);
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2p5()
-                            .child(field_ringed(
-                                theme,
-                                window,
-                                cx,
-                                said.connector_client_id,
-                                "",
-                                &form.client_id,
-                                bad,
-                            ))
-                            .child(field_ringed(
-                                theme,
-                                window,
-                                cx,
-                                said.connector_client_secret,
-                                "",
-                                &form.client_secret,
-                                bad,
-                            ))
-                    }),
-                )
-                .children(form.page().map(|page| {
-                    let shown = page
-                        .trim_start_matches("https://")
-                        .trim_start_matches("http://")
-                        .trim_end_matches('/');
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_x_1()
-                        .text_xs()
-                        .line_height(px(18.))
-                        .text_color(theme.muted)
-                        .child(
-                            div()
-                                .id("connector-token-page")
-                                .debug_selector(|| String::from("connector-token-page"))
-                                .text_color(theme.text)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .cursor_pointer()
-                                .child(format!("{shown} ↗"))
-                                .in_tab_order(theme)
-                                .on_click(move |_, _, cx| cx.open_url(page)),
-                        )
-                }))
+                .children(self.connector_credentials(theme, window, cx, form))
                 .children(
                     self.connector_note
                         .clone()
@@ -5511,7 +5450,7 @@ impl SettingsView {
                         ),
                 )
                 .child(
-                    div().flex().justify_end().child(
+                    div().flex().justify_end().pt_1().child(
                         div()
                             .id("connector-add")
                             .debug_selector(|| String::from("connector-add"))
@@ -5538,6 +5477,65 @@ impl SettingsView {
             self.connector_note
                 .clone()
                 .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+        )
+    }
+
+    fn connector_credentials(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &ConnectorForm,
+    ) -> Option<Div> {
+        let said = &words().settings;
+        let mut fields: Vec<Div> = Vec::new();
+        if form.asks_token() {
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_token,
+                "",
+                &form.token,
+                self.connector_bad == Some(ConnectorBad::Token),
+            ));
+        }
+        if matches!(form.sign_in(), Some(SignIn::OwnClient { .. })) {
+            let bad = self.connector_bad == Some(ConnectorBad::Client);
+            for (label, input) in [
+                (said.connector_client_id, &form.client_id),
+                (said.connector_client_secret, &form.client_secret),
+            ] {
+                fields.push(field_ringed(theme, window, cx, label, "", input, bad));
+            }
+        }
+        let page = form.page().map(|page| {
+            let shown = page
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/');
+            div()
+                .id("connector-token-page")
+                .debug_selector(|| String::from("connector-token-page"))
+                .text_xs()
+                .line_height(px(18.))
+                .text_color(theme.text)
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .child(format!("{shown} \u{2197}"))
+                .in_tab_order(theme)
+                .on_click(move |_, _, cx| cx.open_url(page))
+        });
+        if fields.is_empty() && page.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(div().flex().flex_col().gap_4().children(fields))
+                .children(page),
         )
     }
 
