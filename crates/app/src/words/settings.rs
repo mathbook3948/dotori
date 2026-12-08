@@ -226,6 +226,7 @@ pub(crate) struct Settings {
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
     pub(crate) no_id: &'static str,
+    /// What a linked account that logs in without asking adds after its id, in the caption.
     pub(crate) trusted: &'static str,
 }
 
@@ -656,7 +657,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
     no_id: "No username",
-    trusted: "Logs in without asking",
+    trusted: "logs in without asking",
 };
 
 fn object(word: &str) -> &'static str {
