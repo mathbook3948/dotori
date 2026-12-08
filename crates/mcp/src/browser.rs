@@ -1493,14 +1493,7 @@ impl Browser {
             async move { cdp.send(method, params, Some(&session)).await }
         };
         page("Page.enable", json!({})).await?;
-        page(
-            "Fetch.enable",
-            json!({
-                "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
-                "handleAuthRequests": true,
-            }),
-        )
-        .await?;
+        guard_documents(&cdp, &session).await?;
         if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
             && agent.contains("HeadlessChrome")
         {
@@ -1733,6 +1726,7 @@ async fn watch(
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 let opened_here = info.get("type").and_then(Value::as_str) == Some("page");
+                let frame = info.get("type").and_then(Value::as_str) == Some("iframe");
                 let ours = target.as_deref() == Some(main_target.as_str());
                 if opened_here
                     && !ours
@@ -1751,6 +1745,17 @@ async fn watch(
                             {
                                 screen.update(json!({ "error": error }));
                             }
+                        } else if frame {
+                            if let Err(error) = guard_documents(&cdp, &attached).await {
+                                screen.update(json!({ "error": error }));
+                            }
+                            let _ = cdp
+                                .send(
+                                    "Runtime.runIfWaitingForDebugger",
+                                    json!({}),
+                                    Some(&attached),
+                                )
+                                .await;
                         } else {
                             let _ = cdp
                                 .send(
@@ -2769,6 +2774,25 @@ async fn in_world(cdp: &Cdp, session: &str, expression: &str) -> Result<Value, S
         .unwrap_or(Value::Null))
 }
 
+async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "Fetch.enable",
+        json!({
+            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
+            "handleAuthRequests": true,
+        }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "Target.setAutoAttach",
+        json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
@@ -2781,14 +2805,7 @@ async fn follow_popup(
         let session = session.clone();
         async move { cdp.send(method, params, Some(&session)).await }
     };
-    page(
-        "Fetch.enable",
-        json!({
-            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
-            "handleAuthRequests": true,
-        }),
-    )
-    .await?;
+    guard_documents(cdp, &session).await?;
     page("Runtime.runIfWaitingForDebugger", json!({})).await?;
     let version = cdp.send("Browser.getVersion", json!({}), None).await?;
     if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
