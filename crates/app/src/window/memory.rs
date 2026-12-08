@@ -1,4 +1,4 @@
-//! The memory part of the settings: the facts dotori remembers, the records they rest on, and
+//! The memory page: the facts dotori remembers, the records they rest on, and
 //! the facts they replaced. A fact opens where it sits, and erasing it asks the owner in a
 //! modal. Nothing here writes the graph.
 
@@ -57,7 +57,7 @@ const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
 
-/// Asks the settings to offer the chosen fact for erasing in a modal: its number and what it
+/// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
 /// says.
 #[derive(Clone)]
 pub(crate) struct ForgetFact {
@@ -67,9 +67,8 @@ pub(crate) struct ForgetFact {
 
 impl gpui::EventEmitter<ForgetFact> for MemoryView {}
 
-/// The memory part. It reads the graph in the window, beside the daemon that writes it, and
-/// loads off the drawing thread. One fact opens in place, so the part reads like the rest of the
-/// settings instead of a screen of its own.
+/// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
+/// and loads off the drawing thread. One fact opens in place in the list.
 pub(crate) struct MemoryView {
     memory: Arc<Memory>,
     can_forget: bool,
@@ -311,6 +310,11 @@ impl MemoryView {
         if shown && !self.loading {
             self.reload(cx);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_shown(&self) -> bool {
+        self.shown
     }
 
     pub(crate) fn remembers_nothing(&self) -> bool {

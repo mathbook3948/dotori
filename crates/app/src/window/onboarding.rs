@@ -709,7 +709,7 @@ impl SettingsView {
                 return;
             }
         };
-        let mut fresh = Self::opened(self.home.clone(), settings, self.walk, None, cx);
+        let mut fresh = Self::opened(self.home.clone(), settings, self.walk, cx);
         fresh.moves = self.moves;
         fresh.forward = self.forward;
         fresh.slides = mem::take(&mut self.slides);

@@ -1,8 +1,10 @@
 use crate::window::identity;
 
-/// Strings of the memory part of the settings: what dotori remembers and the words it heard.
+/// Strings of the memory page: what dotori remembers and the words it heard.
 #[derive(Debug)]
 pub(crate) struct Memory {
+    /// The name of the page.
+    pub(crate) title: &'static str,
     /// What the memory part holds, naming the assistant.
     pub(crate) about: fn() -> String,
     pub(crate) search: &'static str,
@@ -26,6 +28,7 @@ pub(crate) struct Memory {
 }
 
 pub(crate) const KOREAN: Memory = Memory {
+    title: "기억",
     about: || String::from("대화에서 알게 된 것들을 모아 뒀어요."),
     search: "기억 검색",
     empty: "아직 기억이 없어요",
@@ -53,6 +56,7 @@ pub(crate) const KOREAN: Memory = Memory {
 };
 
 pub(crate) const ENGLISH: Memory = Memory {
+    title: "Memory",
     about: || format!("What {} learned from your conversations.", identity::name()),
     search: "Search memory",
     empty: "Nothing remembered yet",

@@ -1,0 +1,187 @@
+use gpui::Modifiers;
+use gpui::TestAppContext;
+use gpui::VisualTestContext;
+use serde_json::json;
+
+use super::*;
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn moved_while(
+    cx: &mut VisualTestContext,
+    act: impl FnOnce(&mut VisualTestContext),
+) -> Vec<&'static str> {
+    std::thread::sleep(crate::window::motion::STEP.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let _ = crate::window::motion::seen::take();
+    act(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    crate::window::motion::seen::take()
+}
+
+fn a_home(name: &str) -> (Home, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("dotori-kept-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    (Home { root: root.clone() }, root)
+}
+
+type Said = mpsc::UnboundedReceiver<FromWindow>;
+
+fn opened(
+    cx: &mut TestAppContext,
+    home: Home,
+    page: Kept,
+) -> (Entity<KeptView>, &mut VisualTestContext, Said) {
+    let (say, said) = mpsc::unbounded_channel();
+    let (view, cx) = cx.add_window_view(|_, cx| KeptView::new(home, say, page, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    (view, cx, said)
+}
+
+#[gpui::test]
+fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppContext) {
+    let (home, root) = a_home("memory-open");
+    let (view, cx, _said) = opened(cx, home, Kept::Memory);
+
+    assert!(view.read_with(cx, |view, _| view.memory.is_some()));
+    assert!(cx.debug_bounds("page-memory").is_some());
+    assert!(cx.debug_bounds("back-to-chat").is_some());
+    assert!(
+        cx.debug_bounds("section-general").is_none(),
+        "the page lists no settings"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
+    let (home, root) = a_home("memory-modal");
+    let (view, cx, mut said) = opened(cx, home, Kept::Memory);
+
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("modal-card").is_some());
+    assert!(cx.debug_bounds("modal-allow").is_some());
+    assert!(cx.debug_bounds("modal-decline").is_some());
+    assert!(
+        cx.debug_bounds("modal-scrim").is_some(),
+        "the page stays under the modal, and nothing turns to the chat"
+    );
+
+    click(cx, "modal-allow");
+
+    assert_eq!(
+        said.try_recv().ok(),
+        Some(FromWindow::ForgetFact {
+            id: String::from("f1")
+        })
+    );
+    assert!(said.try_recv().is_err());
+    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
+    let (home, root) = a_home("memory-decline");
+    let (view, cx, mut said) = opened(cx, home, Kept::Memory);
+
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    cx.run_until_parked();
+
+    click(cx, "modal-decline");
+
+    assert!(said.try_recv().is_err());
+    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
+    let (home, root) = a_home("routine-switch");
+    let routines = crate::routines::Routines::of(&home);
+    let draft = routines
+        .draft_add(
+            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "task": "Say hi" }),
+            0,
+        )
+        .expect("a routine");
+    routines.save(&draft, 0).expect("saved");
+    let (_, cx, _said) = opened(cx, home, Kept::Routines);
+
+    let moved = moved_while(cx, |cx| click(cx, "routine-switch-morning"));
+
+    assert_eq!(moved, ["switch"], "only the switch slides");
+    let listed = routines.list().expect("listed");
+    assert!(!listed.routines[0].meta.enabled, "the routine is off");
+    assert!(
+        cx.debug_bounds("routine-remove-morning").is_some(),
+        "it can still be removed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn no_routines_say_so_the_way_an_empty_memory_does(cx: &mut TestAppContext) {
+    let (home, root) = a_home("routines-empty");
+    let (_, cx, _said) = opened(cx, home, Kept::Routines);
+
+    assert!(cx.debug_bounds("routines-empty").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_routines_point_to_the_settings_for_the_time_zone(cx: &mut TestAppContext) {
+    let (home, root) = a_home("zone-link");
+    let (view, cx, _said) = opened(cx, home, Kept::Routines);
+    let asked = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = asked.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &OpenSettings, _| {
+            seen.set(Some(event.0))
+        })
+        .detach();
+    });
+
+    click(cx, "zone-general");
+
+    assert_eq!(asked.get(), Some(Part::Zone));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn turning_to_a_page_reads_the_memory_only_while_it_is_in_front(cx: &mut TestAppContext) {
+    let (home, root) = a_home("memory-shown");
+    let (view, cx, _said) = opened(cx, home, Kept::Memory);
+    let shown = |view: &Entity<KeptView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.memory
+                .as_ref()
+                .is_some_and(|memory| memory.read(cx).is_shown())
+        })
+    };
+    assert!(shown(&view, cx));
+
+    view.update(cx, |view, cx| view.open(Kept::Routines, cx));
+    assert!(!shown(&view, cx), "the routines hide the memory");
+    assert_eq!(view.read_with(cx, |view, _| view.page()), Kept::Routines);
+
+    view.update(cx, |view, cx| view.open(Kept::Memory, cx));
+    view.update(cx, |view, cx| view.set_visible(false, cx));
+    assert!(!shown(&view, cx), "the conversation hides the memory");
+    let _ = std::fs::remove_dir_all(&root);
+}

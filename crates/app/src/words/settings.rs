@@ -5,8 +5,18 @@ use crate::window::identity::Particle;
 #[derive(Debug)]
 pub(crate) struct Settings {
     pub(crate) key_needed: &'static str,
-    /// The section of the name, the picture, the theme and the language.
+    /// The group of sections about the assistant itself, named after it.
+    pub(crate) group_assistant: fn() -> String,
+    /// The group of the model and sub-session sections.
+    pub(crate) group_ai: &'static str,
+    /// The group of the messenger, connector, vault and device sections.
+    pub(crate) group_connections: &'static str,
+    /// The section of the name, the picture and the instructions.
+    pub(crate) profile: &'static str,
+    /// The section of the theme, the language, the time zone and the browser.
     pub(crate) general: &'static str,
+    /// The section of Slack, Telegram and Discord.
+    pub(crate) messengers: &'static str,
     /// The section of the chat model and the embedding model.
     pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
@@ -152,8 +162,6 @@ pub(crate) struct Settings {
     pub(crate) dimensions: &'static str,
     /// The refusal of a vector size that is not a whole number of at least 1.
     pub(crate) whole_number: &'static str,
-    /// The section of the instructions.
-    pub(crate) memory: &'static str,
     pub(crate) instructions_title: &'static str,
     /// The caption under the instructions card's title, which calls the assistant by its name.
     pub(crate) instructions_about: fn() -> String,
@@ -223,7 +231,12 @@ pub(crate) struct Settings {
 
 pub(crate) const KOREAN: Settings = Settings {
     key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요.",
+    group_assistant: identity::name,
+    group_ai: "AI",
+    group_connections: "연결",
+    profile: "프로필",
     general: "일반",
+    messengers: "메신저",
     models: "모델",
     model_title: "대화 모델",
     model_about: || {
@@ -373,7 +386,6 @@ pub(crate) const KOREAN: Settings = Settings {
     search_api_about: "기록한 대화의 글이 이 서버로 나가요.",
     dimensions: "벡터 길이",
     whole_number: "1 이상의 정수를 적어 주세요.",
-    memory: "기억",
     instructions_title: "지침",
     instructions_about: || {
         format!(
@@ -437,7 +449,12 @@ pub(crate) const KOREAN: Settings = Settings {
 
 pub(crate) const ENGLISH: Settings = Settings {
     key_needed: "Paste a key to continue.",
+    group_assistant: identity::name,
+    group_ai: "AI",
+    group_connections: "Connections",
+    profile: "Profile",
     general: "General",
+    messengers: "Messengers",
     models: "Models",
     model_title: "Chat model",
     model_about: || format!("The model {} thinks and replies with.", identity::name()),
@@ -582,7 +599,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     search_api_about: "Your recorded conversations are sent to this server.",
     dimensions: "Vector size",
     whole_number: "Enter a whole number of at least 1.",
-    memory: "Memory",
     instructions_title: "Instructions",
     instructions_about: || {
         format!(

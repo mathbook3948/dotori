@@ -39,7 +39,7 @@ const MARK: f32 = 13.;
 const BUTTON: f32 = 28.;
 const BUTTON_ICON: f32 = 15.;
 
-/// The routines card in the settings window: what dotori does at set times, where each sends
+/// The routines page: what dotori does at set times, where each sends
 /// its results, and a way to pause or remove each.
 pub(crate) struct RoutinesView {
     routines: Arc<Routines>,
