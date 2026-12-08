@@ -111,12 +111,13 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
         cx.bind_keys(bindings());
         crate::window::focus::install(cx);
     });
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link { updates, say },
             ScreenLink { seen, send },
             None,
             false,
+            window,
             cx,
         )
     });
@@ -1663,12 +1664,13 @@ fn open_at_home<'a>(
     let (say, _said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
     let (send, _browser) = mpsc::unbounded_channel();
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link { updates, say },
             ScreenLink { seen, send },
             Some(home),
             false,
+            window,
             cx,
         )
     });
@@ -1725,7 +1727,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
     let (_shown, seen) = mpsc::unbounded_channel();
     let (send, _browser) = mpsc::unbounded_channel();
     cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link {
                 updates: updates_rx,
@@ -1734,6 +1736,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
             ScreenLink { seen, send },
             Some(home),
             false,
+            window,
             cx,
         )
     });

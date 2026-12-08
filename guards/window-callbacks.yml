@@ -1,0 +1,17 @@
+id: window-callbacks-are-set-as-the-window-opens
+language: rust
+severity: error
+message: Give a platform window its callbacks inside the `open_window` call that builds the window, never from a view.
+note: |
+  The platform window holds its callbacks behind one lock while it runs any of them, and the
+  frame callback is one, so a callback set while a view renders crashes the window on Linux.
+  A view that must act as its window closes does it as the window drops it, with `on_release`
+  or through its owner, and the code that opens the window sets `on_window_should_close`.
+files:
+  - crates/**/*.rs
+rule:
+  pattern: $WINDOW.on_window_should_close($$$)
+  not:
+    inside:
+      stopBy: end
+      pattern: $APP.open_window($$$)
