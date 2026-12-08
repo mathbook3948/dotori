@@ -344,12 +344,19 @@ impl ChatView {
     }
 
     fn page(&self) -> Option<Div> {
-        let page = match self.showing {
-            Showing::Chat => None,
-            Showing::Settings => self.settings.clone().map(AnyView::from),
-            Showing::Kept => self.kept.clone().map(AnyView::from),
-        };
-        page.map(|page| div().flex_1().min_h_0().child(page))
+        let settings = self
+            .settings
+            .clone()
+            .filter(|_| self.showing == Showing::Settings)?;
+        Some(div().flex_1().min_h_0().child(settings))
+    }
+
+    fn kept_card(&self) -> Option<Div> {
+        let kept = self
+            .kept
+            .clone()
+            .filter(|_| self.showing == Showing::Kept)?;
+        Some(div().absolute().inset_0().child(kept))
     }
 
     fn back_to_chat(&mut self, cx: &mut Context<Self>) {
@@ -2594,28 +2601,28 @@ impl Render for ChatView {
             cx,
         );
         if self.link.splash() {
-            let starting = !self.shows_buttons();
-            return frame
-                .resizable(div())
+            let strip = if self.shows_buttons() {
+                frame.strip(&theme, self.strip_buttons(&theme, cx), div())
+            } else {
+                frame.bare().strip(&theme, div(), div())
+            };
+            let root = div()
                 .flex()
                 .flex_col()
                 .size_full()
                 .font(typeface())
                 .bg(theme.canvas)
                 .text_color(theme.text)
-                .when(starting, |root| {
-                    root.child(frame.bare().strip(&theme, div(), div()))
-                })
-                .when(!starting, |root| {
-                    root.child(frame.strip(&theme, self.strip_buttons(&theme, cx), div()))
-                })
-                .when(self.showing != Showing::Chat, |root| {
+                .child(div().flex_none().h(px(TOP_HEIGHT)))
+                .when(self.showing == Showing::Settings, |root| {
                     root.children(self.page())
                 })
-                .when(self.showing == Showing::Chat, |root| {
+                .when(self.showing != Showing::Settings, |root| {
                     root.child(self.splash(&theme))
                 })
-                .into_any_element();
+                .children(self.kept_card())
+                .child(div().absolute().top_0().left_0().right_0().child(strip));
+            return frame.resizable(root).into_any_element();
         }
         let working = self.shows_working();
         if working && !self.working_shown {
@@ -2702,11 +2709,11 @@ impl Render for ChatView {
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, cx)),
                     )
+                    .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip)),
             ),
         };
-        frame
-            .resizable(div())
+        let root = div()
             .flex()
             .flex_col()
             .size_full()
@@ -2735,8 +2742,8 @@ impl Render for ChatView {
                 cx.listener(|view, _: &MouseUpEvent, _, _| view.selection.release()),
             )
             .children(strip)
-            .child(body)
-            .into_any_element()
+            .child(body);
+        frame.resizable(root).into_any_element()
     }
 }
 

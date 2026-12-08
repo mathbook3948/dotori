@@ -787,6 +787,8 @@ impl Render for Tip {
 
 /// How wide and tall an icon button is.
 pub(crate) const ICON_BUTTON_SIDE: f32 = 28.;
+/// How wide and tall the icon in an icon button is.
+pub(crate) const ICON_BUTTON_ICON: f32 = 16.;
 
 /// A `muted` icon flat on what it sits on that shows `bubble` under the pointer and names what
 /// it does in a tooltip.
@@ -808,7 +810,12 @@ pub(crate) fn icon_button(
         .cursor_pointer()
         .hover(|button| button.bg(theme.bubble))
         .tooltip(tip(vec![SharedString::new_static(name)]))
-        .child(svg().path(icon).size(px(16.)).text_color(theme.muted))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(ICON_BUTTON_ICON))
+                .text_color(theme.muted),
+        )
 }
 
 /// A tooltip that shows `lines`, one under another.

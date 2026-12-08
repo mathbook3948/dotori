@@ -1,7 +1,8 @@
 //! The frame dotori draws for its own windows where the OS lets it: a quiet strip at the top that
-//! moves the window, round buttons, and edges that resize it.
+//! moves the window, its buttons, and edges that resize it.
 
 use gpui::AnyElement;
+use gpui::CursorStyle;
 use gpui::Decorations;
 use gpui::Div;
 use gpui::MouseButton;
@@ -77,21 +78,69 @@ impl Frame {
         Self { bare: true, ..self }
     }
 
-    /// Lets the window be resized from its edges when dotori draws the frame.
+    /// Lets the window be resized from its edges when dotori draws the frame. The edges lie over
+    /// everything already in `root`, with the corners last, so nothing drawn over the window,
+    /// such as a scrim, takes a press on them first. Call it once `root` holds all it shows.
     pub(crate) fn resizable(self, root: Div) -> Div {
         let tiling = self.tiling;
-        root.when(self.drawn && !self.maximized, |root| {
-            root.on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, window, cx| {
-                    if let Some(edge) = resize_edge(event.position, window.viewport_size(), tiling)
-                    {
-                        window.start_window_resize(edge);
-                        cx.stop_propagation();
-                    }
-                },
-            )
-        })
+        let open = self.drawn && !self.maximized;
+        let edge = |side: Div, free: bool, cursor: CursorStyle| {
+            (open && free).then(|| {
+                side.absolute().occlude().cursor(cursor).on_mouse_down(
+                    MouseButton::Left,
+                    move |event: &MouseDownEvent, window, cx| {
+                        if let Some(edge) =
+                            resize_edge(event.position, window.viewport_size(), tiling)
+                        {
+                            window.start_window_resize(edge);
+                            cx.stop_propagation();
+                        }
+                    },
+                )
+            })
+        };
+        let margin = px(RESIZE_MARGIN);
+        root.relative()
+            .children(edge(
+                div().top_0().left_0().right_0().h(margin),
+                !tiling.top,
+                CursorStyle::ResizeUpDown,
+            ))
+            .children(edge(
+                div().bottom_0().left_0().right_0().h(margin),
+                !tiling.bottom,
+                CursorStyle::ResizeUpDown,
+            ))
+            .children(edge(
+                div().top_0().bottom_0().left_0().w(margin),
+                !tiling.left,
+                CursorStyle::ResizeLeftRight,
+            ))
+            .children(edge(
+                div().top_0().bottom_0().right_0().w(margin),
+                !tiling.right,
+                CursorStyle::ResizeLeftRight,
+            ))
+            .children(edge(
+                div().top_0().left_0().size(margin),
+                !tiling.top && !tiling.left,
+                CursorStyle::ResizeUpLeftDownRight,
+            ))
+            .children(edge(
+                div().bottom_0().right_0().size(margin),
+                !tiling.bottom && !tiling.right,
+                CursorStyle::ResizeUpLeftDownRight,
+            ))
+            .children(edge(
+                div().top_0().right_0().size(margin),
+                !tiling.top && !tiling.right,
+                CursorStyle::ResizeUpRightDownLeft,
+            ))
+            .children(edge(
+                div().bottom_0().left_0().size(margin),
+                !tiling.bottom && !tiling.left,
+                CursorStyle::ResizeUpRightDownLeft,
+            ))
     }
 
     /// The strip at the top of a window: `button` after the system's buttons, `middle` taking the
