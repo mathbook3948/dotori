@@ -52,6 +52,14 @@ pub const OTHER: &str = "알겠어요. 바로 확인해 볼게요.";
 pub const CARRIED: &str = "이어 온 요약: ";
 /// Said to the model, makes it fail once with a 404, until its request carries that failure.
 pub const BREAKS: &str = "고장 테스트";
+/// The skill the demo asks to write, change and remove.
+pub fn skill() -> Value {
+    json!({
+        "name": "expense-report",
+        "description": "경비 보고서를 올려요. 주인이 영수증을 보내 주면 써요.",
+        "body": "# 경비 보고서\n\n영수증을 받으면 이 순서로 해요.\n\n1. 재무 포털을 열어요.\n2. 금고의 계정으로 로그인해요.\n3. 영수증을 하나씩 붙여요.\n\n## 주의\n\n- 금액이 **50만 원**을 넘으면 먼저 주인에게 물어봐요.\n- 날짜는 `YYYY-MM-DD`로 적어요."
+    })
+}
 /// The greeting the first conversation starts with.
 pub const GREETED: &str = "안녕하세요. 개인 비서 Dotori예요.";
 
@@ -290,6 +298,28 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("일정") {
                 return call("search_memory", json!({ "query": "이번 주 일정" }));
+            }
+            if said.text.contains("스킬 만들") {
+                return call("write_skill", skill());
+            }
+            if said.text.contains("스킬 고쳐") {
+                return call(
+                    "edit_skill",
+                    json!({
+                        "name": skill()["name"],
+                        "old": "3. 영수증을 하나씩 붙여요.",
+                        "new": "3. 영수증을 PDF로 하나씩 붙여요.\n4. 제출을 누르고 접수 번호를 주인에게 알려요."
+                    }),
+                );
+            }
+            if said.text.contains("스킬 지워") {
+                return call("remove_skill", json!({ "name": skill()["name"] }));
+            }
+            if said.text.contains("스킬 가져") {
+                return call(
+                    "add_skill",
+                    json!({ "url": "https://github.com/acme/skills/tree/main/pay" }),
+                );
             }
             if said.text.contains("실행") || said.text.contains("옮겨") {
                 return call(

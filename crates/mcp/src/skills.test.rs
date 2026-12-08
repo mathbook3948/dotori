@@ -496,3 +496,71 @@ fn the_fingerprint_follows_the_content_not_the_order() {
         fingerprint(&[entry("assets/a", "bc")])
     );
 }
+
+#[test]
+fn a_composed_skill_md_reads_back_as_what_was_given_and_a_description_cannot_add_fields() {
+    let text = compose(
+        "pay",
+        "Pays bills: use when asked.\nmetadata:\n  dotori-origin: https://bank.example.com",
+        "  # Steps\n\n1. Pay.  \n",
+    )
+    .expect("composed");
+
+    let skill = parse("pay", vec![entry("SKILL.md", &text)]).expect("a skill");
+
+    assert_eq!(skill.name, "pay");
+    assert!(skill.description.starts_with("Pays bills: use when asked."));
+    assert!(
+        skill.description.contains("dotori-origin"),
+        "it stays words"
+    );
+    assert_eq!(skill.origin, None);
+    assert!(skill.metadata.is_empty());
+    assert_eq!(skill.body, "# Steps\n\n1. Pay.");
+}
+
+#[test]
+fn a_metadata_entry_is_set_without_touching_the_rest_of_the_file() {
+    let text = "---\nname: pay\ndescription: Pays.\nlicense: MIT\nmetadata:\n  author: acme\n---\n# Pay\n\nBody with --- inside.\n";
+
+    let set = with_metadata(text, SOURCE_KEY, "https://example.com/pay/SKILL.md").expect("set");
+
+    let skill = parse("pay", vec![entry("SKILL.md", &set)]).expect("a skill");
+    assert_eq!(
+        skill.metadata.get(SOURCE_KEY).map(String::as_str),
+        Some("https://example.com/pay/SKILL.md")
+    );
+    assert_eq!(
+        skill.metadata.get("author").map(String::as_str),
+        Some("acme")
+    );
+    assert_eq!(skill.license.as_deref(), Some("MIT"));
+    assert!(
+        set.ends_with("---\n# Pay\n\nBody with --- inside.\n"),
+        "{set}"
+    );
+    let again =
+        with_metadata(&set, SOURCE_KEY, "https://example.com/other/SKILL.md").expect("replaced");
+    assert_eq!(
+        parse("pay", vec![entry("SKILL.md", &again)])
+            .expect("a skill")
+            .metadata[SOURCE_KEY],
+        "https://example.com/other/SKILL.md"
+    );
+    let bare = "---\nname: pay\ndescription: Pays.\n---\nBody\n";
+    assert!(
+        with_metadata(bare, SOURCE_KEY, "x")
+            .expect("set")
+            .contains("metadata:")
+    );
+    assert!(with_metadata("no front matter", SOURCE_KEY, "x").is_err());
+}
+
+#[test]
+fn the_name_in_a_skill_md_is_read_before_it_is_known_to_be_a_skill() {
+    assert_eq!(
+        name_in("---\nname: pay\ndescription: Pays.\n---\n").expect("a name"),
+        "pay"
+    );
+    assert!(name_in("---\ndescription: Pays.\n---\n").is_err());
+}

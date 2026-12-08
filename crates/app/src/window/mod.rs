@@ -24,6 +24,7 @@ mod select;
 mod settings;
 mod side;
 mod skeleton;
+mod skill_card;
 mod surface;
 mod theme;
 mod themes;

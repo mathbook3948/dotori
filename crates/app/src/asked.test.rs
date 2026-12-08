@@ -97,3 +97,180 @@ fn a_log_in_card_names_the_account_in_either_language() {
         "Can I log in with the login.coupang.com (Coupang) account from your vault?"
     );
 }
+
+fn draft(files: &[(&str, &str)]) -> skill_tools::Draft {
+    skill_tools::Draft {
+        name: String::from("pay"),
+        description: String::from("Pays bills."),
+        base: None,
+        files: files
+            .iter()
+            .map(|(path, text)| skills::Entry {
+                path: (*path).to_owned(),
+                text: (*text).to_owned(),
+            })
+            .collect(),
+        source: None,
+        changes: Vec::new(),
+        skipped: Vec::new(),
+        edit: None,
+        site: None,
+    }
+}
+
+const MAIN_TEXT: &str = "---\nname: pay\ndescription: Pays bills.\n---\n# Pay\n\nOpen the portal.";
+
+#[test]
+fn the_skill_tools_are_the_assistants_own_and_each_card_says_what_it_asks() {
+    speak(Language::Korean);
+    for tool in skill_tools::TOOLS {
+        assert!(is_own(tool) && is_skill_tool(tool));
+    }
+    assert!(!is_skill_tool("read_skill"));
+    assert_eq!(
+        title("write_skill", "Dotori가"),
+        "Dotori가 이 스킬을 만들어도 될지 물어요"
+    );
+    assert_eq!(
+        title("edit_skill", "Dotori가"),
+        "Dotori가 이 스킬을 고쳐도 될지 물어요"
+    );
+    assert_eq!(
+        title("remove_skill", "Dotori가"),
+        "Dotori가 이 스킬을 지워도 될지 물어요"
+    );
+    assert_eq!(
+        title("add_skill", "Dotori가"),
+        "Dotori가 인터넷의 스킬을 가져와도 될지 물어요"
+    );
+    speak(Language::English);
+    assert_eq!(title("write_skill", "Dotori"), "Can I save this skill?");
+    assert_eq!(
+        title("add_skill", "Dotori"),
+        "Can I add this skill from the internet?"
+    );
+}
+
+#[test]
+fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
+    let input = serde_json::to_string(&draft(&[
+        ("SKILL.md", MAIN_TEXT),
+        ("references/login.md", "Use the vault."),
+    ]))
+    .expect("json");
+
+    let card = skill_card("write_skill", &input).expect("a card");
+
+    assert_eq!(card.body.as_deref(), Some("# Pay\n\nOpen the portal."));
+    assert_eq!(card.files, [(String::from("references/login.md"), None)]);
+    assert!(skill_card("run_shell", &input).is_none());
+    assert!(
+        skill_card(
+            "write_skill",
+            r#"{"name":"pay","description":"d","body":"b"}"#
+        )
+        .is_none(),
+        "a call as the model made it, as an earlier conversation shows it, has no card"
+    );
+}
+
+#[test]
+fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
+    speak(Language::English);
+    let mut shown = draft(&[("SKILL.md", MAIN_TEXT), ("scripts/run.js", "x")]);
+    shown.source = Some(String::from("https://github.com/acme/skills/tree/main/pay"));
+    shown.skipped = vec![String::from("README.md")];
+    shown.site = Some(String::from("https://shop.example.com"));
+    let input = serde_json::to_string(&shown).expect("json");
+
+    let (fields, cut) = asked_fields("add_skill", &input, false);
+
+    let rows: Vec<(String, String)> = fields
+        .into_iter()
+        .map(|(key, value)| (field_label(&key).to_owned(), value))
+        .collect();
+    assert!(!cut);
+    assert_eq!(
+        rows,
+        [
+            (String::from("Name"), String::from("pay")),
+            (
+                String::from("Description"),
+                String::from("Pays bills.\nSkill for the site https://shop.example.com")
+            ),
+            (
+                String::from("From"),
+                String::from("https://github.com/acme/skills/tree/main/pay")
+            ),
+            (
+                String::from("Instructions"),
+                String::from("# Pay\n\nOpen the portal.")
+            ),
+            (String::from("Other files"), String::from("scripts/run.js")),
+            (String::from("Not imported"), String::from("README.md")),
+        ]
+    );
+}
+
+#[test]
+fn an_edit_card_shows_the_old_and_new_text_and_a_removal_only_what_goes() {
+    speak(Language::English);
+    let mut edited = draft(&[("SKILL.md", MAIN_TEXT)]);
+    edited.edit = Some(skill_tools::Edit {
+        file: String::from("SKILL.md"),
+        old: String::from("Open the portal."),
+        new: String::from("Open the new portal."),
+    });
+    let (fields, _) = asked_fields(
+        "edit_skill",
+        &serde_json::to_string(&edited).expect("json"),
+        false,
+    );
+    let keys: Vec<&str> = fields.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "skill_name",
+            "skill_description",
+            "skill_file",
+            "old",
+            "new"
+        ]
+    );
+
+    let mut removed = draft(&[]);
+    removed.base = Some(String::from("abc"));
+    let card = skill_card(
+        "remove_skill",
+        &serde_json::to_string(&removed).expect("json"),
+    )
+    .expect("a card");
+    assert_eq!(
+        (card.name.as_str(), card.body, card.files.len()),
+        ("pay", None, 0)
+    );
+}
+
+#[test]
+fn a_long_skill_body_is_cut_for_a_chat_room_and_whole_in_the_window() {
+    speak(Language::English);
+    let long = format!(
+        "---\nname: pay\ndescription: Pays.\n---\n{}",
+        "word ".repeat(400)
+    );
+    let input = serde_json::to_string(&draft(&[("SKILL.md", &long)])).expect("json");
+
+    let (cut, shortened) = asked_fields("write_skill", &input, false);
+    let (whole, _) = asked_fields("write_skill", &input, true);
+
+    assert!(shortened);
+    let body = |fields: &[(String, String)]| {
+        fields
+            .iter()
+            .find(|(key, _)| key == "skill_body")
+            .map(|(_, value)| value.clone())
+            .expect("a body")
+    };
+    assert!(body(&cut).chars().count() < 700);
+    assert_eq!(body(&whole).trim(), "word ".repeat(400).trim());
+}

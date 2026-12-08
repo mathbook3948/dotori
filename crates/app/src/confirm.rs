@@ -54,8 +54,12 @@ pub(crate) const WAITING: &str = "This call waits for the owner, as the owner se
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);
 /// The tools that always wait for the owner, whatever the settings name.
-pub(crate) const ALWAYS: [&str; 4] = [
+pub(crate) const ALWAYS: [&str; 8] = [
     crate::forget::FORGET,
+    crate::skill_tools::WRITE,
+    crate::skill_tools::EDIT,
+    crate::skill_tools::REMOVE,
+    crate::skill_tools::ADD,
     dotori_connectors::tool::basic::RUN_SHELL,
     dotori_connectors::tool::basic::WRITE_FILE,
     dotori_connectors::tool::basic::EDIT_FILE,

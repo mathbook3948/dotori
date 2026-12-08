@@ -7,7 +7,7 @@ use std::time::Duration;
 use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::Method;
-use reqwest::Url;
+pub use reqwest::Url;
 use reqwest::dns::Addrs;
 use reqwest::dns::Name;
 use reqwest::dns::Resolve;
@@ -241,7 +241,7 @@ impl Tool for WebFetch {
 }
 
 /// Only http and https to a host that is not written as a private address.
-pub(crate) fn allowed(url: &Url) -> Result<(), String> {
+pub fn allowed(url: &Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("`{}` URLs are not fetched", url.scheme()));
     }

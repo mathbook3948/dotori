@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use tokio::sync::Notify;
 use tokio::time;
 
 use crate::home::Home;
@@ -81,6 +82,7 @@ pub(crate) struct Skills {
     folder: PathBuf,
     connection: Mutex<Option<Connection>>,
     index: Mutex<Option<Option<String>>>,
+    changed: Notify,
 }
 
 impl Skills {
@@ -90,6 +92,7 @@ impl Skills {
             folder,
             connection: Mutex::new(None),
             index: Mutex::new(None),
+            changed: Notify::new(),
         })
     }
 
@@ -136,6 +139,74 @@ impl Skills {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(index.clone());
         index
+    }
+
+    /// Resolves once a skill was saved or removed here since the last time it was waited for.
+    pub(crate) async fn wake(&self) {
+        self.changed.notified().await;
+    }
+
+    /// The folder the skills are in.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Saves `skill` as the owner allowed it, in place of the skill `base` is the fingerprint
+    /// of, or as a new one when `base` is `None`. A skill that is not the one `base` names, as
+    /// when another PC or the owner changed it since, is left as it is. The look at the folder
+    /// follows at once, so the skill is dated, indexed and sent on without waiting for the next
+    /// look.
+    pub(crate) fn keep(
+        &self,
+        skill: &Skill,
+        base: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        self.with(|connection| {
+            self.stands(&skill.name, base)?;
+            install(&self.folder, skill)?;
+            self.look(connection, now_ms).map(drop)
+        })?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
+    /// fingerprint of, and says so to the other PCs at once.
+    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), String> {
+        self.with(|connection| {
+            self.stands(name, Some(base))?;
+            remove(&self.folder.join(name))?;
+            self.look(connection, now_ms).map(drop)
+        })?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), String> {
+        let now = match skills::read(&self.folder, name) {
+            Ok(skill) => Some(skills::fingerprint(&skill.files)),
+            Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
+                return Err(format!(
+                    "the folder of `{name}` is there but is not a skill that can be read"
+                ));
+            }
+            Err(_) => None,
+        };
+        if now.as_deref() == base {
+            return Ok(());
+        }
+        Err(match (base, now) {
+            (None, Some(_)) => format!(
+                "there is already a skill named `{name}`, made since the owner was asked, so \
+                 nothing was saved"
+            ),
+            (Some(_), Some(_)) => format!(
+                "the skill `{name}` is not as it was when the owner was shown it, so nothing was \
+                 saved. Look at it again and ask again."
+            ),
+            (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
+        })
     }
 
     /// Looks at the folder, keeps what changed in it, and gives every skill for the other PCs.
@@ -432,7 +503,10 @@ pub(crate) async fn share(skills: Arc<Skills>, hub: Arc<Hub>) {
     let mut sent = look(Arc::clone(&skills)).await;
     let mut every = time::interval(LOOK_EVERY);
     loop {
-        every.tick().await;
+        tokio::select! {
+            _ = every.tick() => {}
+            () = skills.wake() => {}
+        }
         let Some(copies) = look(Arc::clone(&skills)).await else {
             continue;
         };

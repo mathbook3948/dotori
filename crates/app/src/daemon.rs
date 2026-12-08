@@ -120,6 +120,9 @@ use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
+use crate::skill_tools;
+use crate::skill_tools::Drafted;
+use crate::skill_tools::Shelf;
 use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
@@ -321,7 +324,14 @@ pub(crate) async fn serve(
         copies: Arc::clone(&forget_copies),
         agent: Arc::clone(&forget_agent),
     });
-    let mut guarded_tools: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+    let keeper = Arc::new(Shelf {
+        skills: Arc::clone(&skills),
+        vault: Arc::clone(&vault),
+    });
+    let mut own: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+    own.extend(skill_tools::tools(&keeper));
+    let own = Arc::new(own);
+    let mut guarded_tools: Vec<Arc<dyn Tool>> = own.to_vec();
     guarded_tools.extend(relayed);
     let guarded = Arc::new(Guarded::new(
         guarded_tools,
@@ -390,7 +400,7 @@ pub(crate) async fn serve(
         let vault = Arc::clone(&vault);
         let guarded = Arc::clone(&guarded);
         let asking = Arc::clone(&asking);
-        let forget = Arc::clone(&forget);
+        let own = Arc::clone(&own);
         let connected = Arc::new(tokio::sync::Mutex::new(connected));
         let store = store.clone();
         Arc::new(move |settings: Settings| {
@@ -398,7 +408,7 @@ pub(crate) async fn serve(
             let vault = Arc::clone(&vault);
             let guarded = Arc::clone(&guarded);
             let asking = Arc::clone(&asking);
-            let forget = Arc::clone(&forget);
+            let own = Arc::clone(&own);
             let connected = Arc::clone(&connected);
             tokio::spawn(async move {
                 let mut connected = connected.lock().await;
@@ -407,7 +417,7 @@ pub(crate) async fn serve(
                 let (wanted, wrong) =
                     settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
-                    let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+                    let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
                     all.extend(tools);
                     guarded.swap(all);
                 };
@@ -455,14 +465,18 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
         sites: Some(Arc::new(LinkedSites::new(Arc::clone(&vault)))),
-        shared: Arc::new(Previewed {
-            inner: Arc::new(Waits {
-                asking: Arc::clone(&asking),
-                owner: browser.owner_route(),
-                outcomes: outcomes.clone(),
+        shared: Arc::new(Drafted {
+            inner: Arc::new(Previewed {
+                inner: Arc::new(Waits {
+                    asking: Arc::clone(&asking),
+                    owner: browser.owner_route(),
+                    outcomes: outcomes.clone(),
+                }),
+                store: records.clone(),
+                memory: Arc::clone(&memory),
             }),
-            store: records.clone(),
-            memory: Arc::clone(&memory),
+            keeper,
+            web: Arc::clone(&web),
         }),
     });
     match records.load().await {
