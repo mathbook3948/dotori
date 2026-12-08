@@ -181,14 +181,16 @@ impl Book {
             .is_some_and(|holding| holding.holder == holder && holding.term == term)
     }
 
-    /// Takes in that the PC `peer` takes this PC as the holder of `job` in `term`.
-    pub fn agreed(&mut self, job: &str, peer: &str, term: u64) {
-        if let Some(holding) = self.jobs.get_mut(job)
-            && holding.holder == self.own
-            && holding.term == term
-        {
-            holding.agreed.insert(peer.to_owned());
-        }
+    /// Takes in that the PC `peer` takes this PC as the holder of `job` in `term`. Says whether
+    /// that confirmed the claim just now, with the PCs in `linked`.
+    pub fn agreed(&mut self, job: &str, peer: &str, term: u64, linked: &BTreeSet<String>) -> bool {
+        let Some(holding) = self.jobs.get_mut(job).filter(|holding| {
+            holding.holder == self.own && holding.term == term && !holding.confirmed
+        }) else {
+            return false;
+        };
+        holding.agreed.insert(peer.to_owned());
+        self.confirmed(job, linked)
     }
 
     /// Whether this PC holds `job` and every PC in `linked` has agreed to it. A claim two PCs
@@ -401,7 +403,10 @@ impl Keeper {
                                 .and_then(Value::as_bool)
                                 .unwrap_or(false);
                             book.heard(job, holder, term, confirmed, now);
-                            if holder == heard.public_key && book.agrees(job, holder, term) {
+                            if !confirmed
+                                && holder == heard.public_key
+                                && book.agrees(job, holder, term)
+                            {
                                 agreed.push(json!({ "job": job, "term": term }));
                             }
                         }
@@ -421,6 +426,8 @@ impl Keeper {
                 true
             }
             Some("agreed") => {
+                let linked = self.linked();
+                let mut confirmed = Vec::new();
                 {
                     let mut book = self.book.lock().expect("unpoisoned");
                     for lease in heard
@@ -433,12 +440,22 @@ impl Keeper {
                         if let (Some(job), Some(term)) = (
                             lease.get("job").and_then(Value::as_str),
                             lease.get("term").and_then(Value::as_u64),
-                        ) {
-                            book.agreed(job, &heard.public_key, term);
+                        ) && book.agreed(job, &heard.public_key, term, &linked)
+                        {
+                            confirmed.push(json!({
+                                "job": job,
+                                "holder": book.own,
+                                "term": term,
+                                "confirmed": true,
+                            }));
                         }
                     }
                 }
-                self.step();
+                if !confirmed.is_empty() {
+                    self.hub
+                        .broadcast(&json!({ "kind": "leases", "leases": confirmed }));
+                    self.tell();
+                }
                 true
             }
             Some("released") => {

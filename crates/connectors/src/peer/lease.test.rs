@@ -124,7 +124,7 @@ fn of_two_linked_pcs_that_claim_before_hearing_each_other_only_the_winner_is_con
     b.heard("main", "a", a_term, false, start);
     assert!(!a.agrees("main", "b", b_term));
     assert!(b.agrees("main", "a", a_term));
-    a.agreed("main", "b", a_term);
+    assert!(a.agreed("main", "b", a_term, &keys(&["b"])));
 
     assert!(a.confirmed("main", &keys(&["b"])));
     assert!(!b.confirmed("main", &keys(&["a"])));
@@ -145,8 +145,12 @@ fn a_confirmed_claim_stays_confirmed_when_another_pc_links() {
     let start = Moment::now();
     let mut a = Book::new("a", start);
     let term = a.claim("main", start, true).expect("claims");
-    a.agreed("main", "b", term);
+    assert!(a.agreed("main", "b", term, &keys(&["b"])));
     assert!(a.confirmed("main", &keys(&["b"])));
+    assert!(
+        !a.agreed("main", "b", term, &keys(&["b"])),
+        "a later agreement confirms nothing new"
+    );
 
     a.renewed("main", later(start, RENEW));
     assert!(a.confirmed("main", &keys(&["b", "c"])));
@@ -160,7 +164,7 @@ fn an_agreement_to_an_older_term_does_not_confirm_a_newer_claim() {
     a.released("main", first);
     a.claim("main", start, true).expect("claims again");
 
-    a.agreed("main", "b", first);
+    assert!(!a.agreed("main", "b", first, &keys(&["b"])));
 
     assert!(!a.confirmed("main", &keys(&["b"])));
 }
@@ -195,9 +199,18 @@ mod linked {
         (folder, config)
     }
 
-    fn hear_all(keeper: Arc<Keeper>, mut heard: mpsc::UnboundedReceiver<Heard>) {
+    fn hear_all(keeper: Arc<Keeper>, heard: mpsc::UnboundedReceiver<Heard>) {
+        hear_counting(keeper, heard, Arc::default());
+    }
+
+    fn hear_counting(
+        keeper: Arc<Keeper>,
+        mut heard: mpsc::UnboundedReceiver<Heard>,
+        count: Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
+                count.fetch_add(1, Ordering::SeqCst);
                 keeper.hear(&heard);
             }
         });
@@ -213,10 +226,16 @@ mod linked {
         panic!("{what} did not happen in time");
     }
 
-    #[tokio::test]
-    async fn one_of_two_linked_pcs_holds_the_main_job_and_the_other_takes_over_when_it_lets_go() {
-        let (a_folder, a) = config("a", true);
-        let (b_folder, b) = config("b", false);
+    struct Pair {
+        folders: [PathBuf; 2],
+        a: Arc<Keeper>,
+        b: Arc<Keeper>,
+        heard_by_b: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    async fn pair(name: &str) -> Pair {
+        let (a_folder, a) = config(&format!("{name}-a"), true);
+        let (b_folder, b) = config(&format!("{name}-b"), false);
         let (a_hub, a_heard) = Hub::start(a.clone()).await.expect("a started");
         let a_keeper = Keeper::start(Arc::clone(&a_hub), a_hub.own().to_owned(), &["main"]);
         hear_all(Arc::clone(&a_keeper), a_heard);
@@ -245,7 +264,8 @@ mod linked {
         .expect("joined");
         let (b_hub, b_heard) = Hub::start(b.clone()).await.expect("b started");
         let b_keeper = Keeper::start(Arc::clone(&b_hub), b_hub.own().to_owned(), &["main"]);
-        hear_all(Arc::clone(&b_keeper), b_heard);
+        let heard_by_b = Arc::default();
+        hear_counting(Arc::clone(&b_keeper), b_heard, Arc::clone(&heard_by_b));
         let mut b_sees = b_keeper.watch("main").expect("watched");
         let a_key = a_hub.own().to_owned();
         time::timeout(
@@ -255,12 +275,46 @@ mod linked {
         .await
         .expect("b learns a holds it in time")
         .expect("watched");
+        Pair {
+            folders: [a_folder, b_folder],
+            a: a_keeper,
+            b: b_keeper,
+            heard_by_b,
+        }
+    }
+
+    #[tokio::test]
+    async fn one_of_two_linked_pcs_holds_the_main_job_and_the_other_takes_over_when_it_lets_go() {
+        let Pair {
+            folders,
+            a: a_keeper,
+            b: b_keeper,
+            ..
+        } = pair("over").await;
         assert!(!b_keeper.holds("main"));
 
         a_keeper.release_all();
         until("b takes over", || b_keeper.holds("main")).await;
 
-        for folder in [a_folder, b_folder] {
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn linked_pcs_send_lease_messages_only_on_renewal_once_a_claim_is_confirmed() {
+        let pair = pair("quiet").await;
+        let before = pair.heard_by_b.load(Ordering::SeqCst);
+        time::sleep(RENEW * 2).await;
+        let heard = pair.heard_by_b.load(Ordering::SeqCst) - before;
+
+        assert!(pair.a.holds("main"));
+        assert!(!pair.b.holds("main"));
+        assert!(
+            heard <= 3,
+            "b heard {heard} messages in two renewals, as many as the renewals and no echo"
+        );
+        for folder in pair.folders {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
