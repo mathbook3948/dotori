@@ -17,8 +17,10 @@ pub(crate) struct Routines {
     /// Under that title: how to make one.
     pub(crate) empty_hint: &'static str,
     pub(crate) remove: &'static str,
-    /// The word before when a routine runs next.
-    pub(crate) next: &'static str,
+    /// The names of the routines table's columns: the routine, its next run, and its switch.
+    pub(crate) routine_column: &'static str,
+    pub(crate) next_column: &'static str,
+    pub(crate) on_column: &'static str,
     /// Where a routine also sends its results, from the name of the connection.
     pub(crate) sent_to: fn(&str) -> String,
     /// What the mark of a routine that runs a check before it wakes the model means.
@@ -169,7 +171,9 @@ pub(crate) const KOREAN: Routines = Routines {
     empty: "아직 루틴이 없어요",
     empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요.",
     remove: "지우기",
-    next: "다음",
+    routine_column: "루틴",
+    next_column: "다음 실행",
+    on_column: "켜기",
     sent_to: |name| format!("{name}에도 보내요"),
     checks: "조건을 스크립트로 확인한 뒤에 실행해요",
     check_failed: |error| format!("마지막 확인이 실패했어요: {error}"),
@@ -260,7 +264,9 @@ pub(crate) const ENGLISH: Routines = Routines {
     empty: "No routines yet",
     empty_hint: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
     remove: "Remove",
-    next: "Next",
+    routine_column: "Routine",
+    next_column: "Next run",
+    on_column: "On",
     sent_to: |name| format!("Also sent to {name}"),
     checks: "Runs only when its check script says so",
     check_failed: |error| format!("The last check failed: {error}"),

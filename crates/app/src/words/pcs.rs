@@ -27,6 +27,10 @@ pub(crate) struct Pcs {
     pub(crate) linked_section: &'static str,
     pub(crate) this_pc_section: &'static str,
     pub(crate) no_pcs: &'static str,
+    /// The names of the linked PCs table's columns, and the tooltip of its remove button.
+    pub(crate) pc_column: &'static str,
+    pub(crate) state_column: &'static str,
+    pub(crate) remove: &'static str,
     pub(crate) connected: &'static str,
     /// A PC's state when it dropped the given number of seconds ago.
     pub(crate) dropped: fn(u64) -> String,
@@ -52,6 +56,9 @@ pub(crate) const KOREAN: Pcs = Pcs {
     linked_section: "연결된 PC",
     this_pc_section: "이 PC",
     no_pcs: "아직 연결된 PC가 없어요",
+    pc_column: "PC",
+    state_column: "상태",
+    remove: "연결 끊기",
     connected: "연결됨",
     dropped: |passed| match passed {
         0..60 => String::from("방금 끊김"),
@@ -84,6 +91,9 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     linked_section: "Connected PCs",
     this_pc_section: "This PC",
     no_pcs: "No PCs connected yet",
+    pc_column: "PC",
+    state_column: "State",
+    remove: "Unlink",
     connected: "Connected",
     dropped: |passed| {
         let (count, unit) = match passed {

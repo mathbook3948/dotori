@@ -21,10 +21,8 @@ use gpui::App;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
-use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::Global;
-use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
@@ -32,7 +30,6 @@ use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use gpui::svg;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -42,21 +39,21 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::motion::MESSAGE_ENTER;
-use crate::window::parts::CHEVRON_ICON;
-use crate::window::parts::CHEVRON_UP_ICON;
-use crate::window::parts::SEARCH_ICON;
-use crate::window::parts::TRASH_ICON;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
-use crate::window::settings::FIELD_RADIUS;
-use crate::window::surface::framed;
-use crate::window::surface::hairline;
+use crate::window::parts::search_field;
+use crate::window::table;
+use crate::window::table::Column;
+use crate::window::table::Row;
+use crate::window::table::Width;
+use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::words::words;
 
 const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
+const LEARNED: f32 = 84.;
 
 /// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
 /// says.
@@ -322,99 +319,54 @@ impl MemoryView {
         !self.searching && self.overview.is_some() && self.facts.is_empty()
     }
 
-    fn fact_row(
-        &self,
-        theme: &Theme,
-        fact: &FoundFact,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn fact_row(&self, theme: &Theme, fact: &FoundFact, cx: &mut Context<Self>) -> Row {
+        let said = &words().memory;
         let id = fact.id.clone();
-        let said = fact.text.clone();
         let chosen = self.chosen.as_deref() == Some(fact.id.as_str());
-        let header = div()
-            .id(SharedString::from(format!("memory-fact-head-{}", fact.id)))
-            .debug_selector({
-                let id = fact.id.clone();
-                move || format!("memory-fact-head-{id}")
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(15.))
+            .line_height(px(LINE))
+            .map(|text| {
+                if chosen {
+                    text.child(self.whole_text(&fact.text))
+                } else {
+                    text.child(line(fact.text.clone()))
+                }
             })
-            .flex()
-            .items_start()
-            .gap_3()
-            .px_3()
-            .py_3()
-            .cursor_pointer()
-            .when(!chosen, |row| {
-                row.hover(|row| row.bg(theme.bubble).rounded_lg())
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(15.))
-                    .line_height(px(LINE))
-                    .map(|text| {
-                        if chosen {
-                            text.child(self.whole_text(&fact.text))
-                        } else {
-                            text.child(line(fact.text.clone()))
-                        }
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .when(self.can_forget, |right| {
-                        let id = fact.id.clone();
-                        let selector = format!("memory-forget-{}", fact.id);
-                        right.child(
-                            div()
-                                .id(SharedString::from(selector.clone()))
-                                .debug_selector(move || selector.clone())
-                                .size(px(24.))
-                                .rounded_md()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .hover(|button| button.bg(theme.canvas))
-                                .child(svg().path(TRASH_ICON).size(px(14.)).text_color(theme.muted))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.stop_propagation();
-                                    cx.emit(ForgetFact {
-                                        id: id.clone(),
-                                        text: said.clone(),
-                                    });
-                                })),
-                        )
-                    })
-                    .child(
-                        svg()
-                            .path(if chosen {
-                                CHEVRON_UP_ICON
-                            } else {
-                                CHEVRON_ICON
-                            })
-                            .size(px(14.))
-                            .text_color(if chosen { theme.text } else { theme.muted }),
-                    ),
+            .into_any_element();
+        let row = Row::new(
+            format!("memory-fact-{}", fact.id),
+            vec![
+                text,
+                table::said(stamp_with(fact.created_ms, "%Y-%m-%d"), theme.muted),
+            ],
+        )
+        .opens(cx.listener({
+            let id = id.clone();
+            move |view, _, _, cx| view.choose(id.clone(), cx)
+        }))
+        .below(chosen.then(|| self.expanded(theme, cx)));
+        if !self.can_forget {
+            return row;
+        }
+        let text = fact.text.clone();
+        row.removed_by(
+            table::remove(
+                theme,
+                SharedString::from(format!("memory-forget-{}", fact.id)),
+                said.erase,
             )
             .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)));
-        div()
-            .id(SharedString::from(format!("memory-fact-{}", fact.id)))
-            .debug_selector({
-                let id = fact.id.clone();
-                move || format!("memory-fact-{id}")
-            })
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .when(chosen, |row| row.bg(theme.bubble))
-            .child(header)
-            .when(chosen, |row| row.child(self.expanded(theme, cx)))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ForgetFact {
+                    id: id.clone(),
+                    text: text.clone(),
+                });
+            })),
+        )
     }
 
     fn whole_text(&self, text: &str) -> AnyElement {
@@ -476,8 +428,6 @@ impl MemoryView {
                 said.loading
             };
             return div()
-                .px_3()
-                .pb_3()
                 .text_xs()
                 .text_color(if self.failed.is_some() {
                     theme.danger
@@ -487,13 +437,7 @@ impl MemoryView {
                 .child(notice)
                 .into_any_element();
         };
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .px_3()
-            .pb_4()
-            .child(div().h(px(1.)).bg(theme.line));
+        let mut content = div().flex().flex_col().gap_4();
         for record in &detail.records {
             content = content.child(evidence_block(theme, record));
         }
@@ -565,8 +509,26 @@ impl Render for MemoryView {
                     .child(said.no_match),
             );
         }
-        for fact in &self.facts {
-            part = part.child(self.fact_row(&theme, fact, cx));
+        if !self.facts.is_empty() {
+            let rows = self
+                .facts
+                .iter()
+                .map(|fact| self.fact_row(&theme, fact, cx))
+                .collect();
+            part = part.child(table(
+                &theme,
+                &[
+                    Column {
+                        name: said.fact_column,
+                        width: Width::Rest,
+                    },
+                    Column {
+                        name: said.learned_column,
+                        width: Width::Fixed(LEARNED),
+                    },
+                ],
+                rows,
+            ));
         }
         part.into_any_element()
     }
@@ -668,39 +630,6 @@ fn related_row(
         )
         .in_tab_order(theme)
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
-}
-
-fn search_field(theme: &Theme, window: &Window, cx: &App, input: &Entity<TextInput>) -> Div {
-    let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
-    let width = hairline(window);
-    framed(
-        ring,
-        FIELD_RADIUS - width,
-        width,
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .rounded(px(FIELD_RADIUS - width))
-            .bg(theme.canvas)
-            .text_size(px(13.))
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .child(
-                svg()
-                    .path(SEARCH_ICON)
-                    .size(px(15.))
-                    .text_color(theme.muted),
-            )
-            .child(div().flex_1().min_w_0().child(input.clone())),
-    )
 }
 
 const LINE: f32 = 24.;

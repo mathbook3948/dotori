@@ -121,9 +121,7 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
         assert!(view.chosen.is_none(), "the trash does not open the fact");
     });
 
-    let row = format!("memory-fact-{id}").leak();
-    assert!(cx.debug_bounds(row).is_some());
-    let head = format!("memory-fact-head-{id}").leak();
+    let head = format!("memory-fact-{id}").leak();
     click(cx, head);
     view.read_with(cx, |view, _| {
         assert_eq!(view.chosen.as_deref(), Some(id.as_str()));
@@ -204,7 +202,7 @@ fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
-    let head = format!("memory-fact-head-{id}").leak();
+    let head = format!("memory-fact-{id}").leak();
     let _ = crate::window::motion::seen::take();
 
     click(cx, head);
