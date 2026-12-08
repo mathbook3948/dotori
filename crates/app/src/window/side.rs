@@ -53,7 +53,6 @@ const GAP: f32 = 8.;
 const PAD: f32 = 8.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
-const BADGE: f32 = 44.;
 const FACT_CHARS: usize = 30;
 
 /// A routine as the panel lists it: its name and when it runs next.
@@ -168,17 +167,10 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .flex_none()
-                    .items_end()
-                    .w(px(BADGE))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .line_height(px(14.))
-                            .text_color(theme.muted)
-                            .child(half),
-                    )
+                    .items_baseline()
+                    .gap_1()
+                    .child(div().text_xs().text_color(theme.muted).child(half))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(face)),
             )
     });
