@@ -109,7 +109,58 @@ pub enum State {
     },
     /// The server wants the owner to sign in, or to sign in again with more permission.
     NeedsLogin,
-    Failed(String),
+    Failed(Trouble),
+}
+
+/// What kept a server from connecting, in the kinds the owner is told about. What exactly went
+/// wrong goes to the log, not to the owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// Its address could not be reached, or its program could not start or stopped.
+    Unreached,
+    /// It turned dotori away with this HTTP status, not asking for a login.
+    Refused(u16),
+    /// It did not answer in time.
+    Late,
+    /// It speaks only versions of MCP dotori does not.
+    Unspoken,
+    /// It answered, but not as MCP asks.
+    Other,
+}
+
+/// Why a server did not connect: what the owner is told, and the details for the log.
+#[derive(Clone, Debug)]
+pub struct Unconnected {
+    pub trouble: Option<Trouble>,
+    pub why: String,
+}
+
+impl Unconnected {
+    fn because(trouble: Trouble, why: impl Into<String>) -> Self {
+        Self {
+            trouble: Some(trouble),
+            why: why.into(),
+        }
+    }
+
+    fn needs_login(why: impl Into<String>) -> Self {
+        Self {
+            trouble: None,
+            why: why.into(),
+        }
+    }
+}
+
+impl From<String> for Unconnected {
+    fn from(why: String) -> Self {
+        Self::because(Trouble::Other, why)
+    }
+}
+
+impl From<&str> for Unconnected {
+    fn from(why: &str) -> Self {
+        Self::because(Trouble::Other, why)
+    }
 }
 
 /// How each relayed server is doing, shared by the set that connects them and by every
@@ -332,13 +383,11 @@ impl RelaySet {
                         .filter(|tool| !tool.name().ends_with(ANSWER_TOOL))
                         .count(),
                 },
-                Err(error) if error.contains(NEEDS_LOGIN) => State::NeedsLogin,
-                Err(error) => State::Failed(
-                    error
-                        .strip_prefix(&format!("{}: ", config.name))
-                        .unwrap_or(error)
-                        .to_owned(),
-                ),
+                Err(Unconnected { trouble: None, .. }) => State::NeedsLogin,
+                Err(Unconnected {
+                    trouble: Some(trouble),
+                    ..
+                }) => State::Failed(*trouble),
             };
             self.states.set(&config.name, state);
             match result {
@@ -347,14 +396,14 @@ impl RelaySet {
                     kept.push(Connected { config, tools });
                     failed.extend(skipped);
                 }
-                Err(error) => {
+                Err(unconnected) => {
                     if let Some(at) = old
                         .iter()
                         .position(|server| server.config.name == config.name)
                     {
                         kept.push(old.remove(at));
                     }
-                    failed.push(error);
+                    failed.push(format!("{}: {}", config.name, unconnected.why));
                 }
             }
         }
@@ -400,12 +449,12 @@ impl RelaySet {
 
 type Connection = (Vec<Arc<dyn Tool>>, Vec<String>);
 
-async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, String> {
+async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, Unconnected> {
     let name = &config.name;
     if relayed_name(name, "x").is_none() {
-        return Err(format!(
-            "{name}: a server's name uses only letters, digits, _ and -"
-        ));
+        return Err(Unconnected::from(String::from(
+            "a server's name uses only letters, digits, _ and -",
+        )));
     }
     let remote = match time::timeout(
         CONNECT_WAIT,
@@ -414,8 +463,13 @@ async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection
     .await
     {
         Ok(Ok(remote)) => Arc::new(remote),
-        Ok(Err(error)) => return Err(format!("{name}: {error}")),
-        Err(_) => return Err(format!("{name}: did not answer in time")),
+        Ok(Err(unconnected)) => return Err(unconnected),
+        Err(_) => {
+            return Err(Unconnected::because(
+                Trouble::Late,
+                "did not answer in time",
+            ));
+        }
     };
     let mut tools: Vec<Arc<dyn Tool>> = remote
         .specs
@@ -530,6 +584,20 @@ impl Failure {
             Self::Late => format!("gave no answer to {method} in time"),
             Self::Other(why) => why.clone(),
         }
+    }
+
+    fn unconnected(&self, method: &str) -> Unconnected {
+        let why = self.say(method);
+        if self.wants_login() {
+            return Unconnected::needs_login(why);
+        }
+        let trouble = match self {
+            Self::Unsent(_) => Trouble::Unreached,
+            Self::Status { status, .. } => Trouble::Refused(*status),
+            Self::Late => Trouble::Late,
+            Self::Rpc { .. } | Self::Other(_) => Trouble::Other,
+        };
+        Unconnected::because(trouble, why)
     }
 
     fn challenge(&self) -> Option<&oauth::Challenge> {
@@ -840,7 +908,7 @@ fn answer_to_server(message: &Value) -> Option<Value> {
 }
 
 impl Remote {
-    async fn connect(config: RelayConfig, states: States) -> Result<Self, String> {
+    async fn connect(config: RelayConfig, states: States) -> Result<Self, Unconnected> {
         let mut remote = Self {
             config,
             states,
@@ -853,7 +921,9 @@ impl Remote {
         };
         let (wants_login, listed) = tokio::join!(remote.wants_unused_login(), remote.listed());
         if wants_login {
-            return Err(format!("the server {NEEDS_LOGIN}"));
+            return Err(Unconnected::needs_login(format!(
+                "the server {NEEDS_LOGIN}"
+            )));
         }
         let listed = listed?;
         let over_http = matches!(remote.config.reach, Reach::Http { .. });
@@ -907,7 +977,7 @@ impl Remote {
         Ok(remote)
     }
 
-    async fn listed(&self) -> Result<Vec<Value>, String> {
+    async fn listed(&self) -> Result<Vec<Value>, Unconnected> {
         self.open().await?;
         let mut listed = Vec::new();
         let mut cursor: Option<String> = None;
@@ -919,7 +989,7 @@ impl Remote {
             let page = self
                 .request("tools/list", params, Vec::new())
                 .await
-                .map_err(|failure| failure.say("tools/list"))?;
+                .map_err(|failure| failure.unconnected("tools/list"))?;
             listed.extend(
                 page.get("tools")
                     .and_then(Value::as_array)
@@ -949,7 +1019,7 @@ impl Remote {
         unused && oauth::publishes_login(url).await
     }
 
-    async fn open(&self) -> Result<(), String> {
+    async fn open(&self) -> Result<(), Unconnected> {
         let link = match &self.config.reach {
             Reach::Http { .. } => Link::Http {
                 client: reqwest::Client::builder()
@@ -979,7 +1049,12 @@ impl Remote {
                     .stderr(Stdio::null())
                     .kill_on_drop(true)
                     .spawn()
-                    .map_err(|error| format!("cannot start {program}: {error}"))?;
+                    .map_err(|error| {
+                        Unconnected::because(
+                            Trouble::Unreached,
+                            format!("cannot start {program}: {error}"),
+                        )
+                    })?;
                 let input = Arc::new(Mutex::new(
                     child.stdin.take().ok_or("the server has no input")?,
                 ));
@@ -1009,15 +1084,17 @@ impl Remote {
                     return Ok(());
                 }
                 if !versions.is_empty() && !versions.iter().any(|v| LEGACY.contains(v)) {
-                    return Err(format!(
-                        "speaks only {}, which dotori does not",
-                        versions.join(", ")
+                    return Err(Unconnected::because(
+                        Trouble::Unspoken,
+                        format!("speaks only {}, which dotori does not", versions.join(", ")),
                     ));
                 }
             }
-            Err(failure @ Failure::Unsent(_)) => return Err(failure.say("server/discover")),
+            Err(failure @ Failure::Unsent(_)) => {
+                return Err(failure.unconnected("server/discover"));
+            }
             Err(failure) if failure.wants_login() => {
-                return Err(failure.say("server/discover"));
+                return Err(failure.unconnected("server/discover"));
             }
             Err(failure) => match failure.modern() {
                 Some((UNSUPPORTED_VERSION, data)) => {
@@ -1027,20 +1104,23 @@ impl Remote {
                         .map(|versions| versions.iter().filter_map(Value::as_str).collect())
                         .unwrap_or_default();
                     if !supported.iter().any(|v| LEGACY.contains(v)) {
-                        return Err(format!(
-                            "speaks only {}, which dotori does not",
-                            supported.join(", ")
+                        return Err(Unconnected::because(
+                            Trouble::Unspoken,
+                            format!(
+                                "speaks only {}, which dotori does not",
+                                supported.join(", ")
+                            ),
                         ));
                     }
                 }
-                Some(_) => return Err(failure.say("server/discover")),
+                Some(_) => return Err(failure.unconnected("server/discover")),
                 None => {}
             },
         }
         self.handshake().await
     }
 
-    async fn handshake(&self) -> Result<(), String> {
+    async fn handshake(&self) -> Result<(), Unconnected> {
         if let Some(link) = self.link.lock().await.as_mut() {
             link.set_era(Era::Legacy(String::from(LEGACY[0])));
         }
@@ -1056,20 +1136,25 @@ impl Remote {
                 CALL_WAIT,
             )
             .await
-            .map_err(|failure| failure.say("initialize"))?;
+            .map_err(|failure| failure.unconnected("initialize"))?;
         let agreed = reply
             .get("protocolVersion")
             .and_then(Value::as_str)
             .unwrap_or(LEGACY[0]);
         if !LEGACY.contains(&agreed) {
-            return Err(format!("speaks only {agreed}, which dotori does not"));
+            return Err(Unconnected::because(
+                Trouble::Unspoken,
+                format!("speaks only {agreed}, which dotori does not"),
+            ));
         }
         if let Some(Link::Http { era, .. } | Link::Command { era, .. }) =
             self.link.lock().await.as_mut()
         {
             *era = Era::Legacy(agreed.to_owned());
         }
-        self.notify("notifications/initialized", json!({})).await
+        self.notify("notifications/initialized", json!({}))
+            .await
+            .map_err(Unconnected::from)
     }
 
     async fn notify(&self, method: &str, params: Value) -> Result<(), String> {
@@ -1469,7 +1554,7 @@ impl Remote {
         let result = match first {
             Err(Failure::Unsent(why)) => {
                 self.open().await.map_err(|again| {
-                    format!("not delivered: {why}; reconnecting failed: {again}")
+                    format!("not delivered: {why}; reconnecting failed: {}", again.why)
                 })?;
                 self.request("tools/call", params, headers)
                     .await

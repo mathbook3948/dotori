@@ -353,7 +353,14 @@ fn skill_index(found: &[Skill]) -> Option<String> {
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     let mut index = String::from(INDEX_HEADER);
     for skill in sorted {
-        index.push_str(&format!("\n- {}: {}", skill.name, skill.summary()));
+        match &skill.origin {
+            Some(origin) => index.push_str(&format!(
+                "\n- {} ({origin}): {}",
+                skill.name,
+                skill.summary()
+            )),
+            None => index.push_str(&format!("\n- {}: {}", skill.name, skill.summary())),
+        }
     }
     Some(index)
 }

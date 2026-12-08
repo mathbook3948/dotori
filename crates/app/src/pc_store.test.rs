@@ -406,3 +406,69 @@ fn a_site_whose_footprints_all_aged_out_starts_fresh_when_it_is_visited_again() 
         1
     );
 }
+
+#[test]
+fn a_store_from_before_footprints_gains_them_and_keeps_its_rows() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
+         INSERT INTO jobs VALUES ('browser', 1);
+         PRAGMA user_version = 2;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    store
+        .step(&footprint("https://a.example", 1000, "read_page"))
+        .expect("kept");
+    assert_eq!(
+        store.footprints("https://a.example").expect("read").len(),
+        1
+    );
+    let held: i64 = Connection::open(&path)
+        .expect("opened")
+        .query_row("SELECT held FROM jobs WHERE name = 'browser'", [], |row| {
+            row.get(0)
+        })
+        .expect("kept");
+    assert_eq!(held, 1);
+}
+
+#[test]
+fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE connector_states (
+             relay TEXT NOT NULL,
+             name TEXT NOT NULL,
+             state TEXT NOT NULL,
+             tools INTEGER,
+             why TEXT,
+             PRIMARY KEY (relay, name)
+         );
+         INSERT INTO connector_states VALUES ('daemon', 'notes', 'failed', NULL, 'answered 403');
+         PRAGMA user_version = 1;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    assert!(store.connector_states().expect("read").is_empty());
+    store
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(String::from("notes"), State::Failed(Trouble::Refused(403)))],
+        )
+        .expect("kept");
+    assert_eq!(
+        store.connector_states().expect("read")["notes"],
+        State::Failed(Trouble::Refused(403))
+    );
+}

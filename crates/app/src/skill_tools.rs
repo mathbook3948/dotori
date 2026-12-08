@@ -386,8 +386,9 @@ impl Tool for SkillTool {
                 "or account number, and nothing about the owner. Write \"log in with the vault ",
                 "account\" and leave the value out. Do not write a skill about how to use a ",
                 "website: dotori keeps those itself from your browser work. A name already in ",
-                "use is refused: change that skill with edit_skill. The owner sees the whole skill on a card and decides in the ",
-                "chat window, and nothing is saved until they allow it."
+                "use is refused: change that skill with edit_skill. The owner sees the whole ",
+                "skill on a card and decides in the chat window, and nothing is saved until they ",
+                "allow it."
             ),
             EDIT => concat!(
                 "Changes one part of a skill: a lasting improvement to how you do something, or a ",
@@ -398,10 +399,10 @@ impl Tool for SkillTool {
                 "another file of the skill, such as references/login.md, which is made when it is ",
                 "not there and `old` is empty. SKILL.md starts with front matter that must stay ",
                 "valid. Never put a secret or personal data in a skill: write \"log in with the ",
-                "vault account\" instead. It works on any skill, but the `dotori-origin` in the front ",
-                "matter cannot be added, changed or taken out. The owner sees the old and the ",
-                "new text and decides in the chat window, and nothing is saved until they allow ",
-                "it."
+                "vault account\" instead. It works on any skill, but the `dotori-origin` in the ",
+                "front matter cannot be added, changed or taken out. The owner sees the old and ",
+                "the new text and decides in the chat window, and nothing is saved until they ",
+                "allow it."
             ),
             REMOVE => concat!(
                 "Removes a skill, when the owner asks, or when it is wrong and edit_skill cannot ",

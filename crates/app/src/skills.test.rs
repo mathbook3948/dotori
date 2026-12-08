@@ -146,7 +146,7 @@ fn the_index_lists_every_skill_by_name_bound_to_a_site_or_not() {
         &lines[1..],
         [
             "- apple: Picks fruit.",
-            "- shop-example: Order on the shop.",
+            "- shop-example (https://shop.example): Order on the shop.",
             "- zebra: Draws stripes."
         ]
     );
@@ -180,7 +180,7 @@ fn the_index_is_the_same_bytes_until_a_skill_changes() {
     );
     skills.scan(5).expect("scanned");
     let bound = skills.index().expect("an index");
-    assert!(bound.contains("- shop-example: Order on the shop."));
+    assert!(bound.contains("- shop-example (https://shop.example): Order on the shop."));
     std::fs::remove_dir_all(folder.join("apple")).expect("removed");
     std::fs::remove_dir_all(folder.join("shop-example")).expect("removed");
     skills.scan(6).expect("scanned");
