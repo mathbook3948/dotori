@@ -25,6 +25,9 @@ pub(crate) struct Memory {
     pub(crate) erase: &'static str,
     /// What the memory part says it holds, given its records and facts.
     pub(crate) overview: fn(u64, u64) -> String,
+    /// The names of the memory table's columns: the fact, and the day dotori learned it.
+    pub(crate) fact_column: &'static str,
+    pub(crate) learned_column: &'static str,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
@@ -40,6 +43,8 @@ pub(crate) const KOREAN: Memory = Memory {
     next: "새 기억",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
+    fact_column: "기억",
+    learned_column: "알게 된 날",
     overview: |records, facts| {
         if records == 0 {
             String::from("아직 읽은 기록이 없어요.")
@@ -68,6 +73,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     next: "Replaced by",
     erase_title: "Erase this memory?",
     erase: "Erase",
+    fact_column: "Memory",
+    learned_column: "Learned",
     overview: |records, facts| {
         if records == 0 {
             String::from("Nothing is read yet.")

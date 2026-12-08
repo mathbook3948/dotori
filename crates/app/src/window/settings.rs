@@ -115,8 +115,6 @@ use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
-use crate::window::parts::CHEVRON_ICON;
-use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -135,6 +133,7 @@ use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
 use crate::window::parts::prose;
+use crate::window::parts::search_field;
 use crate::window::parts::typeface;
 use crate::window::pcs::Joiner;
 use crate::window::pcs::PcsView;
@@ -150,6 +149,7 @@ use crate::window::table::Column;
 use crate::window::table::Mark;
 use crate::window::table::Row;
 use crate::window::table::Width;
+use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
@@ -199,6 +199,8 @@ pub(crate) struct SettingsView {
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
     connector_form: Option<ConnectorForm>,
+    connector_picking: bool,
+    connector_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
     connector_states: BTreeMap<String, State>,
@@ -667,6 +669,9 @@ impl SettingsView {
         let zone = Routines::of(&home).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        let connector_search = cx.new(|cx| TextInput::new(words().settings.connector_search, cx));
+        cx.observe(&connector_search, |_, _, cx| cx.notify())
+            .detach();
         let embedding = search::Search::of(&settings, cx);
         let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
         let slack = SlackForm::of(settings.slack.as_ref());
@@ -811,6 +816,8 @@ impl SettingsView {
             discord_token,
             connectors,
             connector_form: None,
+            connector_picking: false,
+            connector_search,
             connector_note: None,
             connector_bad: None,
             connector_states,
@@ -1160,6 +1167,7 @@ impl SettingsView {
         self.glide = None;
         self.note = None;
         self.open_picker = None;
+        self.connector_picking = false;
         if section == Section::General {
             self.zone = Routines::of(&self.home).zone_name().ok().flatten();
         }
@@ -1649,11 +1657,13 @@ impl SettingsView {
             Section::Vault => (Some(about_line(theme, said.vault_about)), None),
             Section::Connectors if self.connector_form.is_none() => (
                 Some(about_line(theme, said.connectors_about)),
-                Some(
+                (!self.picks_connector()).then(|| {
                     add_button(theme, "connector-new", said.add_connector)
                         .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
-                ),
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.pick_connector(window, cx);
+                        }))
+                }),
             ),
             _ => (None, None),
         };
@@ -1956,24 +1966,37 @@ impl SettingsView {
     fn sub_sessions_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &words().settings;
         let form = self.provider_form.as_ref();
-        let mut blocks: Vec<AnyElement> = Vec::new();
-        for at in 0..self.providers.len() {
-            let editing = form.and_then(|form| form.at) == Some(at);
-            blocks.push(self.provider_block(theme, window, cx, at, editing, form));
-        }
-        if let Some(form) = form.filter(|form| form.at.is_none()) {
-            let divided = !blocks.is_empty();
-            blocks.push(self.provider_new_block(theme, window, cx, form, divided));
-        }
-        let divided = !blocks.is_empty();
-        blocks.push(self.provider_add_block(theme, window, cx, divided));
-        let mine = div()
-            .card(theme)
-            .rounded_xl()
-            .p_1()
-            .flex()
-            .flex_col()
-            .children(blocks);
+        let rows: Vec<Row> = (0..self.providers.len())
+            .map(|at| {
+                let editing = form.and_then(|form| form.at) == Some(at);
+                self.provider_row(theme, window, cx, at, editing, form)
+            })
+            .collect();
+        let listed = !rows.is_empty();
+        let mine = if listed {
+            table(
+                theme,
+                &[
+                    Column {
+                        name: words.provider_column,
+                        width: Width::Share(0.45),
+                    },
+                    Column {
+                        name: words.provider_account_column,
+                        width: Width::Rest,
+                    },
+                ],
+                rows,
+            )
+        } else {
+            div().card(theme).rounded_xl().p_1().flex().flex_col()
+        };
+        let mine = mine
+            .children(
+                form.filter(|form| form.at.is_none())
+                    .map(|form| self.provider_new_block(theme, window, cx, form, listed)),
+            )
+            .child(self.provider_add_block(theme, window, cx, listed));
         div()
             .flex()
             .flex_col()
@@ -1999,7 +2022,7 @@ impl SettingsView {
             .child(mine)
     }
 
-    fn provider_block(
+    fn provider_row(
         &self,
         theme: &Theme,
         window: &Window,
@@ -2007,131 +2030,81 @@ impl SettingsView {
         at: usize,
         editing: bool,
         form: Option<&ProviderForm>,
-    ) -> AnyElement {
+    ) -> Row {
+        let said = &words().settings;
         let provider = &self.providers[at];
         let kind = provider.kind;
         let status = self.provider_status.get(at).cloned().unwrap_or_default();
-        let under = provider_under(provider, &status);
         let label = match form {
             Some(form) if editing => form.label.read(cx).text().to_owned(),
             _ => provider.label.clone(),
         };
-        let selector = format!("provider-{at}");
-        let close = editing.then(|| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|close| close.bg(theme.bubble))
-                .child(
-                    svg()
-                        .path(CHEVRON_UP_ICON)
-                        .size(px(16.))
-                        .text_color(theme.muted),
-                )
-        });
-        let remove = {
-            let id = SharedString::from(format!("remove-provider-{at}"));
-            let name = id.to_string();
-            div()
-                .id(id)
-                .debug_selector(move || name.clone())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|action| action.bg(theme.bubble))
-                .child(svg().path(TRASH_ICON).size(px(16.)).text_color(theme.muted))
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.remove_provider(at, cx);
-                    cx.stop_propagation();
-                }))
+        let model = if provider.model.is_empty() {
+            said.provider_default_model
+        } else {
+            provider.model.as_str()
         };
-        let header = div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_2()
-            .py_2p5()
-            .rounded_lg()
-            .cursor_pointer()
-            .hover(|row| row.bg(theme.bubble))
-            .child(provider_tile(theme, kind, 30.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .when(editing, |name| name.font_weight(FontWeight::SEMIBOLD))
-                            .child(line(label)),
-                    )
-                    .child(if matches!(&status, ProviderStatus::Checking) {
-                        Skeleton::row(
-                            theme,
-                            ("provider-skeleton", at),
-                            [(84., 12.), (128., 12.), (42., 12.)],
-                        )
-                        .into_any_element()
-                    } else {
-                        div()
-                            .text_xs()
-                            .line_height(px(16.))
-                            .text_color(theme.muted)
-                            .child(line(under))
-                            .into_any_element()
-                    }),
-            )
-            .child(provider_state(theme, &status, at))
-            .child(remove)
-            .when(!editing, |row| {
-                row.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(30.))
-                        .child(
-                            svg()
-                                .path(CHEVRON_ICON)
-                                .size(px(16.))
-                                .text_color(theme.muted),
-                        ),
-                )
-            })
-            .children(close)
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if editing {
-                    view.close_provider(cx);
-                } else {
-                    view.begin_provider(kind, Some(at), cx);
-                }
-            }));
-        let block = div()
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .when(at > 0, |block| block.border_t_1().border_color(theme.line))
-            .child(header);
-        match form {
-            Some(form) if editing => block.child(self.provider_body(theme, window, cx, form)),
-            _ => block,
-        }
-        .into_any_element()
+        let who = match &status {
+            ProviderStatus::Ready {
+                account: Some(who), ..
+            }
+            | ProviderStatus::Ready {
+                plan: Some(who), ..
+            } => who.clone(),
+            _ => String::new(),
+        };
+        let account = match provider_state_text(theme, &status) {
+            None => div()
+                .debug_selector(move || format!("provider-checking-{at}"))
+                .child(Skeleton::row(
+                    theme,
+                    ("provider-skeleton", at),
+                    [(84., 12.), (128., 12.)],
+                ))
+                .into_any_element(),
+            Some((state, color)) => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .when(!who.is_empty(), |cell| {
+                    cell.child(div().text_size(px(13.)).child(line(who)))
+                })
+                .child(div().text_xs().text_color(color).child(line(state)))
+                .into_any_element(),
+        };
+        let remove = table::remove(
+            theme,
+            SharedString::from(format!("remove-provider-{at}")),
+            said.provider_remove,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.remove_provider(at, cx);
+            cx.stop_propagation();
+        }));
+        Row::new(
+            format!("provider-{at}"),
+            vec![
+                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, model),
+                account,
+            ],
+        )
+        .removed_by(remove)
+        .opens(cx.listener(move |view, _, _, cx| {
+            if editing {
+                view.close_provider(cx);
+            } else {
+                view.begin_provider(kind, Some(at), cx);
+            }
+        }))
+        .below(match form {
+            Some(form) if editing => Some(
+                self.provider_body(theme, window, cx, form)
+                    .into_any_element(),
+            ),
+            _ => None,
+        })
     }
 
     fn provider_new_block(
@@ -2354,7 +2327,7 @@ impl SettingsView {
         form: &ProviderForm,
     ) -> Div {
         let words = &words().settings;
-        let mut fields = div().flex().flex_col().gap_3().px_2().pb_3().pt_1();
+        let mut fields = div().flex().flex_col().gap_4().px_2().pb_3().pt_1();
         fields = fields.child(
             div()
                 .flex()
@@ -3714,24 +3687,24 @@ impl SettingsView {
                 } else {
                     said.login_asks
                 };
-                Row {
-                    key: SharedString::from(name.clone()),
-                    cells: vec![
+                let unlink = table::remove(
+                    theme,
+                    SharedString::from(format!("unlink-{name}")),
+                    said.unlink,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener({
+                    let name = name.clone();
+                    move |view, _, _, cx| view.unlink(&name, cx)
+                }));
+                Row::new(
+                    name,
+                    vec![
                         table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
                         table::stacked(theme, id, login),
                     ],
-                    remove: Some(
-                        table::remove(
-                            theme,
-                            SharedString::from(format!("unlink-{name}")),
-                            said.unlink,
-                        )
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.unlink(&name, cx);
-                        })),
-                    ),
-                }
+                )
+                .removed_by(unlink)
             })
             .collect();
         table(theme, &columns, rows)
@@ -4520,7 +4493,25 @@ fn assistant_named(
 }
 
 impl SettingsView {
+    fn picks_connector(&self) -> bool {
+        self.connector_form.is_none() && (self.connector_picking || self.connectors.is_empty())
+    }
+
+    fn pick_connector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.connector_picking = true;
+        self.connector_search
+            .update(cx, |input, cx| input.set_text("", cx));
+        window.focus(&self.connector_search.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn stop_picking_connector(&mut self, cx: &mut Context<Self>) {
+        self.connector_picking = false;
+        cx.notify();
+    }
+
     fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        self.connector_picking = false;
         let preset = at.map(|at| &PRESETS[at]);
         let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
             cx.new(|cx| {
@@ -5023,97 +5014,7 @@ impl SettingsView {
 
     fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let action = |id: SharedString, icon: &'static str| {
-            let selector = id.to_string();
-            div()
-                .id(id)
-                .debug_selector(move || selector.clone())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|action| action.bg(theme.bubble))
-                .child(svg().path(icon).size(px(16.)).text_color(theme.muted))
-        };
-        let group = |label: &'static str| {
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted)
-                .child(label)
-        };
-        let tile = |icon: &'static str, side: f32| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(side))
-                .rounded_lg()
-                .bg(theme.bubble)
-                .child(svg().path(icon).size(px(side / 2.)).text_color(theme.text))
-        };
-        let mut cards: Vec<AnyElement> = Vec::new();
-        for (at, preset) in PRESETS.iter().enumerate() {
-            let about = words().connectors[at];
-            if self
-                .connectors
-                .iter()
-                .any(|server| server.name == preset.name)
-            {
-                continue;
-            }
-            let selector = format!("preset-{}", preset.name);
-            let card = div()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector.clone())
-                .flex()
-                .w_full()
-                .min_w_0()
-                .items_center()
-                .gap_3()
-                .p_3()
-                .rounded_xl()
-                .card(theme)
-                .cursor_pointer()
-                .child(tile(preset.icon, 36.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(line(preset.title)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .line_height(px(18.))
-                                .text_color(theme.muted)
-                                .child(prose(about)),
-                        ),
-                )
-                .child(
-                    svg()
-                        .path(PLUS_ICON)
-                        .flex_none()
-                        .size(px(14.))
-                        .text_color(theme.muted),
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
-                .into_any_element();
-            cards.push(card);
-        }
-        let mine_rows: Vec<AnyElement> = self
+        let mine_rows: Vec<Row> = self
             .connectors
             .iter()
             .map(|server| {
@@ -5213,8 +5114,18 @@ impl SettingsView {
                 } else {
                     None
                 };
-                let mut below = div().flex().flex_col().gap_2().pl(px(50.)).pr_2();
-                let mut has_below = false;
+                let mut has_below = state_line.is_some() || button.is_some();
+                let mut below = div().flex().flex_col().gap_2().when(has_below, |below| {
+                    below.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .children(state_line)
+                            .children(button),
+                    )
+                });
                 if let Some(url) = login.and_then(|login| login.url.clone()) {
                     has_below = true;
                     let copy = url.clone();
@@ -5343,59 +5254,42 @@ impl SettingsView {
                             .child(note.text.clone()),
                     );
                 }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .pb(if has_below { px(8.) } else { px(0.) })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_2()
-                            .py_1p5()
-                            .rounded_lg()
-                            .hover(|row| row.bg(theme.bubble))
-                            .child(tile(mark, 30.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().child(line(server.name.clone())))
-                                    .child(
-                                        div().text_xs().text_color(theme.muted).child(line(under)),
-                                    )
-                                    .children(state_line),
-                            )
-                            .children(button)
-                            .child(
-                                action(
-                                    SharedString::from(format!("forget-connector-{name}")),
-                                    TRASH_ICON,
-                                )
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.remove_connector(&name, cx);
-                                    },
-                                )),
-                            ),
-                    )
-                    .when(has_below, |row| row.child(below))
-                    .into_any_element()
+                let forget = table::remove(
+                    theme,
+                    SharedString::from(format!("forget-connector-{name}")),
+                    said.connector_remove,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener({
+                    let name = name.clone();
+                    move |view, _, _, cx| view.remove_connector(&name, cx)
+                }));
+                Row::new(
+                    name,
+                    vec![
+                        table::named(theme, &Mark::Icon(mark), &server.name, ""),
+                        table::said(under, theme.muted),
+                    ],
+                )
+                .removed_by(forget)
+                .below(has_below.then(|| below.into_any_element()))
             })
             .collect();
         let mine = (!self.connectors.is_empty()).then(|| {
-            div()
-                .card(theme)
-                .rounded_xl()
-                .p_1()
-                .flex()
-                .flex_col()
-                .children(mine_rows)
+            table(
+                theme,
+                &[
+                    Column {
+                        name: said.connector_column,
+                        width: Width::Share(0.4),
+                    },
+                    Column {
+                        name: said.connector_where_column,
+                        width: Width::Rest,
+                    },
+                ],
+                mine_rows,
+            )
         });
         let form = self.connector_form.as_ref().map(|form| {
             let (icon, title) = match form.preset() {
@@ -5466,13 +5360,13 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap_2p5()
+                .gap_4()
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(tile(icon, 30.))
+                        .child(table::mark_tile(theme, &Mark::Icon(icon)))
                         .child(
                             div()
                                 .flex_1()
@@ -5520,68 +5414,7 @@ impl SettingsView {
                         .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program]))
                 }))
                 .children(form.has_address().then_some(where_))
-                .children(form.asks_token().then(|| {
-                    field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_token,
-                        "",
-                        &form.token,
-                        self.connector_bad == Some(ConnectorBad::Token),
-                    )
-                }))
-                .children(
-                    matches!(form.sign_in(), Some(SignIn::OwnClient { .. })).then(|| {
-                        let bad = self.connector_bad == Some(ConnectorBad::Client);
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2p5()
-                            .child(field_ringed(
-                                theme,
-                                window,
-                                cx,
-                                said.connector_client_id,
-                                "",
-                                &form.client_id,
-                                bad,
-                            ))
-                            .child(field_ringed(
-                                theme,
-                                window,
-                                cx,
-                                said.connector_client_secret,
-                                "",
-                                &form.client_secret,
-                                bad,
-                            ))
-                    }),
-                )
-                .children(form.page().map(|page| {
-                    let shown = page
-                        .trim_start_matches("https://")
-                        .trim_start_matches("http://")
-                        .trim_end_matches('/');
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_x_1()
-                        .text_xs()
-                        .line_height(px(18.))
-                        .text_color(theme.muted)
-                        .child(
-                            div()
-                                .id("connector-token-page")
-                                .debug_selector(|| String::from("connector-token-page"))
-                                .text_color(theme.text)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .cursor_pointer()
-                                .child(format!("{shown} ↗"))
-                                .in_tab_order(theme)
-                                .on_click(move |_, _, cx| cx.open_url(page)),
-                        )
-                }))
+                .children(self.connector_credentials(theme, window, cx, form))
                 .children(
                     self.connector_note
                         .clone()
@@ -5617,7 +5450,7 @@ impl SettingsView {
                         ),
                 )
                 .child(
-                    div().flex().justify_end().child(
+                    div().flex().justify_end().pt_1().child(
                         div()
                             .id("connector-add")
                             .debug_selector(|| String::from("connector-add"))
@@ -5637,36 +5470,146 @@ impl SettingsView {
         if let Some(form) = form {
             return form;
         }
+        if self.picks_connector() {
+            return self.connector_picker(theme, window, cx);
+        }
+        div().flex().flex_col().gap_2().children(mine).children(
+            self.connector_note
+                .clone()
+                .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+        )
+    }
+
+    fn connector_credentials(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &ConnectorForm,
+    ) -> Option<Div> {
+        let said = &words().settings;
+        let mut fields: Vec<Div> = Vec::new();
+        if form.asks_token() {
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_token,
+                "",
+                &form.token,
+                self.connector_bad == Some(ConnectorBad::Token),
+            ));
+        }
+        if matches!(form.sign_in(), Some(SignIn::OwnClient { .. })) {
+            let bad = self.connector_bad == Some(ConnectorBad::Client);
+            for (label, input) in [
+                (said.connector_client_id, &form.client_id),
+                (said.connector_client_secret, &form.client_secret),
+            ] {
+                fields.push(field_ringed(theme, window, cx, label, "", input, bad));
+            }
+        }
+        let page = form.page().map(|page| {
+            let shown = page
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/');
+            div()
+                .id("connector-token-page")
+                .debug_selector(|| String::from("connector-token-page"))
+                .text_xs()
+                .line_height(px(18.))
+                .text_color(theme.text)
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .child(format!("{shown} \u{2197}"))
+                .in_tab_order(theme)
+                .on_click(move |_, _, cx| cx.open_url(page))
+        });
+        if fields.is_empty() && page.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(div().flex().flex_col().gap_4().children(fields))
+                .children(page),
+        )
+    }
+
+    fn connector_picker(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let said = &words().settings;
+        let query = self.connector_search.read(cx).text().to_owned();
+        let mut rows: Vec<Row> = presets_left(&self.connectors, &query)
+            .into_iter()
+            .map(|at| {
+                let preset = &PRESETS[at];
+                Row::new(
+                    format!("preset-{}", preset.name),
+                    vec![named(
+                        theme,
+                        &Mark::Icon(preset.icon),
+                        preset.title,
+                        words().connectors[at],
+                    )],
+                )
+                .leads(cx.listener(move |view, _, _, cx| view.begin_connector(Some(at), cx)))
+            })
+            .collect();
+        rows.push(
+            Row::new(
+                "connector-own",
+                vec![named(
+                    theme,
+                    &Mark::Icon(PLUS_ICON),
+                    said.connector_own,
+                    said.connector_own_about,
+                )],
+            )
+            .leads(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
+        );
         div()
             .flex()
             .flex_col()
-            .gap_5()
-            .when(!cards.is_empty(), |card| {
-                card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(group(said.connectors_known))
-                        .child(div().grid().grid_cols(2).gap_3().children(cards)),
-                )
-            })
-            .when(!self.connectors.is_empty(), |card| {
-                card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(group(said.connectors_mine))
-                        .children(mine)
-                        .children(
-                            self.connector_note
-                                .clone()
-                                .map(|note| div().text_xs().text_color(theme.danger).child(note)),
-                        ),
+            .gap_3()
+            .child(search_field(theme, window, cx, &self.connector_search))
+            .child(table(
+                theme,
+                &[Column {
+                    name: said.connectors_known,
+                    width: Width::Rest,
+                }],
+                rows,
+            ))
+            .when(!self.connectors.is_empty(), |picker| {
+                picker.child(
+                    div().flex().justify_end().child(
+                        text_button(theme, "connector-pick-cancel", said.connector_cancel)
+                            .in_tab_order(theme)
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.stop_picking_connector(cx)),
+                            ),
+                    ),
                 )
             })
     }
+}
+
+fn presets_left(connectors: &[RelaySettings], query: &str) -> Vec<usize> {
+    let query = query.trim().to_lowercase();
+    PRESETS
+        .iter()
+        .enumerate()
+        .filter(|(_, preset)| !connectors.iter().any(|server| server.name == preset.name))
+        .filter(|(at, preset)| {
+            [preset.title, preset.name, words().connectors[*at]]
+                .iter()
+                .any(|text| text.to_lowercase().contains(&query))
+        })
+        .map(|(at, _)| at)
+        .collect()
 }
 
 fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State> {
@@ -6059,38 +6002,6 @@ fn text_button(
         .child(text.into())
 }
 
-fn provider_under(provider: &ProviderDraft, status: &ProviderStatus) -> String {
-    let words = &words().settings;
-    let model = if provider.model.is_empty() {
-        words.provider_default_model
-    } else {
-        provider.model.as_str()
-    };
-    let mut parts = vec![model.to_owned()];
-    match status {
-        ProviderStatus::Ready {
-            version,
-            account,
-            plan,
-        } => {
-            if let Some(who) = account.as_ref().or(plan.as_ref()) {
-                parts.push(who.clone());
-            }
-            if !version.is_empty() {
-                parts.push(version.clone());
-            }
-        }
-        ProviderStatus::SignedOut { version } if !version.is_empty() => {
-            parts.push(version.clone());
-        }
-        ProviderStatus::Present { version } if !version.is_empty() => {
-            parts.push(version.clone());
-        }
-        _ => {}
-    }
-    parts.join(", ")
-}
-
 fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
     svg()
         .path(SPINNER_ICON)
@@ -6105,24 +6016,6 @@ fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
                 icon.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
             },
         )
-}
-
-fn provider_state(theme: &Theme, status: &ProviderStatus, at: usize) -> Div {
-    let words = &words().settings;
-    let (text, color) = match status {
-        ProviderStatus::Checking => {
-            return div()
-                .flex_none()
-                .debug_selector(move || format!("provider-checking-{at}"))
-                .child(spinner(theme, ("provider-checking", at)));
-        }
-        ProviderStatus::Missing => (words.account_missing, theme.danger),
-        ProviderStatus::SignedOut { .. } => (words.account_needs_login, theme.warn),
-        ProviderStatus::Present { .. } => (words.account_present, theme.muted),
-        ProviderStatus::Ready { .. } => (words.account_signed_in, theme.muted),
-        ProviderStatus::Failed => (words.account_failed, theme.warn),
-    };
-    div().flex_none().text_xs().text_color(color).child(text)
 }
 
 fn account_state_line(
