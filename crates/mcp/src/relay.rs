@@ -104,8 +104,11 @@ impl std::fmt::Debug for Login {
 /// How a relayed server is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
+    /// `icon` is where the server's own icon is, as the server named it when it connected, if
+    /// it named one that can be shown: an `https` address or an inline `data:image`.
     Connected {
         tools: usize,
+        icon: Option<String>,
     },
     /// The server wants the owner to sign in, or to sign in again with more permission.
     NeedsLogin,
@@ -326,11 +329,12 @@ impl RelaySet {
         self.states.keep_only(&order);
         for (config, result) in tried {
             let state = match &result {
-                Ok((tools, _)) => State::Connected {
+                Ok((tools, _, icon)) => State::Connected {
                     tools: tools
                         .iter()
                         .filter(|tool| !tool.name().ends_with(ANSWER_TOOL))
                         .count(),
+                    icon: icon.clone(),
                 },
                 Err(error) if error.contains(NEEDS_LOGIN) => State::NeedsLogin,
                 Err(error) => State::Failed(
@@ -342,7 +346,7 @@ impl RelaySet {
             };
             self.states.set(&config.name, state);
             match result {
-                Ok((tools, skipped)) => {
+                Ok((tools, skipped, _)) => {
                     old.retain(|server| server.config.name != config.name);
                     kept.push(Connected { config, tools });
                     failed.extend(skipped);
@@ -398,7 +402,7 @@ impl RelaySet {
     }
 }
 
-type Connection = (Vec<Arc<dyn Tool>>, Vec<String>);
+type Connection = (Vec<Arc<dyn Tool>>, Vec<String>, Option<String>);
 
 async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, String> {
     let name = &config.name;
@@ -453,7 +457,44 @@ async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection
         .iter()
         .map(|why| format!("{name}: {why}"))
         .collect();
-    Ok((tools, skipped))
+    let icon = remote
+        .icon
+        .lock()
+        .map(|icon| icon.clone())
+        .unwrap_or_default();
+    Ok((tools, skipped, icon))
+}
+
+/// The icon of `info`, a server's `serverInfo`, that a window can show: an `https` address or
+/// an inline `data:image`, preferring one that scales, then the largest.
+pub fn shown_icon(info: &Value) -> Option<String> {
+    let icons = info.get("icons")?.as_array()?;
+    icons
+        .iter()
+        .filter_map(|icon| {
+            let src = icon.get("src")?.as_str()?;
+            let lower = src.to_ascii_lowercase();
+            if !(lower.starts_with("https://") || lower.starts_with("data:image/")) {
+                return None;
+            }
+            let sizes: Vec<&str> = icon
+                .get("sizes")
+                .and_then(Value::as_array)
+                .map(|sizes| sizes.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let scales = sizes.contains(&"any")
+                || icon.get("mimeType").and_then(Value::as_str) == Some("image/svg+xml")
+                || lower.starts_with("data:image/svg+xml");
+            let side = sizes
+                .iter()
+                .filter_map(|size| size.split_once(['x', 'X'])?.0.parse::<u32>().ok())
+                .max()
+                .unwrap_or(0);
+            Some(((scales, side), src.to_owned()))
+        })
+        .rev()
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, src)| src)
 }
 
 /// The name a relayed tool gets: the server's name and the tool's, joined, in the characters
@@ -787,6 +828,7 @@ struct Remote {
     specs: Vec<Spec>,
     skipped: Vec<String>,
     pending: asking::Pending,
+    icon: std::sync::Mutex<Option<String>>,
 }
 
 enum Link {
@@ -850,6 +892,7 @@ impl Remote {
             specs: Vec::new(),
             skipped: Vec::new(),
             pending: asking::Pending::default(),
+            icon: std::sync::Mutex::new(None),
         };
         let (wants_login, listed) = tokio::join!(remote.wants_unused_login(), remote.listed());
         if wants_login {
@@ -1000,6 +1043,7 @@ impl Remote {
             .await;
         match discovered {
             Ok(result) => {
+                self.named_icon(&result);
                 let versions: Vec<&str> = result
                     .get("supportedVersions")
                     .and_then(Value::as_array)
@@ -1057,6 +1101,7 @@ impl Remote {
             )
             .await
             .map_err(|failure| failure.say("initialize"))?;
+        self.named_icon(&reply);
         let agreed = reply
             .get("protocolVersion")
             .and_then(Value::as_str)
@@ -1070,6 +1115,12 @@ impl Remote {
             *era = Era::Legacy(agreed.to_owned());
         }
         self.notify("notifications/initialized", json!({})).await
+    }
+
+    fn named_icon(&self, reply: &Value) {
+        if let Ok(mut icon) = self.icon.lock() {
+            *icon = reply.get("serverInfo").and_then(shown_icon);
+        }
     }
 
     async fn notify(&self, method: &str, params: Value) -> Result<(), String> {

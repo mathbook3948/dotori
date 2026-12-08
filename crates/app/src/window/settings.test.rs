@@ -669,8 +669,12 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         ids,
         [Some("family@mail.com"), Some("minji.example@mail.com")]
     );
-    fn icon_for_coupang(folder: &Path, origins: &[String]) -> bool {
-        assert_eq!(origins, ["https://www.coupang.com"], "one site, asked once");
+    fn icon_for_coupang(folder: &Path, sources: &[Source]) -> bool {
+        assert_eq!(
+            sources,
+            [Source::Site(String::from("https://www.coupang.com"))],
+            "one site, asked once"
+        );
         std::fs::create_dir_all(folder).expect("a folder");
         std::fs::write(folder.join("www.coupang.com.png"), [1]).expect("written");
         true
@@ -680,7 +684,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     assert_eq!(
         view.read_with(cx, |view, _| view.site_icons.clone()),
         HashMap::from([(
-            String::from("https://www.coupang.com"),
+            Source::Site(String::from("https://www.coupang.com")),
             root.join("cache/sites/www.coupang.com.png")
         )]),
         "the site's icon shows once it is read"
@@ -4204,7 +4208,13 @@ fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestApp
         &PcStore::new(&home),
         Relayer::Daemon,
         &[
-            (String::from("notes"), State::Connected { tools: 3 }),
+            (
+                String::from("notes"),
+                State::Connected {
+                    tools: 3,
+                    icon: None,
+                },
+            ),
             (
                 String::from("files"),
                 State::Failed(String::from("the program ended")),
@@ -4407,7 +4417,13 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         &PcStore::new(&home),
         Relayer::Daemon,
         &[
-            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (
+                String::from("google_gmail"),
+                State::Connected {
+                    tools: 3,
+                    icon: None,
+                },
+            ),
             (String::from("google_calendar"), State::NeedsLogin),
             (
                 String::from("google_drive"),
@@ -4431,10 +4447,19 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         &PcStore::new(&home),
         Relayer::Daemon,
         &[
-            (String::from("google_gmail"), State::Connected { tools: 3 }),
+            (
+                String::from("google_gmail"),
+                State::Connected {
+                    tools: 3,
+                    icon: None,
+                },
+            ),
             (
                 String::from("google_calendar"),
-                State::Connected { tools: 2 },
+                State::Connected {
+                    tools: 2,
+                    icon: None,
+                },
             ),
             (
                 String::from("google_drive"),
@@ -4492,6 +4517,77 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
     assert!(
         view.read_with(cx, |view, _| view.connector_login.is_none()),
         "the next answer for the row replaces the ask"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a_letter(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-icons",
+        json!({"mcp": [
+            {"name": "ownwork", "url": "https://ownwork.example/mcp"},
+            {"name": "plain", "url": "https://plain.example/mcp"},
+            {"name": "local", "command": "run-local"},
+        ]}),
+    );
+    PcStore::new(&home)
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(
+                String::from("ownwork"),
+                State::Connected {
+                    tools: 1,
+                    icon: Some(String::from("https://cdn.example/ownwork.png")),
+                },
+            )],
+        )
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    fn icons(folder: &Path, sources: &[Source]) -> bool {
+        assert_eq!(
+            sources,
+            [
+                Source::Site(String::from("https://ownwork.example")),
+                Source::Site(String::from("https://plain.example")),
+                Source::Picture(String::from("https://cdn.example/ownwork.png")),
+            ]
+        );
+        std::fs::create_dir_all(folder).expect("a folder");
+        for source in sources {
+            if let Some(path) = site_icons::path(folder, source) {
+                std::fs::write(path, [1]).expect("written");
+            }
+        }
+        true
+    }
+    view.update(cx, |view, _| view.read_site_icons = icons);
+    click(cx, "section-connectors");
+
+    let marks = view.read_with(cx, |view, _| {
+        view.connectors
+            .iter()
+            .map(|server| view.connector_mark(server))
+            .collect::<Vec<_>>()
+    });
+    let folder = root.join("cache/sites");
+    assert_eq!(
+        marks,
+        [
+            Mark::Picture(
+                site_icons::path(
+                    &folder,
+                    &Source::Picture(String::from("https://cdn.example/ownwork.png"))
+                )
+                .expect("a file")
+            ),
+            Mark::Picture(folder.join("plain.example.png")),
+            Mark::Letter(String::from("L")),
+        ]
     );
     let _ = std::fs::remove_dir_all(&root);
 }

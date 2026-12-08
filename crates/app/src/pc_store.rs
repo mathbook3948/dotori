@@ -33,7 +33,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
 
@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS connector_states (
     state TEXT NOT NULL,
     tools INTEGER,
     why TEXT,
+    icon TEXT,
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
@@ -76,6 +77,16 @@ CREATE TABLE IF NOT EXISTS accounts (
     plan TEXT
 );
 ";
+
+fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
+    let has_icon = connection
+        .prepare("SELECT 1 FROM pragma_table_info('connector_states') WHERE name = 'icon'")?
+        .exists([])?;
+    if found < 2 && !has_icon {
+        connection.execute_batch("ALTER TABLE connector_states ADD COLUMN icon TEXT")?;
+    }
+    Ok(())
+}
 
 const DEVICE: &str = "device";
 const PEER_KEY: &str = "peer_key";
@@ -141,7 +152,9 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
+            *connection = Some(versioned::upgrading(
+                &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
+            )?);
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
@@ -287,22 +300,23 @@ impl PcStore {
                     [relayer.code()],
                 )?;
                 let mut insert = connection.prepare(
-                    "INSERT INTO connector_states (relay, name, state, tools, why) \
-                     VALUES (?1, ?2, ?3, ?4, ?5) \
+                    "INSERT INTO connector_states (relay, name, state, tools, why, icon) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
                      ON CONFLICT (relay, name) DO UPDATE SET state = excluded.state, \
-                     tools = excluded.tools, why = excluded.why",
+                     tools = excluded.tools, why = excluded.why, icon = excluded.icon",
                 )?;
                 for (name, state) in states {
-                    let (code, tools, why) = match state {
-                        State::Connected { tools } => (
+                    let (code, tools, why, icon) = match state {
+                        State::Connected { tools, icon } => (
                             "connected",
                             Some(i64::try_from(*tools).unwrap_or(i64::MAX)),
                             None,
+                            icon.as_deref(),
                         ),
-                        State::NeedsLogin => ("needs_login", None, None),
-                        State::Failed(why) => ("failed", None, Some(why.as_str())),
+                        State::NeedsLogin => ("needs_login", None, None, None),
+                        State::Failed(why) => ("failed", None, Some(why.as_str()), None),
                     };
-                    insert.execute(params![relayer.code(), name, code, tools, why])?;
+                    insert.execute(params![relayer.code(), name, code, tools, why, icon])?;
                 }
                 Ok(())
             })
@@ -314,22 +328,24 @@ impl PcStore {
     pub(crate) fn connector_states(&self) -> Result<BTreeMap<String, State>, String> {
         self.with(|connection| {
             let mut select =
-                connection.prepare("SELECT name, state, tools, why FROM connector_states")?;
+                connection.prepare("SELECT name, state, tools, why, icon FROM connector_states")?;
             let rows = select.query_map([], |row| {
                 let name: String = row.get(0)?;
                 let code: String = row.get(1)?;
                 let tools: Option<i64> = row.get(2)?;
                 let why: Option<String> = row.get(3)?;
-                Ok((name, code, tools, why))
+                let icon: Option<String> = row.get(4)?;
+                Ok((name, code, tools, why, icon))
             })?;
             let mut states = BTreeMap::new();
             for row in rows {
-                let (name, code, tools, why) = row?;
+                let (name, code, tools, why, icon) = row?;
                 let state = match code.as_str() {
                     "connected" => State::Connected {
                         tools: tools
                             .and_then(|tools| usize::try_from(tools).ok())
                             .unwrap_or(0),
+                        icon,
                     },
                     "needs_login" => State::NeedsLogin,
                     "failed" => State::Failed(why.unwrap_or_default()),

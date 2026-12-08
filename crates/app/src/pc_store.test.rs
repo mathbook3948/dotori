@@ -250,3 +250,28 @@ fn the_store_is_made_private_again_and_runs_in_wal() {
         assert_eq!(mode & 0o777, 0o600);
     }
 }
+
+#[test]
+fn a_store_from_before_icons_keeps_a_connector_icon_after_it_opens() {
+    let scratch = Scratch::new();
+    std::fs::create_dir_all(&scratch.home.root).expect("a home");
+    let old = Connection::open(scratch.home.pc()).expect("an old store");
+    old.execute_batch(&SCHEMA.replace("    icon TEXT,\n", ""))
+        .expect("the old tables");
+    old.pragma_update(None, "user_version", 1).expect("marked");
+    drop(old);
+
+    let store = scratch.store();
+    let connected = State::Connected {
+        tools: 2,
+        icon: Some(String::from("https://docs.example/icon.png")),
+    };
+    store
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(String::from("docs"), connected.clone())],
+        )
+        .expect("kept");
+
+    assert_eq!(store.connector_states().expect("read")["docs"], connected);
+}
