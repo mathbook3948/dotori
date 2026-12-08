@@ -133,7 +133,6 @@ use crate::window::parts::SLIDERS_ICON;
 use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
-use crate::window::parts::bolt;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
@@ -2489,15 +2488,15 @@ impl SettingsView {
         };
         let plan = account.and_then(|account| account.plan.clone());
         let detail = match status {
-            Some(status) => account_state_line(theme, &selector, plan.as_deref(), status),
-            None => div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(line(match (&plan, &id) {
+            Some(status) => account_state_line(theme, &selector, plan.as_deref(), status, active),
+            None => div().text_xs().text_color(theme.muted).child(line(in_use(
+                active,
+                match (&plan, &id) {
                     (Some(plan), _) => plan.clone(),
                     (None, None) => words.account_default_detail.to_owned(),
                     (None, Some(_)) => String::new(),
-                })),
+                },
+            ))),
         };
         let icon = |name: String, icon: &'static str| {
             let debug = name.clone();
@@ -2593,37 +2592,9 @@ impl SettingsView {
                     .gap_0p5()
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(line(title)),
-                            )
-                            .when(active, |row| {
-                                row.child(
-                                    div()
-                                        .flex()
-                                        .flex_none()
-                                        .items_center()
-                                        .gap_1()
-                                        .rounded_full()
-                                        .bg(theme.bubble)
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .text_size(px(10.))
-                                        .text_color(theme.muted)
-                                        .child(
-                                            svg()
-                                                .path(CHECK_ICON)
-                                                .size(px(9.))
-                                                .text_color(theme.muted),
-                                        )
-                                        .child(words.account_active),
-                                )
-                            }),
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(line(title)),
                     )
                     .child(detail),
             )
@@ -3761,30 +3732,16 @@ impl SettingsView {
                                 .child(format!("({})", site.site)),
                         )
                         .into_any_element();
-                    let under = muted(
-                        site.id
-                            .clone()
-                            .unwrap_or_else(|| String::from(words().settings.no_id)),
-                    );
+                    let id = site
+                        .id
+                        .clone()
+                        .unwrap_or_else(|| String::from(words().settings.no_id));
+                    let under = muted(if site.trusted {
+                        format!("{id}, {}", words().settings.trusted)
+                    } else {
+                        id
+                    });
                     row(title, under)
-                        .when(site.trusted, |row| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .gap_1()
-                                    .px_2p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(theme.selection)
-                                    .text_color(theme.primary)
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(bolt(theme, 12.))
-                                    .child(words().settings.trusted),
-                            )
-                        })
                         .child(
                             action(SharedString::from(format!("unlink-{name}")), TRASH_ICON)
                                 .in_tab_order(theme)
@@ -6152,6 +6109,7 @@ fn account_state_line(
     selector: &str,
     plan: Option<&str>,
     status: &ProviderStatus,
+    active: bool,
 ) -> Div {
     let Some((said, color)) = provider_state_text(theme, status) else {
         return div().flex_none().child(Skeleton::row(
@@ -6164,7 +6122,19 @@ fn account_state_line(
         Some(plan) => format!("{plan}, {said}"),
         None => said,
     };
-    div().text_xs().text_color(color).child(line(said))
+    div()
+        .text_xs()
+        .text_color(color)
+        .child(line(in_use(active, said)))
+}
+
+fn in_use(active: bool, said: String) -> String {
+    let words = &words().settings;
+    match (active, said.is_empty()) {
+        (false, _) => said,
+        (true, true) => words.account_active.to_owned(),
+        (true, false) => format!("{}, {said}", words.account_active),
+    }
 }
 
 fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {

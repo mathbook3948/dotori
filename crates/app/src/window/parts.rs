@@ -151,15 +151,6 @@ pub(crate) fn add_button(theme: &Theme, id: &'static str, label: &'static str) -
         .child(label)
 }
 
-/// The bolt that marks an account dotori logs in with without asking, in `primary`.
-pub(crate) fn bolt(theme: &Theme, size: f32) -> Svg {
-    svg()
-        .path(BOLT_ICON)
-        .flex_none()
-        .size(px(size))
-        .text_color(theme.primary)
-}
-
 /// The lock that marks what the vault keeps, drawn `size` pixels wide in `muted`.
 pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
     svg()
@@ -215,7 +206,6 @@ impl AssetSource for Assets {
             SharedString::new_static(CLOSE_ICON),
             SharedString::new_static(MINIMIZE_ICON),
             SharedString::new_static(LOCK_ICON),
-            SharedString::new_static(BOLT_ICON),
             SharedString::new_static(TRASH_ICON),
             SharedString::new_static(PENCIL_ICON),
             SharedString::new_static(CHECK_ICON),
@@ -286,8 +276,6 @@ pub(crate) const CLOSE_ICON: &str = "icons/close.svg";
 pub(crate) const MINIMIZE_ICON: &str = "icons/minimize.svg";
 /// The lock that marks what the vault keeps, in the color of its text.
 pub(crate) const LOCK_ICON: &str = "icons/lock.svg";
-/// The bolt that marks an account dotori logs in with without asking.
-pub(crate) const BOLT_ICON: &str = "icons/bolt.svg";
 /// The bin that removes a key from the vault.
 pub(crate) const TRASH_ICON: &str = "icons/trash.svg";
 /// The pencil over the assistant's picture that offers to change it.
@@ -390,7 +378,7 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
-const ICONS: [(&str, &str); 50] = [
+const ICONS: [(&str, &str); 49] = [
     (
         PERSON_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>"#,
@@ -534,10 +522,6 @@ const ICONS: [(&str, &str); 50] = [
     (
         TRASH_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>"#,
-    ),
-    (
-        BOLT_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>"#,
     ),
     (
         CLOSE_ICON,
