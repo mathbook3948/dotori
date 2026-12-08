@@ -59,8 +59,8 @@ pub(crate) use crate::routines::file::Meta;
 use crate::routines::schedule::Clock;
 use crate::routines::schedule::Days;
 use crate::routines::schedule::Schedule;
-use crate::versioned;
 use crate::words::words;
+use dotori_connectors::versioned;
 
 /// The channel routines speak on.
 pub(crate) const ROUTINE: &str = "routine";

@@ -89,3 +89,49 @@ fn a_failed_upgrade_leaves_the_file_in_its_format() {
     assert!(failed.is_err());
     assert_eq!(version(&path), 1);
 }
+
+const WITH_TAGS: &str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, \
+     tags TEXT NOT NULL DEFAULT '')";
+
+#[test]
+fn an_upgrade_that_leaves_out_a_new_column_is_undone() {
+    let path = folder("no-column").join("notes.sqlite3");
+    open(&path, SCHEMA, 1).expect("opened");
+
+    let refused = upgrading(&path, WITH_TAGS, 2, |_, _| Ok(())).expect_err("refused");
+
+    assert!(refused.contains("column notes.tags"), "{refused}");
+    assert_eq!(version(&path), 1);
+}
+
+#[test]
+fn an_upgrade_that_adds_the_new_column_opens_like_a_new_file() {
+    let path = folder("column").join("notes.sqlite3");
+    open(&path, SCHEMA, 1).expect("opened");
+
+    let opened = upgrading(&path, WITH_TAGS, 2, |connection, _| {
+        connection.execute_batch("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+    })
+    .expect("upgraded");
+    opened
+        .execute("INSERT INTO notes (text, tags) VALUES ('a', 'b')", [])
+        .expect("inserted");
+
+    assert_eq!(version(&path), 2);
+}
+
+#[test]
+fn an_upgrade_that_keeps_an_old_trigger_body_is_undone() {
+    let path = folder("trigger").join("notes.sqlite3");
+    let old = format!(
+        "{SCHEMA}; CREATE TRIGGER IF NOT EXISTS kept BEFORE DELETE ON notes \
+         BEGIN SELECT RAISE(ABORT, 'old'); END;"
+    );
+    let new = old.replace("'old'", "'new'");
+    open(&path, &old, 1).expect("opened");
+
+    let refused = upgrading(&path, &new, 2, |_, _| Ok(())).expect_err("refused");
+
+    assert!(refused.contains("trigger kept"), "{refused}");
+    assert_eq!(version(&path), 1);
+}

@@ -24,6 +24,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::record::form::Line;
+use crate::versioned;
 
 const VERSION: i64 = 5;
 const BEFORE_ARRIVALS: i64 = 2;
@@ -688,10 +689,21 @@ impl Book {
 }
 
 fn open(path: &Path) -> Result<Connection, RecordError> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(fail)?;
-    }
-    let connection = Connection::open(path).map_err(fail)?;
+    let connection = versioned::upgrading(path, SCHEMA, VERSION, |connection, found| {
+        if found != 0 && found < BEFORE_ARRIVALS {
+            return Err(versioned::refusal(format!(
+                "it is in an older format ({found})"
+            )));
+        }
+        if found == BEFORE_ARRIVALS {
+            connection.execute(
+                "INSERT OR IGNORE INTO arrived (id) SELECT id FROM records ORDER BY id",
+                [],
+            )?;
+        }
+        Ok(())
+    })
+    .map_err(fail)?;
     connection
         .pragma_update(None, "journal_mode", "WAL")
         .map_err(fail)?;
@@ -701,35 +713,6 @@ fn open(path: &Path) -> Result<Connection, RecordError> {
     connection
         .pragma_update(None, "secure_delete", "ON")
         .map_err(fail)?;
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(fail)?;
-    if version > VERSION {
-        return Err(fail(format!(
-            "{} is from a newer dotori (format {version})",
-            path.display()
-        )));
-    }
-    if version != 0 && version < BEFORE_ARRIVALS {
-        return Err(fail(format!(
-            "{} is in an older format ({version})",
-            path.display()
-        )));
-    }
-    let upgrade = connection.unchecked_transaction().map_err(fail)?;
-    upgrade.execute_batch(SCHEMA).map_err(fail)?;
-    if version == BEFORE_ARRIVALS {
-        upgrade
-            .execute(
-                "INSERT OR IGNORE INTO arrived (id) SELECT id FROM records ORDER BY id",
-                [],
-            )
-            .map_err(fail)?;
-    }
-    upgrade
-        .pragma_update(None, "user_version", VERSION)
-        .map_err(fail)?;
-    upgrade.commit().map_err(fail)?;
     Ok(connection)
 }
 

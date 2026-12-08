@@ -46,10 +46,10 @@ use serde_json::Value;
 
 use crate::instructions;
 use crate::language::Language;
-use crate::versioned;
-use crate::versioned::bump;
-use crate::versioned::immediate;
 use crate::words::words;
+use dotori_connectors::versioned;
+use dotori_connectors::versioned::bump;
+use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 4;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\

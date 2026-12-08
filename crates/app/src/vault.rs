@@ -40,9 +40,9 @@ use tokio::time;
 
 use crate::main_session::Linked;
 use crate::settings::Settings;
-use crate::versioned;
-use crate::versioned::bump;
-use crate::versioned::immediate;
+use dotori_connectors::versioned;
+use dotori_connectors::versioned::bump;
+use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
