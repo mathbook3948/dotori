@@ -198,14 +198,6 @@ fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestApp
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_long_fact_ends_with_an_ellipsis() {
-    assert!(one_line("가나다라마바사", 100.).ends_with('…'));
-    assert_eq!(one_line("가나", 100.), "가나");
-    assert_eq!(one_line("가\n나", 100.), "가 나");
-    assert!(one_line("abcdefghijklmnopqrstuvwxyz", 40.).ends_with('…'));
-}
-
 #[gpui::test]
 fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("motion");

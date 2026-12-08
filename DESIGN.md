@@ -336,6 +336,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The settings window names the open section in `heading` above its pane, the same for every section, and no part inside repeats that name.
 - A section whose parts carry no titles of their own says what it is for in `small` `muted` words right under its name, never in a loose line above its first part. An add action for the whole section sits at the right of the name.
 - Korean text breaks only between words.
+- A sentence wraps, and the card or row around it grows to hold it. A name, an address or a command stays on one line and ends in "…" where it does not fit. No text is cut through a letter.
 - Bold marks a few words that matter, such as the time of an event.
 
 ## Layout

@@ -8,6 +8,7 @@ mod front;
 pub(crate) mod identity;
 mod input;
 mod kept;
+mod line;
 mod memory;
 mod modal;
 mod motion;

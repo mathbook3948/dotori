@@ -102,6 +102,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
+use crate::window::line::line;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
@@ -2059,9 +2060,8 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .truncate()
                             .when(editing, |name| name.font_weight(FontWeight::SEMIBOLD))
-                            .child(label),
+                            .child(line(label)),
                     )
                     .child(if matches!(&status, ProviderStatus::Checking) {
                         Skeleton::row(
@@ -2072,11 +2072,10 @@ impl SettingsView {
                         .into_any_element()
                     } else {
                         div()
-                            .truncate()
                             .text_xs()
                             .line_height(px(16.))
                             .text_color(theme.muted)
-                            .child(under)
+                            .child(line(under))
                             .into_any_element()
                     }),
             )
@@ -2144,16 +2143,14 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.provider_new),
+                            .child(line(words.provider_new)),
                     )
                     .child(
                         div()
-                            .truncate()
                             .text_xs()
                             .text_color(theme.muted)
-                            .child(provider_about(form.kind)),
+                            .child(line(provider_about(form.kind))),
                     ),
             )
             .child(
@@ -2494,14 +2491,13 @@ impl SettingsView {
         let detail = match status {
             Some(status) => account_state_line(theme, &selector, plan.as_deref(), status),
             None => div()
-                .truncate()
                 .text_xs()
                 .text_color(theme.muted)
-                .child(match (&plan, &id) {
+                .child(line(match (&plan, &id) {
                     (Some(plan), _) => plan.clone(),
                     (None, None) => words.account_default_detail.to_owned(),
                     (None, Some(_)) => String::new(),
-                }),
+                })),
         };
         let icon = |name: String, icon: &'static str| {
             let debug = name.clone();
@@ -2602,10 +2598,9 @@ impl SettingsView {
                             .gap_2()
                             .child(
                                 div()
-                                    .truncate()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child(title),
+                                    .child(line(title)),
                             )
                             .when(active, |row| {
                                 row.child(
@@ -2703,9 +2698,8 @@ impl SettingsView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate()
                                     .text_xs()
-                                    .child(short_url(url)),
+                                    .child(line(short_url(url))),
                             ),
                     )
                     .child(
@@ -3759,7 +3753,7 @@ impl SettingsView {
                         .flex()
                         .min_w_0()
                         .gap_1()
-                        .child(div().truncate().child(accounts::host(&site.origin)))
+                        .child(div().child(line(accounts::host(&site.origin))))
                         .child(
                             div()
                                 .flex_none()
@@ -5101,7 +5095,6 @@ impl SettingsView {
                 .flex()
                 .w_full()
                 .min_w_0()
-                .h(px(66.))
                 .items_center()
                 .gap_3()
                 .p_3()
@@ -5120,15 +5113,14 @@ impl SettingsView {
                             div()
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(preset.title),
+                                .child(line(preset.title)),
                         )
                         .child(
                             div()
-                                .truncate()
                                 .text_xs()
                                 .line_height(px(18.))
                                 .text_color(theme.muted)
-                                .child(about),
+                                .child(prose(about)),
                         ),
                 )
                 .child(
@@ -5262,7 +5254,7 @@ impl SettingsView {
                                     .bg(theme.bubble)
                                     .px_2()
                                     .py_1()
-                                    .child(div().truncate().text_xs().child(short_url(&url))),
+                                    .child(div().text_xs().child(line(short_url(&url)))),
                             )
                             .child(
                                 text_button(
@@ -5394,13 +5386,9 @@ impl SettingsView {
                                     .flex_col()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(div().truncate().child(server.name.clone()))
+                                    .child(div().child(line(server.name.clone())))
                                     .child(
-                                        div()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .child(under),
+                                        div().text_xs().text_color(theme.muted).child(line(under)),
                                     )
                                     .children(state_line),
                             )
@@ -5511,10 +5499,9 @@ impl SettingsView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
                                 .text_base()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
+                                .child(line(title)),
                         )
                         .child(
                             div()
@@ -6177,7 +6164,7 @@ fn account_state_line(
         Some(plan) => format!("{plan}, {said}"),
         None => said,
     };
-    div().truncate().text_xs().text_color(color).child(said)
+    div().text_xs().text_color(color).child(line(said))
 }
 
 fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {

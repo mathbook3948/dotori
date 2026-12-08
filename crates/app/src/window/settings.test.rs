@@ -3442,7 +3442,7 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
 }
 
 #[gpui::test]
-fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
+fn the_suggested_cards_share_a_width_and_each_row_a_height(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("card-size", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
@@ -3452,24 +3452,30 @@ fn the_suggested_cards_are_the_same_size(cx: &mut TestAppContext) {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
         let github = cx.debug_bounds("preset-github").expect("github");
-        for name in [
-            "preset-google",
-            "preset-kakao",
-            "preset-notion",
-            "preset-todoist",
-            "preset-firecrawl",
-            "preset-context7",
+        for [left, right] in [
+            ["preset-google", "preset-kakao"],
+            ["preset-notion", "preset-todoist"],
+            ["preset-github", "preset-firecrawl"],
         ] {
-            let card = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name}"));
+            let left_card = cx.debug_bounds(left).unwrap_or_else(|| panic!("{left}"));
+            let right_card = cx.debug_bounds(right).unwrap_or_else(|| panic!("{right}"));
             assert_eq!(
-                github.size.width, card.size.width,
-                "{name} width at {width}"
+                left_card.size.height, right_card.size.height,
+                "{left} and {right} height at {width}"
             );
             assert_eq!(
-                github.size.height, card.size.height,
-                "{name} height at {width}"
+                left_card.origin.y, right_card.origin.y,
+                "{left} row at {width}"
             );
+            for card in [left_card, right_card] {
+                assert_eq!(github.size.width, card.size.width, "width at {width}");
+            }
         }
+        let context7 = cx.debug_bounds("preset-context7").expect("context7");
+        assert_eq!(
+            github.size.width, context7.size.width,
+            "context7 width at {width}"
+        );
     }
     let _ = std::fs::remove_dir_all(&root);
 }
