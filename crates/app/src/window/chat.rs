@@ -2627,6 +2627,7 @@ impl Render for ChatView {
                 .font(typeface())
                 .bg(theme.canvas)
                 .text_color(theme.text)
+                .children(self.kept_card())
                 .when(starting, |root| {
                     root.child(frame.bare().strip(&theme, div(), div()))
                 })
@@ -2639,7 +2640,6 @@ impl Render for ChatView {
                 .when(self.showing != Showing::Settings, |root| {
                     root.child(self.splash(&theme))
                 })
-                .children(self.kept_card())
                 .into_any_element();
         }
         let working = self.shows_working();
@@ -2727,8 +2727,8 @@ impl Render for ChatView {
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, cx)),
                     )
-                    .child(div().absolute().top_0().left_0().right_0().child(strip))
-                    .children(self.kept_card()),
+                    .children(self.kept_card())
+                    .child(div().absolute().top_0().left_0().right_0().child(strip)),
             ),
         };
         frame
