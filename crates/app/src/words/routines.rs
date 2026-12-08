@@ -142,7 +142,7 @@ pub(crate) const KOREAN: Routines = Routines {
             called(Particle::Subject)
         )
     },
-    zone_moved: ["시간대를 바꾸려면", "일반", "을 열어 보세요."],
+    zone_moved: ["시간대를 바꾸려면 설정의", "일반", "을 열어 보세요."],
     empty: "아직 루틴이 없어요",
     empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요.",
     remove: "지우기",
@@ -236,7 +236,7 @@ pub(crate) const ENGLISH: Routines = Routines {
             "Things I do on my own at set times. You'll see the results in the chat, and each routine can send them elsewhere too.",
         )
     },
-    zone_moved: ["Change the time zone in", "General", "."],
+    zone_moved: ["Change the time zone in the settings under", "General", "."],
     empty: "No routines yet",
     empty_hint: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
     remove: "Remove",

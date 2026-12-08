@@ -46,7 +46,6 @@ use gpui::radians;
 use gpui::relative;
 use gpui::svg;
 
-use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
 use crate::accounts;
@@ -97,32 +96,31 @@ use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
 use crate::window::Title;
-use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
-use crate::window::memory::ForgetFact;
-use crate::window::memory::MemoryView;
-use crate::window::modal::Modal;
 use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
-use crate::window::parts::BACK_ICON;
+use crate::window::pages::PANE_EDGE;
+use crate::window::pages::PANE_TOP;
+use crate::window::pages::about_line;
+use crate::window::pages::back_to_chat;
+use crate::window::pages::page_head;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
-use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
 use crate::window::parts::LOCK_ICON;
-use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::OPENCODE_ICON;
+use crate::window::parts::PERSON_ICON;
 use crate::window::parts::PI_ICON;
 use crate::window::parts::PLUG_ICON;
 use crate::window::parts::PLUS_ICON;
@@ -134,14 +132,12 @@ use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
 use crate::window::parts::bolt;
-use crate::window::parts::link_line;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
 use crate::window::pcs::Joiner;
 use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
-use crate::window::routines::RoutinesView;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
 use crate::window::skeleton::Skeleton;
@@ -156,14 +152,10 @@ use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
 use crate::words::connectors::Via;
 use crate::words::words;
-use dotori_connectors::channel::app::FromWindow;
 
 /// The settings window. It changes the settings, which the daemon follows while it runs.
 pub(crate) struct SettingsView {
     home: Home,
-    say: Option<mpsc::UnboundedSender<FromWindow>>,
-    memory: Option<Entity<MemoryView>>,
-    visible: bool,
     title: Option<Title>,
     earlier: Settings,
     openai_compatible: bool,
@@ -217,7 +209,6 @@ pub(crate) struct SettingsView {
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
     pcs: Entity<PcsView>,
-    routines: Entity<RoutinesView>,
     instructions: instructions::Instructions,
     walk: Option<Step>,
     sandbox: Option<Entity<SandboxSetup>>,
@@ -248,7 +239,6 @@ pub(crate) struct SettingsView {
     embedding: search::Search,
     unused: Vec<String>,
     glide: Option<Glide>,
-    ask: Option<Modal>,
 }
 
 #[derive(Clone, Copy)]
@@ -366,40 +356,63 @@ impl Step {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Assistant,
+    Ai,
+    Connections,
+}
+
+impl Group {
+    fn label(self) -> String {
+        let said = &words().settings;
+        match self {
+            Self::Assistant => (said.group_assistant)(),
+            Self::Ai => said.group_ai.to_owned(),
+            Self::Connections => said.group_connections.to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
+    Profile,
     General,
     Model,
     SubSessions,
-    Elsewhere,
+    Messengers,
     Connectors,
-    Memory,
-    Routines,
-    Pcs,
     Vault,
+    Pcs,
 }
 
 impl Section {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 8] = [
+        Self::Profile,
         Self::General,
         Self::Model,
         Self::SubSessions,
-        Self::Elsewhere,
+        Self::Messengers,
         Self::Connectors,
-        Self::Memory,
-        Self::Routines,
-        Self::Pcs,
         Self::Vault,
+        Self::Pcs,
     ];
+
+    fn group(self) -> Group {
+        match self {
+            Self::Profile | Self::General => Group::Assistant,
+            Self::Model | Self::SubSessions => Group::Ai,
+            Self::Messengers | Self::Connectors | Self::Vault | Self::Pcs => Group::Connections,
+        }
+    }
 
     fn id(self) -> &'static str {
         match self {
+            Self::Profile => "profile",
             Self::General => "general",
             Self::Model => "model",
             Self::SubSessions => "sub-sessions",
-            Self::Elsewhere => "elsewhere",
+            Self::Messengers => "messengers",
             Self::Connectors => "connectors",
-            Self::Memory => "memory",
-            Self::Routines => "routines",
             Self::Pcs => "pcs",
             Self::Vault => "vault",
         }
@@ -408,13 +421,12 @@ impl Section {
     fn label(self) -> &'static str {
         let all = words();
         match self {
+            Self::Profile => all.settings.profile,
             Self::General => all.settings.general,
             Self::Model => all.settings.models,
             Self::SubSessions => all.settings.sub_sessions,
-            Self::Elsewhere => all.onboarding.elsewhere_step,
+            Self::Messengers => all.settings.messengers,
             Self::Connectors => all.settings.connectors_title,
-            Self::Memory => all.settings.memory,
-            Self::Routines => all.routines.title,
             Self::Pcs => all.pcs.title,
             Self::Vault => all.settings.vault_title,
         }
@@ -422,21 +434,17 @@ impl Section {
 
     fn icon(self) -> &'static str {
         match self {
+            Self::Profile => PERSON_ICON,
             Self::General => SLIDERS_ICON,
             Self::Model => CHIP_ICON,
             Self::SubSessions => RUNNER_ICON,
-            Self::Elsewhere => BUBBLE_ICON,
+            Self::Messengers => BUBBLE_ICON,
             Self::Connectors => PLUG_ICON,
-            Self::Memory => NOTEBOOK_ICON,
-            Self::Routines => CLOCK_ICON,
             Self::Pcs => SCREEN_ICON,
             Self::Vault => LOCK_ICON,
         }
     }
 }
-
-const PANE_EDGE: f32 = 40.;
-const PANE_TOP: f32 = 20.;
 
 /// One part of the settings, which a section shows as a block and a link can lead to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,15 +461,13 @@ pub(crate) enum Part {
     Telegram,
     Discord,
     Connectors,
-    Memory,
     Instructions,
-    Routines,
     Pcs,
     Vault,
 }
 
 impl Part {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 15] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -475,26 +481,18 @@ impl Part {
         Self::Telegram,
         Self::Discord,
         Self::Connectors,
-        Self::Memory,
-        Self::Routines,
         Self::Pcs,
         Self::Vault,
     ];
 
     fn section(self) -> Section {
         match self {
-            Self::Identity
-            | Self::Instructions
-            | Self::Look
-            | Self::Language
-            | Self::Zone
-            | Self::Browser => Section::General,
+            Self::Identity | Self::Instructions => Section::Profile,
+            Self::Look | Self::Language | Self::Zone | Self::Browser => Section::General,
             Self::Model | Self::Search => Section::Model,
             Self::SubSessions => Section::SubSessions,
-            Self::Slack | Self::Telegram | Self::Discord => Section::Elsewhere,
+            Self::Slack | Self::Telegram | Self::Discord => Section::Messengers,
             Self::Connectors => Section::Connectors,
-            Self::Memory => Section::Memory,
-            Self::Routines => Section::Routines,
             Self::Pcs => Section::Pcs,
             Self::Vault => Section::Vault,
         }
@@ -514,9 +512,7 @@ impl Part {
             Self::Discord => "part-discord",
             Self::Connectors => "part-connectors",
             Self::Search => "part-search",
-            Self::Memory => "part-memory",
             Self::Instructions => "part-instructions",
-            Self::Routines => "part-routines",
             Self::Pcs => "part-pcs",
             Self::Vault => "part-vault",
         }
@@ -610,19 +606,8 @@ impl ProviderForm {
 }
 
 impl SettingsView {
-    #[cfg(test)]
     pub(crate) fn new(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
-        Self::opened(home, settings, None, None, cx)
-    }
-
-    /// The settings that can ask the chat to offer a fact for erasing.
-    pub(crate) fn with_say(
-        home: Home,
-        settings: Settings,
-        say: mpsc::UnboundedSender<FromWindow>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self::opened(home, settings, None, Some(say), cx)
+        Self::opened(home, settings, None, cx)
     }
 
     /// The settings walked one step at a time, from the step the owner had not finished, or
@@ -634,7 +619,7 @@ impl SettingsView {
             FirstRun::At(step) => step,
             FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
         };
-        let mut view = Self::opened(home.clone(), settings, Some(step), None, cx);
+        let mut view = Self::opened(home.clone(), settings, Some(step), cx);
         if linux {
             let setup = cx.new(|cx| SandboxSetup::new(home, cx));
             view.watch_sandbox(setup, cx);
@@ -642,13 +627,7 @@ impl SettingsView {
         view
     }
 
-    fn opened(
-        home: Home,
-        settings: Settings,
-        walk: Option<Step>,
-        say: Option<mpsc::UnboundedSender<FromWindow>>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn opened(home: Home, settings: Settings, walk: Option<Step>, cx: &mut Context<Self>) -> Self {
         let form = Form::of(&settings.model);
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
@@ -674,7 +653,6 @@ impl SettingsView {
             let settings = settings.clone();
             cx.new(|cx| PcsView::new(home, settings, cx))
         };
-        let routines = cx.new(|cx| RoutinesView::new(&home, cx));
         let zone = Routines::of(&home).zone_name().ok().flatten();
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
@@ -780,14 +758,10 @@ impl SettingsView {
             input
         });
         let mut view = Self {
-            say,
-            memory: None,
-            visible: true,
             title: walk
                 .is_some()
                 .then(|| Title::new(|| (words().common.onboarding_title)())),
             pcs,
-            routines,
             instructions,
             home,
             earlier: settings,
@@ -853,7 +827,7 @@ impl SettingsView {
             },
             join: None,
             joiner: join_in_background,
-            section: Section::General,
+            section: Section::ALL[0],
             scroll: ScrollHandle::new(),
             saved: HashMap::new(),
             watching: Vec::new(),
@@ -872,21 +846,12 @@ impl SettingsView {
             embedding,
             unused: Vec::new(),
             glide: None,
-            ask: None,
         };
         view.show_saved_key(cx);
         view.saved = ALL_PARTS
             .iter()
             .map(|part| (*part, view.shown_part(part, cx)))
             .collect();
-        #[cfg(debug_assertions)]
-        if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
-            view.open_section(Section::Memory, cx);
-        }
-        #[cfg(debug_assertions)]
-        if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
-            view.open_section(Section::Routines, cx);
-        }
         view
     }
 
@@ -1185,77 +1150,8 @@ impl SettingsView {
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
         }
-        if section == Section::Memory {
-            self.show_memory(cx);
-        }
-        if let Some(memory) = &self.memory {
-            let shown = self.visible && self.section == Section::Memory;
-            memory.update(cx, |memory, cx| memory.set_shown(shown, cx));
-        }
         self.slides.clear();
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
-        cx.notify();
-    }
-
-    fn show_memory(&mut self, cx: &mut Context<Self>) {
-        if self.memory.is_none() {
-            let memory = cx.new(|cx| MemoryView::new(self.home.clone(), self.say.is_some(), cx));
-            cx.observe(&memory, |_, _, cx| cx.notify()).detach();
-            cx.subscribe(&memory, |settings, _, event: &ForgetFact, cx| {
-                settings.ask_erase(event.id.clone(), event.text.clone(), cx);
-            })
-            .detach();
-            self.memory = Some(memory);
-        }
-    }
-
-    fn ask_erase(&mut self, id: String, text: String, cx: &mut Context<Self>) {
-        if self.say.is_none() {
-            return;
-        }
-        let said = &words().memory;
-        let ask = Modal::new(
-            SharedString::from(said.erase_title),
-            (
-                SharedString::from(said.erase),
-                Rc::new(cx.listener(move |view, _, _, cx| view.erase_asked(id.clone(), cx))),
-            ),
-            cx,
-        )
-        .line(SharedString::from(text.replace('\n', " ")))
-        .decline((
-            SharedString::from(words().chat.cancel),
-            Rc::new(cx.listener(move |view, _, _, cx| view.decline_asked(cx))),
-        ));
-        self.ask = Some(ask);
-        cx.notify();
-    }
-
-    fn erase_asked(&mut self, id: String, cx: &mut Context<Self>) {
-        self.ask = None;
-        if let Some(say) = &self.say {
-            let _ = say.send(FromWindow::ForgetFact { id });
-        }
-        if let Some(memory) = &self.memory {
-            memory.update(cx, |memory, cx| memory.set_shown(true, cx));
-        }
-        cx.notify();
-    }
-
-    fn decline_asked(&mut self, cx: &mut Context<Self>) {
-        self.ask = None;
-        cx.notify();
-    }
-
-    pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if self.visible == visible {
-            return;
-        }
-        self.visible = visible;
-        if let Some(memory) = &self.memory {
-            let shown = visible && self.section == Section::Memory;
-            memory.update(cx, |memory, cx| memory.set_shown(shown, cx));
-        }
         cx.notify();
     }
 
@@ -1652,11 +1548,6 @@ impl Render for SettingsView {
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
-        if let Some(ask) = &self.ask
-            && !ask.focus_handle().contains_focused(window, cx)
-        {
-            window.focus(&ask.focus_handle());
-        }
         let note = self.note.clone().map(|note| {
             let (color, soft, words) = match note {
                 Note::Failed(error) => (theme.danger, theme.danger_soft, error),
@@ -1729,15 +1620,6 @@ impl Render for SettingsView {
                             .children(note),
                     ),
             )
-            .children(self.ask.as_ref().map(|ask| {
-                div()
-                    .absolute()
-                    .top(px(-TOP_HEIGHT))
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .child(ask.render(&theme))
-            }))
             .into_any_element()
     }
 }
@@ -1745,71 +1627,20 @@ impl Render for SettingsView {
 impl SettingsView {
     fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let line = |words: &str| {
-            div()
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(theme.muted)
-                .child(prose(words))
-        };
         let (about, action) = match self.section {
-            Section::Elsewhere => (Some(line(&(said.elsewhere_about)())), None),
-            Section::Vault => (Some(line(said.vault_about)), None),
+            Section::Messengers => (Some(about_line(theme, &(said.elsewhere_about)())), None),
+            Section::Vault => (Some(about_line(theme, said.vault_about)), None),
             Section::Connectors if self.connector_form.is_none() => (
-                Some(line(said.connectors_about)),
+                Some(about_line(theme, said.connectors_about)),
                 Some(
                     add_button(theme, "connector-new", said.add_connector)
                         .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
                 ),
             ),
-            Section::Memory => (
-                self.memory
-                    .as_ref()
-                    .is_some_and(|memory| !memory.read(cx).remembers_nothing())
-                    .then(|| line(&(words().memory.about)())),
-                None,
-            ),
-            Section::Routines => {
-                let said = &words().routines;
-                let zone = link_line(
-                    theme,
-                    "zone-general",
-                    said.zone_moved,
-                    cx.listener(|view, _, _, cx| view.go_to(Part::Zone, cx)),
-                )
-                .text_size(px(13.))
-                .line_height(px(18.));
-                (Some(line(&(said.caption)()).child(zone)), None)
-            }
             _ => (None, None),
         };
-        div()
-            .debug_selector(|| "section-title".to_owned())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px(px(PANE_EDGE))
-            .pt(px(28.))
-            .when(about.is_some(), |head| head.pb_2())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(22.))
-                            .line_height(px(30.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.section.label()),
-                    )
-                    .children(about),
-            )
-            .children(action)
+        page_head(self.section.label(), about, action)
     }
 
     fn shown_parts(&self) -> Vec<Part> {
@@ -1843,15 +1674,9 @@ impl SettingsView {
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
-                    Part::Memory => self
-                        .memory
-                        .clone()
-                        .map(|memory| memory.into_any_element())
-                        .unwrap_or_else(|| div().into_any_element()),
                     Part::Instructions => {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }
-                    Part::Routines => self.routines.clone().into_any_element(),
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Vault => self.vault_card(theme, cx).into_any_element(),
                 };
@@ -1907,66 +1732,80 @@ impl SettingsView {
         }
     }
 
-    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let back = div()
-            .id("back-to-chat")
-            .debug_selector(|| "back-to-chat".to_owned())
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .h(px(38.))
-            .px_3()
+    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let back = back_to_chat(theme)
             .mb_2()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(|item| item.bg(theme.bubble))
-            .child(
-                svg()
-                    .path(BACK_ICON)
-                    .flex_none()
-                    .size(px(17.))
-                    .text_color(theme.muted),
-            )
-            .child(words().chat.back)
             .in_tab_order(theme)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
-        div()
+        let mut list = div()
+            .id("sections")
             .flex_none()
             .w(px(SIDEBAR))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(2.))
             .px_3()
             .pt_1()
-            .child(back)
-            .children(Section::ALL.map(|section| {
-                let chosen = self.section == section;
-                div()
-                    .id(section.id())
-                    .debug_selector(move || format!("section-{}", section.id()))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(38.))
-                    .px_3()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(chosen, |item| {
-                        item.bg(theme.bubble).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(!chosen, |item| item.hover(|item| item.bg(theme.bubble)))
-                    .child(
-                        svg()
-                            .path(section.icon())
-                            .flex_none()
-                            .size(px(17.))
-                            .text_color(if chosen { theme.text } else { theme.muted }),
-                    )
-                    .child(section.label())
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, _, cx| view.open_section(section, cx)))
-            }))
+            .pb_4()
+            .child(back);
+        let mut group = None;
+        for section in Section::ALL {
+            if group != Some(section.group()) {
+                group = Some(section.group());
+                list = list.child(self.group_name(section.group(), theme));
+            }
+            list = list.child(self.section_item(section, theme, cx));
+        }
+        list
     }
+
+    fn group_name(&self, group: Group, theme: &Theme) -> Div {
+        div()
+            .debug_selector(move || format!("group-{group:?}"))
+            .px_3()
+            .pt(px(12.))
+            .pb_1()
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(theme.muted)
+            .child(group.label())
+    }
+
+    fn section_item(
+        &self,
+        section: Section,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let chosen = self.section == section;
+        div()
+            .id(section.id())
+            .debug_selector(move || format!("section-{}", section.id()))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .h(px(38.))
+            .px_3()
+            .rounded_md()
+            .cursor_pointer()
+            .when(chosen, |item| {
+                item.bg(theme.bubble).font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!chosen, |item| item.hover(|item| item.bg(theme.bubble)))
+            .child(
+                svg()
+                    .path(section.icon())
+                    .flex_none()
+                    .size(px(17.))
+                    .text_color(if chosen { theme.text } else { theme.muted }),
+            )
+            .child(section.label())
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| view.open_section(section, cx)))
+    }
+
     fn model_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let provider =
             |id: &'static str, label: &'static str, openai: bool, cx: &mut Context<Self>| {

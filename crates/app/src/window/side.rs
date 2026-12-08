@@ -1,7 +1,8 @@
 //! The side panel of the chat window: the routines that run next, the facts dotori remembered
 //! lately and the way to the settings, on a card floating at the window's top right, in the
 //! margin the conversation leaves at the window's center. It shows only where that margin holds
-//! it, and says nothing for a part with nothing in it.
+//! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
+//! its heading.
 
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ use crate::window::chat::EDGE;
 use crate::window::chat::TOP_GAP;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::TabStopExt;
+use crate::window::kept::Kept;
 use crate::window::memory;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
@@ -35,7 +37,6 @@ use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::prose;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
-use crate::window::settings::Part;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
@@ -196,14 +197,14 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
         section(
             theme,
             ("side-routines", CLOCK_ICON, all.side_routines),
-            Part::Routines,
+            Kept::Routines,
             routines.collect(),
             cx,
         ),
         section(
             theme,
             ("side-memory", NOTEBOOK_ICON, all.side_remembered),
-            Part::Memory,
+            Kept::Memory,
             remembered.collect(),
             cx,
         ),
@@ -262,7 +263,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
                         .flex_col()
                         .gap(px(GAP))
                         .overflow_y_scroll()
-                        .children(sections.into_iter().flatten()),
+                        .children(sections),
                 )
                 .child(settings),
         )
@@ -279,17 +280,14 @@ fn quiet(day: String, theme: &Theme) -> Div {
 fn section(
     theme: &Theme,
     (id, icon, heading): (&'static str, &'static str, &'static str),
-    part: Part,
+    page: Kept,
     rows: Vec<Div>,
     cx: &mut Context<ChatView>,
-) -> Option<Div> {
-    if rows.is_empty() {
-        return None;
-    }
-    let open =
-        move |view: &mut ChatView, _: &ClickEvent, _: &mut Window, cx: &mut Context<ChatView>| {
-            view.open_settings(Some(part), cx)
-        };
+) -> Div {
+    let open = move |view: &mut ChatView,
+                     _: &ClickEvent,
+                     _: &mut Window,
+                     cx: &mut Context<ChatView>| { view.open_kept(page, cx) };
     let title = div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -329,7 +327,7 @@ fn section(
             .on_click(cx.listener(open))
             .child(row)
     });
-    Some(div().flex().flex_col().child(title).children(rows))
+    div().flex().flex_col().child(title).children(rows)
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {
