@@ -2193,6 +2193,29 @@ fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing
 }
 
 #[gpui::test]
+fn the_side_panel_rises_to_the_top_where_no_window_buttons_sit_at_the_right(
+    cx: &mut TestAppContext,
+) {
+    let root = std::env::temp_dir().join(format!("dotori-chat-side-top-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    let AtHome { cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+
+    let side = cx.debug_bounds("side").expect("the panel is drawn");
+    let buttons =
+        cx.update(|window, _| crate::window::chrome::Frame::of(window).buttons_at_top_right());
+    let top = if buttons {
+        crate::window::chrome::TOP_HEIGHT + TOP_GAP
+    } else {
+        EDGE
+    };
+    assert_eq!(side.top(), px(top));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_side_panel_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-chat-side-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

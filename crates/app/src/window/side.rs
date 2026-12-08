@@ -28,6 +28,7 @@ use crate::routines::Routines;
 use crate::window::chat::ChatView;
 use crate::window::chat::EDGE;
 use crate::window::chat::TOP_GAP;
+use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::TabStopExt;
 use crate::window::kept::Kept;
@@ -141,8 +142,10 @@ pub(crate) fn fits(width: Pixels) -> bool {
     width >= px(COLUMN + 2. * (SIDEBAR + 2. * EDGE))
 }
 
-/// The panel: what dotori holds, then the way to the settings.
-pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> Div {
+/// The panel: what dotori holds, then the way to the settings. It sits below the strip where
+/// the strip has window buttons at the top right, and as far from the top as from the right
+/// where it has none.
+pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<ChatView>) -> Div {
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
@@ -237,7 +240,11 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
         .child(words().common.settings);
     div()
         .absolute()
-        .top(px(TOP_HEIGHT + TOP_GAP))
+        .top(px(if frame.buttons_at_top_right() {
+            TOP_HEIGHT + TOP_GAP
+        } else {
+            EDGE
+        }))
         .right(px(EDGE))
         .bottom(px(EDGE))
         .w(px(SIDEBAR))

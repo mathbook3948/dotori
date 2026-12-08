@@ -2707,7 +2707,7 @@ impl Render for ChatView {
                     .children(
                         self.glancing
                             .is_some()
-                            .then(|| side::panel(&self.held, &theme, cx)),
+                            .then(|| side::panel(&self.held, &theme, frame, cx)),
                     )
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip)),

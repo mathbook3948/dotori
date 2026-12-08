@@ -72,6 +72,12 @@ impl Frame {
         }
     }
 
+    /// Whether the strip has window buttons at the window's top right: the ones dotori draws,
+    /// or the ones Windows answers for from the hit test.
+    pub(crate) fn buttons_at_top_right(self) -> bool {
+        !self.bare && (cfg!(target_os = "windows") || self.drawn)
+    }
+
     /// The same frame with no buttons in its strip, as while dotori starts: the strip still
     /// moves the window.
     pub(crate) fn bare(self) -> Self {
