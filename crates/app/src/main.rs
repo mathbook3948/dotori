@@ -41,6 +41,7 @@ mod screen_link;
 mod search_eval;
 mod settings;
 mod settings_copies;
+mod skills;
 mod tools;
 mod tray;
 mod vault;

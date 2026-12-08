@@ -120,6 +120,8 @@ use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
+use crate::skills;
+use crate::skills::Skills;
 use crate::tools;
 use crate::vault;
 use crate::vault::Vault;
@@ -251,6 +253,7 @@ pub(crate) async fn serve(
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
     let routines = Routines::of(&home);
+    let skills = Skills::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
         Ok(web) => Arc::new(web),
         Err(error) => {
@@ -264,6 +267,7 @@ pub(crate) async fn serve(
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(home.settings())),
+        skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
@@ -570,6 +574,7 @@ pub(crate) async fn serve(
             Arc::clone(&routines),
             Arc::clone(&linked.hub),
         ));
+        tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
         let (words_tx, mut words) = mpsc::unbounded_channel::<Heard>();
         {
             let linked = linked.clone();
@@ -604,6 +609,7 @@ pub(crate) async fn serve(
         let (icon_folder, settings_path) = (home.icons(), home.settings());
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
+        let skills = Arc::clone(&skills);
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
         let sub_sessions = Arc::clone(&sub_sessions);
@@ -641,6 +647,9 @@ pub(crate) async fn serve(
                     continue;
                 }
                 if routines::hear(&routines, &linked.hub, &heard) {
+                    continue;
+                }
+                if skills::hear(&skills, &linked.hub, &heard) {
                     continue;
                 }
                 if copies.hear(&heard).await {

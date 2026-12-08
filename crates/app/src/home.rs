@@ -87,6 +87,16 @@ impl Home {
         self.data().join("routines")
     }
 
+    /// What is known about each skill: its hash, and when it last changed or was removed.
+    pub(crate) fn skills(&self) -> PathBuf {
+        self.data().join("skills.sqlite3")
+    }
+
+    /// The skills' folders, one for each way of doing something that dotori kept.
+    pub(crate) fn skill_files(&self) -> PathBuf {
+        self.data().join("skills")
+    }
+
     /// The pictures the owner gave the assistant, each named by random letters.
     pub(crate) fn icons(&self) -> PathBuf {
         self.data().join("icons")

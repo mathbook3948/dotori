@@ -30,6 +30,7 @@ use dotori_mcp::screen::Screen;
 use dotori_mcp::server::PATH;
 use dotori_mcp::server::Server;
 use dotori_mcp::server::Tools;
+use dotori_mcp::skills::ReadSkill;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
@@ -104,6 +105,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             accounts: Some(Arc::new(VaultAccounts {
                 vault: Arc::clone(&vault),
             })),
+            skills: Some(home.skill_files()),
         },
         Arc::clone(&screen),
         asks,
@@ -127,7 +129,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     };
     store.open_door(door::SCREEN, &screen_door)?;
     tokio::spawn(screen.serve(shown, screen_door.token));
-    let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(WebFetch::new()?)];
+    let mut base: Vec<Arc<dyn Tool>> =
+        vec![Arc::new(WebFetch::new()?.with_skills(home.skill_files()))];
     let jobs = store.clone();
     let here: Arc<dyn Fn() -> bool + Send + Sync> =
         Arc::new(move || holds_job(&jobs, "browser") || !holds_job(&jobs, "linked"));
@@ -139,6 +142,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         }) as Arc<dyn Tool>
     }));
     base.push(Arc::new(MemorySearch::new(daemon)));
+    base.push(Arc::new(ReadSkill::new(home.skill_files())));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();

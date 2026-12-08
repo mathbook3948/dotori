@@ -581,6 +581,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(settings.clone())),
+        skills: Skills::new(folder.join("skills.sqlite3"), folder.join("skills")),
         recall: Arc::new(Recall::new(Arc::new(|_| {
             Box::pin(async {
                 Ok(vec![FoundFact {
@@ -642,5 +643,23 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     instructions::edit(&settings, "", "답은 짧게 해 줘").expect("added");
     model.complete(ask()).await.expect("answered");
     assert_eq!(told(), instructions::attached("답은 짧게 해 줘"));
+
+    let skill = folder.join("skills/pay");
+    std::fs::create_dir_all(&skill).expect("a folder");
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: pay\ndescription: Pays the bills.\n---\nSteps.\n",
+    )
+    .expect("written");
+    model.skills.scan(1).expect("scanned");
+    model.complete(ask()).await.expect("answered");
+    let with_skills = told().expect("instructions and skills");
+    assert!(with_skills.starts_with(&instructions::attached("답은 짧게 해 줘").expect("attached")));
+    assert!(
+        with_skills.ends_with("- pay: Pays the bills."),
+        "{with_skills}"
+    );
+    model.complete(ask()).await.expect("answered");
+    assert_eq!(told().as_deref(), Some(with_skills.as_str()));
     let _ = std::fs::remove_dir_all(folder);
 }
