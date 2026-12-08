@@ -8,6 +8,7 @@ use dotori_connectors::channel::card::Press;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
+use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::WebFuture;
 use jiff::civil::Date;
 use jiff::civil::date;
@@ -603,6 +604,7 @@ impl Web for Price {
 
 struct Desk {
     routines: Arc<Routines>,
+    vault: Arc<Vault>,
     channel: RoutineChannel,
     inbox: Arc<dyn Inbox>,
     pushed: mpsc::UnboundedReceiver<Incoming>,
@@ -626,15 +628,20 @@ impl Desk {
             sent: sent_to,
         });
         let book = Book::default();
+        let vault = Arc::new(Vault::without_keychain(
+            &routines.folder.with_file_name("vault"),
+        ));
         let channel = RoutineChannel::new(
             Arc::clone(&routines),
             Arc::new(Price(Mutex::new(prices))),
+            Arc::clone(&vault),
             vec![telegram],
             screen,
             Arc::new(Kept(Arc::clone(&book))),
         );
         Self {
             routines,
+            vault,
             channel,
             inbox: Arc::new(Pushed(pushed_to, book)),
             pushed,
@@ -732,6 +739,48 @@ async fn a_check_wakes_the_model_only_when_it_returns_something() {
 }
 
 #[tokio::test]
+async fn a_check_opens_the_vault_only_once_the_owner_allowed_it() {
+    let mut desk = Desk::new(vec!["90", "90"]);
+    crate::secrets::keep(
+        &desk.vault,
+        "quotes",
+        "q-123456",
+        &[String::from("example.com")],
+    )
+    .expect("kept");
+    let check = "async function check({ fetch, vault }) {\n  \
+        const res = await fetch('https://example.com/price', { headers: { 'x-key': vault('quotes').secret() } });\n  \
+        return { price: Number(await res.text()) };\n}";
+    desk.add(json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 1 },
+        "task": "가격을 알려줘",
+        "secrets": ["quotes"],
+        "check": check,
+    }));
+
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err());
+    let routine = desk.routines.find("가격").expect("found");
+    assert!(
+        routine
+            .run
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("has not allowed")),
+        "{:?}",
+        routine.run.error
+    );
+
+    let source = desk.routines.source(&routine.stem).expect("source");
+    grants::allow(&desk.vault, &routine.meta.vault_names, &source).expect("allowed");
+    desk.again();
+    desk.look().await;
+    let incoming = desk.pushed.try_recv().expect("pushed");
+    assert!(incoming.content.as_str().contains("\"price\": 90"));
+}
+
+#[tokio::test]
 async fn a_check_that_keeps_failing_pauses_its_routine_and_says_so() {
     let mut desk = Desk::new(Vec::new());
     desk.add(json!({
@@ -803,13 +852,18 @@ async fn a_routines_answer_goes_where_it_says() {
 
 #[tokio::test]
 async fn a_check_is_tried_before_it_is_saved() {
-    let tried = try_check(BELOW, &Price(Mutex::new(vec!["50"])))
+    let tried = try_check(BELOW, &Price(Mutex::new(vec!["50"])), &NoSecrets)
         .await
         .expect("tried");
     assert!(tried.contains("returned {\"price\":50}"));
 
-    let failed = try_check("async function check() { throw new Error('no'); }", &NoWeb).await;
-    assert!(failed.expect_err("failed").contains("nothing was saved"));
+    let failed = try_check(
+        "async function check() { throw new Error('no'); }",
+        &NoWeb,
+        &NoSecrets,
+    )
+    .await;
+    assert!(failed.expect_err("failed").contains("failed when tried"));
 }
 
 #[tokio::test]

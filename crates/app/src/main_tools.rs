@@ -36,11 +36,15 @@ use crate::confirm;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
 use crate::forms;
+use crate::grants;
+use crate::grants::Leave;
+use crate::grants::Opening;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
 use crate::routines;
 use crate::routines::Routines;
+use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Web;
 
 const ADD_MEMORY: &str = "add_memory";
@@ -233,6 +237,7 @@ pub(crate) struct MainTools {
     pub(crate) routines: Arc<Routines>,
     pub(crate) web: Arc<dyn Web>,
     pub(crate) sites: Option<Arc<VaultListing>>,
+    pub(crate) leave: Option<Arc<Leave>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -277,14 +282,40 @@ impl MainTools {
             .await
             .map_err(|error| error.to_string())??
         };
-        let tried = match draft.check() {
-            Some(source) => Some(routines::try_check(source, self.web.as_ref()).await?),
-            None => None,
+        let names = draft.meta.vault_names.clone();
+        let opening = if names.is_empty() {
+            Opening::Allowed(Box::new(NoSecrets))
+        } else {
+            let vault = self
+                .leave
+                .as_ref()
+                .map(|leave| Arc::clone(&leave.vault))
+                .ok_or("a routine here cannot open the vault; leave out `secrets`")?;
+            let source = draft.source.clone();
+            tokio::task::spawn_blocking(move || grants::opening(&vault, &names, &source))
+                .await
+                .map_err(|error| error.to_string())??
+        };
+        let tried = match (draft.check(), &opening) {
+            (Some(source), Opening::Allowed(secrets)) => Some(
+                routines::try_check(source, self.web.as_ref(), secrets.as_ref())
+                    .await
+                    .map_err(|error| format!("{error}; nothing was saved"))?,
+            ),
+            _ => None,
         };
         let saved = draft.clone();
-        tokio::task::spawn_blocking(move || routines.save(&saved, ms(SystemTime::now())))
-            .await
-            .map_err(|error| error.to_string())??;
+        let kept_routines = Arc::clone(&routines);
+        let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        tokio::task::spawn_blocking(move || {
+            kept_routines.save(&saved, ms(SystemTime::now()))?;
+            if let Some(vault) = vault {
+                grants::keep_only(&vault, &grants::in_use(&kept_routines)?)?;
+            }
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|error| error.to_string())??;
         let mut said = if adding {
             format!(
                 "Set up the routine \"{}\": {}.",
@@ -301,6 +332,15 @@ impl MainTools {
         if let Some(tried) = tried {
             said.push('\n');
             said.push_str(&tried);
+        }
+        if let (Opening::Asks(lent), Some(leave)) = (opening, &self.leave) {
+            leave.ask(name, draft.clone(), lent, Arc::clone(&self.web), routines);
+            said.push_str(&format!(
+                "\nIts check opens {} from the vault, so the owner sees a card to allow it, and \
+                 the check runs only once they do. You hear what came of it, with a trial of the \
+                 check, when they answer.",
+                draft.meta.vault_names.join(", ")
+            ));
         }
         Ok(said)
     }
@@ -457,6 +497,7 @@ impl Toolbox for MainTools {
                     let routines = Arc::clone(&self.routines);
                     let sites = self.sites.clone();
                     let settings = self.settings.clone();
+                    let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
                     tokio::task::spawn_blocking(move || match call.name.as_str() {
                         EDIT_INSTRUCTION => turn
                             .spoke()
@@ -471,7 +512,11 @@ impl Toolbox for MainTools {
                                 .get("name")
                                 .and_then(Value::as_str)
                                 .ok_or("`name` is required")?;
-                            routines.remove(name, ms(SystemTime::now()))
+                            let removed = routines.remove(name, ms(SystemTime::now()))?;
+                            if let Some(vault) = vault {
+                                grants::keep_only(&vault, &grants::in_use(&routines)?)?;
+                            }
+                            Ok(removed)
                         }),
                     })
                     .await
@@ -507,7 +552,13 @@ fn routine_specs() -> [ToolSpec; 3] {
     });
     let check = json!({
         "type": "string",
-        "description": "JavaScript with `async function check({ fetch, state, now })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json() }`. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. Use it for anything a script can decide alone, so you are not woken for nothing."
+        "description": "JavaScript with `async function check({ fetch, state, now })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A login also has `.id`, and `vault(name, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. Use it for anything a script can decide alone, so you are not woken for nothing."
+    });
+    let secrets = json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "maxItems": 8,
+        "description": "The names in the vault the check opens with `vault(name)`, as read_vault lists them. The owner allows them on a card before the check runs, and again when the check changes."
     });
     [
         ToolSpec {
@@ -531,7 +582,8 @@ fn routine_specs() -> [ToolSpec; 3] {
                     "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
                     "deliver_to": deliver,
                     "description": { "type": "string", "maxLength": 200 },
-                    "check": check
+                    "check": check,
+                    "secrets": secrets
                 },
                 "required": ["name", "schedule", "task"]
             })
@@ -554,7 +606,8 @@ fn routine_specs() -> [ToolSpec; 3] {
                     "deliver_to": deliver,
                     "enabled": { "type": "boolean" },
                     "description": { "type": "string", "maxLength": 200 },
-                    "check": check
+                    "check": check,
+                    "secrets": secrets
                 },
                 "required": ["name"]
             })

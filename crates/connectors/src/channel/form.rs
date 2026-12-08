@@ -24,6 +24,16 @@ pub enum Form {
         login: bool,
         replaces: Option<Vec<String>>,
     },
+    /// Whether the routine named `routine` may open `secrets` from the vault in its check. The
+    /// owner allows or declines it, and types nothing.
+    Grant { routine: String, secrets: Vec<Lent> },
+}
+
+/// A secret a routine asks to use, with the hosts it goes to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lent {
+    pub name: String,
+    pub hosts: Vec<String>,
 }
 
 /// What a field of a form card takes.
@@ -39,6 +49,7 @@ impl Form {
         match self {
             Self::Secret { login: false, .. } => &[(VALUE, Entry::Hidden)],
             Self::Secret { login: true, .. } => &[(ID, Entry::Text), (PASSWORD, Entry::Hidden)],
+            Self::Grant { .. } => &[],
         }
     }
 }
@@ -47,9 +58,9 @@ impl Form {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "closed", rename_all = "snake_case")]
 pub enum Closed {
-    /// dotori kept what the owner typed.
+    /// dotori kept what the owner typed, or what the owner allowed.
     Kept,
-    /// The owner put the card off.
+    /// The owner put the card off, or declined it.
     Later,
     /// The card waited too long, or dotori stopped before the owner answered.
     Lapsed,

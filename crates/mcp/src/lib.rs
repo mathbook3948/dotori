@@ -10,6 +10,7 @@ mod cdp;
 mod chrome;
 pub mod daemon_channel;
 pub mod fetch;
+mod held;
 mod installed;
 pub mod memory;
 pub mod oauth;

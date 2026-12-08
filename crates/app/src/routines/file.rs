@@ -14,6 +14,7 @@ const MAX_TASK: usize = 1000;
 const MAX_DESCRIPTION: usize = 200;
 const MAX_KEY: usize = 40;
 const MAX_DEPTH: usize = 16;
+const MAX_SECRETS: usize = 8;
 const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const HEAD: &str = "const meta";
 
@@ -57,6 +58,8 @@ pub(crate) struct Meta {
     pub(crate) task: String,
     pub(crate) deliver_to: Deliver,
     pub(crate) enabled: bool,
+    /// What its check opens from the vault with `vault(name)`, once the owner allowed it.
+    pub(crate) vault_names: Vec<String>,
 }
 
 impl Meta {
@@ -70,6 +73,7 @@ impl Meta {
             "task",
             "deliver_to",
             "enabled",
+            "secrets",
         ];
         if let Some(unknown) = fields.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!(
@@ -105,6 +109,7 @@ impl Meta {
                 None => true,
                 Some(enabled) => enabled.as_bool().ok_or("`enabled` is true or false")?,
             },
+            vault_names: secrets_of(fields.get("secrets"))?,
         })
     }
 
@@ -128,8 +133,41 @@ impl Meta {
         if !self.enabled {
             fields.insert(String::from("enabled"), Value::from(false));
         }
+        if !self.vault_names.is_empty() {
+            fields.insert(
+                String::from("secrets"),
+                Value::from(self.vault_names.clone()),
+            );
+        }
         Value::Object(fields)
     }
+}
+
+fn secrets_of(given: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(given) = given else {
+        return Ok(Vec::new());
+    };
+    let names = given
+        .as_array()
+        .filter(|names| names.len() <= MAX_SECRETS)
+        .ok_or(format!(
+            "`secrets` is a list of at most {MAX_SECRETS} names the vault keeps"
+        ))?;
+    let mut secrets: Vec<String> = Vec::new();
+    for name in names {
+        let name = crate::secrets::name_of(name.as_str().ok_or("each of `secrets` is a name")?)?;
+        if !secrets.contains(&name) {
+            secrets.push(name);
+        }
+    }
+    secrets.sort();
+    Ok(secrets)
+}
+
+/// The part of a routine's file after its `meta`, which holds its check.
+pub(crate) fn code(source: &str) -> &str {
+    let after = meta_literal(source).map_or(0, |(_, span)| span.1);
+    &source[after..]
 }
 
 /// A routine's file as read: its `meta` and whether it has a check, or why it cannot be read.

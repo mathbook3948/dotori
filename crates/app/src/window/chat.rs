@@ -606,14 +606,8 @@ impl ChatView {
         {
             return;
         }
-        if let ToWindow::Traffic {
-            channel,
-            place,
-            text,
-            ..
-        } = &event
+        if let ToWindow::Traffic { channel, text, .. } = &event
             && channel == DECISION
-            && place == crate::forms::ADD
             && let Some((came, _)) = form::Came::read(text)
         {
             self.came.insert(came.id);
@@ -1020,12 +1014,9 @@ impl ChatView {
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
             }
-            ToWindow::Traffic {
-                channel,
-                place,
-                text,
-                ..
-            } if channel == DECISION && place == crate::forms::ADD => {
+            ToWindow::Traffic { channel, text, .. }
+                if channel == DECISION && form::Came::read(text).is_some() =>
+            {
                 let (came, _) = form::Came::read(text)?;
                 div().flex().mb(px(TURN_SPACE)).child(form_card::came_chip(
                     theme,

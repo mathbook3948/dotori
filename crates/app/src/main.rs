@@ -13,6 +13,7 @@ mod first_run;
 mod fleet;
 mod forget;
 mod forms;
+mod grants;
 mod greeting;
 mod handoff;
 mod history;

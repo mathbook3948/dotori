@@ -71,6 +71,13 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.form_replaces)("api.todoist.com"),
         ),
         ("chat.form_kept", (chat.form_kept)("todoist", false)),
+        ("chat.grant_title", (chat.grant_title)("To-dos")),
+        (
+            "chat.grant_line",
+            (chat.grant_line)("todoist", "api.todoist.com"),
+        ),
+        ("chat.grant_kept", (chat.grant_kept)("To-dos")),
+        ("chat.grant_declined", (chat.grant_declined)("To-dos")),
         ("chat.say_to", (chat.say_to)()),
         ("chat.cut_note", (chat.cut_note)(700)),
         ("chat.thread", (chat.thread)("general")),

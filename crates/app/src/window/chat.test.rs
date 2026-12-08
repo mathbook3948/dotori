@@ -326,6 +326,64 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
     });
 }
 
+#[gpui::test]
+fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Closed;
+    use dotori_connectors::channel::form::Form;
+    use dotori_connectors::channel::form::Lent;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let form = Form::Grant {
+        routine: String::from("할 일 알림"),
+        secrets: vec![Lent {
+            name: String::from("todoist"),
+            hosts: vec![String::from("api.todoist.com")],
+        }],
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Form {
+            id: 8,
+            form: form.clone(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.waits_on_the_owner());
+        assert!(view.forms[&8].inputs.is_empty());
+    });
+
+    click(cx, "form-keep-8");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 8,
+            values: Some(BTreeMap::new()),
+        })
+    );
+    let came = dotori_connectors::channel::form::Came {
+        id: 8,
+        form,
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::routines::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner let the routine open todoist."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.came.contains(&8), "the result takes the card's place");
+    });
+}
+
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
         text: text.to_owned(),
