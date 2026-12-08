@@ -21,7 +21,8 @@ const ELLIPSIS: &str = "…";
 /// The text on one line, with its line breaks read as spaces, in the text style around it.
 /// It ends in "…" when it is wider than the width it is laid out at. The line is cut when it is
 /// painted, at its final width, so it never shows a glyph cut in half however often the layout
-/// measured it before.
+/// measured it before. Give it a width from its row, such as `flex_1` with `min_w_0`: laid out
+/// at its smallest it shows only the "…".
 pub(crate) fn line(text: impl Into<SharedString>) -> Line {
     let text = text.into();
     let text = if text.contains(['\n', '\r']) {
@@ -70,7 +71,7 @@ impl Element for Line {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let layout =
             window.request_measured_layout(Style::default(), move |known, available, window, _| {
-                let whole = shape(&text, &style, font_size, window).width;
+                let whole = shape(text.clone(), &style, font_size, window).width;
                 let width = known.width.unwrap_or(match available.width {
                     AvailableSpace::Definite(room) => whole.min(room),
                     AvailableSpace::MinContent => px(0.),
@@ -92,13 +93,24 @@ impl Element for Line {
     ) -> Self::PrepaintState {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let whole = shape(&self.text, &style, font_size, window);
-        let ellipsis = shape(ELLIPSIS, &style, font_size, window).width;
+        let whole = shape(self.text.clone(), &style, font_size, window);
+        let ellipsis = shape(
+            SharedString::new_static(ELLIPSIS),
+            &style,
+            font_size,
+            window,
+        )
+        .width;
         let shown = match kept(&self.text, whole.width, bounds.size.width, ellipsis, |x| {
             whole.index_for_x(x).unwrap_or(whole.len())
         }) {
             None => whole,
-            Some(kept) => shape(&format!("{kept}{ELLIPSIS}"), &style, font_size, window),
+            Some(kept) => shape(
+                format!("{kept}{ELLIPSIS}").into(),
+                &style,
+                font_size,
+                window,
+            ),
         };
         Some((shown, window.line_height()))
     }
@@ -119,8 +131,7 @@ impl Element for Line {
     }
 }
 
-fn shape(text: &str, style: &TextStyle, font_size: Pixels, window: &Window) -> ShapedLine {
-    let text = SharedString::from(text.to_owned());
+fn shape(text: SharedString, style: &TextStyle, font_size: Pixels, window: &Window) -> ShapedLine {
     let run = style.to_run(text.len());
     window
         .text_system()
