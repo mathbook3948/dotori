@@ -1,0 +1,42 @@
+name: diag
+
+on:
+  push:
+    branches: [claude/project-thread-9mhjsi]
+
+permissions:
+  contents: read
+
+jobs:
+  sockets:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+          save-if: false
+      - run: cargo test -p dotori --bin dotori --test e2e --no-run
+      - run: netsh int ipv4 show dynamicport tcp; netsh int ipv4 show dynamicport udp
+      - name: unit tests with sampling
+        shell: pwsh
+        run: |
+          $job = Start-Job -FilePath .github/diag/sample.ps1 -ArgumentList "$pwd\unit.txt", "$pwd\unit.stop"
+          cargo test -p dotori --bin dotori -- --skip window::
+          New-Item unit.stop | Out-Null
+          Start-Sleep 3
+          Get-Content unit.txt
+          Get-Content unit.txt.peak
+      - name: e2e with sampling
+        if: always()
+        shell: pwsh
+        run: |
+          $job = Start-Job -FilePath .github/diag/sample.ps1 -ArgumentList "$pwd\e2e.txt", "$pwd\e2e.stop"
+          cargo test -p dotori --test e2e
+          New-Item e2e.stop | Out-Null
+          Start-Sleep 3
+          Get-Content e2e.txt
+          Get-Content e2e.txt.peak
