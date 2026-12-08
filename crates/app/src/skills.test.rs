@@ -463,9 +463,9 @@ fn a_save_over_a_crashed_swap_starts_from_the_restored_skill() {
 #[test]
 fn a_skill_this_pc_cannot_write_is_refused_and_the_next_one_is_still_taken() {
     let (skills, folder) = pc();
-    keep(&folder, "bad", "Old.");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("bad"), "the owner's own file").expect("a file");
     skills.scan(1_000).expect("scanned");
-    std::fs::write(folder.join(".replaced-bad"), "in the way").expect("a file");
     let copies = vec![
         copy_of("bad", 2_000, "New."),
         copy_of("good", 2_000, "Good."),
@@ -475,14 +475,14 @@ fn a_skill_this_pc_cannot_write_is_refused_and_the_next_one_is_still_taken() {
     assert!(taken.refused[0].contains("bad"));
     assert!(taken.changed);
     assert_eq!(
-        skills::read(&folder, "bad").expect("a skill").description,
-        "Old."
+        std::fs::read_to_string(folder.join("bad")).expect("still there"),
+        "the owner's own file"
     );
     assert_eq!(
         skills::read(&folder, "good").expect("a skill").description,
         "Good."
     );
-    std::fs::remove_file(folder.join(".replaced-bad")).expect("cleared");
+    std::fs::remove_file(folder.join("bad")).expect("cleared");
     let again = skills.take(copies, 4_000).expect("taken");
     assert!(again.refused.is_empty());
     assert_eq!(

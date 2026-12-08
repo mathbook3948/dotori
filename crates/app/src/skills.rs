@@ -417,7 +417,7 @@ fn settle(folder: &Path, name: &str) {
         return;
     }
     if !missing {
-        let _ = std::fs::remove_dir_all(&kept);
+        let _ = std::fs::remove_dir_all(&kept).or_else(|_| std::fs::remove_file(&kept));
     }
 }
 
@@ -454,6 +454,13 @@ fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
         move |error: std::io::Error| format!("{shown}: {error}")
     };
     std::fs::create_dir_all(folder).map_err(fail(folder))?;
+    let target = folder.join(&skill.name);
+    if std::fs::symlink_metadata(&target).is_ok_and(|met| !met.is_dir()) {
+        return Err(format!(
+            "{}: something that is not a skill folder is in the way",
+            target.display()
+        ));
+    }
     settle(folder, &skill.name);
     let incoming = draft(folder, INCOMING);
     let written = skill.files.iter().try_for_each(|entry| {
@@ -463,7 +470,6 @@ fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
         }
         std::fs::write(&path, &entry.text).map_err(fail(&path))
     });
-    let target = folder.join(&skill.name);
     let aside = aside(folder, &skill.name);
     let swapped = written.and_then(|()| {
         let there = std::fs::symlink_metadata(&target).is_ok();
