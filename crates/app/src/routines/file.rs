@@ -164,10 +164,12 @@ fn secrets_of(given: Option<&Value>) -> Result<Vec<String>, String> {
     Ok(secrets)
 }
 
-/// The part of a routine's file after its `meta`, which holds its check.
-pub(crate) fn code(source: &str) -> &str {
-    let after = meta_literal(source).map_or(0, |(_, span)| span.1);
-    &source[after..]
+/// Everything in a routine's file but its `meta` literal: the code that runs, wherever it is.
+pub(crate) fn code(source: &str) -> String {
+    match meta_literal(source) {
+        Ok((_, (start, end))) => format!("{}\0{}", &source[..start], &source[end..]),
+        Err(_) => source.to_owned(),
+    }
 }
 
 /// A routine's file as read: its `meta` and whether it has a check, or why it cannot be read.
@@ -300,6 +302,11 @@ fn meta_literal(source: &str) -> Result<(Value, (usize, usize)), String> {
     reader.blank();
     let begin = reader.at;
     let value = reader.value(0)?;
+    if source[begin..reader.at].contains(['\u{2028}', '\u{2029}']) {
+        return Err(String::from(
+            "`meta` holds a line separator JavaScript ends a line at; write it without one",
+        ));
+    }
     Ok((value, (begin, reader.at)))
 }
 

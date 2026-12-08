@@ -54,6 +54,7 @@ pub const CARRIED: &str = "이어 온 요약: ";
 pub const BREAKS: &str = "고장 테스트";
 /// The greeting the first conversation starts with.
 pub const SECRET_KEPT: &str = "Todoist 토큰을 금고에 맡겼어요.";
+pub const ROUTINE_SAVED: &str = "할 일 루틴을 만들었어요.";
 pub const ROUTINE_ALLOWED: &str = "할 일 루틴이 이제 Todoist 토큰으로 돌아요.";
 pub const VAULT_CHECK: &str = "async function check({ vault }) { vault('todoist').secret(); }";
 
@@ -228,6 +229,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             let result = text_of(last);
             match called.as_deref() {
+                Some("add_routine") if result.contains("owner sees a card") => {
+                    to_owner(ROUTINE_SAVED)
+                }
                 Some("add_routine") => to_owner(REMINDED),
                 Some("add_memory") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_memory") => to_owner(&result),

@@ -1,7 +1,9 @@
 //! What a routine's check holds from the vault for one run. The script never gets a secret's
 //! value: it gets a placeholder text, such as `[secret:3f9a01c2:0]`, that it can put anywhere a
 //! string goes. dotori puts the value back only in a request to one of the hosts the secret is
-//! bound to, and takes any held value out of what comes back before the script reads it.
+//! bound to. An answer from such a host that carries a value from the vault stops the run, so no
+//! answer can tell the script whether a guess was right. A value taken from an answer is shown
+//! as its placeholder in the answers of its host.
 
 use std::sync::Mutex;
 
@@ -10,7 +12,6 @@ use base64::engine::general_purpose::STANDARD;
 use dotori_secret::Secret;
 
 const OPEN: &str = "[secret:";
-const SHORTEST_HIDDEN: usize = 4;
 
 /// What the vault gives a check for a name: the account's id when it is a login, the value, and
 /// the hosts the value may be sent to.
@@ -38,10 +39,20 @@ impl Secrets for NoSecrets {
     }
 }
 
+/// Where a held value came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Source {
+    /// The vault, as the owner gave it.
+    Vault,
+    /// An answer, such as a token or a cookie a server sent.
+    Answer,
+}
+
 struct Hold {
     name: String,
     value: String,
     hosts: Vec<String>,
+    from: Source,
 }
 
 /// The values one run of a check holds, each behind its placeholder.
@@ -66,22 +77,17 @@ impl Held {
         })
     }
 
-    /// Holds `value`, sent only to `hosts`, and gives its placeholder. The same value held again
-    /// keeps its first placeholder.
-    pub(crate) fn hold(&self, name: &str, value: &str, hosts: &[String]) -> String {
+    /// Holds `value`, sent only to `hosts`, and gives a placeholder of its own, so two holds of
+    /// the same value never show the script that they are the same.
+    pub(crate) fn hold(&self, name: &str, value: &str, hosts: &[String], from: Source) -> String {
         let mut holds = self.holds();
-        let n = match holds.iter().position(|hold| hold.value == value) {
-            Some(n) => n,
-            None => {
-                holds.push(Hold {
-                    name: name.to_owned(),
-                    value: value.to_owned(),
-                    hosts: hosts.to_vec(),
-                });
-                holds.len() - 1
-            }
-        };
-        self.placeholder(n)
+        holds.push(Hold {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            hosts: hosts.to_vec(),
+            from,
+        });
+        self.placeholder(holds.len() - 1)
     }
 
     /// `text` with each placeholder replaced by its value, refused when a value may not go to
@@ -120,21 +126,50 @@ impl Held {
         })
     }
 
-    /// `text` with every held value replaced by its placeholder, so what a server sends back
-    /// never shows the script a value dotori holds.
-    pub(crate) fn hide(&self, text: &str) -> String {
+    /// What the script may read of `text`, which came from `host`: refused when it carries a
+    /// value from the vault bound to `host`, as it is or encoded, and with each value an answer
+    /// from `host` gave shown as its placeholder. Values bound to other hosts are not looked for,
+    /// so an answer from anywhere else tells nothing about them.
+    pub(crate) fn screen(&self, text: &str, host: &str) -> Result<String, String> {
         let holds = self.holds();
-        let mut order: Vec<usize> = (0..holds.len())
-            .filter(|n| holds[*n].value.len() >= SHORTEST_HIDDEN)
-            .collect();
-        order.sort_by_key(|n| std::cmp::Reverse(holds[*n].value.len()));
-        let mut hidden = text.to_owned();
-        for n in order {
-            if hidden.contains(&holds[n].value) {
-                hidden = hidden.replace(&holds[n].value, &self.placeholder(n));
+        let mut order = Vec::new();
+        for (n, hold) in holds.iter().enumerate() {
+            if hold.value.is_empty() || !hold.hosts.iter().any(|bound| bound == host) {
+                continue;
+            }
+            match hold.from {
+                Source::Vault if forms(&hold.value).iter().any(|form| text.contains(form)) => {
+                    return Err(format!(
+                        "the answer from {host} carries `{}` from the vault, so the check stopped \
+                         without reading it",
+                        hold.name
+                    ));
+                }
+                Source::Vault => {}
+                Source::Answer => order.push(n),
             }
         }
-        hidden
+        order.sort_by_key(|n| std::cmp::Reverse(holds[*n].value.len()));
+        let mut shown = text.to_owned();
+        for n in order {
+            if shown.contains(&holds[n].value) {
+                shown = shown.replace(&holds[n].value, &self.placeholder(n));
+            }
+        }
+        Ok(shown)
+    }
+
+    /// `text` with every held value taken out, for an error dotori itself wrote about a request
+    /// that carried them.
+    pub(crate) fn masked(&self, text: &str) -> String {
+        let holds = self.holds();
+        let mut masked = text.to_owned();
+        for hold in holds.iter().filter(|hold| !hold.value.is_empty()) {
+            for form in forms(&hold.value) {
+                masked = masked.replace(&form, "[secret]");
+            }
+        }
+        masked
     }
 
     /// `text` in base64. When it holds placeholders, the encoding is held too, sent only to the
@@ -142,12 +177,16 @@ impl Held {
     pub(crate) fn base64(&self, text: &str) -> Result<String, String> {
         let mut names = Vec::new();
         let mut hosts: Option<Vec<String>> = None;
+        let mut from = Source::Answer;
         {
             let holds = self.holds();
             let mut rest = text;
             while let Some((_, n, after)) = self.next(rest) {
                 if let Some(hold) = holds.get(n) {
                     names.push(hold.name.clone());
+                    if hold.from == Source::Vault {
+                        from = Source::Vault;
+                    }
                     hosts = Some(match hosts {
                         None => hold.hosts.clone(),
                         Some(hosts) => hosts
@@ -170,7 +209,7 @@ impl Held {
         }
         let plain = self.fill(text, &hosts[0])?;
         names.dedup();
-        Ok(self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts))
+        Ok(self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts, from))
     }
 
     fn placeholder(&self, n: usize) -> String {
@@ -201,6 +240,36 @@ impl Held {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+fn forms(value: &str) -> Vec<String> {
+    let json = serde_json::to_string(value).unwrap_or_default();
+    let json = json
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(value)
+        .to_owned();
+    let escaped: String = value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect();
+    let lower = escaped.to_ascii_lowercase();
+    let mut forms = vec![
+        value.to_owned(),
+        json,
+        escaped,
+        lower,
+        STANDARD.encode(value),
+    ];
+    forms.sort();
+    forms.dedup();
+    forms
 }
 
 #[cfg(test)]

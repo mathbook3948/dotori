@@ -6,8 +6,8 @@
 //! The script reaches the network through `fetch` to public addresses only. `state` is what the
 //! routine kept from its last run, and what the script leaves in it is kept for the next.
 //! `vault(name)` opens what the owner gave dotori to keep, as placeholders the script never sees
-//! through: see [`crate::held`]. Cookies a server sets stay with dotori for the run and go back
-//! to that server without the script seeing them.
+//! through: see [`crate::held`]. Cookies a server sets over https stay with dotori for the run
+//! and go back only to that host, over https, without the script seeing them.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -31,6 +31,7 @@ use crate::held::Held;
 pub use crate::held::NoSecrets;
 pub use crate::held::Opened;
 pub use crate::held::Secrets;
+use crate::held::Source;
 use crate::script::engine;
 use crate::script::value::BoxFuture;
 use crate::script::value::Host;
@@ -217,20 +218,9 @@ struct Answer {
 }
 
 struct Cookie {
-    domain: String,
-    under: bool,
+    host: String,
     name: String,
     value: Secret<String>,
-}
-
-impl Cookie {
-    fn goes_to(&self, host: &str) -> bool {
-        host == self.domain
-            || (self.under
-                && host
-                    .strip_suffix(self.domain.as_str())
-                    .is_some_and(|rest| rest.ends_with('.')))
-    }
 }
 
 struct Routine<'a> {
@@ -283,7 +273,11 @@ impl Routine<'_> {
                 "something from the vault goes only over https",
             ));
         }
-        let cookies = self.cookies_for(&host);
+        let cookies = if sent.scheme() == "https" {
+            self.cookies_for(&host)
+        } else {
+            String::new()
+        };
         let carried = !cookies.is_empty()
             && !headers
                 .iter()
@@ -304,14 +298,17 @@ impl Routine<'_> {
                 body,
                 stay: secret || carried,
             })
-            .await?;
+            .await
+            .map_err(|error| self.held.masked(&error))?;
         let mut shown = Map::new();
         for (name, value) in answer.headers {
             if name.eq_ignore_ascii_case("set-cookie") {
-                self.keep_cookie(&host, value.expose());
+                if sent.scheme() == "https" {
+                    self.keep_cookie(&host, value.expose());
+                }
                 continue;
             }
-            shown.insert(name, json!(self.held.hide(value.expose())));
+            shown.insert(name, json!(self.held.screen(value.expose(), &host)?));
         }
         let id = {
             let mut answers = self.answers();
@@ -336,7 +333,9 @@ impl Routine<'_> {
         let mut answers = self.answers();
         let answer = answer(&mut answers, args)?;
         answer.read = true;
-        Ok(from_json(&json!(self.held.hide(&answer.body))))
+        Ok(from_json(&json!(
+            self.held.screen(&answer.body, &answer.host)?
+        )))
     }
 
     fn take(&self, args: &[Value]) -> Result<Value, String> {
@@ -365,7 +364,12 @@ impl Routine<'_> {
                 .ok_or_else(|| format!("the answer has no text or number at `{path}`"))?;
             (answer.host.clone(), found)
         };
-        Ok(from_json(&json!(self.held.hold(&path, &found, &[host]))))
+        Ok(from_json(&json!(self.held.hold(
+            &path,
+            &found,
+            &[host],
+            Source::Answer
+        ))))
     }
 
     fn open(&self, args: &[Value]) -> Result<Value, String> {
@@ -375,7 +379,9 @@ impl Routine<'_> {
             .filter(|id| !matches!(id, Value::Null | Value::Undefined))
             .map(string);
         let opened = self.secrets.open(&name, id.as_deref())?;
-        let secret = self.held.hold(&name, opened.value.expose(), &opened.hosts);
+        let secret = self
+            .held
+            .hold(&name, opened.value.expose(), &opened.hosts, Source::Vault);
         Ok(object(vec![
             (
                 String::from("id"),
@@ -388,7 +394,7 @@ impl Routine<'_> {
     fn cookies_for(&self, host: &str) -> String {
         self.jar()
             .iter()
-            .filter(|cookie| cookie.goes_to(host))
+            .filter(|cookie| cookie.host == host)
             .map(|cookie| format!("{}={}", cookie.name, cookie.value.expose()))
             .collect::<Vec<_>>()
             .join("; ")
@@ -403,37 +409,18 @@ impl Routine<'_> {
         if name.is_empty() {
             return;
         }
-        let mut domain = host.to_owned();
-        let mut under = false;
-        let mut gone = false;
-        for attribute in parts {
+        let gone = parts.any(|attribute| {
             let (key, given) = attribute.split_once('=').unwrap_or((attribute, ""));
-            match key.trim().to_ascii_lowercase().as_str() {
-                "domain" => {
-                    let given = given.trim().trim_start_matches('.').to_ascii_lowercase();
-                    if given.contains('.')
-                        && (host == given
-                            || host
-                                .strip_suffix(given.as_str())
-                                .is_some_and(|rest| rest.ends_with('.')))
-                    {
-                        domain = given;
-                        under = true;
-                    }
-                }
-                "max-age" => gone |= given.trim().parse::<i64>().is_ok_and(|age| age <= 0),
-                _ => {}
-            }
-        }
-        if value.len() >= 4 {
-            self.held.hold(&name, &value, &[host.to_owned()]);
-        }
+            key.trim().eq_ignore_ascii_case("max-age")
+                && given.trim().parse::<i64>().is_ok_and(|age| age <= 0)
+        });
+        self.held
+            .hold(&name, &value, &[host.to_owned()], Source::Answer);
         let mut jar = self.jar();
-        jar.retain(|cookie| !(cookie.name == name && cookie.domain == domain));
+        jar.retain(|cookie| !(cookie.name == name && cookie.host == host));
         if !gone {
             jar.push(Cookie {
-                domain,
-                under,
+                host: host.to_owned(),
                 name,
                 value: Secret::new(value),
             });

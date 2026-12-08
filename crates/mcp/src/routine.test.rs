@@ -206,7 +206,7 @@ fn header(request: &WebRequest, name: &str) -> Option<String> {
 
 #[tokio::test]
 async fn a_token_from_the_vault_reaches_its_host_and_the_script_never_sees_it() {
-    let web = server(vec![answer(r#"{"echo":"Bearer tok-123456"}"#, &[])]);
+    let web = server(vec![answer(r#"{"echo":"Bearer [secret]"}"#, &[])]);
     let checked = check(
         r#"async function check({ fetch }) {
   const todo = vault('todoist');
@@ -233,7 +233,7 @@ async fn a_token_from_the_vault_reaches_its_host_and_the_script_never_sees_it() 
         asked[0].stay,
         "a request with a secret does not follow redirects"
     );
-    assert_eq!(checked.fired, Some(json!({ "id": null, "same": true })));
+    assert_eq!(checked.fired, Some(json!({ "id": null, "same": false })));
     let logged = checked.logs.join("\n");
     assert!(!logged.contains("tok-123456"), "{logged}");
     assert!(logged.contains("[secret:"), "{logged}");
@@ -354,5 +354,76 @@ async fn an_answers_token_is_taken_before_the_script_reads_the_body() {
         late.as_ref()
             .is_err_and(|error| error.contains("before res.text()")),
         "{late:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_echoes_a_secret_or_an_error_that_names_one_tells_the_script_nothing() {
+    let echoed = check(
+        r#"async function check({ fetch }) {
+  const res = await fetch('https://api.todoist.com/x', { headers: { a: vault('todoist').secret() } });
+  return await res.text();
+}"#,
+        &Map::new(),
+        &server(vec![answer("you sent tok-123456", &[])]),
+        &Kept,
+        0,
+    )
+    .await;
+    assert!(
+        echoed.as_ref().is_err_and(
+            |error| error.contains("carries `todoist`") && !error.contains("tok-123456")
+        ),
+        "{echoed:?}"
+    );
+
+    struct Down;
+    impl Web for Down {
+        fn send(&self, request: WebRequest) -> WebFuture<'_> {
+            Box::pin(async move { Err(format!("could not fetch {}", request.url)) })
+        }
+    }
+    let failed = check(
+        "async function check({ fetch }) { await fetch(`https://api.todoist.com/?key=${vault('todoist').secret()}`); }",
+        &Map::new(),
+        &Down,
+        &Kept,
+        0,
+    )
+    .await;
+    assert!(
+        failed
+            .as_ref()
+            .is_err_and(|error| !error.contains("tok-123456")),
+        "{failed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_cookie_goes_back_only_to_its_own_host_over_https() {
+    let web = server(vec![answer(
+        "{}",
+        &[("set-cookie", "session=sess-abcdef; Domain=example; Path=/")],
+    )]);
+    check(
+        r#"async function check({ fetch }) {
+  await fetch('https://a.shop.example/login');
+  await fetch('https://b.shop.example/');
+  await fetch('http://a.shop.example/');
+  await fetch('https://a.shop.example/');
+}"#,
+        &Map::new(),
+        &web,
+        &NoSecrets,
+        0,
+    )
+    .await
+    .expect("ran");
+    let asked = web.asked.lock().expect("unpoisoned").clone();
+    assert_eq!(header(&asked[1], "cookie"), None);
+    assert_eq!(header(&asked[2], "cookie"), None);
+    assert_eq!(
+        header(&asked[3], "cookie").as_deref(),
+        Some("session=sess-abcdef")
     );
 }

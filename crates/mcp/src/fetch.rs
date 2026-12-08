@@ -72,7 +72,7 @@ impl WebFetch {
             .get(url)
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status();
         let kind = response
             .headers()
@@ -121,7 +121,7 @@ impl WebFetch {
         let mut response = sending
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -228,7 +228,7 @@ impl PublicGet {
             .get(url)
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("the server answered {status}"));
@@ -276,7 +276,7 @@ async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| format!("could not read: {}", chain(&error)))?
+        .map_err(|error| format!("could not read: {}", chain(&error.without_url())))?
     {
         if body.len() + chunk.len() > longest {
             return Err(format!("the answer is larger than {longest} bytes"));

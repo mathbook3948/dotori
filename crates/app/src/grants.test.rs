@@ -40,6 +40,10 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
     );
     let changed = CHECK.replace("vault('todoist');", "vault('todoist'); fetch('x');");
     assert_eq!(granted(&vault, &todoist, &changed), Ok(false));
+    let before_meta = format!("fetch('x');\n{CHECK}");
+    assert_eq!(granted(&vault, &todoist, &before_meta), Ok(false));
+    let hidden_line = CHECK.replace("\"a\"", "\"a\" // x\u{2028}, b: 1");
+    assert!(file::parse(&hidden_line).is_err());
     assert_eq!(
         granted(&vault, &names(&["bank", "todoist"]), CHECK),
         Ok(false)
