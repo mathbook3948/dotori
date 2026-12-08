@@ -130,9 +130,19 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     let (base, mut seen) = serve(sign_in).await;
     let server = format!("{base}/mcp");
 
-    let started = start(std::slice::from_ref(&server), Wanted::default())
-        .await
-        .expect("started");
+    let pages = Arc::new(Pages {
+        came_back: String::from("<p>signed in</p>"),
+        ..Pages::default()
+    });
+    let started = start(
+        std::slice::from_ref(&server),
+        Wanted {
+            pages: Some(&pages),
+            ..Wanted::default()
+        },
+    )
+    .await
+    .expect("started");
     let url = started.authorize_url.clone();
     assert!(url.starts_with(&format!("{base}/auth/authorize?")), "{url}");
     assert_eq!(param(&url, "client_id").as_deref(), Some("c1"));
@@ -168,7 +178,7 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
         .finish(Duration::from_secs(10), 1_000)
         .await
         .expect("signed in");
-    assert!(visits.await.expect("visited").contains("signed in"));
+    assert_eq!(visits.await.expect("visited"), "<p>signed in</p>");
 
     assert_eq!(credential.access_token.expose(), "a1");
     assert_eq!(
@@ -215,6 +225,48 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
 }
 
 #[tokio::test]
+async fn the_way_back_shows_the_apps_pages_and_nothing_else() {
+    let (base, _seen) = serve(sign_in).await;
+    let pages = Arc::new(Pages {
+        came_back: String::from("<p>done</p>"),
+        went_wrong: String::from("<p>not done</p>"),
+    });
+    let started = start(
+        &[format!("{base}/mcp")],
+        Wanted {
+            pages: Some(&pages),
+            ..Wanted::default()
+        },
+    )
+    .await
+    .expect("started");
+    let back = param(&started.authorize_url, "redirect_uri").expect("a way back");
+    let origin = back.trim_end_matches("/callback").to_owned();
+    let state = param(&started.authorize_url, "state").expect("a state");
+    let visits = tokio::spawn(async move {
+        let other = reqwest::get(format!("{origin}/other"))
+            .await
+            .expect("answered")
+            .status();
+        let wrong = reqwest::get(format!("{back}?error=access_denied&state={state}"))
+            .await
+            .expect("answered")
+            .text()
+            .await
+            .expect("read");
+        (other, wrong)
+    });
+    let ended = started.finish(Duration::from_secs(10), 0).await;
+    assert_eq!(
+        ended.map_err(|unsigned| unsigned.snag).err(),
+        Some(Snag::Ended)
+    );
+    let (other, wrong) = visits.await.expect("visited");
+    assert_eq!(other, 404);
+    assert_eq!(wrong, "<p>not done</p>");
+}
+
+#[tokio::test]
 async fn a_way_back_from_another_issuer_or_without_one_ends_the_login() {
     let (base, _seen) = serve(sign_in).await;
     for iss in [String::from("&iss=https://evil.example"), String::new()] {
@@ -256,7 +308,10 @@ async fn a_server_that_publishes_nothing_about_a_login_needs_none_and_one_withou
     })
     .await;
     let refused = start(&[format!("{base}/mcp")], Wanted::default()).await;
-    assert!(matches!(&refused, Err(NotStarted::Failed(why)) if why.contains("PKCE")));
+    assert!(matches!(
+        &refused,
+        Err(NotStarted::Failed(Unsigned { snag: Snag::Unusable, why })) if why.contains("PKCE")
+    ));
 }
 
 #[test]
@@ -615,19 +670,6 @@ async fn servers_that_name_different_authorization_servers_cannot_share_a_login(
     )
     .await;
     assert!(matches!(started, Err(NotStarted::Failed(_))), "{started:?}");
-}
-
-#[test]
-fn google_is_asked_for_offline_access_and_consent_and_other_issuers_for_nothing_more() {
-    assert_eq!(
-        issuer_parameters("https://accounts.google.com/"),
-        [("access_type", "offline"), ("prompt", "consent")]
-    );
-    assert_eq!(
-        issuer_parameters("https://accounts.google.com"),
-        [("access_type", "offline"), ("prompt", "consent")]
-    );
-    assert!(issuer_parameters("https://mcp.notion.com").is_empty());
 }
 
 #[tokio::test]

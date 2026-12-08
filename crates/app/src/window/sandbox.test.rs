@@ -33,11 +33,6 @@ fn a_refused_admin_prompt_can_be_tried_again_until_it_turns_on(cx: &mut TestAppC
     setup.read_with(cx, |setup, _| {
         assert_eq!(setup.state, State::Failed(Failure::Refused));
     });
-    setup.update(cx, |setup, cx| setup.copy(cx));
-    assert_eq!(
-        cx.read_from_clipboard().and_then(|item| item.text()),
-        Some(sandbox::by_hand())
-    );
 
     setup.update(cx, |setup, cx| {
         setup.work.set_up = || {

@@ -993,11 +993,10 @@ async fn a_server_that_cannot_start_is_marked_failed_without_its_name_again() {
     .await;
 
     let states = set.states();
-    let [(name, State::Failed(why))] = states.as_slice() else {
+    let [(name, State::Failed(Trouble::Unreached))] = states.as_slice() else {
         panic!("{states:?}");
     };
     assert_eq!(name, "ghost");
-    assert!(why.starts_with("cannot start"), "{why}");
 }
 
 type Script = Arc<dyn Fn(&Value) -> Value + Send + Sync>;
@@ -1440,4 +1439,33 @@ fn tokens_stay_out_of_debug_output() {
     assert!(!shown.contains("pasted-token-value"), "{shown}");
     assert!(!shown.contains("given-token-value"), "{shown}");
     assert!(shown.contains("SERVER_TOKEN"), "{shown}");
+}
+
+#[test]
+fn a_failure_is_told_to_the_owner_by_its_kind_and_a_refused_login_as_a_login() {
+    let status = |status: u16| Failure::Status {
+        status,
+        body: None,
+        challenge: None,
+    };
+    assert_eq!(
+        status(403).unconnected("tools/list").trouble,
+        Some(Trouble::Refused(403))
+    );
+    assert_eq!(status(401).unconnected("tools/list").trouble, None);
+    assert_eq!(
+        Failure::Unsent(String::from("refused"))
+            .unconnected("tools/list")
+            .trouble,
+        Some(Trouble::Unreached)
+    );
+    assert_eq!(
+        Failure::Late.unconnected("tools/list").trouble,
+        Some(Trouble::Late)
+    );
+    let refused = status(403).unconnected("tools/list");
+    assert_eq!(
+        refused.why, "answered 403 to tools/list",
+        "the log keeps the details"
+    );
 }

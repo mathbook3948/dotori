@@ -441,6 +441,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Field**: a `canvas` fill on a `surface` card, a label above and at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Picker**: a field that names its choice with a `muted` chevron, opening its list right under or above it.
 - **Switch**: a raised segment or a knob that slides with `motion.switch`.
+- **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field (`canvas`, `rounded.md`), code in the fixed-width font. Its buttons sit inside the field at its right: copy, and open for an address. They are icon buttons named in a tooltip, never words such as 복사 or 열기. After a copy the icon turns into a check in `text` for a moment and back, the two cross-fading with `motion.cross-fade`.
 - **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows. Rows start at the same edge as the text above them, with no fill or inset of their own.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
