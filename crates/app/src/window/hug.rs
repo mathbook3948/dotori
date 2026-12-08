@@ -32,8 +32,9 @@ pub(crate) enum Edge {
 
 /// `child` drawn only as wide as its longest line, so a bubble whose words wrap ends where its
 /// widest line ends and not at the edge of its room. Wrap each word of `child` in [`placed`].
-/// Style the room it may take, such as `max_w`, on the hug and not on `child`. `content` is
-/// what `child` shows: the width is found again when it or the room changes.
+/// Style the room it may take, such as `max_w`, on the hug and every other style, such as its
+/// padding and fill, on `child`. `content` is what `child` shows: the width is found again when
+/// it, the room or the text scale changes.
 pub(crate) fn hug(
     id: impl Into<ElementId>,
     content: impl Hash,
@@ -64,6 +65,8 @@ pub(crate) struct Hug {
 struct Fitted {
     content: u64,
     room: Pixels,
+    rem: Pixels,
+    scale: f32,
     width: Pixels,
 }
 
@@ -121,6 +124,8 @@ impl Element for Hug {
     ) -> Self::PrepaintState {
         let room = bounds.size.width;
         let content = self.content;
+        let rem = window.rem_size();
+        let scale = window.scale_factor();
         let child = &mut self.child;
         let mut layout_at = |width: f32, window: &mut Window, cx: &mut App| {
             let space = size(
@@ -141,10 +146,16 @@ impl Element for Hug {
         let id = id.expect("a hug has an id");
         let width = window.with_element_state(id, |fitted: Option<Fitted>, window| {
             let width = match fitted {
-                Some(fitted) if fitted.content == content && fitted.room == room => fitted.width,
+                Some(fitted)
+                    if (fitted.content, fitted.room, fitted.rem, fitted.scale)
+                        == (content, room, rem, scale) =>
+                {
+                    fitted.width
+                }
                 _ => {
                     let wide = layout_at(f32::from(room), window, cx);
-                    px(narrowest(f32::from(room), |width| {
+                    let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
+                    px(narrowest(f32::from(room), reach, |width| {
                         same(&layout_at(width, window, cx), &wide)
                     }))
                 }
@@ -152,6 +163,8 @@ impl Element for Hug {
             let fitted = Fitted {
                 content,
                 room,
+                rem,
+                scale,
                 width,
             };
             (width, fitted)
@@ -270,13 +283,24 @@ fn same(these: &[[f32; 4]], those: &[[f32; 4]]) -> bool {
 
 /// The narrowest width, at most `room`, at which something that wraps is laid out as it is at
 /// `room`, which `same_at` tells: the width of its longest line. Laid out any narrower, that line
-/// breaks. Widths below `room` are tried in whole pixels.
-pub(crate) fn narrowest(room: f32, mut same_at: impl FnMut(f32) -> bool) -> f32 {
-    let mut high = room.ceil() - 1.;
-    if high < 1. || !same_at(high) {
-        return room;
-    }
-    let mut low = 0.;
+/// breaks. `reach` is where its rightmost piece ends at `room`, so it breaks at any width short
+/// of it. Whole widths are tried up from there, in growing steps, since the answer is `reach`
+/// and the padding after it.
+pub(crate) fn narrowest(room: f32, reach: f32, mut same_at: impl FnMut(f32) -> bool) -> f32 {
+    let widest = room.ceil() - 1.;
+    let mut low = (reach.ceil() - 1.).max(0.);
+    let mut step = 1.;
+    let mut high = loop {
+        let tried = (low + step).min(widest);
+        if tried <= low {
+            return room;
+        }
+        if same_at(tried) {
+            break tried;
+        }
+        low = tried;
+        step *= 2.;
+    };
     while high - low > 1. {
         let middle = ((low + high) / 2.).floor();
         if same_at(middle) {

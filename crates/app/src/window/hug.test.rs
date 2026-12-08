@@ -1,6 +1,15 @@
-use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
 
-const SPACE: f32 = 4.;
+use gpui::Context;
+use gpui::Modifiers;
+use gpui::Render;
+use gpui::TestAppContext;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::relative;
+
+use super::*;
 
 fn wrapped(words: &[f32], width: f32) -> Vec<Vec<f32>> {
     let mut lines: Vec<Vec<f32>> = Vec::new();
@@ -24,7 +33,9 @@ fn longest(words: &[f32], width: f32) -> f32 {
 
 fn hugged(words: &[f32], room: f32) -> f32 {
     let wide = wrapped(words, room);
-    narrowest(room, |width| wrapped(words, width) == wide)
+    narrowest(room, longest(words, room), |width| {
+        wrapped(words, width) == wide
+    })
 }
 
 #[test]
@@ -44,17 +55,30 @@ fn a_shorter_last_line_is_not_evened_out_with_the_first() {
 }
 
 #[test]
+fn a_padded_line_is_found_past_its_rightmost_piece() {
+    let room = 300.;
+    let padding = 12.;
+    let words = [100., 90., 80., 70.];
+    let wide = wrapped(&words, room - padding);
+    let reach = longest(&words, room - padding);
+    let width = narrowest(room, reach, |width| {
+        wrapped(&words, width - padding) == wide
+    });
+    assert_eq!(width, reach + padding);
+}
+
+#[test]
 fn one_line_keeps_the_width_it_was_given() {
     let words = [30., 42.5, 18.];
     let room = 98.5;
     let mut asked = 0;
     let wide = wrapped(&words, room);
-    let width = narrowest(room, |width| {
+    let width = narrowest(room, longest(&words, room), |width| {
         asked += 1;
         wrapped(&words, width) == wide
     });
     assert_eq!(width, room);
-    assert_eq!(asked, 1);
+    assert_eq!(asked, 0);
 }
 
 #[test]
@@ -62,17 +86,18 @@ fn the_width_is_found_in_a_few_layouts() {
     let words = [52.; 200];
     let wide = wrapped(&words, 1200.);
     let mut asked = 0;
-    narrowest(1200., |width| {
+    let width = narrowest(1200., longest(&words, 1200.), |width| {
         asked += 1;
         wrapped(&words, width) == wide
     });
-    assert!(asked <= 12, "{asked} layouts");
+    assert_eq!(width, longest(&words, 1200.));
+    assert!(asked <= 2, "{asked} layouts");
 }
 
 #[test]
 fn nothing_to_wrap_is_never_wider_than_its_room() {
-    assert_eq!(narrowest(0.5, |_| true), 0.5);
-    assert_eq!(narrowest(0., |_| true), 0.);
+    assert_eq!(narrowest(0.5, 0.5, |_| true), 0.5);
+    assert_eq!(narrowest(0., 0., |_| true), 0.);
 }
 
 #[test]
@@ -82,4 +107,56 @@ fn layouts_differ_when_any_piece_moves_or_resizes() {
     assert!(!same(&at, &[[0., 0., 40., 20.], [0., 20., 30., 20.]]));
     assert!(!same(&at, &[[0., 0., 40., 20.], [44., 0., 30., 40.]]));
     assert!(!same(&at, &at[..1]));
+}
+
+struct Bubbles {
+    pressed: Rc<Cell<bool>>,
+}
+
+impl Render for Bubbles {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let pressed = Rc::clone(&self.pressed);
+        let piece = |width: f32| div().flex_none().w(px(width)).h(px(20.));
+        div().w(px(400.)).flex().flex_col().items_end().child(
+            hug(
+                "bubble",
+                "pieces",
+                Edge::End,
+                div()
+                    .debug_selector(|| String::from("bubble"))
+                    .px(px(10.))
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(SPACE))
+                    .child(placed(piece(100.)))
+                    .child(placed(piece(90.)))
+                    .child(placed(piece(80.)))
+                    .child(placed(
+                        piece(70.)
+                            .id("last")
+                            .debug_selector(|| String::from("last"))
+                            .on_click(move |_, _, _| pressed.set(true)),
+                    )),
+            )
+            .max_w(relative(0.75)),
+        )
+    }
+}
+
+const SPACE: f32 = 4.;
+
+#[gpui::test]
+fn a_wrapped_bubble_ends_at_its_longest_line_and_keeps_to_its_edge(cx: &mut TestAppContext) {
+    let pressed = Rc::new(Cell::new(false));
+    let shared = Rc::clone(&pressed);
+    let (_view, cx) = cx.add_window_view(|_, _| Bubbles { pressed: shared });
+    cx.run_until_parked();
+    let bubble = cx.debug_bounds("bubble").expect("the bubble is drawn");
+    assert_eq!(bubble.size.width, px(10. + 278. + 10.));
+    assert_eq!(bubble.size.height, px(40.));
+    assert_eq!(bubble.right(), px(400.));
+    let last = cx.debug_bounds("last").expect("the last piece is drawn");
+    assert_eq!(last.origin.x, bubble.origin.x + px(10.));
+    cx.simulate_click(last.center(), Modifiers::none());
+    assert!(pressed.get());
 }
