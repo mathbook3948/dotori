@@ -2618,29 +2618,28 @@ impl Render for ChatView {
             cx,
         );
         if self.link.splash() {
-            let starting = !self.shows_buttons();
-            return frame
-                .resizable(div())
+            let strip = if self.shows_buttons() {
+                frame.strip(&theme, self.strip_buttons(&theme, cx), div())
+            } else {
+                frame.bare().strip(&theme, div(), div())
+            };
+            let root = div()
                 .flex()
                 .flex_col()
                 .size_full()
                 .font(typeface())
                 .bg(theme.canvas)
                 .text_color(theme.text)
-                .children(self.kept_card())
-                .when(starting, |root| {
-                    root.child(frame.bare().strip(&theme, div(), div()))
-                })
-                .when(!starting, |root| {
-                    root.child(frame.strip(&theme, self.strip_buttons(&theme, cx), div()))
-                })
+                .child(div().flex_none().h(px(TOP_HEIGHT)))
                 .when(self.showing == Showing::Settings, |root| {
                     root.children(self.page())
                 })
                 .when(self.showing != Showing::Settings, |root| {
                     root.child(self.splash(&theme))
                 })
-                .into_any_element();
+                .children(self.kept_card())
+                .child(div().absolute().top_0().left_0().right_0().child(strip));
+            return frame.resizable(root).into_any_element();
         }
         let working = self.shows_working();
         if working && !self.working_shown {
@@ -2731,8 +2730,7 @@ impl Render for ChatView {
                     .child(div().absolute().top_0().left_0().right_0().child(strip)),
             ),
         };
-        frame
-            .resizable(div())
+        let root = div()
             .flex()
             .flex_col()
             .size_full()
@@ -2761,8 +2759,8 @@ impl Render for ChatView {
                 cx.listener(|view, _: &MouseUpEvent, _, _| view.selection.release()),
             )
             .children(strip)
-            .child(body)
-            .into_any_element()
+            .child(body);
+        frame.resizable(root).into_any_element()
     }
 }
 
