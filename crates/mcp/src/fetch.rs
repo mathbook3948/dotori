@@ -1,6 +1,7 @@
 use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use dotori_secret::Secret;
@@ -18,6 +19,7 @@ use serde_json::json;
 
 use crate::Tool;
 use crate::ToolFuture;
+use crate::skills;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
@@ -41,6 +43,7 @@ const AGENT: &str = concat!("dotori/", env!("CARGO_PKG_VERSION"));
 #[derive(Debug)]
 pub struct WebFetch {
     client: Client,
+    skills: Option<PathBuf>,
 }
 
 impl WebFetch {
@@ -61,7 +64,24 @@ impl WebFetch {
             }))
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            skills: None,
+        })
+    }
+
+    /// Names the site skill in front of a page whose address has one in the skills folder.
+    #[must_use]
+    pub fn with_skills(mut self, folder: PathBuf) -> Self {
+        self.skills = Some(folder);
+        self
+    }
+
+    fn told(&self, reached: &str, text: String) -> String {
+        match &self.skills {
+            Some(folder) => skills::with_header(folder, Some(reached), text),
+            None => text,
+        }
     }
 
     async fn fetch(&self, arguments: Value) -> Result<String, String> {
@@ -86,6 +106,7 @@ impl WebFetch {
             .await
             .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
         let status = response.status();
+        let reached = response.url().to_string();
         let kind = response
             .headers()
             .get(CONTENT_TYPE)
@@ -108,9 +129,9 @@ impl WebFetch {
             .map_err(|error| error.to_string())??;
         let page = window(&text, start, length);
         if status.is_success() {
-            Ok(page)
+            Ok(self.told(&reached, page))
         } else {
-            Err(format!("the server answered {status}\n\n{page}"))
+            Err(self.told(&reached, format!("the server answered {status}\n\n{page}")))
         }
     }
 }

@@ -13,6 +13,7 @@ fn config() -> BrowserConfig {
     BrowserConfig {
         logins: None,
         accounts: None,
+        skills: None,
         executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
@@ -44,6 +45,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
     BrowserConfig {
         logins: None,
         accounts: None,
+        skills: None,
         executable,
         downloads: base.join("chrome"),
         profiles: base.join("browser"),
@@ -832,6 +834,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             hidden_env: Vec::new(),
             logins: Some(logins),
             accounts: None,
+            skills: None,
         })
     };
     let a_logins = Arc::new(HeldLogins::default());
@@ -1027,6 +1030,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
         BrowserConfig {
             logins: None,
             accounts: None,
+            skills: None,
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
@@ -1283,6 +1287,14 @@ async fn watched(
     pages: &[(&'static str, &'static str)],
     accounts: Option<Arc<dyn Accounts>>,
 ) -> Watched {
+    watched_with(pages, accounts, None).await
+}
+
+async fn watched_with(
+    pages: &[(&'static str, &'static str)],
+    accounts: Option<Arc<dyn Accounts>>,
+    skills: Option<PathBuf>,
+) -> Watched {
     use tokio::io::AsyncWriteExt;
     let site = site(pages).await;
     let base = site.folder.clone();
@@ -1291,6 +1303,7 @@ async fn watched(
         BrowserConfig {
             logins: None,
             accounts,
+            skills,
             hidden_env: Vec::new(),
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),
@@ -2969,4 +2982,47 @@ async fn fill_login_types_the_one_kept_id_on_a_page_that_asks_for_it_alone() {
             .await,
         "got family@example.com"
     );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() {
+    let skills = std::env::temp_dir().join(format!("dotori-site-skills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&skills);
+    std::fs::create_dir_all(skills.join("site-shop-test")).expect("a folder");
+    std::fs::write(
+        skills.join("site-shop-test/SKILL.md"),
+        "---\nname: site-shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
+    )
+    .expect("written");
+    let window = watched_with(
+        &[
+            ("/login", LOGIN),
+            ("/blank", "<html><body>blank</body></html>"),
+        ],
+        None,
+        Some(skills),
+    )
+    .await;
+    let header =
+        |text: &str| text.starts_with("dotori has a skill for this site, `site-shop-test`");
+    let read = window
+        .call(READ, json!({ "url": "https://shop.test/login" }))
+        .await
+        .expect("joined")
+        .expect("read");
+    assert!(header(&read), "{read}");
+    assert!(read.contains("Log in to the shop."), "{read}");
+    let ran = window
+        .call(RUN, json!({ "code": "return 1" }))
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(header(&ran), "{ran}");
+    let elsewhere = window
+        .call(READ, json!({ "url": "https://other.test/blank" }))
+        .await
+        .expect("joined")
+        .expect("read");
+    assert!(!elsewhere.contains("site-shop-test"), "{elsewhere}");
 }

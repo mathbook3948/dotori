@@ -52,6 +52,7 @@ use crate::screen::Ask;
 use crate::screen::Screen;
 use crate::script;
 use crate::script::value::Native;
+use crate::skills;
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const LOAD_WAIT: Duration = Duration::from_secs(20);
@@ -190,6 +191,8 @@ pub struct BrowserConfig {
     pub logins: Option<Arc<dyn Logins>>,
     /// Where the accounts the owner linked are kept.
     pub accounts: Option<Arc<dyn Accounts>>,
+    /// The skills folder, whose site skill is named in front of what a page shows.
+    pub skills: Option<PathBuf>,
 }
 
 /// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
@@ -2350,6 +2353,14 @@ impl BrowserTool {
         };
         stored.extend(self.browser.stored_secrets(&page).await);
         let locked = self.browser.locked_here(&page).await;
+        let site = match &self.browser.config.skills {
+            Some(_) => page
+                .evaluate("location.origin")
+                .await
+                .ok()
+                .and_then(|origin| origin.as_str().map(str::to_owned)),
+            None => None,
+        };
         let broken = !running.cdp.open();
         drop(running);
         self.browser.screen.update(json!({ "mode": "idle" }));
@@ -2364,12 +2375,17 @@ impl BrowserTool {
             .concat();
         self.browser.released(&whole, &stored)?;
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
-        match (said, shown) {
+        let told = match (said, shown) {
             (Ok(said), Ok(shown)) => Ok(format!("{said}{shown}")),
             (Err(error), Ok(shown)) => Err(format!("{error}\n\nThe page now:\n{shown}")),
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
-        }
+        };
+        let Some(folder) = &self.browser.config.skills else {
+            return told;
+        };
+        let head = |text: String| skills::with_header(folder, site.as_deref(), text);
+        told.map(head).map_err(head)
     }
 }
 

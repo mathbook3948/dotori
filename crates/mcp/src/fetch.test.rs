@@ -106,3 +106,31 @@ async fn a_local_address_is_refused_before_any_request() {
     let missing = fetch.call(json!({})).await.expect_err("needs a url");
     assert!(missing.contains("url"), "{missing}");
 }
+
+#[test]
+fn a_page_of_a_site_with_a_skill_comes_with_the_skill_named_in_front() {
+    let folder = std::env::temp_dir().join(format!("dotori-fetch-skills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("site-a-example")).expect("a folder");
+    std::fs::write(
+        folder.join("site-a-example/SKILL.md"),
+        "---\nname: site-a-example\ndescription: Order on A.\nmetadata:\n  dotori-origin: https://a.example\n---\nSteps.\n",
+    )
+    .expect("written");
+    let fetch = WebFetch::new().expect("built").with_skills(folder);
+    let with = fetch.told("https://a.example/menu?x=1", String::from("page"));
+    assert!(
+        with.starts_with("dotori has a skill for this site, `site-a-example`"),
+        "{with}"
+    );
+    assert!(with.ends_with("\n\npage"), "{with}");
+    assert_eq!(
+        fetch.told("https://b.example/", String::from("page")),
+        "page"
+    );
+    let without = WebFetch::new().expect("built");
+    assert_eq!(
+        without.told("https://a.example/", String::from("page")),
+        "page"
+    );
+}

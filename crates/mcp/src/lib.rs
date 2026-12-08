@@ -19,6 +19,7 @@ pub mod routine;
 pub mod screen;
 mod script;
 pub mod server;
+pub mod skills;
 
 use std::future::Future;
 use std::pin::Pin;
