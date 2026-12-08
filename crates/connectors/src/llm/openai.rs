@@ -473,21 +473,27 @@ fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
         })
 }
 
-fn wrote(message: &Message) -> bool {
-    let said = |text: Option<&Value>| {
-        text.and_then(Value::as_str)
-            .is_some_and(|text| !text.trim().is_empty())
+fn wrote(message: &Message) -> Option<String> {
+    let mut wrote: Vec<&str> = match &message.content {
+        Some(Value::Array(parts)) => parts.iter().filter_map(part_said).collect(),
+        content => said(content.as_ref()).into_iter().collect(),
     };
-    let part_said = |part: &Value| match part.get("type").and_then(Value::as_str) {
+    wrote.extend(said(message.refusal.as_ref()));
+    (!wrote.is_empty()).then(|| wrote.join("\n\n"))
+}
+
+fn part_said(part: &Value) -> Option<&str> {
+    match part.get("type").and_then(Value::as_str) {
         Some("text" | "output_text") => said(part.get("text")),
         Some("refusal") => said(part.get("refusal")),
-        _ => false,
-    };
-    let content_said = match &message.content {
-        Some(Value::Array(parts)) => parts.iter().any(part_said),
-        content => said(content.as_ref()),
-    };
-    content_said || said(message.refusal.as_ref())
+        _ => None,
+    }
+}
+
+fn said(text: Option<&Value>) -> Option<&str> {
+    text.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
 }
 
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
@@ -508,13 +514,12 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             },
         })
         .collect();
-    let unsent = wrote && uses.is_empty();
+    let unsent = wrote.filter(|_| uses.is_empty());
     let decided = reply::decide(uses);
     let trace = Trace {
         raw: choice.message,
         ids: decided.ids,
         rejected: decided.rejected,
-        unsent,
     };
     let data = serde_json::to_string(&trace).map_err(|error| {
         ModelError::other(format!("{PROVIDER} reply could not be kept: {error}"))

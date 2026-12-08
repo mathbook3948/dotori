@@ -314,28 +314,53 @@ fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
 }
 
 #[test]
-fn text_with_no_call_is_marked_unsent_and_the_next_request_says_so() {
+fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model() {
     let text_only = r#"{"choices":[{"message":{"role":"assistant","content":"It mostly stays the same.","tool_calls":[]},"finish_reason":"stop"}]}"#;
     let reply = parse(text_only).expect("parsed");
-    assert!(reply.unsent);
+    assert_eq!(reply.unsent.as_deref(), Some("It mostly stays the same."));
 
-    let conversation = vec![
-        heard("hi"),
-        Entry::Acted {
-            actions: reply.actions,
-            answered: 1,
-            trace: reply.trace,
-        },
-    ];
-    let messages = &sent(&config(), &request(conversation))["messages"];
-
-    assert_eq!(messages[2]["content"], "It mostly stays the same.");
-    assert_eq!(messages[3]["role"], "user");
+    let acted = Entry::Acted {
+        actions: reply.actions,
+        answered: 1,
+        trace: reply.trace,
+    };
+    let quiet = &sent(&config(), &request(vec![heard("hi"), acted.clone()]))["messages"];
+    assert_eq!(quiet[2]["content"], "It mostly stays the same.");
     assert!(
-        messages[3]["content"]
+        !quiet[3]["content"]
             .as_str()
             .expect("text")
-            .contains("Nobody saw")
+            .contains("Only you saw"),
+        "text the model was not asked about again carries no note, so a later turn does not resend it"
+    );
+
+    let unsent = Entry::Unsent {
+        text: String::from("It mostly stays the same."),
+    };
+    let told = &sent(&config(), &request(vec![heard("hi"), acted, unsent]))["messages"];
+    let note = told[3]["content"].as_str().expect("text");
+    assert!(note.contains("Only you saw"));
+    assert!(note.contains("already went out, so do not send it again"));
+    assert!(note.contains("<unsent>\nIt mostly stays the same.\n</unsent>"));
+
+    let later = &sent(
+        &config(),
+        &request(vec![
+            heard("hi"),
+            Entry::Acted {
+                actions: Vec::new(),
+                answered: 1,
+                trace: None,
+            },
+            Entry::Unsent {
+                text: String::from("It mostly stays the same."),
+            },
+            heard("next"),
+        ]),
+    )["messages"];
+    assert!(
+        !later.to_string().contains("Only you saw"),
+        "an earlier reminder is not repeated, so it never asks to send old text"
     );
 }
 
@@ -344,22 +369,24 @@ fn a_reply_with_a_call_or_no_text_is_not_unsent() {
     let blank =
         r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
 
-    assert!(!parse(TOOL_REPLY).expect("parsed").unsent);
-    assert!(!parse(blank).expect("parsed").unsent);
+    assert_eq!(parse(TOOL_REPLY).expect("parsed").unsent, None);
+    assert_eq!(parse(blank).expect("parsed").unsent, None);
 }
 
 #[test]
 fn text_given_as_content_parts_counts_as_text() {
     let parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"It mostly stays the same."}]},"finish_reason":"stop"}]}"#;
     let blank_parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"  "}]},"finish_reason":"stop"}]}"#;
-    assert!(
-        parse(parts).expect("parsed").unsent,
+    assert_eq!(
+        parse(parts).expect("parsed").unsent.as_deref(),
+        Some("It mostly stays the same."),
         "text in content parts is text too"
     );
-    assert!(!parse(blank_parts).expect("parsed").unsent);
+    assert_eq!(parse(blank_parts).expect("parsed").unsent, None);
     let thinking = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"thinking","text":"Let me think."}]},"finish_reason":"stop"}]}"#;
-    assert!(
-        !parse(thinking).expect("parsed").unsent,
+    assert_eq!(
+        parse(thinking).expect("parsed").unsent,
+        None,
         "only text parts are text"
     );
 }
@@ -369,13 +396,20 @@ fn a_refusal_with_no_call_is_unsent_too() {
     let refused = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#;
     let refused_part = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]},"finish_reason":"stop"}]}"#;
 
-    assert!(parse(refused).expect("parsed").unsent);
-    assert!(parse(refused_part).expect("parsed").unsent);
+    assert_eq!(
+        parse(refused).expect("parsed").unsent.as_deref(),
+        Some("I can't help with that.")
+    );
+    assert_eq!(
+        parse(refused_part).expect("parsed").unsent.as_deref(),
+        Some("I can't help with that.")
+    );
     let odd = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
-    assert!(
-        !parse(odd)
+    assert_eq!(
+        parse(odd)
             .expect("a refusal of another shape is still read")
             .unsent,
+        None,
         "a refusal that is not text is not text"
     );
     assert_eq!(

@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::record::form::Line;
 use crate::versioned;
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 const PRAGMAS: &str =
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const BEFORE_ARRIVALS: i64 = 2;
@@ -1115,6 +1115,10 @@ impl Columns {
             Entry::ChannelEnded { channel, .. } => Self {
                 kind: "channel_ended",
                 channel: Some(channel.as_str().to_owned()),
+                ..Self::default()
+            },
+            Entry::Unsent { .. } => Self {
+                kind: "unsent",
                 ..Self::default()
             },
             Entry::Summarized { .. } => Self {

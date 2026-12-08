@@ -82,6 +82,11 @@ pub enum Entry {
         channel: ChannelId,
         detail: Option<String>,
     },
+    /// The model wrote this text and called no tool, so it reached no one. The model is called
+    /// once more to send it or let it go.
+    Unsent {
+        text: String,
+    },
     /// A summary of everything before the heard message `kept`, which is the first one kept word
     /// for word. It is appended when made, so it always sits after `kept`.
     Summarized {

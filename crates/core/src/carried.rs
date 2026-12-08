@@ -217,7 +217,7 @@ pub fn weight(entry: &Entry) -> usize {
             Entry::SubSessionReturned { outcome, .. } => match outcome {
                 SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => chars(text),
             },
-            Entry::DeliveryFailed { text, .. } => chars(text),
+            Entry::DeliveryFailed { text, .. } | Entry::Unsent { text } => chars(text),
             _ => 0,
         }
 }
