@@ -168,6 +168,12 @@ fn reserved(file: &str) -> bool {
     })
 }
 
+const JOINER: char = '\u{200d}';
+
+fn pictured(found: char) -> bool {
+    matches!(found, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}')
+}
+
 fn hidden_kind(found: char) -> Option<&'static str> {
     match found {
         '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}' => {
@@ -184,10 +190,16 @@ fn seen_by_the_owner(entry: &Entry) -> Result<(), String> {
     let markdown = entry.path.ends_with(".md");
     for (index, line) in entry.text.split('\n').enumerate() {
         let number = index + 1;
-        if let Some((found, kind)) = line
-            .chars()
-            .find_map(|found| hidden_kind(found).map(|kind| (found, kind)))
-        {
+        let chars: Vec<char> = line.chars().collect();
+        if let Some((found, kind)) = chars.iter().enumerate().find_map(|(at, &found)| {
+            let joins_emoji = found == JOINER
+                && at > 0
+                && chars.get(at + 1).is_some_and(|&next| pictured(next))
+                && (pictured(chars[at - 1]) || chars[at - 1] == '\u{fe0f}');
+            hidden_kind(found)
+                .filter(|_| !joins_emoji)
+                .map(|kind| (found, kind))
+        }) {
             return Err(format!(
                 "`{}` line {number} has a {kind} character (U+{:04X}), which the owner cannot see",
                 entry.path, found as u32

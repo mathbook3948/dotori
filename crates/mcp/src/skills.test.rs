@@ -634,6 +634,26 @@ fn text_the_owner_cannot_see_is_refused_with_its_place() {
 }
 
 #[test]
+fn a_joiner_inside_an_emoji_is_kept_and_one_between_letters_is_refused() {
+    for emoji in [
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+        "\u{2764}\u{fe0f}\u{200d}\u{1f525}",
+    ] {
+        let text = main("a", "").replace("Steps here.", &format!("Steps {emoji} here."));
+        assert!(parse("a", vec![entry(MAIN, &text)]).is_ok(), "{emoji}");
+    }
+    for joined in [
+        "a\u{200d}b",
+        "\u{1f468}\u{200d}b",
+        "\u{200d}\u{1f468}",
+        "\u{1f468}\u{200d}",
+    ] {
+        let text = main("a", "").replace("Steps here.", &format!("Steps {joined} here."));
+        assert!(parse("a", vec![entry(MAIN, &text)]).is_err(), "{joined:?}");
+    }
+}
+
+#[test]
 fn a_fence_carries_only_a_short_language_word() {
     for good in [
         "```",
