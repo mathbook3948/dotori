@@ -120,6 +120,9 @@ const CARD_WAITING: &str = "a card waits for the owner in the chat window, so no
                             if it is still needed";
 const HANDED_BACK: &str = "The owner handed the browser back. Read the page to see what they did, \
                            then go on with what you were doing.";
+const WINDOWS_CLOSED: &str = "The owner closed every dotori window while they held the browser, so it \
+                              came back to you; they may not be done. Read the page, and ask them \
+                              in the chat if it is unclear.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
 const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
@@ -225,13 +228,19 @@ pub struct Browser {
     logins: SharedChallenges,
     taking: AtomicBool,
     gave: watch::Sender<u64>,
-    handed: watch::Sender<u64>,
+    handed: watch::Sender<(u64, Back)>,
     asked: watch::Sender<u64>,
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Back {
+    Given,
+    Closed,
 }
 
 struct Waiting {
@@ -419,7 +428,7 @@ impl Browser {
             logins: Arc::default(),
             taking: AtomicBool::new(false),
             gave: watch::Sender::new(0),
-            handed: watch::Sender::new(0),
+            handed: watch::Sender::new((0, Back::Given)),
             asked: watch::Sender::new(0),
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
@@ -441,7 +450,7 @@ impl Browser {
                         self.gave.send_modify(|gave| *gave += 1);
                     }
                     if !on && self.owner.lock().await.take().is_some() {
-                        self.handed.send_modify(|handed| *handed += 1);
+                        self.hand_back(Back::Closed);
                         self.screen.update(json!({ "mode": "idle" }));
                     }
                     self.cast(on).await
@@ -462,7 +471,7 @@ impl Browser {
                 Ask::Give => {
                     self.gave.send_modify(|gave| *gave += 1);
                     if self.owner.lock().await.take().is_some() {
-                        self.handed.send_modify(|handed| *handed += 1);
+                        self.hand_back(Back::Given);
                     }
                     self.screen.update(json!({ "mode": "idle", "error": null }));
                     Ok(())
@@ -693,19 +702,33 @@ impl Browser {
         self.asked.send_modify(|asked| *asked += 1);
         let ask = *asked.borrow_and_update();
         let mut handed = self.handed.subscribe();
-        let since = *handed.borrow_and_update();
+        let (since, _) = *handed.borrow_and_update();
         self.screen.update(json!({ "asked": reason }));
         tokio::select! {
-            back = time::timeout(ASK_WAIT, handed.wait_for(|now| *now != since)) => match back {
-                Ok(_) => String::from(HANDED_BACK),
-                Err(_) => format!(
+            back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
+                Ok(back) => String::from(if back.is_ok_and(|back| back.1 == Back::Closed) {
+                    WINDOWS_CLOSED
+                } else {
+                    HANDED_BACK
+                }),
+                Err(_) => {
+                    self.screen.update(json!({ "asked": null }));
+                    format!(
                     "The owner did not hand the browser back within {} minutes, so you will not \
                      hear when they do. Ask them whether they are done before you use the browser.",
                     ASK_WAIT.as_secs() / 60
-                ),
+                    )
+                }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
         }
+    }
+
+    fn hand_back(&self, back: Back) {
+        self.handed.send_modify(|(handed, how)| {
+            *handed += 1;
+            *how = back;
+        });
     }
 
     fn card_waits(&self) -> bool {
