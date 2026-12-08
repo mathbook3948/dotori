@@ -289,3 +289,305 @@ fn a_shown_password_hides_again_once_emptied_or_left(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown_text(&input, cx), "••", "leaving the field hid it");
 }
+
+fn marked(text: &str) -> (String, Range<usize>) {
+    let mut content = String::new();
+    let mut range = 0..0;
+    for c in text.chars() {
+        match c {
+            '|' => range = content.len()..content.len(),
+            '[' => range.start = content.len(),
+            ']' => range.end = content.len(),
+            _ => content.push(c),
+        }
+    }
+    (content, range)
+}
+
+fn marks(content: &str, range: Range<usize>) -> String {
+    if range.is_empty() {
+        return format!("{}|{}", &content[..range.start], &content[range.start..]);
+    }
+    format!(
+        "{}[{}]{}",
+        &content[..range.start],
+        &content[range.clone()],
+        &content[range.end..]
+    )
+}
+
+fn press(
+    input: &Entity<TextInput>,
+    cx: &mut gpui::VisualTestContext,
+    start: &str,
+    strokes: &str,
+) -> String {
+    let (content, range) = marked(start);
+    input.update(cx, |input, cx| {
+        input.set_text(&content, cx);
+        input.selected_range = range;
+        input.selection_reversed = false;
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes(strokes);
+    input.read_with(cx, |input, _| {
+        marks(input.text(), input.selected_range.clone())
+    })
+}
+
+struct Form {
+    input: Entity<TextInput>,
+    seen: Vec<&'static str>,
+}
+
+impl Render for Form {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(px(240.))
+            .on_action(cx.listener(|form, _: &Submit, _, _| form.seen.push("submit")))
+            .capture_action(cx.listener(|form, _: &ShowCharacterPalette, _, cx| {
+                form.seen.push("palette");
+                cx.stop_propagation();
+            }))
+            .child(self.input.clone())
+    }
+}
+
+fn every_key_does(keys: Keys, cases: &[(&str, &str, &str)], cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(bindings_for(keys)));
+    let (view, cx) = cx.add_window_view(|_, cx| Form {
+        input: cx.new(|cx| TextInput::multiline("", cx)),
+        seen: Vec::new(),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+
+    for &(strokes, start, end) in cases {
+        assert_eq!(
+            press(&input, cx, start, strokes),
+            end,
+            "{strokes} on {start:?}"
+        );
+    }
+    for (key, _) in keymap(keys) {
+        assert!(
+            cases
+                .iter()
+                .any(|(strokes, _, _)| strokes.split_whitespace().any(|stroke| stroke == key)),
+            "no case presses {key}"
+        );
+    }
+    let palette = keys == Keys::Mac;
+    view.read_with(cx, |form, _| {
+        assert!(form.seen.contains(&"submit"), "enter submits");
+        assert_eq!(form.seen.contains(&"palette"), palette);
+    });
+}
+
+#[gpui::test]
+fn every_mac_key_edits_as_a_mac_text_field_does(cx: &mut TestAppContext) {
+    every_key_does(
+        Keys::Mac,
+        &[
+            ("left", "ab|c", "a|bc"),
+            ("left", "a[bc]", "a|bc"),
+            ("right", "a|bc", "ab|c"),
+            ("right", "a[bc]", "abc|"),
+            ("shift-left", "ab|c", "a[b]c"),
+            ("shift-right", "a|bc", "a[b]c"),
+            ("ctrl-b", "ab|c", "a|bc"),
+            ("ctrl-f", "a|bc", "ab|c"),
+            ("ctrl-shift-b", "ab|c", "a[b]c"),
+            ("ctrl-shift-f", "a|bc", "a[b]c"),
+            ("alt-left", "one two|", "one |two"),
+            ("alt-left", "one t|wo", "one |two"),
+            ("alt-left", "one [two]", "|one two"),
+            ("alt-left", "안녕 세상|", "안녕 |세상"),
+            ("alt-right", "|one two", "one| two"),
+            ("alt-right", "one| two", "one two|"),
+            ("alt-shift-left", "one two|", "one [two]"),
+            ("alt-shift-right", "|one two", "[one] two"),
+            ("cmd-left", "one\ntwo th|ree", "one\n|two three"),
+            ("cmd-right", "one\ntw|o\nx", "one\ntwo|\nx"),
+            ("cmd-shift-left", "one\ntwo|", "one\n[two]"),
+            ("cmd-shift-right", "|one\ntwo", "[one]\ntwo"),
+            ("home", "one\ntw|o", "one\n|two"),
+            ("end", "on|e\ntwo", "one|\ntwo"),
+            ("shift-home", "one\ntwo|", "one\n[two]"),
+            ("shift-end", "|one\ntwo", "[one]\ntwo"),
+            ("ctrl-a", "a\nb|c", "a\n|bc"),
+            ("ctrl-a", "a\n|bc", "a\n|bc"),
+            ("ctrl-e", "a|b\nc", "ab|\nc"),
+            ("ctrl-shift-a", "a\nbc|", "a\n[bc]"),
+            ("ctrl-shift-e", "|ab\nc", "[ab]\nc"),
+            ("alt-up", "a\nb|c", "a\n|bc"),
+            ("alt-up", "a\n|bc", "|a\nbc"),
+            ("alt-down", "a|b\nc", "ab|\nc"),
+            ("alt-down", "ab|\nc", "ab\nc|"),
+            ("alt-shift-up", "a\nbc|", "a\n[bc]"),
+            ("alt-shift-down", "|ab\nc", "[ab]\nc"),
+            ("cmd-up", "a\nb|", "|a\nb"),
+            ("cmd-down", "a|\nb", "a\nb|"),
+            ("cmd-shift-up", "a\nb|", "[a\nb]"),
+            ("cmd-shift-down", "|a\nb", "[a\nb]"),
+            ("up", "aa\naa|", "aa|\naa"),
+            ("down", "aa|\naa", "aa\naa|"),
+            ("ctrl-p", "aa\naa|", "aa|\naa"),
+            ("ctrl-n", "aa|\naa", "aa\naa|"),
+            ("shift-up", "aa\naa|", "aa[\naa]"),
+            ("shift-down", "aa|\naa", "aa[\naa]"),
+            ("backspace", "ab|c", "a|c"),
+            ("backspace", "a[bc]", "a|"),
+            ("shift-backspace", "ab|c", "a|c"),
+            ("ctrl-h", "ab|c", "a|c"),
+            ("delete", "a|bc", "a|c"),
+            ("ctrl-d", "a|bc", "a|c"),
+            ("alt-backspace", "one two|", "one |"),
+            ("alt-delete", "|one two", "| two"),
+            ("cmd-backspace", "one\ntwo th|ree", "one\n|ree"),
+            ("cmd-backspace", "one\n|two", "one|two"),
+            ("cmd-delete", "one t|wo\nx", "one t|\nx"),
+            ("ctrl-k", "a|bc\nd", "a|\nd"),
+            ("ctrl-k", "a|\nd", "a|d"),
+            ("ctrl-k ctrl-y ctrl-y", "a|bc", "abcbc|"),
+            ("cmd-a", "a|bc", "[abc]"),
+            ("cmd-x", "[ab]c", "|c"),
+            ("cmd-c right cmd-v", "[ab]c", "abab|c"),
+            ("backspace cmd-z", "ab|", "ab|"),
+            ("backspace cmd-z cmd-shift-z", "ab|", "a|"),
+            ("enter", "a|b", "a|b"),
+            ("shift-enter", "a|b", "a\n|b"),
+            ("ctrl-cmd-space", "a|b", "a|b"),
+        ],
+        cx,
+    );
+}
+
+#[gpui::test]
+fn every_windows_and_linux_key_edits_as_their_text_fields_do(cx: &mut TestAppContext) {
+    every_key_does(
+        Keys::Pc,
+        &[
+            ("left", "ab|c", "a|bc"),
+            ("left", "a[bc]", "a|bc"),
+            ("right", "a|bc", "ab|c"),
+            ("right", "a[bc]", "abc|"),
+            ("shift-left", "ab|c", "a[b]c"),
+            ("shift-right", "a|bc", "a[b]c"),
+            ("ctrl-left", "one two|", "one |two"),
+            ("ctrl-left", "안녕 세상|", "안녕 |세상"),
+            ("ctrl-right", "|one two", "one| two"),
+            ("ctrl-shift-left", "one two|", "one [two]"),
+            ("ctrl-shift-right", "|one two", "[one] two"),
+            ("home", "one\ntw|o", "one\n|two"),
+            ("end", "on|e\ntwo", "one|\ntwo"),
+            ("shift-home", "one\ntwo|", "one\n[two]"),
+            ("shift-end", "|one\ntwo", "[one]\ntwo"),
+            ("ctrl-home", "a\nb|", "|a\nb"),
+            ("ctrl-end", "a|\nb", "a\nb|"),
+            ("ctrl-shift-home", "a\nb|", "[a\nb]"),
+            ("ctrl-shift-end", "|a\nb", "[a\nb]"),
+            ("up", "aa\naa|", "aa|\naa"),
+            ("down", "aa|\naa", "aa\naa|"),
+            ("shift-up", "aa\naa|", "aa[\naa]"),
+            ("shift-down", "aa|\naa", "aa[\naa]"),
+            ("backspace", "ab|c", "a|c"),
+            ("backspace", "a[bc]", "a|"),
+            ("shift-backspace", "ab|c", "a|c"),
+            ("delete", "a|bc", "a|c"),
+            ("ctrl-backspace", "one two|", "one |"),
+            ("ctrl-delete", "|one two", "| two"),
+            ("ctrl-a", "a|bc", "[abc]"),
+            ("ctrl-x", "[ab]c", "|c"),
+            ("shift-delete", "[ab]c", "|c"),
+            ("ctrl-c right ctrl-v", "[ab]c", "abab|c"),
+            ("ctrl-insert right shift-insert", "[ab]c", "abab|c"),
+            ("backspace ctrl-z", "ab|", "ab|"),
+            ("backspace ctrl-z ctrl-y", "ab|", "a|"),
+            ("backspace ctrl-z ctrl-shift-z", "ab|", "a|"),
+            ("enter", "a|b", "a|b"),
+            ("shift-enter", "a|b", "a\n|b"),
+        ],
+        cx,
+    );
+}
+
+#[gpui::test]
+fn home_and_end_stop_at_the_row_a_long_line_wraps_to(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    let line = "aaaa bbbb cccc dddd eeee ffff";
+
+    let start = press(&input, cx, &format!("{line}|"), "home");
+    let end = press(&input, cx, &format!("|{line}"), "end");
+
+    let (_, start) = marked(&start);
+    let (_, end) = marked(&end);
+    input.read_with(cx, |input, _| {
+        let shaped = input.last_layout.as_ref().expect("drawn");
+        let row = |at: usize| shaped.position(at).y;
+        assert!(start.start > 0, "home stayed on the last row");
+        assert_eq!(row(start.start), row(line.len()));
+        assert!(end.start < line.len(), "end stayed on the first row");
+        assert_eq!(row(end.start), row(0));
+        assert_eq!(
+            &line[end.start..end.start + 1],
+            " ",
+            "end stops before the space it wraps at"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_password_moves_and_deletes_by_its_whole_text_and_is_never_kept_for_yanking(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.bind_keys(bindings_for(Keys::Mac)));
+    let (view, cx) = cx.add_window_view(|_, cx| Wide {
+        input: cx.new(|cx| TextInput::masked("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+
+    assert_eq!(press(&input, cx, "pass wo|rd", "alt-left"), "|pass word");
+    assert_eq!(press(&input, cx, "pass wo|rd", "alt-backspace"), "|rd");
+    assert_eq!(press(&input, cx, "pass |word", "ctrl-k ctrl-y"), "pass |");
+}
+
+fn click(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext, at: usize, count: usize) {
+    let position = input.read_with(cx, |input, _| {
+        let shaped = input.last_layout.as_ref().expect("drawn");
+        let bounds = input.last_bounds.expect("drawn");
+        bounds.origin + shaped.position(at) + point(px(1.), shaped.line_height / 2.)
+    });
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::none(),
+        click_count: count,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::none(),
+        click_count: count,
+    });
+}
+
+#[gpui::test]
+fn a_double_click_selects_a_word_and_a_triple_click_its_paragraph(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    press(&input, cx, "one two\nthree|", "");
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        input.read_with(cx, |input, _| {
+            marks(input.text(), input.selected_range.clone())
+        })
+    };
+
+    click(&input, cx, 5, 2);
+    assert_eq!(selected(cx), "one [two]\nthree");
+    click(&input, cx, 5, 3);
+    assert_eq!(selected(cx), "[one two]\nthree");
+}

@@ -2,10 +2,15 @@
 //! (Apache-2.0, Copyright Zed Industries). Changed: public constructors and text access,
 //! a `Submit` action in place of `Quit`, the project's import style, colors and size taken
 //! from the theme and the parent instead of fixed ones, and wrapped lines with a line break
-//! on Shift+Enter, moving up and down, scrolling to the cursor, and undo and redo.
+//! on Shift+Enter, moving up and down, scrolling to the cursor, undo and redo, and one keymap
+//! per platform that moves, selects and deletes by character, word, row, paragraph and the
+//! whole text the way the platform's own text fields do, with a word or paragraph picked by a
+//! double or triple click.
 
 use std::ops::Range;
+use std::rc::Rc;
 
+use gpui::Action;
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
@@ -13,6 +18,7 @@ use gpui::ClipboardItem;
 use gpui::ContentMask;
 use gpui::Context;
 use gpui::CursorStyle;
+use gpui::DummyKeyboardMapper;
 use gpui::ElementId;
 use gpui::ElementInputHandler;
 use gpui::Entity;
@@ -21,6 +27,7 @@ use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::GlobalElementId;
 use gpui::KeyBinding;
+use gpui::KeyBindingContextPredicate;
 use gpui::LayoutId;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -58,19 +65,11 @@ use crate::words::words;
 actions!(
     text_input,
     [
-        Backspace,
-        Delete,
-        Left,
-        Right,
         Up,
         Down,
-        SelectLeft,
-        SelectRight,
         SelectUp,
         SelectDown,
         SelectAll,
-        Home,
-        End,
         ShowCharacterPalette,
         Paste,
         Cut,
@@ -79,8 +78,48 @@ actions!(
         Newline,
         Undo,
         Redo,
+        Kill,
+        Yank,
     ]
 );
+
+/// How far a key takes the caret: a character as the eye sees it, a word, a row as wrapped on
+/// screen, a paragraph up to a line break, or the whole text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unit {
+    Grapheme,
+    Word,
+    Row,
+    Paragraph,
+    ParagraphOver,
+    Text,
+}
+
+/// Which way a key takes the caret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    Back,
+    Forward,
+}
+
+/// A unit and a way, such as one word back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Motion(Unit, Reach);
+
+/// Moves the caret by a motion and drops the selection.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = text_input, no_json)]
+pub(crate) struct Move(Motion);
+
+/// Stretches the selection by a motion.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = text_input, no_json)]
+pub(crate) struct Select(Motion);
+
+/// Takes out the selection, or the text a motion passes over.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = text_input, no_json)]
+pub(crate) struct Erase(Motion);
 
 const MAX_ROWS: f32 = 8.;
 const DOT: char = '•';
@@ -122,6 +161,7 @@ pub(crate) struct TextInput {
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     run: Option<(Change, usize)>,
+    killed: String,
 }
 
 impl TextInput {
@@ -187,22 +227,6 @@ impl TextInput {
         if let Some(after) = self.redo.pop() {
             self.undo.push(self.snapshot());
             self.restore(after, cx);
-        }
-    }
-
-    fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), cx);
-        } else {
-            self.move_to(self.selected_range.start, cx)
-        }
-    }
-
-    fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.move_to(self.next_boundary(self.selected_range.end), cx);
-        } else {
-            self.move_to(self.selected_range.end, cx)
         }
     }
 
@@ -282,45 +306,119 @@ impl TextInput {
         true
     }
 
-    fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.cursor_offset()), cx);
-    }
-
-    fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.cursor_offset()), cx);
-    }
-
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         self.move_to(0, cx);
         self.select_to(self.content.len(), cx)
     }
 
-    fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
-        let cursor = self.cursor_offset();
-        let start = self.content[..cursor].rfind('\n').map_or(0, |at| at + 1);
-        self.move_to(start, cx);
+    fn moved(&mut self, Move(motion): &Move, _: &mut Window, cx: &mut Context<Self>) {
+        let Motion(unit, reach) = *motion;
+        let to = if self.selected_range.is_empty() {
+            self.reach(self.cursor_offset(), *motion)
+        } else {
+            let edge = match reach {
+                Reach::Back => self.selected_range.start,
+                Reach::Forward => self.selected_range.end,
+            };
+            if unit == Unit::Grapheme {
+                edge
+            } else {
+                self.reach(edge, *motion)
+            }
+        };
+        self.move_to(to, cx);
     }
 
-    fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
-        let cursor = self.cursor_offset();
-        let end = self.content[cursor..]
-            .find('\n')
-            .map_or(self.content.len(), |at| cursor + at);
-        self.move_to(end, cx);
+    fn select(&mut self, Select(motion): &Select, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.reach(self.cursor_offset(), *motion), cx);
     }
 
-    fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.select_to(self.previous_boundary(self.cursor_offset()), cx)
+    fn erase(&mut self, Erase(motion): &Erase, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_out(*motion, window, cx);
+    }
+
+    fn kill(&mut self, _: &Kill, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked {
+            return;
         }
-        self.replace_text_in_range(None, "", window, cx)
+        let gone = self.take_out(Motion(Unit::Paragraph, Reach::Forward), window, cx);
+        if !gone.is_empty() && !self.masked {
+            self.killed = gone;
+        }
     }
 
-    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.select_to(self.next_boundary(self.cursor_offset()), cx)
+    fn yank(&mut self, _: &Yank, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.killed.is_empty() {
+            let killed = self.killed.clone();
+            self.run = None;
+            self.replace_text_in_range(None, &killed, window, cx);
+            self.run = None;
         }
-        self.replace_text_in_range(None, "", window, cx)
+    }
+
+    fn take_out(&mut self, motion: Motion, window: &mut Window, cx: &mut Context<Self>) -> String {
+        let range = if self.selected_range.is_empty() {
+            let at = self.cursor_offset();
+            let mut to = self.reach(at, motion);
+            if to == at {
+                to = self.reach(at, Motion(Unit::Grapheme, motion.1));
+            }
+            at.min(to)..at.max(to)
+        } else {
+            self.selected_range.clone()
+        };
+        let gone = self.content[range.clone()].to_owned();
+        self.replace_text_in_range(Some(self.range_to_utf16(&range)), "", window, cx);
+        gone
+    }
+
+    fn reach(&self, from: usize, Motion(unit, reach): Motion) -> usize {
+        match (unit, reach) {
+            (Unit::Grapheme, Reach::Back) => self.previous_boundary(from),
+            (Unit::Grapheme, Reach::Forward) => self.next_boundary(from),
+            (Unit::Word, _) if self.masked => self.reach(from, Motion(Unit::Text, reach)),
+            (Unit::Word, _) => word_edge(&self.content, from, reach),
+            (Unit::Row, _) => self.row_edge(from, reach),
+            (Unit::Paragraph, _) => paragraph_edge(&self.content, from, reach),
+            (Unit::ParagraphOver, _) => {
+                let stepped = self.reach(from, Motion(Unit::Grapheme, reach));
+                paragraph_edge(&self.content, stepped, reach)
+            }
+            (Unit::Text, Reach::Back) => 0,
+            (Unit::Text, Reach::Forward) => self.content.len(),
+        }
+    }
+
+    fn row_edge(&self, from: usize, reach: Reach) -> usize {
+        let Some(shaped) = self
+            .last_layout
+            .as_ref()
+            .filter(|_| !self.content.is_empty())
+        else {
+            return paragraph_edge(&self.content, from, reach);
+        };
+        let y = shaped.position(self.shown(from)).y + shaped.line_height * 0.5;
+        let x = match reach {
+            Reach::Back => Pixels::ZERO,
+            Reach::Forward => Pixels::MAX,
+        };
+        let edge = self.within(self.hidden(shaped.index(point(x, y))));
+        let wrapped = reach == Reach::Forward
+            && edge < self.content.len()
+            && !self.content[edge..].starts_with('\n')
+            && self.content[..edge].ends_with(char::is_whitespace);
+        if wrapped {
+            self.previous_boundary(edge)
+        } else {
+            edge
+        }
+    }
+
+    fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.column = None;
+        self.selected_range = range;
+        self.selection_reversed = false;
+        cx.notify()
     }
 
     fn on_mouse_down(
@@ -329,12 +427,18 @@ impl TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_selecting = true;
-
-        if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
-        } else {
-            self.move_to(self.index_for_mouse_position(event.position), cx)
+        let at = self.index_for_mouse_position(event.position);
+        self.is_selecting = event.click_count == 1;
+        match event.click_count {
+            2 if self.masked => self.select_range(0..self.content.len(), cx),
+            2 => self.select_range(word_at(&self.content, at), cx),
+            3.. => self.select_range(
+                paragraph_edge(&self.content, at, Reach::Back)
+                    ..paragraph_edge(&self.content, at, Reach::Forward),
+                cx,
+            ),
+            _ if event.modifiers.shift => self.select_to(at, cx),
+            _ => self.move_to(at, cx),
         }
     }
 
@@ -500,6 +604,7 @@ impl TextInput {
             undo: Vec::new(),
             redo: Vec::new(),
             run: None,
+            killed: String::new(),
         }
     }
 
@@ -840,9 +945,16 @@ impl Shaped {
         for (n, line) in self.lines.iter().enumerate() {
             let start = self.starts[n];
             if index <= start + line.len() {
+                let local = index.saturating_sub(start);
                 let at = line
-                    .position_for_index(index.saturating_sub(start), self.line_height)
+                    .position_for_index(local, self.line_height)
                     .unwrap_or_else(|| point(line.width(), Pixels::ZERO));
+                let starts_row = line.wrap_boundaries.iter().any(|wrap| {
+                    line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == local
+                });
+                if starts_row {
+                    return point(Pixels::ZERO, top + at.y + self.line_height);
+                }
                 return point(at.x, top + at.y);
             }
             top += line.size(self.line_height).height;
@@ -1153,20 +1265,17 @@ impl Render for TextInput {
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::delete))
-            .on_action(cx.listener(Self::left))
-            .on_action(cx.listener(Self::right))
+            .on_action(cx.listener(Self::moved))
+            .on_action(cx.listener(Self::select))
+            .on_action(cx.listener(Self::erase))
+            .on_action(cx.listener(Self::kill))
+            .on_action(cx.listener(Self::yank))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::select_up))
             .on_action(cx.listener(Self::select_down))
             .on_action(cx.listener(Self::newline))
-            .on_action(cx.listener(Self::select_left))
-            .on_action(cx.listener(Self::select_right))
             .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::home))
-            .on_action(cx.listener(Self::end))
             .on_action(cx.listener(Self::show_character_palette))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::cut))
@@ -1215,33 +1324,194 @@ fn utf16_to_byte(text: &str, offset: usize) -> usize {
     utf8_offset
 }
 
-/// The keys every text field answers to. `secondary` is Cmd on macOS and Ctrl elsewhere.
+fn word_edge(text: &str, from: usize, reach: Reach) -> usize {
+    let words = text
+        .split_word_bound_indices()
+        .filter(|(_, piece)| piece.chars().any(char::is_alphanumeric));
+    match reach {
+        Reach::Back => words
+            .rev()
+            .find(|(at, _)| *at < from)
+            .map_or(0, |(at, _)| at),
+        Reach::Forward => words
+            .map(|(at, word)| at + word.len())
+            .find(|end| *end > from)
+            .unwrap_or(text.len()),
+    }
+}
+
+fn word_at(text: &str, at: usize) -> Range<usize> {
+    text.split_word_bound_indices()
+        .map(|(start, piece)| start..start + piece.len())
+        .find(|piece| at < piece.end || piece.end == text.len())
+        .unwrap_or(0..0)
+}
+
+fn paragraph_edge(text: &str, from: usize, reach: Reach) -> usize {
+    match reach {
+        Reach::Back => text[..from].rfind('\n').map_or(0, |at| at + 1),
+        Reach::Forward => text[from..].find('\n').map_or(text.len(), |at| from + at),
+    }
+}
+
+/// The keys a platform's text fields answer to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keys {
+    Mac,
+    Pc,
+}
+
+impl Keys {
+    pub(crate) const HERE: Keys = if cfg!(target_os = "macos") {
+        Keys::Mac
+    } else {
+        Keys::Pc
+    };
+}
+
+type Keymap = Vec<(&'static str, Box<dyn Action>)>;
+
+fn motions(keymap: &mut Keymap, keys: &[(&'static str, &'static str, Unit, Reach)]) {
+    for &(plain, shifted, unit, reach) in keys {
+        keymap.push((plain, Box::new(Move(Motion(unit, reach)))));
+        keymap.push((shifted, Box::new(Select(Motion(unit, reach)))));
+    }
+}
+
+fn erasures(keymap: &mut Keymap, keys: &[(&'static str, Unit, Reach)]) {
+    for &(key, unit, reach) in keys {
+        keymap.push((key, Box::new(Erase(Motion(unit, reach)))));
+    }
+}
+
+fn keymap(keys: Keys) -> Keymap {
+    use Reach::Back;
+    use Reach::Forward;
+    use Unit::*;
+    let mut keymap: Keymap = vec![
+        ("up", Box::new(Up)),
+        ("down", Box::new(Down)),
+        ("shift-up", Box::new(SelectUp)),
+        ("shift-down", Box::new(SelectDown)),
+        ("enter", Box::new(Submit)),
+        ("shift-enter", Box::new(Newline)),
+    ];
+    match keys {
+        Keys::Mac => {
+            motions(
+                &mut keymap,
+                &[
+                    ("left", "shift-left", Grapheme, Back),
+                    ("right", "shift-right", Grapheme, Forward),
+                    ("alt-left", "alt-shift-left", Word, Back),
+                    ("alt-right", "alt-shift-right", Word, Forward),
+                    ("cmd-left", "cmd-shift-left", Row, Back),
+                    ("cmd-right", "cmd-shift-right", Row, Forward),
+                    ("home", "shift-home", Row, Back),
+                    ("end", "shift-end", Row, Forward),
+                    ("ctrl-a", "ctrl-shift-a", Paragraph, Back),
+                    ("ctrl-e", "ctrl-shift-e", Paragraph, Forward),
+                    ("alt-up", "alt-shift-up", ParagraphOver, Back),
+                    ("alt-down", "alt-shift-down", ParagraphOver, Forward),
+                    ("cmd-up", "cmd-shift-up", Text, Back),
+                    ("cmd-down", "cmd-shift-down", Text, Forward),
+                    ("ctrl-b", "ctrl-shift-b", Grapheme, Back),
+                    ("ctrl-f", "ctrl-shift-f", Grapheme, Forward),
+                ],
+            );
+            erasures(
+                &mut keymap,
+                &[
+                    ("backspace", Grapheme, Back),
+                    ("shift-backspace", Grapheme, Back),
+                    ("ctrl-h", Grapheme, Back),
+                    ("delete", Grapheme, Forward),
+                    ("ctrl-d", Grapheme, Forward),
+                    ("alt-backspace", Word, Back),
+                    ("alt-delete", Word, Forward),
+                    ("cmd-backspace", Row, Back),
+                    ("cmd-delete", Row, Forward),
+                ],
+            );
+            keymap.extend::<Keymap>(vec![
+                ("ctrl-p", Box::new(Up)),
+                ("ctrl-n", Box::new(Down)),
+                ("ctrl-k", Box::new(Kill)),
+                ("ctrl-y", Box::new(Yank)),
+                ("cmd-a", Box::new(SelectAll)),
+                ("cmd-c", Box::new(Copy)),
+                ("cmd-x", Box::new(Cut)),
+                ("cmd-v", Box::new(Paste)),
+                ("cmd-z", Box::new(Undo)),
+                ("cmd-shift-z", Box::new(Redo)),
+                ("ctrl-cmd-space", Box::new(ShowCharacterPalette)),
+            ]);
+        }
+        Keys::Pc => {
+            motions(
+                &mut keymap,
+                &[
+                    ("left", "shift-left", Grapheme, Back),
+                    ("right", "shift-right", Grapheme, Forward),
+                    ("ctrl-left", "ctrl-shift-left", Word, Back),
+                    ("ctrl-right", "ctrl-shift-right", Word, Forward),
+                    ("home", "shift-home", Row, Back),
+                    ("end", "shift-end", Row, Forward),
+                    ("ctrl-home", "ctrl-shift-home", Text, Back),
+                    ("ctrl-end", "ctrl-shift-end", Text, Forward),
+                ],
+            );
+            erasures(
+                &mut keymap,
+                &[
+                    ("backspace", Grapheme, Back),
+                    ("shift-backspace", Grapheme, Back),
+                    ("delete", Grapheme, Forward),
+                    ("ctrl-backspace", Word, Back),
+                    ("ctrl-delete", Word, Forward),
+                ],
+            );
+            keymap.extend::<Keymap>(vec![
+                ("ctrl-a", Box::new(SelectAll)),
+                ("ctrl-c", Box::new(Copy)),
+                ("ctrl-insert", Box::new(Copy)),
+                ("ctrl-x", Box::new(Cut)),
+                ("shift-delete", Box::new(Cut)),
+                ("ctrl-v", Box::new(Paste)),
+                ("shift-insert", Box::new(Paste)),
+                ("ctrl-z", Box::new(Undo)),
+                ("ctrl-y", Box::new(Redo)),
+                ("ctrl-shift-z", Box::new(Redo)),
+            ]);
+        }
+    }
+    keymap
+}
+
+/// The keys every text field answers on `keys`'s platform, as its own text fields do there.
+pub(crate) fn bindings_for(keys: Keys) -> Vec<KeyBinding> {
+    let field = KeyBindingContextPredicate::parse("TextInput")
+        .ok()
+        .map(Rc::new);
+    keymap(keys)
+        .into_iter()
+        .map(|(key, action)| {
+            KeyBinding::load(
+                key,
+                action,
+                field.clone(),
+                false,
+                None,
+                &DummyKeyboardMapper,
+            )
+            .expect("a key the table spells right")
+        })
+        .collect()
+}
+
+/// The keys every text field answers to on this platform.
 pub(crate) fn bindings() -> Vec<KeyBinding> {
-    let field = Some("TextInput");
-    vec![
-        KeyBinding::new("backspace", Backspace, field),
-        KeyBinding::new("delete", Delete, field),
-        KeyBinding::new("left", Left, field),
-        KeyBinding::new("right", Right, field),
-        KeyBinding::new("shift-left", SelectLeft, field),
-        KeyBinding::new("shift-right", SelectRight, field),
-        KeyBinding::new("up", Up, field),
-        KeyBinding::new("down", Down, field),
-        KeyBinding::new("shift-up", SelectUp, field),
-        KeyBinding::new("shift-down", SelectDown, field),
-        KeyBinding::new("secondary-a", SelectAll, field),
-        KeyBinding::new("secondary-v", Paste, field),
-        KeyBinding::new("secondary-c", Copy, field),
-        KeyBinding::new("secondary-x", Cut, field),
-        KeyBinding::new("home", Home, field),
-        KeyBinding::new("end", End, field),
-        KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, field),
-        KeyBinding::new("enter", Submit, field),
-        KeyBinding::new("shift-enter", Newline, field),
-        KeyBinding::new("secondary-z", Undo, field),
-        KeyBinding::new("secondary-shift-z", Redo, field),
-        KeyBinding::new("secondary-y", Redo, field),
-    ]
+    bindings_for(Keys::HERE)
 }
 
 #[cfg(test)]
