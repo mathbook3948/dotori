@@ -164,7 +164,7 @@ async fn quitting_stops_the_work_itself() {
 async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
     let folder = std::env::temp_dir().join(format!("dotori-close-open-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let store = dotori_connectors::record::jsonl::JsonlStore::new(folder.join("record.jsonl"));
+    let store = dotori_connectors::record::sqlite::SqliteStore::new(folder.join("record"), "pc");
     let named = |title: &str, pc: &str| SubSessionSpec {
         pc: Some(pc.to_owned()),
         ..spec(title)
@@ -215,7 +215,7 @@ mod linked {
     use dotori_connectors::peer::lease::Keeper;
     use dotori_connectors::peer::now;
     use dotori_connectors::peer::wire::Hello;
-    use dotori_connectors::record::jsonl::JsonlStore;
+    use dotori_connectors::record::sqlite::SqliteStore;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -281,7 +281,7 @@ mod linked {
         ));
         handoff.link(
             linked.clone(),
-            Arc::new(JsonlStore::new(folder.join("record.jsonl"))),
+            Arc::new(SqliteStore::new(folder.join("record"), "pc")),
         );
         fleet.link(linked.clone());
         let (returned_tx, returned) = mpsc::unbounded_channel();
@@ -375,7 +375,7 @@ mod linked {
 
         assert_eq!(spec, job);
         assert!(matches!(outcome, SubSessionOutcome::Finished(text) if text == "report on work"));
-        let kept = JsonlStore::new(b.folder.join("record.jsonl"))
+        let kept = SqliteStore::new(b.folder.join("record"), "pc")
             .load()
             .await
             .expect("loaded");

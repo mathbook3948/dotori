@@ -1,4 +1,3 @@
-pub mod jsonl;
 pub mod sqlite;
 
 #[cfg(test)]
