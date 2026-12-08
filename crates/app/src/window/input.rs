@@ -312,6 +312,9 @@ impl TextInput {
     }
 
     fn moved(&mut self, Move(motion): &Move, _: &mut Window, cx: &mut Context<Self>) {
+        if self.composing() {
+            return;
+        }
         let Motion(unit, reach) = *motion;
         let to = if self.selected_range.is_empty() {
             self.reach(self.cursor_offset(), *motion)
@@ -330,15 +333,21 @@ impl TextInput {
     }
 
     fn select(&mut self, Select(motion): &Select, _: &mut Window, cx: &mut Context<Self>) {
+        if self.composing() {
+            return;
+        }
         self.select_to(self.reach(self.cursor_offset(), *motion), cx);
     }
 
     fn erase(&mut self, Erase(motion): &Erase, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composing() {
+            return;
+        }
         self.take_out(*motion, window, cx);
     }
 
     fn kill(&mut self, _: &Kill, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked {
+        if self.locked || self.composing() {
             return;
         }
         let gone = self.take_out(Motion(Unit::Paragraph, Reach::Forward), window, cx);
@@ -348,7 +357,7 @@ impl TextInput {
     }
 
     fn yank(&mut self, _: &Yank, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.killed.is_empty() {
+        if !self.killed.is_empty() && !self.composing() {
             let killed = self.killed.clone();
             self.run = None;
             self.replace_text_in_range(None, &killed, window, cx);

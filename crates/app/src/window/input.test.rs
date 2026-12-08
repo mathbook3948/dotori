@@ -591,3 +591,19 @@ fn a_double_click_selects_a_word_and_a_triple_click_its_paragraph(cx: &mut TestA
     click(&input, cx, 5, 3);
     assert_eq!(selected(cx), "[one two]\nthree");
 }
+
+#[gpui::test]
+fn keys_that_move_or_delete_leave_a_word_being_composed_alone(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "안", None, window, cx);
+    });
+
+    for keys in ["left", "shift-left", "backspace", "home"] {
+        cx.simulate_keystrokes(keys);
+        input.read_with(cx, |input, _| {
+            assert_eq!(input.text(), "안", "{keys}");
+            assert_eq!(input.marked_range, Some(0..3), "{keys}");
+        });
+    }
+}
