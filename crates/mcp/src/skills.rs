@@ -44,6 +44,7 @@ const MAX_NAME: usize = 64;
 const MAX_DESCRIPTION: usize = 1024;
 const MAX_COMPATIBILITY: usize = 500;
 const MAX_FILE_NAME: usize = 100;
+const MAX_FENCE_TAG: usize = 20;
 const FENCE: &str = "---";
 
 /// One file of a skill, by its path inside the skill's folder.
@@ -117,6 +118,7 @@ pub struct Listing {
 /// Whether `name` can be a skill's name and its folder's.
 pub fn is_name(name: &str) -> bool {
     !name.is_empty()
+        && !reserved(name)
         && name.len() <= MAX_NAME
         && !name.starts_with('-')
         && !name.ends_with('-')
@@ -138,8 +140,83 @@ pub fn is_path(path: &str) -> bool {
         && !file.is_empty()
         && file.len() <= MAX_FILE_NAME
         && !file.starts_with('.')
-        && !file.contains(['/', '\\', ':'])
-        && !file.chars().any(char::is_control)
+        && !file.ends_with(['.', ' '])
+        && !file.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
+        && !file
+            .chars()
+            .any(|found| found.is_control() || hidden_kind(found).is_some())
+        && !reserved(file)
+}
+
+fn reserved(file: &str) -> bool {
+    let stem = file.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    ["COM", "LPT"].iter().any(|device| {
+        stem.strip_prefix(device).is_some_and(|number| {
+            let mut chars = number.chars();
+            matches!(
+                (chars.next(), chars.next()),
+                (Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+            )
+        })
+    })
+}
+
+fn hidden_kind(found: char) -> Option<&'static str> {
+    match found {
+        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}' => {
+            Some("bidirectional control")
+        }
+        '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{ad}' => {
+            Some("zero-width or invisible")
+        }
+        _ => None,
+    }
+}
+
+fn seen_by_the_owner(entry: &Entry) -> Result<(), String> {
+    let markdown = entry.path.ends_with(".md");
+    for (index, line) in entry.text.split('\n').enumerate() {
+        let number = index + 1;
+        if let Some((found, kind)) = line
+            .chars()
+            .find_map(|found| hidden_kind(found).map(|kind| (found, kind)))
+        {
+            return Err(format!(
+                "`{}` line {number} has a {kind} character (U+{:04X}), which the owner cannot see",
+                entry.path, found as u32
+            ));
+        }
+        if !markdown {
+            continue;
+        }
+        let Some(tag) = line
+            .trim_start()
+            .strip_prefix("```")
+            .filter(|tag| !tag.contains('`'))
+        else {
+            continue;
+        };
+        let tag = tag.trim();
+        let plain = tag.len() <= MAX_FENCE_TAG
+            && tag.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'_' | b'.')
+            });
+        if !plain {
+            return Err(format!(
+                "`{}` line {number} has text after a code fence that is not a short language \
+                 name, and the owner would not see it",
+                entry.path
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `text` with every run of white space as one space.
@@ -262,6 +339,7 @@ pub fn parse(name: &str, mut files: Vec<Entry>) -> Result<Skill, String> {
         return Err(format!("the skill has more than {MAX_FILES} files"));
     }
     let mut seen = BTreeSet::new();
+    let mut folded = BTreeSet::new();
     let mut total = 0_usize;
     for entry in &files {
         if !is_path(&entry.path) {
@@ -274,6 +352,13 @@ pub fn parse(name: &str, mut files: Vec<Entry>) -> Result<Skill, String> {
         if !seen.insert(entry.path.as_str()) {
             return Err(format!("`{}` is there twice", entry.path));
         }
+        if !folded.insert(entry.path.to_lowercase()) {
+            return Err(format!(
+                "`{}` differs from another file only by case, which some PCs cannot keep",
+                entry.path
+            ));
+        }
+        seen_by_the_owner(entry)?;
         let longest = if entry.path == MAIN {
             MAX_SKILL_MD
         } else {

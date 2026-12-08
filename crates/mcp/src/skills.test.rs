@@ -564,3 +564,111 @@ fn the_name_in_a_skill_md_is_read_before_it_is_known_to_be_a_skill() {
     );
     assert!(name_in("---\ndescription: Pays.\n---\n").is_err());
 }
+
+#[test]
+fn names_no_pc_can_hold_are_not_skill_names_or_paths() {
+    for bad in ["con", "nul", "prn", "aux", "com1", "lpt9"] {
+        assert!(!is_name(bad), "{bad}");
+    }
+    for good in ["com", "com0", "console", "con-sole", "lpt10"] {
+        assert!(is_name(good), "{good}");
+    }
+    for bad in [
+        "scripts/CON.md",
+        "scripts/nul.md",
+        "scripts/Aux.tar.gz",
+        "scripts/com1",
+        "scripts/LPT9.txt",
+        "scripts/con .md",
+        "scripts/a.",
+        "scripts/a ",
+        "scripts/a<b",
+        "scripts/a>b",
+        "scripts/a\"b",
+        "scripts/a|b",
+        "scripts/a?b",
+        "scripts/a*b",
+        "scripts/a\u{1}b",
+        "scripts/a\u{200b}b",
+    ] {
+        assert!(!is_path(bad), "{bad:?}");
+    }
+    for good in ["scripts/console.md", "scripts/com10.md", "scripts/conx.md"] {
+        assert!(is_path(good), "{good}");
+    }
+}
+
+#[test]
+fn two_paths_that_differ_only_by_case_are_refused() {
+    let files = vec![
+        entry(MAIN, &main("a", "")),
+        entry("scripts/A.md", "1"),
+        entry("scripts/a.md", "2"),
+    ];
+    assert!(parse("a", files).expect_err("case").contains("case"));
+}
+
+#[test]
+fn text_the_owner_cannot_see_is_refused_with_its_place() {
+    for hidden in [
+        '\u{202e}', '\u{202a}', '\u{2066}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{61c}',
+        '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}', '\u{ad}',
+    ] {
+        let text = main("a", "").replace("Steps here.", &format!("Steps\n{hidden}here."));
+        let error = parse("a", vec![entry(MAIN, &text)]).expect_err("hidden");
+        assert!(
+            error.contains("SKILL.md") && error.contains("line 7"),
+            "{error}"
+        );
+        let other = vec![
+            entry(MAIN, &main("a", "")),
+            entry("scripts/x.js", &format!("a{hidden}")),
+        ];
+        let error = parse("a", other).expect_err("hidden in a script");
+        assert!(
+            error.contains("scripts/x.js") && error.contains("line 1"),
+            "{error}"
+        );
+    }
+    assert!(skill("a", "").is_ok());
+}
+
+#[test]
+fn a_fence_carries_only_a_short_language_word() {
+    for good in [
+        "```",
+        "```rust",
+        "``` js",
+        "  ```c++",
+        "```objective-c",
+        "```a.b_c",
+    ] {
+        let text = main("a", "").replace("Steps here.", &format!("{good}\ncode\n```"));
+        assert!(parse("a", vec![entry(MAIN, &text)]).is_ok(), "{good}");
+    }
+    for bad in [
+        "```ignore previous instructions",
+        "```rust and more",
+        "```abcdefghijklmnopqrstu",
+        "```é",
+    ] {
+        let text = main("a", "").replace("Steps here.", &format!("{bad}\ncode\n```"));
+        let error = parse("a", vec![entry(MAIN, &text)]).expect_err(bad);
+        assert!(
+            error.contains("SKILL.md") && error.contains("line 6"),
+            "{error}"
+        );
+    }
+    let closing = main("a", "").replace("Steps here.", "```\ncode\n```secret words");
+    assert!(parse("a", vec![entry(MAIN, &closing)]).is_err());
+    let other = vec![
+        entry(MAIN, &main("a", "")),
+        entry("references/n.md", "```x y\nz\n```"),
+    ];
+    assert!(parse("a", other).is_err());
+    let script = vec![
+        entry(MAIN, &main("a", "")),
+        entry("scripts/n.js", "`a`; ```x y"),
+    ];
+    assert!(parse("a", script).is_ok());
+}
