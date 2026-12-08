@@ -1,14 +1,12 @@
 use super::*;
 
 #[test]
-fn both_pages_load_their_fonts_and_only_the_done_page_closes_itself() {
+fn both_pages_carry_their_fonts_inside_and_only_the_done_page_closes_itself() {
     let pages = pages();
     for page in [&pages.came_back, &pages.went_wrong] {
         assert!(page.starts_with("<!doctype html>"));
-        for font in [REGULAR, BOLD] {
-            assert!(page.contains(font), "{font}");
-            assert!(pages.files.iter().any(|file| file.path == font));
-        }
+        assert_eq!(page.matches("src:url(data:font/ttf;base64,").count(), 2);
+        assert!(!page.contains("src:url(/"));
     }
     assert!(pages.came_back.contains("window.close()"));
     assert!(!pages.went_wrong.contains("window.close()"));

@@ -14,6 +14,8 @@ use dotori_core::llm::CheckError;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
+use dotori_mcp::oauth::Snag;
+use dotori_mcp::oauth::Unsigned;
 use dotori_mcp::relay::State;
 use dotori_secret::Secret;
 use gpui::Animation;
@@ -4756,11 +4758,14 @@ impl SettingsView {
                     cx,
                 );
             }
-            Err(NotStarted::Failed(why)) => self.refuse_connector(
-                None,
-                SharedString::from((said.connector_not_added)(&why)),
-                cx,
-            ),
+            Err(NotStarted::Failed(unsigned)) => {
+                eprintln!("dotori: a new connector did not sign in: {unsigned}");
+                self.refuse_connector(
+                    None,
+                    SharedString::from((said.connector_not_added)(unsigned.snag)),
+                    cx,
+                );
+            }
         }
     }
 
@@ -4977,7 +4982,10 @@ impl SettingsView {
                         _ = stopped => None,
                     }
                 }),
-                Err(error) => Some(Err(NotStarted::Failed(error.to_string()))),
+                Err(error) => Some(Err(NotStarted::Failed(Unsigned {
+                    snag: Snag::Other,
+                    why: error.to_string(),
+                }))),
             };
             if let Some(result) = result {
                 let _ = done.send(result);
@@ -5053,11 +5061,12 @@ impl SettingsView {
                 cx.notify();
                 return;
             }
-            Err(NotStarted::Failed(why)) => {
+            Err(NotStarted::Failed(unsigned)) => {
+                eprintln!("dotori: {name} did not sign in: {unsigned}");
                 self.connector_login = None;
                 self.connector_said = Some(ConnectorSaid {
                     name: name.to_owned(),
-                    text: SharedString::from((said.connector_login_failed)(&why)),
+                    text: SharedString::from((said.connector_login_failed)(unsigned.snag)),
                     alarm: true,
                 });
                 cx.notify();
@@ -5115,9 +5124,10 @@ impl SettingsView {
                 self.connectors = fresh.mcp;
             }
             Err(error) => {
+                eprintln!("dotori: the sign-in to {name} was not kept: {error}");
                 self.connector_said = Some(ConnectorSaid {
                     name: name.to_owned(),
-                    text: SharedString::from((said.connector_login_failed)(&error)),
+                    text: SharedString::from((said.connector_login_failed)(Snag::Other)),
                     alarm: true,
                 });
             }

@@ -1,5 +1,6 @@
 use crate::window::identity;
 use crate::window::identity::Particle;
+use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
 
 /// Strings of the settings window and the checks it makes before saving.
@@ -230,11 +231,11 @@ pub(crate) struct Settings {
     /// The note when the server asked to sign in to needs no sign-in.
     pub(crate) connector_no_login: &'static str,
     /// The note when signing in failed, with why.
-    pub(crate) connector_login_failed: fn(&str) -> String,
+    pub(crate) connector_login_failed: fn(Snag) -> String,
     /// What the add form says while it asks the server whether it takes a sign-in.
     pub(crate) connector_checking: &'static str,
     /// The refusal of a new connector whose sign-in failed or was not finished, with why.
-    pub(crate) connector_not_added: fn(&str) -> String,
+    pub(crate) connector_not_added: fn(Snag) -> String,
     /// The add form's note when the server signs in only an app registered with it.
     pub(crate) connector_add_needs_client_id: &'static str,
     /// The title of the page the browser shows when a sign-in came back.
@@ -468,7 +469,7 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_remove: "커넥터 삭제",
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
-            String::from("서버에 닿지 못했어요. 주소나 프로그램을 확인해 주세요.")
+            String::from("서버에 닿지 못했어요. 주소나 프로그램을 확인해 보세요.")
         }
         Trouble::Refused(status) => format!("서버가 연결을 거절했어요 (HTTP {status})."),
         Trouble::Late => String::from("서버가 제때 답하지 않았어요."),
@@ -483,9 +484,9 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_client_secret_optional: "없으면 비워 둬요",
     connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 그 앱의 클라이언트 ID를 넣고 다시 로그인해 주세요.",
     connector_no_login: "이 서버는 로그인 없이 붙어요",
-    connector_login_failed: |why| format!("로그인하지 못했어요. {why}"),
+    connector_login_failed: |snag| format!("로그인하지 못했어요. {}", snag_ko(snag)),
     connector_checking: "서버가 로그인을 요구하는지 확인하고 있어요",
-    connector_not_added: |why| format!("로그인하지 못해서 추가하지 않았어요. {why}"),
+    connector_not_added: |snag| format!("로그인하지 못해서 추가하지 않았어요. {}", snag_ko(snag)),
     connector_add_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 그 앱의 클라이언트 ID를 넣고 다시 추가해 주세요.",
     sign_in_page_done: "로그인했어요",
     sign_in_page_done_more: "이 탭을 닫고 앱으로 돌아가 보세요.",
@@ -723,9 +724,9 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_client_secret_optional: "Leave empty if it has none",
     connector_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID and sign in again.",
     connector_no_login: "This server connects without signing in.",
-    connector_login_failed: |why| format!("Couldn't sign in: {why}"),
+    connector_login_failed: |snag| format!("Couldn't sign in. {}", snag_en(snag)),
     connector_checking: "Checking whether the server asks for a sign-in.",
-    connector_not_added: |why| format!("Not added, because signing in failed: {why}"),
+    connector_not_added: |snag| format!("Not added, because signing in failed. {}", snag_en(snag)),
     connector_add_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID and add it again.",
     sign_in_page_done: "You're signed in",
     sign_in_page_done_more: "Close this tab and head back to the app.",
@@ -756,4 +757,26 @@ fn channel_about_ko(place: &str) -> String {
 
 fn channel_about_en(place: &str) -> String {
     format!("Send a DM or mention the bot in a {place} to pick up the same conversation.")
+}
+
+fn snag_ko(snag: Snag) -> &'static str {
+    match snag {
+        Snag::Unreached => "서버에 닿지 못했어요.",
+        Snag::Unusable => "이 서버의 로그인 방식은 지원하지 않아요.",
+        Snag::Ended => "브라우저에서 로그인이 취소됐거나 거절됐어요.",
+        Snag::Late => "브라우저에서 제때 로그인을 마치지 않았어요.",
+        Snag::Refused => "서버가 로그인을 받아 주지 않았어요.",
+        Snag::Other => "이 PC에서 문제가 생겼어요.",
+    }
+}
+
+fn snag_en(snag: Snag) -> &'static str {
+    match snag {
+        Snag::Unreached => "The server couldn't be reached.",
+        Snag::Unusable => "This server signs in in a way that isn't supported.",
+        Snag::Ended => "The sign-in was cancelled or refused in the browser.",
+        Snag::Late => "The sign-in wasn't finished in time.",
+        Snag::Refused => "The server didn't accept the sign-in.",
+        Snag::Other => "Something went wrong on this PC.",
+    }
 }

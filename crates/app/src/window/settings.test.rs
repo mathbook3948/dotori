@@ -4454,19 +4454,19 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     view.update(cx, |view, cx| view.add_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(
-            Err(NotStarted::Failed(String::from(
-                "the browser never came back",
-            ))),
+            Err(NotStarted::Failed(Unsigned {
+                snag: Snag::Late,
+                why: String::from("the browser never came back"),
+            })),
             cx,
         );
     });
     assert!(nothing_kept(cx), "a failed sign-in adds nothing");
     assert!(
-        view.read_with(cx, |view, _| view
-            .connector_note
-            .as_ref()
-            .is_some_and(|note| note.contains("the browser never came back"))),
-        "the form says why"
+        view.read_with(cx, |view, _| view.connector_note.as_ref().is_some_and(
+            |note| note.as_ref() == (words().settings.connector_not_added)(Snag::Late)
+        )),
+        "the form says why in the owner's words"
     );
     view.update(cx, |view, cx| {
         view.draft_signed_in(Ok(signed_in_credential("late")), cx);

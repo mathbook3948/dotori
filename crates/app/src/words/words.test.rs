@@ -1,6 +1,7 @@
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
+use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
@@ -249,11 +250,29 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         (
             "settings.connector_login_failed",
-            (settings.connector_login_failed)("the browser did not come back"),
+            [
+                Snag::Unreached,
+                Snag::Unusable,
+                Snag::Ended,
+                Snag::Late,
+                Snag::Refused,
+                Snag::Other,
+            ]
+            .map(settings.connector_login_failed)
+            .join(" "),
         ),
         (
             "settings.connector_not_added",
-            (settings.connector_not_added)("the browser did not come back"),
+            [
+                Snag::Unreached,
+                Snag::Unusable,
+                Snag::Ended,
+                Snag::Late,
+                Snag::Refused,
+                Snag::Other,
+            ]
+            .map(settings.connector_not_added)
+            .join(" "),
         ),
         (
             "onboarding.sandbox_failure",

@@ -2,10 +2,11 @@
 //! drawn like the windows: the chosen theme in the chosen look, Kakao Small Sans, and the
 //! owner's language only.
 
-use std::borrow::Cow;
 use std::sync::Arc;
+use std::sync::LazyLock;
 
-use dotori_mcp::oauth::PageFile;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use dotori_mcp::oauth::Pages;
 
 use crate::language;
@@ -16,8 +17,22 @@ use crate::window::theme::chosen;
 use crate::window::themes::THEMES;
 use crate::words::words;
 
-const REGULAR: &str = "/font/regular.ttf";
-const BOLD: &str = "/font/bold.ttf";
+static FONTS: LazyLock<String> = LazyLock::new(|| {
+    let face = |weight: &str, bytes: &[u8]| {
+        format!(
+            "@font-face{{font-family:Kakao Small Sans;font-weight:{weight};\
+             src:url(data:font/ttf;base64,{})}}",
+            STANDARD.encode(bytes)
+        )
+    };
+    face(
+        "400",
+        include_bytes!("../../fonts/KakaoSmallSans-Regular.ttf"),
+    ) + &face(
+        "600 700",
+        include_bytes!("../../fonts/KakaoSmallSans-Bold.ttf"),
+    )
+});
 const CLOSE_AFTER_MS: u32 = 1200;
 
 /// The pages for a sign-in that starts now.
@@ -40,18 +55,6 @@ pub(crate) fn pages() -> Arc<Pages> {
             said.sign_in_page_failed_more,
             false,
         ),
-        files: vec![
-            PageFile {
-                path: REGULAR,
-                content_type: "font/ttf",
-                bytes: Cow::Borrowed(include_bytes!("../../fonts/KakaoSmallSans-Regular.ttf")),
-            },
-            PageFile {
-                path: BOLD,
-                content_type: "font/ttf",
-                bytes: Cow::Borrowed(include_bytes!("../../fonts/KakaoSmallSans-Bold.ttf")),
-            },
-        ],
     })
 }
 
@@ -103,9 +106,7 @@ fn page(
     format!(
         "<!doctype html><html lang={lang}><meta charset=utf-8>\
 <meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>\
-@font-face{{font-family:Kakao Small Sans;src:url({REGULAR})}}\
-@font-face{{font-family:Kakao Small Sans;font-weight:600 700;src:url({BOLD})}}\
-{palette}\
+{fonts}{palette}\
 *{{margin:0;box-sizing:border-box}}\
 html,body{{height:100%}}\
 body{{display:flex;align-items:center;justify-content:center;padding:20px;background:var(--canvas);\
@@ -117,6 +118,7 @@ h1{{font-size:22px;line-height:30px;font-weight:600}}\
 p{{margin-top:8px;font-size:14px;line-height:22px;color:var(--muted)}}\
 </style><main><h1>{title}</h1><p>{more}</p></main>{close}</html>",
         lang = language::chosen().code(),
+        fonts = FONTS.as_str(),
     )
 }
 

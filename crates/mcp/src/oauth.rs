@@ -292,16 +292,6 @@ pub struct Pages {
     pub came_back: String,
     /// The page for a sign-in that came back without one.
     pub went_wrong: String,
-    /// Other files the pages load, each at its path, such as `/font.ttf`, with its content type.
-    pub files: Vec<PageFile>,
-}
-
-/// A file a sign-in page loads from the address the browser comes back to.
-#[derive(Clone, Debug)]
-pub struct PageFile {
-    pub path: &'static str,
-    pub content_type: &'static str,
-    pub bytes: std::borrow::Cow<'static, [u8]>,
 }
 
 /// Why a login could not start.
@@ -312,7 +302,46 @@ pub enum NotStarted {
     /// The authorization server takes neither a registered client nor one that registers
     /// itself, so the owner gives a client id made for dotori.
     NeedsClientId,
-    Failed(String),
+    Failed(Unsigned),
+}
+
+/// What kind of trouble stopped a sign-in, which is what the owner is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snag {
+    /// The server or its sign-in did not answer.
+    Unreached,
+    /// The server's sign-in is set up in a way dotori cannot use.
+    Unusable,
+    /// The sign-in ended in the browser without letting dotori in.
+    Ended,
+    /// The browser did not come back in time.
+    Late,
+    /// The sign-in refused to give dotori its tokens.
+    Refused,
+    /// Something on this PC went wrong.
+    Other,
+}
+
+/// A sign-in that did not finish: its kind, and the details for the log.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unsigned {
+    pub snag: Snag,
+    pub why: String,
+}
+
+impl Unsigned {
+    fn new(snag: Snag, why: impl Into<String>) -> Self {
+        Self {
+            snag,
+            why: why.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Unsigned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
 }
 
 impl std::fmt::Display for NotStarted {
@@ -322,7 +351,7 @@ impl std::fmt::Display for NotStarted {
             Self::NeedsClientId => f.write_str(
                 "the server's sign-in takes only apps registered with it; give a client id",
             ),
-            Self::Failed(why) => f.write_str(why),
+            Self::Failed(unsigned) => unsigned.fmt(f),
         }
     }
 }
@@ -379,7 +408,7 @@ async fn protected_resource(
     server: &str,
     earlier: Option<&Credential>,
 ) -> Result<Found, NotStarted> {
-    let failed = NotStarted::Failed;
+    let failed = |why: String| NotStarted::Failed(Unsigned::new(Snag::Unusable, why));
     let mut probe = client
         .post(server)
         .header(
@@ -404,10 +433,12 @@ async fn protected_resource(
     if let Some(earlier) = earlier {
         probe = probe.bearer_auth(earlier.access_token.expose());
     }
-    let probed = probe
-        .send()
-        .await
-        .map_err(|error| failed(format!("the server did not answer: {error}")))?;
+    let probed = probe.send().await.map_err(|error| {
+        NotStarted::Failed(Unsigned::new(
+            Snag::Unreached,
+            format!("the server did not answer: {error}"),
+        ))
+    })?;
     let status = probed.status().as_u16();
     let asked = probed
         .headers()
@@ -484,14 +515,15 @@ fn joined(scopes: impl Iterator<Item = String>) -> Option<String> {
 /// Asks the servers of one connector how to sign in to them and readies the browser's way
 /// back. One sign-in covers all of them, so they must name the same authorization server.
 pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, NotStarted> {
-    let failed = NotStarted::Failed;
+    let failed = |why: String| NotStarted::Failed(Unsigned::new(Snag::Unusable, why));
+    let here = |why: String| NotStarted::Failed(Unsigned::new(Snag::Other, why));
     let client = reqwest::Client::builder()
         .timeout(FETCH_WAIT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|error| failed(error.to_string()))?;
+        .map_err(|error| here(error.to_string()))?;
     if servers.is_empty() {
-        return Err(failed(String::from("there is no server to sign in to")));
+        return Err(here(String::from("there is no server to sign in to")));
     }
     let mut found: Vec<Found> = Vec::new();
     for server in servers {
@@ -553,10 +585,10 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
     let resources: Vec<String> = found.iter().map(|server| server.resource.clone()).collect();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
-        .map_err(|error| failed(format!("no port for the browser to come back to: {error}")))?;
+        .map_err(|error| here(format!("no port for the browser to come back to: {error}")))?;
     let port = listener
         .local_addr()
-        .map_err(|error| failed(error.to_string()))?
+        .map_err(|error| here(error.to_string()))?
         .port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
     let (client_id, client_secret) = match wanted.client {
@@ -568,11 +600,11 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
                 .ok_or(NotStarted::NeedsClientId)?;
             register(&client, registration, &redirect_uri, scope.as_deref())
                 .await
-                .map_err(failed)?
+                .map_err(NotStarted::Failed)?
         }
     };
-    let state = random(32).map_err(failed)?;
-    let verifier = Secret::new(random(48).map_err(failed)?);
+    let state = random(32).map_err(here)?;
+    let verifier = Secret::new(random(48).map_err(here)?);
     let mut authorize =
         Url::parse(&authorization_endpoint).map_err(|error| failed(error.to_string()))?;
     {
@@ -615,7 +647,7 @@ async fn register(
     endpoint: &str,
     redirect_uri: &str,
     scope: Option<&str>,
-) -> Result<(String, Option<Secret<String>>), String> {
+) -> Result<(String, Option<Secret<String>>), Unsigned> {
     let mut asked = json!({
         "client_name": "dotori",
         "application_type": "native",
@@ -632,7 +664,12 @@ async fn register(
         .json(&asked)
         .send()
         .await
-        .map_err(|error| format!("registering with the sign-in failed: {error}"))?;
+        .map_err(|error| {
+            Unsigned::new(
+                Snag::Unreached,
+                format!("registering with the sign-in failed: {error}"),
+            )
+        })?;
     let status = response.status();
     let given: Value = response.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -641,14 +678,20 @@ async fn register(
             .or_else(|| given.get("error"))
             .and_then(Value::as_str)
             .unwrap_or_default();
-        return Err(format!(
-            "the sign-in refused to register dotori ({status}) {said}"
+        return Err(Unsigned::new(
+            Snag::Unusable,
+            format!("the sign-in refused to register dotori ({status}) {said}"),
         ));
     }
     let client_id = given
         .get("client_id")
         .and_then(Value::as_str)
-        .ok_or("the sign-in registered dotori without a client id")?;
+        .ok_or_else(|| {
+            Unsigned::new(
+                Snag::Unusable,
+                "the sign-in registered dotori without a client id",
+            )
+        })?;
     let secret = given
         .get("client_secret")
         .and_then(Value::as_str)
@@ -658,14 +701,14 @@ async fn register(
 
 impl Started {
     /// Waits up to `wait` for the browser to come back, then trades the code for tokens.
-    pub async fn finish(self, wait: Duration, now_ms: i64) -> Result<Credential, String> {
+    pub async fn finish(self, wait: Duration, now_ms: i64) -> Result<Credential, Unsigned> {
         let code = time::timeout(wait, self.code())
             .await
-            .map_err(|_| String::from("the sign-in was not finished in time"))??;
+            .map_err(|_| Unsigned::new(Snag::Late, "the sign-in was not finished in time"))??;
         let client = reqwest::Client::builder()
             .timeout(FETCH_WAIT)
             .build()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| Unsigned::new(Snag::Other, error.to_string()))?;
         let mut form = vec![
             ("grant_type", String::from("authorization_code")),
             ("code", code),
@@ -684,7 +727,8 @@ impl Started {
         let tokens = token_request(&client, &self.token_endpoint, &form)
             .await
             .map_err(|failed| match failed {
-                RefreshFailed::Refused(why) | RefreshFailed::Unreached(why) => why,
+                RefreshFailed::Refused(why) => Unsigned::new(Snag::Refused, why),
+                RefreshFailed::Unreached(why) => Unsigned::new(Snag::Unreached, why),
             })?;
         Ok(given(
             Credential {
@@ -703,15 +747,18 @@ impl Started {
         ))
     }
 
-    async fn code(&self) -> Result<String, String> {
+    async fn code(&self) -> Result<String, Unsigned> {
         let mut visits = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
                 accepted = self.listener.accept() => {
-                    let (stream, _) = accepted.map_err(|error| error.to_string())?;
+                    let (stream, _) = accepted
+                        .map_err(|error| Unsigned::new(Snag::Other, error.to_string()))?;
                     visits.spawn(self.back.clone().visit(stream));
                 }
-                Some(Ok(Some(done))) = visits.join_next() => return done,
+                Some(Ok(Some(done))) = visits.join_next() => {
+                    return done.map_err(|why| Unsigned::new(Snag::Ended, why));
+                }
             }
         }
     }
@@ -749,11 +796,7 @@ impl Back {
             .and_then(|rest| rest.split(' ').next())?;
         let url = Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
         if url.path() != "/callback" {
-            let file = self.pages.files.iter().find(|file| file.path == url.path());
-            let _ = match file {
-                Some(file) => respond(&mut stream, "200 OK", file.content_type, &file.bytes).await,
-                None => respond(&mut stream, "404 Not Found", "text/plain", b"").await,
-            };
+            let _ = respond(&mut stream, "404 Not Found", "text/plain", b"").await;
             return None;
         }
         let answer = self.answer(&url);

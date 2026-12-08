@@ -225,16 +225,11 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
 }
 
 #[tokio::test]
-async fn the_way_back_shows_the_apps_pages_and_serves_their_files_and_nothing_else() {
+async fn the_way_back_shows_the_apps_pages_and_nothing_else() {
     let (base, _seen) = serve(sign_in).await;
     let pages = Arc::new(Pages {
         came_back: String::from("<p>done</p>"),
         went_wrong: String::from("<p>not done</p>"),
-        files: vec![PageFile {
-            path: "/font.ttf",
-            content_type: "font/ttf",
-            bytes: std::borrow::Cow::Borrowed(b"font bytes"),
-        }],
     });
     let started = start(
         &[format!("{base}/mcp")],
@@ -249,11 +244,6 @@ async fn the_way_back_shows_the_apps_pages_and_serves_their_files_and_nothing_el
     let origin = back.trim_end_matches("/callback").to_owned();
     let state = param(&started.authorize_url, "state").expect("a state");
     let visits = tokio::spawn(async move {
-        let font = reqwest::get(format!("{origin}/font.ttf"))
-            .await
-            .expect("answered");
-        let font_type = font.headers()["content-type"].to_str().map(str::to_owned);
-        let font = (font_type, font.bytes().await.expect("read").to_vec());
         let other = reqwest::get(format!("{origin}/other"))
             .await
             .expect("answered")
@@ -264,13 +254,14 @@ async fn the_way_back_shows_the_apps_pages_and_serves_their_files_and_nothing_el
             .text()
             .await
             .expect("read");
-        (font, other, wrong)
+        (other, wrong)
     });
     let ended = started.finish(Duration::from_secs(10), 0).await;
-    assert!(ended.is_err(), "{ended:?}");
-    let ((font_type, font), other, wrong) = visits.await.expect("visited");
-    assert_eq!(font_type.ok().as_deref(), Some("font/ttf"));
-    assert_eq!(font, b"font bytes");
+    assert_eq!(
+        ended.map_err(|unsigned| unsigned.snag).err(),
+        Some(Snag::Ended)
+    );
+    let (other, wrong) = visits.await.expect("visited");
     assert_eq!(other, 404);
     assert_eq!(wrong, "<p>not done</p>");
 }
@@ -317,7 +308,10 @@ async fn a_server_that_publishes_nothing_about_a_login_needs_none_and_one_withou
     })
     .await;
     let refused = start(&[format!("{base}/mcp")], Wanted::default()).await;
-    assert!(matches!(&refused, Err(NotStarted::Failed(why)) if why.contains("PKCE")));
+    assert!(matches!(
+        &refused,
+        Err(NotStarted::Failed(Unsigned { snag: Snag::Unusable, why })) if why.contains("PKCE")
+    ));
 }
 
 #[test]
