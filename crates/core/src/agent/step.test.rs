@@ -121,7 +121,7 @@ impl Harness {
             Ok(ModelReply {
                 actions,
                 trace: None,
-                unsent: false,
+                unsent: None,
             }),
         );
     }
@@ -133,7 +133,7 @@ impl Harness {
             Ok(ModelReply {
                 actions: Vec::new(),
                 trace: None,
-                unsent: true,
+                unsent: Some(String::from(".")),
             }),
         );
     }
@@ -598,7 +598,7 @@ fn result_of_a_cancelled_call_is_ignored() {
         Ok(ModelReply {
             actions: vec![say(thread, "stale")],
             trace: None,
-            unsent: false,
+            unsent: None,
         }),
     );
 
@@ -1532,7 +1532,7 @@ fn no_summary_starts_while_stopping() {
         Ok(ModelReply {
             actions: Vec::new(),
             trace: None,
-            unsent: false,
+            unsent: None,
         }),
     );
 
@@ -1552,6 +1552,10 @@ fn a_reply_of_text_alone_calls_the_model_once_more() {
         1,
         "the model hears its text went nowhere"
     );
+    assert!(matches!(
+        h.state.conversation.last(),
+        Some(Entry::Unsent { text }) if text == "."
+    ));
     let thread = h.thread_of("will the exam change");
     h.model_answers(vec![say(thread, "mostly the same")]);
     assert!(matches!(h.state.phase, Phase::Idle));
@@ -1567,6 +1571,20 @@ fn a_second_reply_of_text_alone_ends_the_turn() {
 
     assert!(h.model_calls().is_empty(), "one reminder is enough");
     assert!(matches!(h.state.phase, Phase::Idle));
+    assert_eq!(
+        unsent(&h),
+        1,
+        "only the text the model was asked about again is kept as unsent, so no stale note \
+         waits for the next message"
+    );
+}
+
+fn unsent(h: &Harness) -> usize {
+    h.state
+        .conversation
+        .iter()
+        .filter(|entry| matches!(entry, Entry::Unsent { .. }))
+        .count()
 }
 
 #[test]

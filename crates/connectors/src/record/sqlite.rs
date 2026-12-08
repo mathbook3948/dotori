@@ -1117,6 +1117,10 @@ impl Columns {
                 channel: Some(channel.as_str().to_owned()),
                 ..Self::default()
             },
+            Entry::Unsent { .. } => Self {
+                kind: "unsent",
+                ..Self::default()
+            },
             Entry::Summarized { .. } => Self {
                 kind: "summarized",
                 ..Self::default()

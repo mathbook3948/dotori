@@ -221,7 +221,8 @@ fn on_model_done(
         };
     } else if after == AfterReply::CallAgain {
         effects.push(call_model(state));
-    } else if reply.unsent && !reminded {
+    } else if let Some(text) = reply.unsent.filter(|_| !reminded) {
+        state.conversation.push(Entry::Unsent { text });
         let effect = call_model(state);
         if let Phase::Thinking { reminded, .. } = &mut state.phase {
             *reminded = true;

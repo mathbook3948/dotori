@@ -56,8 +56,8 @@ pub struct TaskRequest {
 pub struct ModelReply {
     pub actions: Vec<Action>,
     pub trace: Option<ModelTrace>,
-    /// The model wrote text and called no tool, so what it wrote reached no one.
-    pub unsent: bool,
+    /// The text the model wrote when it called no tool, which reached no one.
+    pub unsent: Option<String>,
 }
 
 /// What a connector needs to replay a reply exactly, such as the provider's raw content with

@@ -73,6 +73,9 @@ enum EntryForm {
         channel: String,
         detail: Option<String>,
     },
+    Unsent {
+        text: String,
+    },
     Summarized {
         channel: String,
         message: String,
@@ -242,6 +245,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             channel: channel.as_str().to_owned(),
             detail: detail.clone(),
         },
+        Entry::Unsent { text } => EntryForm::Unsent { text: text.clone() },
         Entry::Summarized { kept, text } => EntryForm::Summarized {
             channel: kept.channel.as_str().to_owned(),
             message: kept.id.as_str().to_owned(),
@@ -352,6 +356,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             channel: channel(&id)?,
             detail,
         },
+        EntryForm::Unsent { text } => Entry::Unsent { text },
         EntryForm::Summarized {
             channel: id,
             message,
