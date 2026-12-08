@@ -34,7 +34,7 @@ fn a_pc_waits_to_hear_from_the_others_before_claiming() {
     let mut book = Book::new("a", start);
 
     assert_eq!(book.claim("main", later(start, RENEW), false), None);
-    book.heard("main", "b", 3, later(start, RENEW));
+    book.heard("main", "b", 3, false, later(start, RENEW));
     assert_eq!(book.claim("main", later(start, TTL), false), None);
     assert_eq!(book.holder("main", later(start, TTL)), Some("b"));
     let quiet = later(start, RENEW + TTL);
@@ -67,15 +67,15 @@ fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
     let mut b = Book::new("b", start);
     b.claim("main", start, true);
 
-    b.heard("main", "a", 1, start);
+    b.heard("main", "a", 1, false, start);
     assert_eq!(b.holder("main", start), Some("a"));
     assert!(!b.holds("main"));
 
     let mut a = Book::new("a", start);
     a.claim("main", start, true);
-    a.heard("main", "b", 1, start);
+    a.heard("main", "b", 1, false, start);
     assert!(a.holds("main"));
-    a.heard("main", "c", 2, start);
+    a.heard("main", "c", 2, false, start);
     assert_eq!(a.holder("main", start), Some("c"));
 }
 
@@ -83,10 +83,10 @@ fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
 fn a_released_job_is_free_at_once_and_old_news_cannot_bring_it_back() {
     let start = Moment::now();
     let mut book = Book::new("b", start);
-    book.heard("main", "a", 5, start);
+    book.heard("main", "a", 5, false, start);
 
     book.released("main", 5);
-    book.heard("main", "a", 5, start);
+    book.heard("main", "a", 5, false, start);
 
     assert_eq!(book.holder("main", start), None);
     assert_eq!(book.claim("main", later(start, TTL), false), Some(6));
@@ -120,14 +120,20 @@ fn of_two_linked_pcs_that_claim_before_hearing_each_other_only_the_winner_is_con
     assert!(!b.confirmed("main", &keys(&["a"])));
     assert_eq!(b.settled_holder("main", start, &keys(&["a"])), None);
 
-    a.heard("main", "b", b_term, start);
-    b.heard("main", "a", a_term, start);
+    a.heard("main", "b", b_term, false, start);
+    b.heard("main", "a", a_term, false, start);
     assert!(!a.agrees("main", "b", b_term));
     assert!(b.agrees("main", "a", a_term));
     a.agreed("main", "b", a_term);
 
     assert!(a.confirmed("main", &keys(&["b"])));
     assert!(!b.confirmed("main", &keys(&["a"])));
+    assert_eq!(
+        b.settled_holder("main", start, &keys(&["a"])),
+        None,
+        "b changes over once a says its claim is confirmed"
+    );
+    b.heard("main", "a", a_term, true, start);
     assert_eq!(
         b.settled_holder("main", start, &keys(&["a"])).as_deref(),
         Some("a")
@@ -264,7 +270,7 @@ mod linked {
 fn a_huge_term_from_another_pc_cannot_overflow_a_claim() {
     let start = Moment::now();
     let mut book = Book::new("b", start);
-    book.heard("main", "a", u64::MAX, start);
+    book.heard("main", "a", u64::MAX, false, start);
     book.released("main", u64::MAX);
 
     assert_eq!(book.claim("main", later(start, TTL), false), Some(u64::MAX));
