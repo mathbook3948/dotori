@@ -106,6 +106,9 @@ pub(crate) fn build(
     }
     for index in order(conversation, carried.start) {
         let entry = &conversation[index];
+        if matches!(entry, Entry::Unsent { .. }) && index + 1 < conversation.len() {
+            continue;
+        }
         builder.add(index, entry, provider, zone);
         if let Entry::Heard { message, .. } = entry
             && let Some(added) = attached.iter().find(|added| {

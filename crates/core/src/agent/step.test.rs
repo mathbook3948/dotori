@@ -127,13 +127,17 @@ impl Harness {
     }
 
     fn model_writes_text_only(&mut self) {
+        self.model_writes_only("mostly the same");
+    }
+
+    fn model_writes_only(&mut self, text: &str) {
         let call = self.call_in_flight();
         self.answer(
             call,
             Ok(ModelReply {
                 actions: Vec::new(),
                 trace: None,
-                unsent: Some(String::from(".")),
+                unsent: Some(text.to_owned()),
             }),
         );
     }
@@ -1554,7 +1558,7 @@ fn a_reply_of_text_alone_calls_the_model_once_more() {
     );
     assert!(matches!(
         h.state.conversation.last(),
-        Some(Entry::Unsent { text }) if text == "."
+        Some(Entry::Unsent { text }) if text == "mostly the same"
     ));
     let thread = h.thread_of("will the exam change");
     h.model_answers(vec![say(thread, "mostly the same")]);
@@ -1596,6 +1600,51 @@ fn the_next_message_gets_its_own_reminder() {
     h.owner_says("hello?");
 
     h.model_writes_text_only();
+
+    assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
+fn filler_after_the_answer_went_out_ends_the_turn_unasked() {
+    let mut h = Harness::new();
+    h.owner_says("call me Yuno");
+    let thread = h.thread_of("call me Yuno");
+    h.model_answers(vec![say(thread, "Got it, Yuno."), use_tool("t1")]);
+    h.tool_returns(Ok(String::from("kept")));
+
+    h.model_writes_only(".");
+
+    assert!(h.model_calls().is_empty(), "\".\" holds nothing to send");
+    assert!(matches!(h.state.phase, Phase::Idle));
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn text_a_say_of_this_turn_already_holds_ends_the_turn_unasked() {
+    let mut h = Harness::new();
+    h.owner_says("call me Yuno");
+    let thread = h.thread_of("call me Yuno");
+    h.model_answers(vec![
+        say(thread, "Got it, Yuno. I will call you that."),
+        use_tool("t1"),
+    ]);
+    h.tool_returns(Ok(String::from("kept")));
+
+    h.model_writes_only("I will call you that.");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn a_say_before_the_heard_message_does_not_count() {
+    let mut h = Harness::new();
+    h.owner_says("call me Yuno");
+    let thread = h.thread_of("call me Yuno");
+    h.model_answers(vec![say(thread, "Got it, Yuno.")]);
+    h.owner_says("say it again");
+
+    h.model_writes_only("Got it, Yuno.");
 
     assert_eq!(h.model_calls().len(), 1);
 }

@@ -221,7 +221,10 @@ fn on_model_done(
         };
     } else if after == AfterReply::CallAgain {
         effects.push(call_model(state));
-    } else if let Some(text) = reply.unsent.filter(|_| !reminded) {
+    } else if let Some(text) = reply
+        .unsent
+        .filter(|text| !reminded && worth_asking(&state.conversation, text))
+    {
         state.conversation.push(Entry::Unsent { text });
         let effect = call_model(state);
         if let Phase::Thinking { reminded, .. } = &mut state.phase {
@@ -233,6 +236,22 @@ fn on_model_done(
         effects.extend(summarize_if_due(state));
     }
     effects
+}
+
+fn worth_asking(conversation: &[Entry], text: &str) -> bool {
+    if !text.chars().any(char::is_alphanumeric) {
+        return false;
+    }
+    let mut said = conversation
+        .iter()
+        .rev()
+        .take_while(|entry| !matches!(entry, Entry::Heard { .. }))
+        .filter_map(|entry| match entry {
+            Entry::Acted { actions, .. } => Some(actions),
+            _ => None,
+        })
+        .flatten();
+    !said.any(|action| matches!(action, Action::Say { text: sent, .. } if sent.contains(text)))
 }
 
 fn on_retry(state: &mut AgentState) -> Vec<Effect> {

@@ -342,6 +342,26 @@ fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model(
     assert!(note.contains("Only you saw"));
     assert!(note.contains("already went out, so do not send it again"));
     assert!(note.contains("<unsent>\nIt mostly stays the same.\n</unsent>"));
+
+    let later = &sent(
+        &config(),
+        &request(vec![
+            heard("hi"),
+            Entry::Acted {
+                actions: Vec::new(),
+                answered: 1,
+                trace: None,
+            },
+            Entry::Unsent {
+                text: String::from("It mostly stays the same."),
+            },
+            heard("next"),
+        ]),
+    )["messages"];
+    assert!(
+        !later.to_string().contains("Only you saw"),
+        "an earlier reminder is not repeated, so it never asks to send old text"
+    );
 }
 
 #[test]
