@@ -37,6 +37,14 @@ fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
     (asking, counting, app)
 }
 
+fn forms(app: &Arc<AppChannel>) -> Arc<Forms> {
+    let folder = std::env::temp_dir().join(format!("dotori-confirm-forms-{}", std::process::id()));
+    Arc::new(Forms::new(
+        Arc::clone(app),
+        Arc::new(crate::vault::Vault::without_keychain(&folder)),
+    ))
+}
+
 fn call(name: &str) -> ToolCall {
     ToolCall {
         id: ToolCallId::new("c"),
@@ -212,10 +220,11 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
 
 #[tokio::test]
 async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_decision_channel() {
-    let (asking, counting, _) = asking();
+    let (asking, counting, app) = asking();
     let owner = Arc::new(Counting(AtomicUsize::new(0)));
     let (outcomes, mut heard) = mpsc::unbounded_channel();
     let waits = Waits {
+        forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::clone(&owner) as Arc<dyn Toolbox>,
         outcomes,
@@ -260,9 +269,10 @@ impl Toolbox for Echo {
 
 #[tokio::test]
 async fn a_card_call_carries_the_ticket_dotori_gave_it_not_the_models() {
-    let (asking, _, _) = asking();
+    let (asking, _, app) = asking();
     let (outcomes, mut heard) = mpsc::unbounded_channel();
     let waits = Waits {
+        forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::new(Echo),
         outcomes,
@@ -282,6 +292,42 @@ async fn a_card_call_carries_the_ticket_dotori_gave_it_not_the_models() {
         input["ticket"]
             .as_u64()
             .is_some_and(|ticket| ticket != 999_999)
+    );
+}
+
+#[tokio::test]
+async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decision_channel() {
+    let (asking, _, app) = asking();
+    let mut published = app.published();
+    let (outcomes, mut heard) = mpsc::unbounded_channel();
+    let forms = forms(&app);
+    let waits = Waits {
+        forms: Arc::clone(&forms),
+        asking: Arc::new(asking),
+        owner: Arc::new(Echo),
+        outcomes,
+    };
+    let mut asked = call(crate::forms::ADD);
+    assert!(waits.waits_for_owner(&asked));
+    asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["https://a.com"]}"#);
+    assert!(waits.run(asked.clone()).await.is_err());
+
+    asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["a.com"]}"#);
+    assert_eq!(waits.run(asked).await.expect("shown"), FORM_SHOWN);
+    let ToWindow::Form { id, .. } = shown(&published.recv().await.expect("shown").line) else {
+        panic!("a form card");
+    };
+    forms.fill((id, None));
+    let outcome = time::timeout(Duration::from_secs(5), heard.recv())
+        .await
+        .expect("in time")
+        .expect("an outcome");
+    assert_eq!(outcome.id, id);
+    assert_eq!(outcome.tool, crate::forms::ADD);
+    assert!(
+        outcome.text.contains("put the card off"),
+        "{}",
+        outcome.text
     );
 }
 

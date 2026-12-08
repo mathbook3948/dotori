@@ -256,10 +256,10 @@ async fn the_reads_answer_and_other_tools_pass_on() {
     );
     assert_eq!(
         tools
-            .run(call(READ_SITES, json!({})))
+            .run(call(READ_VAULT, json!({})))
             .await
             .expect("listed"),
-        "No sites are linked."
+        "The vault cannot be read here."
     );
     assert_eq!(
         tools
@@ -285,7 +285,7 @@ fn the_tools_come_before_the_shared_ones() {
             ADD_MEMORY,
             EDIT_INSTRUCTION,
             READ_ROUTINES,
-            READ_SITES,
+            READ_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE
@@ -319,7 +319,7 @@ fn the_tools_come_before_the_shared_ones() {
             ADD_MEMORY,
             EDIT_INSTRUCTION,
             READ_ROUTINES,
-            READ_SITES,
+            READ_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE,
@@ -432,7 +432,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         owner.clone(),
         acted(READ_ROUTINES, "a"),
         returned("a"),
-        acted(READ_SITES, "b"),
+        acted(READ_VAULT, "b"),
         returned("b"),
     ]);
     tools

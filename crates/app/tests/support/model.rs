@@ -53,6 +53,8 @@ pub const CARRIED: &str = "이어 온 요약: ";
 /// Said to the model, makes it fail once with a 404, until its request carries that failure.
 pub const BREAKS: &str = "고장 테스트";
 /// The greeting the first conversation starts with.
+pub const SECRET_KEPT: &str = "Todoist 토큰을 금고에 맡겼어요.";
+
 pub const GREETED: &str = "안녕하세요. 개인 비서 Dotori예요.";
 
 /// Serves the script on a free local port until the runtime ends.
@@ -241,6 +243,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         Some("user") => {
             let text = text_of(last);
             if text.contains("<decided_call") {
+                if text.contains("gave the secret") {
+                    return to_owner(SECRET_KEPT);
+                }
                 if text.contains("declined") {
                     return to_owner(SKIPPED);
                 }
@@ -271,6 +276,12 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return call(
                     "add_memory",
                     json!({ "text": FACT, "about": [{ "kind": "person", "name": "주인" }] }),
+                );
+            }
+            if said.text.contains("토큰") {
+                return call(
+                    "ask_owner_to_add",
+                    json!({ "what": "secret", "name": "todoist", "hosts": ["api.todoist.com"] }),
                 );
             }
             if said.text.contains("불러") {

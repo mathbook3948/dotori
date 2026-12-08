@@ -1,5 +1,6 @@
 mod support;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -8,6 +9,7 @@ use std::time::Duration;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::Hello;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_connectors::channel::form::Closed;
 use dotori_core::llm::Failure;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -357,6 +359,39 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
 
     window.say("이번 주 일정 정리해 줘").await;
     window.reply(model::LISTED).await;
+
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window
+        .until("a card that asks for the token", |event| match event {
+            ToWindow::Form { id, .. } => Some(*id),
+            _ => None,
+        })
+        .await;
+    window
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    window
+        .until("the card closed with the token kept", |event| match event {
+            ToWindow::FormClosed {
+                id,
+                closed: Closed::Kept,
+            } if *id == form => Some(()),
+            _ => None,
+        })
+        .await;
+    window.reply(model::SECRET_KEPT).await;
+    assert!(
+        !recorded(&home)
+            .iter()
+            .any(|text| text.contains("tok-e2e-123")),
+        "the raw record never holds the token"
+    );
 
     window.say("나 커피는 아이스로 마셔. 기억해 줘").await;
     window.reply(model::KEPT).await;

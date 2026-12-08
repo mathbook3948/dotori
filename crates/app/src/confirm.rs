@@ -40,6 +40,8 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time;
 
+use crate::forms;
+use crate::forms::Forms;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
@@ -65,6 +67,11 @@ const CARD_SHOWN: &str = "dotori is showing the owner a card in the chat window 
                           card shows the owner all they need, so do not describe it. Do not call it again: \
                           what the owner does with the card, or why it could not be shown, arrives on the \
                           `decision` channel.";
+
+const FORM_SHOWN: &str = "dotori is showing the owner a card in the chat window for this call. \
+                          What the owner types there goes to the vault and never to you, so do not \
+                          ask them to say it in the chat. Do not call it again: what came of the card \
+                          arrives on the `decision` channel.";
 
 /// Where a call that waited for the owner stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +344,7 @@ impl Toolbox for Asking {
 pub(crate) struct Waits {
     pub(crate) asking: Arc<Asking>,
     pub(crate) owner: Arc<dyn Toolbox>,
+    pub(crate) forms: Arc<Forms>,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
 }
 
@@ -344,14 +352,20 @@ impl Toolbox for Waits {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.asking.specs();
         specs.extend(self.owner.specs());
+        specs.push(Forms::spec());
         specs
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        OWNER_TOOLS.contains(&call.name.as_str()) || self.asking.waits_for_owner(call)
+        OWNER_TOOLS.contains(&call.name.as_str())
+            || call.name == forms::ADD
+            || self.asking.waits_for_owner(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        if call.name == forms::ADD {
+            return self.show_form(call);
+        }
         if !OWNER_TOOLS.contains(&call.name.as_str()) {
             return self.asking.run(call);
         }
@@ -380,6 +394,31 @@ impl Toolbox for Waits {
             });
         });
         Box::pin(async { Ok(String::from(CARD_SHOWN)) })
+    }
+}
+
+impl Waits {
+    fn show_form(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        let asked = match forms::Asked::parse(&call.input) {
+            Ok(asked) => asked,
+            Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
+        };
+        let id = self.asking.next_id();
+        let forms = Arc::clone(&self.forms);
+        let outcomes = self.outcomes.clone();
+        tokio::spawn(async move {
+            let text = forms
+                .run(id, asked)
+                .await
+                .unwrap_or_else(|error| format!("The card could not be shown: {error}"));
+            let _ = outcomes.send(Outcome {
+                id,
+                call: None,
+                tool: call.name,
+                text,
+            });
+        });
+        Box::pin(async { Ok(String::from(FORM_SHOWN)) })
     }
 }
 

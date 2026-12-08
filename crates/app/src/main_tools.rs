@@ -31,7 +31,7 @@ use dotori_memory::NewFact;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::accounts::LinkedSites;
+use crate::accounts::VaultListing;
 use crate::confirm;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
@@ -45,12 +45,12 @@ use dotori_mcp::routine::Web;
 const ADD_MEMORY: &str = "add_memory";
 const EDIT_INSTRUCTION: &str = "edit_instruction";
 const READ_ROUTINES: &str = "read_routines";
-const READ_SITES: &str = "read_sites";
+const READ_VAULT: &str = "read_vault";
 const OWN_TOOLS: [&str; 7] = [
     ADD_MEMORY,
     EDIT_INSTRUCTION,
     READ_ROUTINES,
-    READ_SITES,
+    READ_VAULT,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
@@ -228,7 +228,7 @@ pub(crate) struct MainTools {
     pub(crate) settings: PathBuf,
     pub(crate) routines: Arc<Routines>,
     pub(crate) web: Arc<dyn Web>,
-    pub(crate) sites: Option<Arc<LinkedSites>>,
+    pub(crate) sites: Option<Arc<VaultListing>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -407,10 +407,12 @@ impl Toolbox for MainTools {
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
             ToolSpec {
-                name: String::from(READ_SITES),
+                name: String::from(READ_VAULT),
                 description: String::from(
-                    "Lists the sites the owner linked, with the id of each account. Their \
-                     passwords stay in the vault, and you never see them.",
+                    "Lists what the owner gave dotori to keep in the vault: the sites they \
+                     linked, with the id of each account, and the secrets they gave by name, with \
+                     the hosts each may be sent to. Passwords and values stay in the vault, and \
+                     you never see them.",
                 ),
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
@@ -450,8 +452,8 @@ impl Toolbox for MainTools {
                             .spoke()
                             .and_then(|_| instructions::edit_told(&settings, &input)),
                         READ_ROUTINES => Ok(routines.listed()),
-                        READ_SITES => Ok(sites.map_or_else(
-                            || String::from("No sites are linked."),
+                        READ_VAULT => Ok(sites.map_or_else(
+                            || String::from("The vault cannot be read here."),
                             |sites| sites.listed(),
                         )),
                         _ => turn.spoke().and_then(|_| {

@@ -29,6 +29,7 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::Reply { at, .. }
                 | ToWindow::Traffic { at, .. }
                 | ToWindow::Ask { at, .. }
+                | ToWindow::Form { at, .. }
                 | ToWindow::ModelFailed { at, .. } => *at,
                 ToWindow::BrowserAt { .. }
                 | ToWindow::Live
@@ -36,6 +37,7 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::Decided { .. }
                 | ToWindow::Lapsed { .. }
                 | ToWindow::Ran { .. }
+                | ToWindow::FormClosed { .. }
                 | ToWindow::Retried => return Mark::default(),
             };
             let Some(at) = local(at, zone) else {

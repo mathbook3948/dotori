@@ -65,6 +65,8 @@ use crate::provider_status::Login;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
+use crate::secrets;
+use crate::secrets::Named;
 use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
@@ -201,6 +203,7 @@ pub(crate) struct SettingsView {
     vault: Vault,
     kept: Vec<String>,
     sites: Vec<Site>,
+    named: Vec<Named>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
@@ -686,6 +689,7 @@ impl SettingsView {
         let vault = Vault::new(&home);
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
+        let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
@@ -714,17 +718,19 @@ impl SettingsView {
                     }
                     if changed {
                         let vault = Arc::clone(&watched);
-                        let (kept, sites) = cx
+                        let (kept, sites, named) = cx
                             .background_spawn(async move {
                                 (
                                     vault.names().unwrap_or_default(),
                                     accounts::sites(&vault).unwrap_or_default(),
+                                    secrets::named(&vault).unwrap_or_default(),
                                 )
                             })
                             .await;
                         let shown = view.update(cx, |view, cx| {
                             view.kept = kept;
                             view.sites = sites;
+                            view.named = named;
                             cx.notify();
                         });
                         if shown.is_err() {
@@ -808,6 +814,7 @@ impl SettingsView {
             vault,
             kept,
             sites,
+            named,
             _watch_vault: watch_vault,
             name,
             browser_path,
@@ -1256,6 +1263,7 @@ impl SettingsView {
         });
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
+        self.named = secrets::named(&self.vault).unwrap_or_default();
         saved
     }
 
@@ -3658,9 +3666,20 @@ impl SettingsView {
     fn unlink(&mut self, name: &str, cx: &mut Context<Self>) {
         let unlinked =
             accounts::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(unlinked, cx);
+    }
+
+    fn forget_secret(&mut self, name: &str, cx: &mut Context<Self>) {
+        let forgotten =
+            secrets::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(forgotten, cx);
+    }
+
+    fn refresh_vault(&mut self, done: Result<(), String>, cx: &mut Context<Self>) {
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
-        self.note = unlinked
+        self.named = secrets::named(&self.vault).unwrap_or_default();
+        self.note = done
             .err()
             .map(|error| Note::Failed(SharedString::from(error)));
         cx.notify();
@@ -3713,8 +3732,23 @@ impl SettingsView {
                 .text_color(theme.muted)
                 .child(words)
         };
-        let site_rows: Vec<AnyElement> = if self.sites.is_empty() {
-            vec![empty(words().settings.no_sites).into_any_element()]
+        let secret_rows = self.named.iter().map(|named| {
+            let name = named.name.clone();
+            row(
+                div().child(line(named.name.clone())).into_any_element(),
+                muted(named.hosts.join(", ")),
+            )
+            .child(
+                action(SharedString::from(format!("forget-{name}")), TRASH_ICON)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.forget_secret(&name, cx);
+                    })),
+            )
+            .into_any_element()
+        });
+        let site_rows: Vec<AnyElement> = if self.sites.is_empty() && self.named.is_empty() {
+            vec![empty(words().settings.vault_empty).into_any_element()]
         } else {
             self.sites
                 .iter()
@@ -3753,7 +3787,12 @@ impl SettingsView {
                 })
                 .collect()
         };
-        div().flex().flex_col().gap_0p5().children(site_rows)
+        div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .children(secret_rows)
+            .children(site_rows)
     }
 
     fn secret_field(
