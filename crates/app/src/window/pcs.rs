@@ -38,6 +38,7 @@ use crate::peers::Route;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
+use crate::window::line::line;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::MONO;
 use crate::window::parts::SCREEN_ICON;
@@ -477,11 +478,10 @@ impl PcsView {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .truncate()
                                         .font_family(MONO)
                                         .text_xs()
                                         .text_color(theme.text)
-                                        .child(code.expose().clone()),
+                                        .child(line(code.expose().clone())),
                                 )
                                 .child(copy_mark(theme, self.copied, 16.))
                                 .in_tab_order(theme)

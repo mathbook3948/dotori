@@ -54,6 +54,7 @@ use crate::screen_link::Seen;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::line::line;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -981,8 +982,7 @@ impl ScreenView {
                                                 div()
                                                     .text_xs()
                                                     .text_color(theme.muted)
-                                                    .truncate()
-                                                    .child(SharedString::from(site)),
+                                                    .child(line(SharedString::from(site))),
                                             )
                                             .children(realm),
                                     ),
@@ -1269,12 +1269,11 @@ impl ScreenView {
                     .bg(theme.canvas)
                     .text_size(px(13.))
                     .text_color(theme.text)
-                    .truncate()
-                    .child(
+                    .child(line(
                         self.url
                             .clone()
                             .unwrap_or_else(|| SharedString::new_static("about:blank")),
-                    ),
+                    )),
             )
             .when(self.popup, |bar| {
                 bar.child(

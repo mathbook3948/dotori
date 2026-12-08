@@ -44,6 +44,7 @@ use crate::window::input::Down;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::input::Up;
+use crate::window::line::line;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::SEARCH_ICON;
@@ -652,12 +653,11 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
                     .cursor_text()
                     .when(picker.chosen.is_empty(), |text| {
                         text.text_color(theme.muted)
                     })
-                    .child(picker.shown.clone())
+                    .child(line(picker.shown.clone()))
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         window.focus(&focus);
                         cx.stop_propagation();
@@ -667,9 +667,8 @@ impl SettingsView {
             None => div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
                 .when(unchosen, |text| text.text_color(theme.muted))
-                .child(picker.shown.clone())
+                .child(line(picker.shown.clone()))
                 .into_any_element(),
         };
         let chevron = div()
@@ -808,9 +807,8 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .when(is_chosen, |text| text.font_weight(FontWeight::SEMIBOLD))
-                            .child(pick.label),
+                            .child(line(pick.label)),
                     )
                     .when(pick.default && show_default, |row| {
                         row.child(
@@ -1011,17 +1009,10 @@ impl SettingsView {
                         .flex_col()
                         .child(
                             div()
-                                .truncate()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(action.label),
+                                .child(line(action.label)),
                         )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(detail),
-                        )
+                        .child(div().text_xs().text_color(theme.muted).child(line(detail)))
                         .into_any_element(),
                     None => div().child(action.label).into_any_element(),
                 })
