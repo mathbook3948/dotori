@@ -145,11 +145,14 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
-        let (half, face) = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+        let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+        let half = |half: &'static str| {
+            (!half.is_empty()).then(|| div().text_xs().text_color(theme.muted).child(half))
+        };
         let day = (coming.at.date() != today).then(|| coming_day(coming.at.date(), today));
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap(px(10.))
             .child(
                 div()
@@ -169,9 +172,11 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
                     .flex()
                     .flex_none()
                     .items_baseline()
+                    .h(px(SMALL.1))
                     .gap_1()
-                    .child(div().text_xs().text_color(theme.muted).child(half))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(face)),
+                    .children(half(time.before))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(time.face))
+                    .children(half(time.after)),
             )
     });
     let remembered = held.remembered.iter().map(|learned| {

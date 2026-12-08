@@ -184,8 +184,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "routines.clock_apart",
             [(0, 5), (12, 0), (15, 7)]
                 .map(|(hour, minute)| {
-                    let (half, face) = (routines.clock_apart)(hour, minute);
-                    format!("{half}|{face}")
+                    let apart = (routines.clock_apart)(hour, minute);
+                    format!("{}|{}|{}", apart.before, apart.face, apart.after)
                 })
                 .join(" "),
         ),
