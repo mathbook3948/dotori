@@ -277,10 +277,13 @@ async fn a_login_posts_its_id_and_password_and_keeps_the_answers_token_and_cooki
             r#"{"access_token":"at-987654","user":{"name":"me"}}"#,
             &[(
                 "set-cookie",
-                "session=sess-abcdef; Domain=shop.example; Path=/; HttpOnly",
+                "session=sess-abcdef0123456789; Domain=shop.example; Path=/; HttpOnly",
             )],
         ),
-        answer(r#"{"price":1200,"session":"sess-abcdef"}"#, &[]),
+        answer(
+            r#"{"price":1200,"session":"sess-abcdef0123456789","lang":"en"}"#,
+            &[],
+        ),
     ]);
     let checked = check(
         r#"async function check({ fetch }) {
@@ -295,7 +298,7 @@ async fn a_login_posts_its_id_and_password_and_keeps_the_answers_token_and_cooki
     headers: { Authorization: `Bearer ${token}`, 'X-Basic': basic },
   });
   const seen = await res.json();
-  return { price: seen.price, session: seen.session, cookie: login.headers['set-cookie'] ?? null };
+  return { price: seen.price, session: seen.session, lang: seen.lang, cookie: login.headers['set-cookie'] ?? null };
 }"#,
         &Map::new(),
         &web,
@@ -323,15 +326,17 @@ async fn a_login_posts_its_id_and_password_and_keeps_the_answers_token_and_cooki
     );
     assert_eq!(
         header(&asked[1], "cookie").as_deref(),
-        Some("session=sess-abcdef")
+        Some("session=sess-abcdef0123456789")
     );
     let fired = checked.fired.expect("fired");
     assert_eq!(fired["price"], json!(1200));
-    assert_eq!(
-        fired["session"],
-        json!("sess-abcdef"),
-        "a cookie is not looked for in answers, so short ones never break a body"
+    assert!(
+        fired["session"]
+            .as_str()
+            .is_some_and(|seen| seen.starts_with("[secret:")),
+        "a session-like cookie echoed back shows as its placeholder: {fired}"
     );
+    assert_eq!(fired["lang"], json!("en"), "a short value is left as it is");
     assert_eq!(fired["cookie"], Json::Null);
 }
 

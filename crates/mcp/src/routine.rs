@@ -49,6 +49,7 @@ const LONGEST_FIRED: usize = 8_000;
 const LONGEST_STATE: usize = 16_000;
 const LONGEST_LOG: usize = 2_000;
 const WEB: &str = "web";
+const SESSION_LIKE: usize = 16;
 const VAULT: &str = "vault";
 
 /// A future [`Web`] returns.
@@ -414,6 +415,10 @@ impl Routine<'_> {
             key.trim().eq_ignore_ascii_case("max-age")
                 && given.trim().parse::<i64>().is_ok_and(|age| age <= 0)
         });
+        if value.len() >= SESSION_LIKE {
+            self.held
+                .hold(&name, &value, &[host.to_owned()], Source::Answer);
+        }
         let mut jar = self.jar();
         jar.retain(|cookie| !(cookie.name == name && cookie.host == host));
         if !gone {
