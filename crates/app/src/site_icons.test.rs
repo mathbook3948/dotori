@@ -1,0 +1,273 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs::File;
+use std::future::Future;
+use std::io::Cursor;
+use std::time::Duration;
+use std::time::SystemTime;
+
+use dotori_mcp::fetch::Got;
+use image::DynamicImage;
+use image::ImageFormat;
+use image::Rgba;
+use image::RgbaImage;
+
+use super::*;
+
+struct Web {
+    files: HashMap<String, Got>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Web {
+    fn new(files: &[(&str, &str, Vec<u8>)]) -> Self {
+        Self {
+            files: files
+                .iter()
+                .map(|(url, kind, body)| {
+                    (
+                        (*url).to_owned(),
+                        Got {
+                            url: (*url).to_owned(),
+                            kind: (*kind).to_owned(),
+                            body: body.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            asked: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl Read for Web {
+    fn read(&self, url: &str, longest: usize) -> impl Future<Output = Result<Got, String>> {
+        self.asked.borrow_mut().push(url.to_owned());
+        let got = self
+            .files
+            .get(url)
+            .filter(|got| got.body.len() <= longest)
+            .cloned()
+            .ok_or_else(|| String::from("the server answered 404 Not Found"));
+        async move { got }
+    }
+}
+
+fn found(web: &Web, origin: &str) -> Option<Vec<u8>> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(find(web, origin))
+}
+
+fn png(side: u32, color: [u8; 4]) -> Vec<u8> {
+    let image = RgbaImage::from_pixel(side, side, Rgba(color));
+    let mut png = Vec::new();
+    DynamicImage::ImageRgba8(image)
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+fn ico(side: u32) -> Vec<u8> {
+    let image = RgbaImage::from_pixel(side, side, Rgba([0, 120, 212, 255]));
+    let mut ico = Vec::new();
+    DynamicImage::ImageRgba8(image)
+        .write_to(&mut Cursor::new(&mut ico), ImageFormat::Ico)
+        .unwrap();
+    ico
+}
+
+fn side_of(png: &[u8]) -> (u32, u32) {
+    let image = image::load_from_memory(png).unwrap();
+    (image.width(), image.height())
+}
+
+#[test]
+fn a_page_names_its_icons_best_first() {
+    let html = r#"<html><head>
+        <link rel="icon" href="/favicon-16.png" sizes="16x16">
+        <LINK REL="shortcut icon" HREF="icons/big.png" SIZES="96x96">
+        <link rel=apple-touch-icon href=//cdn.example.net/touch.png>
+        <link rel="mask-icon" href="/mask.svg">
+        <link rel="stylesheet" href="/site.css">
+        <link rel="icon" type="image/svg+xml" href="https://static.example.net/logo.svg?v=1&amp;b=2">
+    </head></html>"#;
+    assert_eq!(
+        links("https://example.com/login/start?next=1", html),
+        [
+            "https://static.example.net/logo.svg?v=1&b=2",
+            "https://cdn.example.net/touch.png",
+            "https://example.com/login/icons/big.png",
+            "https://example.com/favicon-16.png",
+        ]
+    );
+}
+
+#[test]
+fn a_page_cannot_name_an_icon_on_another_scheme() {
+    let html = r#"<link rel="icon" href="javascript:alert(1)"><link rel="icon" href="file:///etc/passwd"><link rel="icon" href="">"#;
+    assert!(links("https://example.com/", html).is_empty());
+}
+
+#[test]
+fn an_icon_written_into_the_page_is_read_from_it() {
+    let inline_png = STANDARD.encode(png(16, [10, 20, 30, 255]));
+    let html = format!(r#"<link rel="icon" href="data:image/png;base64,{inline_png}">"#);
+    let web = Web::new(&[("https://example.com/", "text/html", html.into_bytes())]);
+    let icon = found(&web, "https://example.com").expect("the inline icon");
+    assert_eq!(side_of(&icon), (SIDE, SIDE));
+    assert_eq!(*web.asked.borrow(), ["https://example.com/"]);
+}
+
+#[test]
+fn a_sign_in_host_with_no_icon_takes_its_domain_s() {
+    let html = r#"<link rel="shortcut icon" href="/favicon.ico">"#;
+    let web = Web::new(&[
+        (
+            "https://microsoftonline.com/",
+            "text/html; charset=utf-8",
+            html.as_bytes().to_vec(),
+        ),
+        (
+            "https://microsoftonline.com/favicon.ico",
+            "image/x-icon",
+            ico(32),
+        ),
+    ]);
+    let icon = found(&web, "https://login.microsoftonline.com").expect("the domain's icon");
+    assert_eq!(side_of(&icon), (SIDE, SIDE));
+    assert_eq!(
+        *web.asked.borrow(),
+        [
+            "https://login.microsoftonline.com/",
+            "https://login.microsoftonline.com/favicon.ico",
+            "https://microsoftonline.com/",
+            "https://microsoftonline.com/favicon.ico",
+        ]
+    );
+}
+
+#[test]
+fn a_site_whose_page_names_nothing_gives_its_favicon() {
+    let web = Web::new(&[
+        ("https://crates.io/", "text/html", b"<html></html>".to_vec()),
+        ("https://crates.io/favicon.ico", "image/x-icon", ico(48)),
+    ]);
+    assert!(found(&web, "https://crates.io").is_some());
+}
+
+#[test]
+fn an_icon_that_does_not_read_as_a_picture_is_passed_over() {
+    let html =
+        r#"<link rel="icon" href="/broken.png" sizes="64x64"><link rel="icon" href="/good.png">"#;
+    let web = Web::new(&[
+        (
+            "https://example.com/",
+            "text/html",
+            html.as_bytes().to_vec(),
+        ),
+        (
+            "https://example.com/broken.png",
+            "image/png",
+            b"not a picture".to_vec(),
+        ),
+        (
+            "https://example.com/good.png",
+            "image/png",
+            png(24, [200, 30, 30, 255]),
+        ),
+    ]);
+    assert!(found(&web, "https://example.com").is_some());
+}
+
+#[test]
+fn a_site_with_no_icon_anywhere_gives_none() {
+    let web = Web::new(&[(
+        "https://portal.example.com/",
+        "text/html",
+        b"<p>hi</p>".to_vec(),
+    )]);
+    assert_eq!(found(&web, "https://portal.example.com"), None);
+}
+
+#[test]
+fn only_a_named_host_has_a_domain_above_it() {
+    assert_eq!(
+        bases("https://login.microsoftonline.com:8443"),
+        [
+            "https://login.microsoftonline.com:8443",
+            "https://microsoftonline.com"
+        ]
+    );
+    assert_eq!(bases("https://crates.io"), ["https://crates.io"]);
+    assert_eq!(bases("http://10.0.0.12:8080"), ["http://10.0.0.12:8080"]);
+}
+
+#[test]
+fn an_icon_is_kept_square_at_its_side() {
+    let wide = {
+        let image = RgbaImage::from_pixel(40, 20, Rgba([0, 0, 0, 255]));
+        let mut png = Vec::new();
+        DynamicImage::ImageRgba8(image)
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        png
+    };
+    let kept = shrink(&wide).unwrap();
+    assert_eq!(side_of(&kept), (SIDE, SIDE));
+    let image = image::load_from_memory(&kept).unwrap().to_rgba8();
+    assert_eq!(image.get_pixel(SIDE / 2, 0).0[3], 0, "the top stays clear");
+    assert_eq!(image.get_pixel(SIDE / 2, SIDE / 2).0[3], 255);
+}
+
+#[test]
+fn a_drawn_icon_is_kept_as_a_picture() {
+    let svg = br##"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#f80"/></svg>"##;
+    assert_eq!(side_of(&shrink(svg).unwrap()), (SIDE, SIDE));
+}
+
+#[test]
+fn an_empty_or_clear_icon_is_none() {
+    assert_eq!(shrink(b"<html>oops</html>"), None);
+    assert_eq!(shrink(&png(16, [0, 0, 0, 0])), None);
+}
+
+#[test]
+fn each_site_has_a_file_named_for_its_host() {
+    let folder = Path::new("/cache/sites");
+    assert_eq!(
+        path(folder, "https://Login.Example.com:8443"),
+        Some(folder.join("login.example.com_8443.png"))
+    );
+    assert_eq!(path(folder, "https://../../etc"), None);
+    assert_eq!(path(folder, "https://example.com/a"), None);
+    assert_eq!(path(folder, "example.com"), None);
+}
+
+#[test]
+fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
+    let folder = std::env::temp_dir().join(format!("dotori-site-icons-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let now = SystemTime::now();
+    let origin = "https://example.com";
+    assert!(is_due(&folder, origin, now), "never asked");
+    let file = path(&folder, origin).unwrap();
+    keep(&folder, &file, &[]).unwrap();
+    assert!(!is_due(&folder, origin, now), "asked just now");
+    assert_eq!(shown(&folder, origin), None);
+    File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(now - ASK_AGAIN - Duration::from_secs(60))
+        .unwrap();
+    assert!(is_due(&folder, origin, now), "asked over a week ago");
+    keep(&folder, &file, &png(SIDE, [1, 2, 3, 255])).unwrap();
+    assert!(
+        !is_due(&folder, origin, now + ASK_AGAIN * 10),
+        "an icon is kept"
+    );
+    assert_eq!(shown(&folder, origin), Some(file));
+    std::fs::remove_dir_all(&folder).unwrap();
+}

@@ -17,12 +17,15 @@ use gpui::px;
 use gpui::size;
 
 const ELLIPSIS: &str = "…";
+const ROUNDING: Pixels = px(1.);
 
 /// The text on one line, with its line breaks read as spaces, in the text style around it.
 /// It ends in "…" when it is wider than the width it is laid out at. The line is cut when it is
 /// painted, at its final width, so it never shows a glyph cut in half however often the layout
-/// measured it before. Give it a width from its row, such as `flex_1` with `min_w_0`: laid out
-/// at its smallest it shows only the "…".
+/// measured it before. The layout rounds each box to whole pixels, so a box can come out up to a
+/// pixel narrower than the text it was measured from: the text is still shown whole then, rather
+/// than losing its last letters to the rounding. Give it a width from its row, such as `flex_1`
+/// with `min_w_0`: laid out at its smallest it shows only the "…".
 pub(crate) fn line(text: impl Into<SharedString>) -> Line {
     let text = text.into();
     let text = if text.contains(['\n', '\r']) {
@@ -145,7 +148,7 @@ fn kept(
     ellipsis: Pixels,
     index_at: impl Fn(Pixels) -> usize,
 ) -> Option<&str> {
-    if width <= room {
+    if width <= room + ROUNDING {
         return None;
     }
     let at = index_at((room - ellipsis).max(px(0.)));

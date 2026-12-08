@@ -226,8 +226,15 @@ pub(crate) struct Settings {
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
     pub(crate) no_id: &'static str,
-    /// What a linked account that logs in without asking adds after its id, in the caption.
+    /// The names of the vault table's columns: the site, and the account kept for it.
+    pub(crate) vault_site: &'static str,
+    pub(crate) vault_account: &'static str,
+    /// How dotori logs in to a site the owner let it log in to without asking, under its id.
     pub(crate) trusted: &'static str,
+    /// How dotori logs in to any other site.
+    pub(crate) login_asks: &'static str,
+    /// The tooltip of the button that unlinks a site's account.
+    pub(crate) unlink: &'static str,
 }
 
 pub(crate) const KOREAN: Settings = Settings {
@@ -445,7 +452,11 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
     no_id: "아이디 없음",
+    vault_site: "사이트",
+    vault_account: "계정",
     trusted: "묻지 않고 로그인",
+    login_asks: "로그인할 때마다 물어봐요",
+    unlink: "연동 해제",
 };
 
 pub(crate) const ENGLISH: Settings = Settings {
@@ -657,7 +668,11 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
     no_id: "No username",
-    trusted: "logs in without asking",
+    vault_site: "Site",
+    vault_account: "Account",
+    trusted: "Logs in on its own",
+    login_asks: "Asks each time",
+    unlink: "Unlink",
 };
 
 fn object(word: &str) -> &'static str {

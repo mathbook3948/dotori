@@ -1,0 +1,410 @@
+//! Each linked site's own icon, read from the site itself and kept small in the cache, so the
+//! windows show a site the way the owner knows it. No icon service in between learns which sites
+//! are linked: dotori asks only the site, or the domain it belongs to.
+//!
+//! An icon is kept as a PNG named for the site's host. A site that gave no icon leaves an empty
+//! file, so it is asked again only after a week.
+
+use std::future::Future;
+use std::io::Cursor;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
+use std::time::SystemTime;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use dotori_mcp::fetch::Got;
+use dotori_mcp::fetch::PublicGet;
+use image::DynamicImage;
+use image::ImageFormat;
+use image::ImageReader;
+use image::Limits;
+use image::RgbaImage;
+use image::imageops::FilterType;
+
+/// The side of a kept icon, in pixels.
+pub(crate) const SIDE: u32 = 64;
+const ASK_AGAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const TIMEOUT: Duration = Duration::from_secs(10);
+const PAGE_LONGEST: usize = 512 * 1024;
+const ICON_LONGEST: usize = 256 * 1024;
+const SIDE_LONGEST: u32 = 1024;
+const LINKS_TRIED: usize = 3;
+
+/// Reads one file from the web. The windows read through [`PublicGet`], tests through a stand-in.
+pub(crate) trait Read {
+    fn read(&self, url: &str, longest: usize) -> impl Future<Output = Result<Got, String>>;
+}
+
+impl Read for PublicGet {
+    fn read(&self, url: &str, longest: usize) -> impl Future<Output = Result<Got, String>> {
+        self.get(url, longest)
+    }
+}
+
+/// The icon kept for `origin`, when the site gave one.
+pub(crate) fn shown(folder: &Path, origin: &str) -> Option<PathBuf> {
+    let path = path(folder, origin)?;
+    let kept = std::fs::metadata(&path).ok()?;
+    (kept.is_file() && kept.len() > 0).then_some(path)
+}
+
+/// Reads the icon of each of `origins` that has none kept yet, or gave none over a week ago,
+/// and keeps what it finds. Says whether any icon was newly kept. Blocks while it reads.
+pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
+    let now = SystemTime::now();
+    let due: Vec<&String> = origins
+        .iter()
+        .filter(|origin| is_due(folder, origin, now))
+        .collect();
+    if due.is_empty() {
+        return false;
+    }
+    let Ok(reader) = PublicGet::new(TIMEOUT) else {
+        return false;
+    };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for origin in due {
+        let Some(path) = path(folder, origin) else {
+            continue;
+        };
+        let png = runtime.block_on(find(&reader, origin));
+        changed |= png.is_some();
+        let _ = keep(folder, &path, png.as_deref().unwrap_or_default());
+    }
+    changed
+}
+
+fn is_due(folder: &Path, origin: &str, now: SystemTime) -> bool {
+    let Some(path) = path(folder, origin) else {
+        return false;
+    };
+    match std::fs::metadata(&path) {
+        Err(_) => true,
+        Ok(kept) if kept.len() > 0 => false,
+        Ok(kept) => kept.modified().map_or(true, |modified| {
+            now.duration_since(modified)
+                .is_ok_and(|age| age >= ASK_AGAIN)
+        }),
+    }
+}
+
+fn path(folder: &Path, origin: &str) -> Option<PathBuf> {
+    let (_, host) = origin.split_once("://")?;
+    let host = host.trim_end_matches('/');
+    if host.is_empty() || host.contains(['/', '?', '#', '@']) {
+        return None;
+    }
+    let name: String = host
+        .chars()
+        .map(|letter| match letter {
+            'a'..='z' | '0'..='9' | '.' | '-' => letter,
+            'A'..='Z' => letter.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect();
+    (!name.starts_with('.')).then(|| folder.join(format!("{name}.png")))
+}
+
+fn keep(folder: &Path, path: &Path, png: &[u8]) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(".new");
+    let fail = |error: std::io::Error| format!("{}: {error}", path.display());
+    std::fs::write(&draft, png).map_err(fail)?;
+    std::fs::rename(&draft, path).map_err(fail)
+}
+
+/// The icon of the site at `origin`, as a PNG `SIDE` pixels a side with its shape kept. It asks
+/// the site's home page for the icons it names, scalable ones and then the largest first, then
+/// `/favicon.ico`, and then the same of the domain the site belongs to, such as
+/// `microsoftonline.com` for `login.microsoftonline.com`.
+pub(crate) async fn find(reader: &impl Read, origin: &str) -> Option<Vec<u8>> {
+    for base in bases(origin) {
+        if let Ok(page) = reader.read(&format!("{base}/"), PAGE_LONGEST).await
+            && page.kind.contains("html")
+        {
+            for link in links(&page.url, &String::from_utf8_lossy(&page.body))
+                .into_iter()
+                .take(LINKS_TRIED)
+            {
+                let icon = match link.strip_prefix("data:") {
+                    Some(data) => inline(data),
+                    None => reader
+                        .read(&link, ICON_LONGEST)
+                        .await
+                        .ok()
+                        .map(|got| got.body),
+                };
+                if let Some(png) = icon.as_deref().and_then(shrink) {
+                    return Some(png);
+                }
+            }
+        }
+        if let Ok(icon) = reader
+            .read(&format!("{base}/favicon.ico"), ICON_LONGEST)
+            .await
+            && let Some(png) = shrink(&icon.body)
+        {
+            return Some(png);
+        }
+    }
+    None
+}
+
+fn bases(origin: &str) -> Vec<String> {
+    let mut bases = vec![origin.trim_end_matches('/').to_owned()];
+    let Some((scheme, host)) = origin.split_once("://") else {
+        return bases;
+    };
+    let host = host.trim_end_matches('/');
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    let labels: Vec<&str> = name.split('.').collect();
+    let numeric = labels
+        .iter()
+        .all(|label| label.bytes().all(|byte| byte.is_ascii_digit()));
+    if labels.len() > 2 && !numeric && !name.starts_with('[') {
+        bases.push(format!(
+            "{scheme}://{}",
+            labels[labels.len() - 2..].join(".")
+        ));
+    }
+    bases
+}
+
+fn links(page: &str, html: &str) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut found: Vec<(u32, String)> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("<link") {
+        let start = from + at + "<link".len();
+        let end = lower[start..]
+            .find('>')
+            .map_or(lower.len(), |end| start + end);
+        let attributes = attributes(&html[start..end]);
+        from = end;
+        let value = |name: &str| {
+            attributes
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        let rel = value("rel").unwrap_or_default().to_ascii_lowercase();
+        let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
+        if !rels
+            .iter()
+            .any(|rel| *rel == "icon" || *rel == "apple-touch-icon")
+        {
+            continue;
+        }
+        let Some(href) = value("href").map(str::trim).filter(|href| !href.is_empty()) else {
+            continue;
+        };
+        let scalable = value("type").is_some_and(|kind| kind.contains("svg"))
+            || href.to_ascii_lowercase().ends_with(".svg")
+            || value("sizes").is_some_and(|sizes| sizes.eq_ignore_ascii_case("any"));
+        let side = if scalable {
+            u32::MAX
+        } else if rels.contains(&"apple-touch-icon") && value("sizes").is_none() {
+            180
+        } else {
+            value("sizes")
+                .unwrap_or_default()
+                .split_ascii_whitespace()
+                .filter_map(|size| size.to_ascii_lowercase().split_once('x')?.0.parse().ok())
+                .max()
+                .unwrap_or(16)
+        };
+        if let Some(address) = absolute(page, &unescape(href)) {
+            found.push((side, address));
+        }
+    }
+    found.sort_by_key(|(side, _)| std::cmp::Reverse(*side));
+    found.into_iter().map(|(_, address)| address).collect()
+}
+
+fn attributes(tag: &str) -> Vec<(String, String)> {
+    let mut attributes = Vec::new();
+    let mut rest = tag.trim_start_matches('/');
+    loop {
+        rest = rest.trim_start_matches(|letter: char| letter.is_whitespace() || letter == '/');
+        let name_end = rest
+            .find(|letter: char| letter.is_whitespace() || letter == '=' || letter == '/')
+            .unwrap_or(rest.len());
+        if name_end == 0 {
+            return attributes;
+        }
+        let name = rest[..name_end].to_ascii_lowercase();
+        rest = rest[name_end..].trim_start();
+        let Some(after) = rest.strip_prefix('=') else {
+            attributes.push((name, String::new()));
+            continue;
+        };
+        rest = after.trim_start();
+        let value;
+        if let Some(quote) = rest
+            .chars()
+            .next()
+            .filter(|letter| *letter == '"' || *letter == '\'')
+        {
+            let inner = &rest[1..];
+            let close = inner.find(quote).unwrap_or(inner.len());
+            value = &inner[..close];
+            rest = inner.get(close + 1..).unwrap_or_default();
+        } else {
+            let close = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            value = &rest[..close];
+            rest = &rest[close..];
+        }
+        attributes.push((name, value.to_owned()));
+    }
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&#38;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#x2F;", "/")
+        .replace("&#47;", "/")
+}
+
+fn absolute(page: &str, href: &str) -> Option<String> {
+    let lower = href.to_ascii_lowercase();
+    if lower.starts_with("data:") {
+        return Some(href.to_owned());
+    }
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(href.to_owned());
+    }
+    let (scheme, rest) = page.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    if let Some(remote) = href.strip_prefix("//") {
+        return Some(format!("{scheme}://{remote}"));
+    }
+    if lower
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .contains(':')
+    {
+        return None;
+    }
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let origin = format!("{scheme}://{}", &rest[..host_end]);
+    if href.starts_with('/') {
+        return Some(format!("{origin}{href}"));
+    }
+    let path = rest[host_end..]
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default();
+    let folder = path.rfind('/').map_or("/", |end| &path[..=end]);
+    Some(format!("{origin}{folder}{href}"))
+}
+
+fn inline(data: &str) -> Option<Vec<u8>> {
+    let (head, body) = data.split_once(',')?;
+    if head.ends_with(";base64") {
+        STANDARD.decode(body.trim()).ok()
+    } else {
+        Some(percent_decoded(body))
+    }
+}
+
+fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%'
+            && let Some(byte) = text
+                .get(at + 1..at + 3)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            out.push(byte);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
+fn shrink(icon: &[u8]) -> Option<Vec<u8>> {
+    let image = if looks_like_svg(icon) {
+        drawn(icon)?
+    } else {
+        decoded(icon).ok()?
+    };
+    if image.width() == 0 || image.height() == 0 {
+        return None;
+    }
+    let small = image.resize(SIDE, SIDE, FilterType::Lanczos3).to_rgba8();
+    let mut square = RgbaImage::new(SIDE, SIDE);
+    image::imageops::overlay(
+        &mut square,
+        &small,
+        i64::from((SIDE - small.width()) / 2),
+        i64::from((SIDE - small.height()) / 2),
+    );
+    if square.pixels().all(|pixel| pixel.0[3] == 0) {
+        return None;
+    }
+    let mut png = Vec::new();
+    DynamicImage::ImageRgba8(square)
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+fn decoded(icon: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(icon)).with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(SIDE_LONGEST);
+    limits.max_image_height = Some(SIDE_LONGEST);
+    reader.limits(limits);
+    reader.decode()
+}
+
+fn looks_like_svg(icon: &[u8]) -> bool {
+    let start = String::from_utf8_lossy(&icon[..icon.len().min(512)]).to_ascii_lowercase();
+    let start = start.trim_start_matches('\u{feff}').trim_start();
+    start.starts_with("<svg") || (start.starts_with("<?xml") && start.contains("<svg"))
+}
+
+fn drawn(svg: &[u8]) -> Option<DynamicImage> {
+    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).ok()?;
+    let size = tree.size();
+    let scale = SIDE as f32 / size.width().max(size.height());
+    if !scale.is_finite() || scale <= 0. {
+        return None;
+    }
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(SIDE, SIDE)?;
+    let dx = (SIDE as f32 - size.width() * scale) / 2.;
+    let dy = (SIDE as f32 - size.height() * scale) / 2.;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(dx, dy),
+        &mut pixmap.as_mut(),
+    );
+    let mut image = RgbaImage::new(SIDE, SIDE);
+    for (pixel, drawn) in image.pixels_mut().zip(pixmap.pixels()) {
+        let color = drawn.demultiply();
+        pixel.0 = [color.red(), color.green(), color.blue(), color.alpha()];
+    }
+    Some(DynamicImage::ImageRgba8(image))
+}
+
+#[cfg(test)]
+#[path = "site_icons.test.rs"]
+mod tests;

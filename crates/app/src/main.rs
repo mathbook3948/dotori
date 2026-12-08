@@ -41,6 +41,7 @@ mod screen_link;
 mod search_eval;
 mod settings;
 mod settings_copies;
+mod site_icons;
 mod tools;
 mod tray;
 mod vault;

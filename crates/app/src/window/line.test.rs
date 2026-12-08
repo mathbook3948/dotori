@@ -13,6 +13,16 @@ fn a_line_that_fits_is_shown_whole() {
 }
 
 #[test]
+fn a_line_the_layout_rounded_down_by_under_a_pixel_is_shown_whole() {
+    assert_eq!(kept("사이트", px(33.12), px(33.), px(10.), ten_wide), None);
+    assert_eq!(kept("hello", px(51.), px(50.), px(10.), ten_wide), None);
+    assert_eq!(
+        kept("hello", px(51.5), px(50.), px(10.), ten_wide),
+        Some("hell")
+    );
+}
+
+#[test]
 fn a_wider_line_keeps_what_fits_beside_the_ellipsis() {
     assert_eq!(
         kept("abcdefghij", px(100.), px(60.), px(10.), ten_wide),
@@ -24,7 +34,7 @@ fn a_wider_line_keeps_what_fits_beside_the_ellipsis() {
 fn the_cut_never_falls_inside_a_character() {
     let text = "메일, 일정";
     let byte_wide = |x: Pixels| f32::from(x) as usize;
-    for room in 1..text.len() {
+    for room in 1..text.len() - 1 {
         let kept = kept(
             text,
             px(text.len() as f32),
