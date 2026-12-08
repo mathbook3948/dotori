@@ -327,11 +327,10 @@ async fn a_login_posts_its_id_and_password_and_keeps_the_answers_token_and_cooki
     );
     let fired = checked.fired.expect("fired");
     assert_eq!(fired["price"], json!(1200));
-    assert!(
-        fired["session"]
-            .as_str()
-            .is_some_and(|seen| seen.starts_with("[secret:")),
-        "{fired}"
+    assert_eq!(
+        fired["session"],
+        json!("sess-abcdef"),
+        "a cookie is not looked for in answers, so short ones never break a body"
     );
     assert_eq!(fired["cookie"], Json::Null);
 }

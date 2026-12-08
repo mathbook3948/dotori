@@ -42,8 +42,13 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
     assert_eq!(granted(&vault, &todoist, &changed), Ok(false));
     let before_meta = format!("fetch('x');\n{CHECK}");
     assert_eq!(granted(&vault, &todoist, &before_meta), Ok(false));
-    let hidden_line = CHECK.replace("\"a\"", "\"a\" // x\u{2028}, b: 1");
-    assert!(file::parse(&hidden_line).is_err());
+    for end in ["\r", "\u{2028}", "\u{2029}"] {
+        let ran = CHECK.replace("\"a\"", &format!("\"a\", // x{end} b: 1"));
+        assert!(
+            file::parse(&ran).is_err(),
+            "a comment ends where JavaScript ends the line, so `b` is read: {end:?}"
+        );
+    }
     assert_eq!(
         granted(&vault, &names(&["bank", "todoist"]), CHECK),
         Ok(false)

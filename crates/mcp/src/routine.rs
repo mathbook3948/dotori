@@ -414,8 +414,6 @@ impl Routine<'_> {
             key.trim().eq_ignore_ascii_case("max-age")
                 && given.trim().parse::<i64>().is_ok_and(|age| age <= 0)
         });
-        self.held
-            .hold(&name, &value, &[host.to_owned()], Source::Answer);
         let mut jar = self.jar();
         jar.retain(|cookie| !(cookie.name == name && cookie.host == host));
         if !gone {

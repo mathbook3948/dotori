@@ -302,11 +302,6 @@ fn meta_literal(source: &str) -> Result<(Value, (usize, usize)), String> {
     reader.blank();
     let begin = reader.at;
     let value = reader.value(0)?;
-    if source[begin..reader.at].contains(['\u{2028}', '\u{2029}']) {
-        return Err(String::from(
-            "`meta` holds a line separator JavaScript ends a line at; write it without one",
-        ));
-    }
     Ok((value, (begin, reader.at)))
 }
 
@@ -343,7 +338,9 @@ impl Reader<'_> {
             {
                 self.at += c.len_utf8();
             } else if rest.starts_with("//") {
-                self.at += rest.find('\n').unwrap_or(rest.len());
+                self.at += rest
+                    .find(['\n', '\r', '\u{2028}', '\u{2029}'])
+                    .unwrap_or(rest.len());
             } else if rest.starts_with("/*") {
                 self.at += rest.find("*/").map_or(rest.len(), |end| end + 2);
             } else {
