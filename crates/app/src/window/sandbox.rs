@@ -8,7 +8,6 @@ use std::time::Duration;
 use dotori_connectors::sandbox::Blocked;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::Private;
-use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Task;
 
@@ -72,7 +71,6 @@ pub(crate) struct SandboxSetup {
     /// refused. `None` until that check ends.
     pub(crate) needed: Option<bool>,
     pub(crate) admin: bool,
-    pub(crate) copied: bool,
     _refresh: Task<()>,
 }
 
@@ -117,7 +115,6 @@ impl SandboxSetup {
             state: State::Checking,
             needed: None,
             admin: sandbox::needs_admin(),
-            copied: false,
             _refresh: refresh,
         }
     }
@@ -128,7 +125,6 @@ impl SandboxSetup {
             return;
         }
         self.state = State::Installing;
-        self.copied = false;
         cx.notify();
         let (work, home) = (self.work, self.home.clone());
         cx.spawn(async move |setup, cx| {
@@ -151,13 +147,6 @@ impl SandboxSetup {
             });
         })
         .detach();
-    }
-
-    /// Copies the command that sets the sandbox up by hand.
-    pub(crate) fn copy(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(sandbox::by_hand()));
-        self.copied = true;
-        cx.notify();
     }
 }
 

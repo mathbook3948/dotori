@@ -22,6 +22,7 @@ use dotori_connectors::peer::hub::SeenPeer;
 use dotori_mcp::browser::LoginCopy;
 use dotori_mcp::browser::Logins;
 use dotori_mcp::relay::State;
+use dotori_mcp::relay::Trouble;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -33,7 +34,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
 
@@ -65,7 +66,7 @@ CREATE TABLE IF NOT EXISTS connector_states (
     name TEXT NOT NULL,
     state TEXT NOT NULL,
     tools INTEGER,
-    why TEXT,
+    status INTEGER,
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
@@ -78,6 +79,23 @@ CREATE TABLE IF NOT EXISTS accounts (
 ";
 
 const DEVICE: &str = "device";
+
+fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
+    if found < 2 {
+        connection.execute_batch(
+            "DROP TABLE connector_states;
+             CREATE TABLE connector_states (
+                 relay TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 state TEXT NOT NULL,
+                 tools INTEGER,
+                 status INTEGER,
+                 PRIMARY KEY (relay, name)
+             );",
+        )?;
+    }
+    Ok(())
+}
 const PEER_KEY: &str = "peer_key";
 const FIRST_RUN: &str = "first_run";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -141,7 +159,9 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
+            *connection = Some(versioned::upgrading(
+                &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
+            )?);
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
@@ -287,22 +307,28 @@ impl PcStore {
                     [relayer.code()],
                 )?;
                 let mut insert = connection.prepare(
-                    "INSERT INTO connector_states (relay, name, state, tools, why) \
+                    "INSERT INTO connector_states (relay, name, state, tools, status) \
                      VALUES (?1, ?2, ?3, ?4, ?5) \
                      ON CONFLICT (relay, name) DO UPDATE SET state = excluded.state, \
-                     tools = excluded.tools, why = excluded.why",
+                     tools = excluded.tools, status = excluded.status",
                 )?;
                 for (name, state) in states {
-                    let (code, tools, why) = match state {
+                    let (code, tools, status) = match state {
                         State::Connected { tools } => (
                             "connected",
                             Some(i64::try_from(*tools).unwrap_or(i64::MAX)),
                             None,
                         ),
                         State::NeedsLogin => ("needs_login", None, None),
-                        State::Failed(why) => ("failed", None, Some(why.as_str())),
+                        State::Failed(Trouble::Unreached) => ("unreached", None, None),
+                        State::Failed(Trouble::Refused(status)) => {
+                            ("refused", None, Some(i64::from(*status)))
+                        }
+                        State::Failed(Trouble::Late) => ("late", None, None),
+                        State::Failed(Trouble::Unspoken) => ("unspoken", None, None),
+                        State::Failed(Trouble::Other) => ("failed", None, None),
                     };
-                    insert.execute(params![relayer.code(), name, code, tools, why])?;
+                    insert.execute(params![relayer.code(), name, code, tools, status])?;
                 }
                 Ok(())
             })
@@ -314,17 +340,17 @@ impl PcStore {
     pub(crate) fn connector_states(&self) -> Result<BTreeMap<String, State>, String> {
         self.with(|connection| {
             let mut select =
-                connection.prepare("SELECT name, state, tools, why FROM connector_states")?;
+                connection.prepare("SELECT name, state, tools, status FROM connector_states")?;
             let rows = select.query_map([], |row| {
                 let name: String = row.get(0)?;
                 let code: String = row.get(1)?;
                 let tools: Option<i64> = row.get(2)?;
-                let why: Option<String> = row.get(3)?;
-                Ok((name, code, tools, why))
+                let status: Option<i64> = row.get(3)?;
+                Ok((name, code, tools, status))
             })?;
             let mut states = BTreeMap::new();
             for row in rows {
-                let (name, code, tools, why) = row?;
+                let (name, code, tools, status) = row?;
                 let state = match code.as_str() {
                     "connected" => State::Connected {
                         tools: tools
@@ -332,7 +358,15 @@ impl PcStore {
                             .unwrap_or(0),
                     },
                     "needs_login" => State::NeedsLogin,
-                    "failed" => State::Failed(why.unwrap_or_default()),
+                    "unreached" => State::Failed(Trouble::Unreached),
+                    "refused" => State::Failed(Trouble::Refused(
+                        status
+                            .and_then(|status| u16::try_from(status).ok())
+                            .unwrap_or(0),
+                    )),
+                    "late" => State::Failed(Trouble::Late),
+                    "unspoken" => State::Failed(Trouble::Unspoken),
+                    "failed" => State::Failed(Trouble::Other),
                     _ => continue,
                 };
                 states.insert(name, state);

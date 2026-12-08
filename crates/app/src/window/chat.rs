@@ -41,7 +41,6 @@ use gpui::SharedString;
 use gpui::Stateful;
 use gpui::StyleRefinement;
 use gpui::Task;
-use gpui::Transformation;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
@@ -53,7 +52,6 @@ use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
-use gpui::size;
 use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
@@ -89,7 +87,6 @@ use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
-use crate::window::motion::CROSS_FADE;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
@@ -107,7 +104,7 @@ use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::channel_icon;
-use crate::window::parts::copy_mark;
+use crate::window::parts::copy_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
@@ -140,7 +137,6 @@ use crate::window::when::today;
 use crate::words::words;
 use form_card::FormCard;
 
-const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 18.;
 const RECORDS_FIRST: usize = 5;
@@ -817,48 +813,21 @@ impl ChatView {
         if !shown && !self.leaving.contains_key(&n) {
             return None;
         }
-        let icon = |check: bool| copy_mark(theme, check, META_ICON);
+        let turned = self.turned == Some(n);
         let copy = text.map(str::to_owned).map(|text| {
-            let button = div()
-                .id(("copy", n))
-                .debug_selector(move || format!("copy-{n}"))
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(META_BUTTON))
-                .ml(px(-(META_BUTTON - META_ICON) / 2.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|copy| copy.bg(theme.bubble))
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                    view.copy(n, text.clone(), cx);
-                }));
-            if self.turned != Some(n) {
-                return button.child(icon(copied));
-            }
-            let (going, coming) = if copied {
-                ("copy-going", "check-coming")
-            } else {
-                ("check-going", "copy-coming")
-            };
-            let inset = px((META_BUTTON - META_ICON) / 2.);
-            button
-                .child(
-                    icon(!copied)
-                        .absolute()
-                        .top(inset)
-                        .left(inset)
-                        .with_animation((going, n), CROSS_FADE.animation(), |icon, t| {
-                            icon.opacity(1. - t).with_transformation(turning(1. - t))
-                        }),
-                )
-                .child(icon(copied).with_animation(
-                    (coming, n),
-                    CROSS_FADE.animation(),
-                    |icon, t| icon.opacity(t).with_transformation(turning(t)),
-                ))
+            copy_button(
+                theme,
+                format!("copy-{n}"),
+                copied,
+                turned,
+                META_BUTTON,
+                META_ICON,
+            )
+            .ml(px(-(META_BUTTON - META_ICON) / 2.))
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                view.copy(n, text.clone(), cx);
+            }))
         });
         let time = mark.time.clone().map(|time| {
             div()
@@ -2959,11 +2928,6 @@ fn radio(theme: &Theme, on: bool) -> Div {
                 .bg(theme.surface)
         })
         .when(!on, |radio| radio.bg(theme.bubble))
-}
-
-fn turning(progress: f32) -> Transformation {
-    let scale = TURN_FROM + (1. - TURN_FROM) * progress;
-    Transformation::scale(size(scale, scale))
 }
 
 fn record_parts(line: &str) -> (Option<&str>, &str) {

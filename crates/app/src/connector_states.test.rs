@@ -1,5 +1,6 @@
 use super::*;
 use crate::home::Home;
+use dotori_mcp::relay::Trouble;
 
 fn store(name: &str) -> (Home, PcStore) {
     let home = Home {
@@ -24,17 +25,14 @@ fn what_each_relayer_keeps_is_read_back_together() {
     write(
         &store,
         Relayer::Daemon,
-        &[(
-            String::from("github"),
-            State::Failed(String::from("no answer")),
-        )],
+        &[(String::from("github"), State::Failed(Trouble::Refused(403)))],
     );
 
     let read_now = read(&store);
 
     assert_eq!(read_now["docs"], State::Connected { tools: 2 });
     assert_eq!(read_now["notion"], State::NeedsLogin);
-    assert_eq!(read_now["github"], State::Failed(String::from("no answer")));
+    assert_eq!(read_now["github"], State::Failed(Trouble::Refused(403)));
     write(&store, Relayer::McpServer, &[]);
     let after = read(&store);
     assert!(
