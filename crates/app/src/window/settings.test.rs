@@ -4505,7 +4505,8 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
 ) {
     let (home, root) = onboarding_home("connector-add-client-id", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
 
@@ -4558,7 +4559,8 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
 fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-no-sign-in", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
     cx.run_until_parked();
 
     fill_connector(&view, cx, "notes", "secret");
@@ -4695,7 +4697,8 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
 ) {
     let (home, root) = onboarding_home("connector-copy", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
     fill_connector(&view, cx, "ownwork", "");
