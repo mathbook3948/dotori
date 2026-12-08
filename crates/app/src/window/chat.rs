@@ -202,7 +202,7 @@ pub(crate) struct ChatView {
     title: Title,
     _pump: Task<()>,
     home: Option<Home>,
-    settings: Option<Entity<SettingsView>>,
+    pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
     showing: Showing,
 }
@@ -248,21 +248,22 @@ impl ChatView {
         screen: ScreenLink,
         home: Option<Home>,
         settings_first: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
         view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
         view.home = home;
         if settings_first {
-            view.open_settings(None, cx);
+            view.open_settings(None, window, cx);
         }
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
-            view.open_kept(Kept::Memory, cx);
+            view.open_kept(Kept::Memory, window, cx);
         }
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
-            view.open_kept(Kept::Routines, cx);
+            view.open_kept(Kept::Routines, window, cx);
         }
         view
     }
@@ -293,7 +294,12 @@ impl ChatView {
     }
 
     /// Shows the settings in this window, at `part` when one is named.
-    pub(crate) fn open_settings(&mut self, part: Option<Part>, cx: &mut Context<Self>) {
+    pub(crate) fn open_settings(
+        &mut self,
+        part: Option<Part>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.showing != Showing::Settings {
             self.settings = None;
         }
@@ -308,7 +314,7 @@ impl ChatView {
                     return;
                 }
             };
-            let view = cx.new(|cx| SettingsView::new(home, settings, cx));
+            let view = cx.new(|cx| SettingsView::new(home, settings, window, cx));
             cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
                 .detach();
             self.settings = Some(view);
@@ -320,7 +326,7 @@ impl ChatView {
     }
 
     /// Shows the memory or the routines in this window.
-    pub(crate) fn open_kept(&mut self, page: Kept, cx: &mut Context<Self>) {
+    pub(crate) fn open_kept(&mut self, page: Kept, window: &mut Window, cx: &mut Context<Self>) {
         match &self.kept {
             Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
             None => {
@@ -331,9 +337,13 @@ impl ChatView {
                 let view = cx.new(|cx| KeptView::new(home, say, page, cx));
                 cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
                     .detach();
-                cx.subscribe(&view, |chat, _, event: &OpenSettings, cx| {
-                    chat.open_settings(Some(event.0), cx)
-                })
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    |chat, _, event: &OpenSettings, window, cx| {
+                        chat.open_settings(Some(event.0), window, cx)
+                    },
+                )
                 .detach();
                 self.kept = Some(view);
             }
@@ -400,23 +410,25 @@ impl ChatView {
                     .child(
                         button("routines", CLOCK_ICON, words().routines.title, theme)
                             .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Routines, cx)),
-                            ),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_kept(Kept::Routines, window, cx)
+                            })),
                     )
                     .child(
                         button("memory", NOTEBOOK_ICON, words().memory.title, theme)
                             .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Memory, cx)),
-                            ),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_kept(Kept::Memory, window, cx)
+                            })),
                     )
             })
             .when(self.showing == Showing::Chat, |strip| {
                 strip.child(
                     button("settings", SETTINGS_ICON, words().common.settings, theme)
                         .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx))),
+                        .on_click(
+                            cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)),
+                        ),
                 )
             })
     }
@@ -1506,12 +1518,12 @@ impl ChatView {
                 })
                 .child(label)
                 .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                     match remedy {
                         Remedy::Retry => {
                             let _ = view.say.send(FromWindow::Retry);
                         }
-                        Remedy::Settings => view.open_settings(Some(Part::Model), cx),
+                        Remedy::Settings => view.open_settings(Some(Part::Model), window, cx),
                     }
                     cx.notify();
                 }))
