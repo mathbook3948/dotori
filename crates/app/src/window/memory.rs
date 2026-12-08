@@ -3,6 +3,8 @@
 //! modal. Nothing here writes the graph.
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +23,7 @@ use gpui::Div;
 use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::Global;
 use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Task;
@@ -90,21 +93,31 @@ pub(crate) struct MemoryView {
     _refresh: Task<()>,
 }
 
-/// The graph of `home`, opened to read beside the daemon that writes it.
-pub(crate) fn read_only(home: &Home) -> Arc<Memory> {
-    Memory::read_only(MemoryConfig {
-        record: home.record(),
-        graph: home.graph(),
-        dictionaries: home.dictionaries(),
-        embedding: None,
-        follows: false,
-        read_only: true,
-    })
+#[derive(Default)]
+struct Shared(HashMap<PathBuf, Arc<Memory>>);
+
+impl Global for Shared {}
+
+/// The memory of `home`, read beside the daemon that writes it, through the one handle this
+/// process keeps for it.
+pub(crate) fn shared(home: &Home, cx: &mut App) -> Arc<Memory> {
+    let graph = home.graph();
+    let held = &mut cx.default_global::<Shared>().0;
+    Arc::clone(held.entry(graph).or_insert_with(|| {
+        Memory::read_only(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: true,
+        })
+    }))
 }
 
 impl MemoryView {
     pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
-        let memory = read_only(&home);
+        let memory = shared(&home, cx);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
         let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
