@@ -55,7 +55,7 @@ fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppCont
 
     assert!(view.read_with(cx, |view, _| view.memory.is_some()));
     assert!(cx.debug_bounds("page-memory").is_some());
-    assert!(cx.debug_bounds("back-to-chat").is_some());
+    assert!(cx.debug_bounds("kept-close").is_some());
     assert!(
         cx.debug_bounds("section-general").is_none(),
         "the page lists no settings"
@@ -64,26 +64,82 @@ fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn the_way_back_is_an_arrow_in_the_margin_beside_the_name_on_both_pages(cx: &mut TestAppContext) {
+fn the_close_button_sits_as_far_from_the_cards_right_edge_as_the_name_from_its_left(
+    cx: &mut TestAppContext,
+) {
     for (name, page) in [
-        ("arrow-memory", Kept::Memory),
-        ("arrow-routines", Kept::Routines),
+        ("close-memory", Kept::Memory),
+        ("close-routines", Kept::Routines),
     ] {
         let (home, root) = a_home(name);
         let (_view, cx, _said) = opened(cx, home, page);
 
+        let card = cx.debug_bounds("kept-card").expect("the card is drawn");
         let head = cx.debug_bounds("section-title").expect("the head is drawn");
-        let back = cx.debug_bounds("back-to-chat").expect("the arrow is drawn");
-        assert!(
-            back.size.width < px(PANE_EDGE),
-            "{name}: the arrow is no wider than the margin"
-        );
-        assert!(
-            back.left() >= head.left() && back.right() <= head.left() + px(PANE_EDGE),
-            "{name}: the arrow sits in the margin, so the name lines up with the page"
+        let close = cx
+            .debug_bounds("kept-close")
+            .expect("the close button is drawn");
+        let inset = px((ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.);
+        assert_eq!(head.left(), card.left(), "{name}: the head spans the card");
+        assert_eq!(
+            card.right() - (close.right() - inset),
+            px(PANE_EDGE),
+            "{name}: the close mark keeps the same edge as the name"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+#[gpui::test]
+fn a_press_outside_the_card_or_escape_closes_it(cx: &mut TestAppContext) {
+    let (home, root) = a_home("close-outside");
+    let (view, cx, _said) = opened(cx, home, Kept::Routines);
+    let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(seen.get() + 1))
+            .detach();
+    });
+
+    let card = cx.debug_bounds("kept-card").expect("the card is drawn");
+    cx.simulate_click(card.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(closed.get(), 0, "a press on the card keeps it open");
+
+    cx.simulate_click(
+        gpui::point(card.left() / 2., card.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert_eq!(closed.get(), 1, "a press outside the card closes it");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(closed.get(), 2, "Escape closes it");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn escape_on_the_erase_modal_turns_down_only_the_modal(cx: &mut TestAppContext) {
+    let (home, root) = a_home("close-nested");
+    let (view, cx, _said) = opened(cx, home, Kept::Memory);
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(true))
+            .detach();
+    });
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(!closed.get(), "the card stays open");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]

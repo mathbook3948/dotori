@@ -344,12 +344,19 @@ impl ChatView {
     }
 
     fn page(&self) -> Option<Div> {
-        let page = match self.showing {
-            Showing::Chat => None,
-            Showing::Settings => self.settings.clone().map(AnyView::from),
-            Showing::Kept => self.kept.clone().map(AnyView::from),
-        };
-        page.map(|page| div().flex_1().min_h_0().child(page))
+        let settings = self
+            .settings
+            .clone()
+            .filter(|_| self.showing == Showing::Settings)?;
+        Some(div().flex_1().min_h_0().child(settings))
+    }
+
+    fn kept_card(&self) -> Option<Div> {
+        let kept = self
+            .kept
+            .clone()
+            .filter(|_| self.showing == Showing::Kept)?;
+        Some(div().absolute().inset_0().child(kept))
     }
 
     fn back_to_chat(&mut self, cx: &mut Context<Self>) {
@@ -2626,12 +2633,13 @@ impl Render for ChatView {
                 .when(!starting, |root| {
                     root.child(frame.strip(&theme, self.strip_buttons(&theme, cx), div()))
                 })
-                .when(self.showing != Showing::Chat, |root| {
+                .when(self.showing == Showing::Settings, |root| {
                     root.children(self.page())
                 })
-                .when(self.showing == Showing::Chat, |root| {
+                .when(self.showing != Showing::Settings, |root| {
                     root.child(self.splash(&theme))
                 })
+                .children(self.kept_card())
                 .into_any_element();
         }
         let working = self.shows_working();
@@ -2719,7 +2727,8 @@ impl Render for ChatView {
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, cx)),
                     )
-                    .child(div().absolute().top_0().left_0().right_0().child(strip)),
+                    .child(div().absolute().top_0().left_0().right_0().child(strip))
+                    .children(self.kept_card()),
             ),
         };
         frame

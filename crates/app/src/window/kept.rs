@@ -1,11 +1,14 @@
-//! What dotori keeps, each on a page of its own in the chat window: the facts it remembers and
-//! the routines it runs. They are not settings, so they have no list of sections: the side panel
-//! and the strip open each page directly, and the page leads back to the conversation.
+//! What dotori keeps, each on a wide card over the conversation in the chat window: the facts it
+//! remembers and the routines it runs. They are not settings, so they have no list of sections:
+//! the side panel and the strip open each one directly, and the card closes back to the
+//! conversation by its close button, a click outside it or Escape.
 
 use std::rc::Rc;
 
 use gpui::Context;
 use gpui::Entity;
+use gpui::FocusHandle;
+use gpui::KeyDownEvent;
 use gpui::MouseButton;
 use gpui::Render;
 use gpui::ScrollHandle;
@@ -19,7 +22,6 @@ use tokio::sync::mpsc;
 use dotori_connectors::channel::app::FromWindow;
 
 use crate::home::Home;
-use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::memory::ForgetFact;
@@ -28,16 +30,22 @@ use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
-use crate::window::pages::back_arrow;
 use crate::window::pages::page_head;
+use crate::window::parts::CLOSE_ICON;
+use crate::window::parts::ICON_BUTTON_ICON;
+use crate::window::parts::ICON_BUTTON_SIDE;
+use crate::window::parts::icon_button;
 use crate::window::parts::link_line;
 use crate::window::parts::typeface;
 use crate::window::routines::RoutinesView;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;
+use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
-use crate::window::tokens::COLUMN;
 use crate::words::words;
+
+const CARD_WIDTH: f32 = 960.;
+const CARD_MARGIN: f32 = 32.;
 
 /// A page of what dotori keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,8 +57,8 @@ pub(crate) enum Kept {
 /// Asks the window to show the settings at a part, as a link on a page does.
 pub(crate) struct OpenSettings(pub(crate) Part);
 
-/// The memory page and the routines page. One is open at a time. The memory is read only while
-/// its page is in front of the owner.
+/// The memory page and the routines page, on a card that holds the window's focus while it is
+/// open. One is open at a time. The memory is read only while its page is in front of the owner.
 pub(crate) struct KeptView {
     home: Home,
     say: mpsc::UnboundedSender<FromWindow>,
@@ -60,6 +68,7 @@ pub(crate) struct KeptView {
     routines: Option<Entity<RoutinesView>>,
     ask: Option<Modal>,
     scroll: ScrollHandle,
+    focus: FocusHandle,
 }
 
 impl gpui::EventEmitter<BackToChat> for KeptView {}
@@ -81,6 +90,7 @@ impl KeptView {
             routines: None,
             ask: None,
             scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
         };
         view.open(page, cx);
         view
@@ -165,18 +175,19 @@ impl KeptView {
     }
 
     fn head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let back = back_arrow(theme)
-            .in_tab_order(theme)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
-        match self.page {
-            Kept::Memory => {
-                let about = self
-                    .memory
-                    .as_ref()
-                    .is_some_and(|memory| !memory.read(cx).remembers_nothing())
-                    .then(|| about_line(theme, &(words().memory.about)()));
-                page_head(words().memory.title, Some(back), about, None::<gpui::Div>)
-            }
+        let close = div()
+            .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
+            .child(
+                icon_button("kept-close", CLOSE_ICON, words().screen.close, theme)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat))),
+            );
+        let about = match self.page {
+            Kept::Memory => self
+                .memory
+                .as_ref()
+                .is_some_and(|memory| !memory.read(cx).remembers_nothing())
+                .then(|| about_line(theme, &(words().memory.about)())),
             Kept::Routines => {
                 let said = &words().routines;
                 let zone = link_line(
@@ -187,23 +198,25 @@ impl KeptView {
                 )
                 .text_size(px(13.))
                 .line_height(px(18.));
-                page_head(
-                    said.title,
-                    Some(back),
-                    Some(about_line(theme, &(said.caption)()).child(zone)),
-                    None::<gpui::Div>,
-                )
+                Some(about_line(theme, &(said.caption)()).child(zone))
             }
-        }
+        };
+        let title = match self.page {
+            Kept::Memory => words().memory.title,
+            Kept::Routines => words().routines.title,
+        };
+        page_head(title, about, Some(close))
     }
 }
 
 impl Render for KeptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(ask) = &self.ask
-            && !ask.focus_handle().contains_focused(window, cx)
-        {
-            window.focus(&ask.focus_handle());
+        match &self.ask {
+            Some(ask) if !ask.focus_handle().contains_focused(window, cx) => {
+                window.focus(&ask.focus_handle())
+            }
+            None if !self.focus.contains_focused(window, cx) => window.focus(&self.focus),
+            _ => {}
         }
         let theme = Theme::of(window);
         let body = match self.page {
@@ -217,64 +230,73 @@ impl Render for KeptView {
             Kept::Memory => "page-memory",
             Kept::Routines => "page-routines",
         };
-        div()
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
-            .keyboard_root()
-            .relative()
+        let card = div()
+            .id("kept-card")
+            .debug_selector(|| "kept-card".to_owned())
+            .occlude()
             .flex()
             .flex_col()
+            .w_full()
+            .max_w(px(CARD_WIDTH))
+            .m(px(CARD_MARGIN))
+            .rounded_xl()
+            .card(&theme)
+            .overflow_hidden()
+            .track_focus(&self.focus)
+            .holds_tabs(&self.focus)
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.emit(BackToChat);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, window, _| window.focus(&view.focus)),
+            )
+            .child(self.head(&theme, cx))
+            .child(
+                div()
+                    .id("kept")
+                    .debug_selector(move || page.to_owned())
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .px(px(PANE_EDGE))
+                    .pt(px(PANE_TOP))
+                    .pb(px(PANE_EDGE))
+                    .children(body),
+            );
+        div()
+            .keyboard_root()
+            .relative()
             .size_full()
+            .flex()
+            .justify_center()
             .font(typeface())
-            .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
             .line_height(px(21.))
             .child(
                 div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .rounded_t(px(16.))
-                    .bg(theme.surface)
-                    .child(
-                        div().flex().justify_center().child(
-                            div()
-                                .w_full()
-                                .max_w(px(COLUMN + 2. * PANE_EDGE))
-                                .child(self.head(&theme, cx)),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .id("kept")
-                            .debug_selector(move || page.to_owned())
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(COLUMN + 2. * PANE_EDGE))
-                                    .px(px(PANE_EDGE))
-                                    .pt(px(PANE_TOP))
-                                    .pb(px(PANE_EDGE))
-                                    .children(body),
-                            ),
+                    .id("kept-scrim")
+                    .debug_selector(|| "kept-scrim".to_owned())
+                    .occlude()
+                    .absolute()
+                    .inset_0()
+                    .bg(theme.scrim)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_, _, _, cx| cx.emit(BackToChat)),
                     ),
             )
-            .children(self.ask.as_ref().map(|ask| {
-                div()
-                    .absolute()
-                    .top(px(-TOP_HEIGHT))
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .child(ask.render(&theme))
-            }))
+            .child(card)
+            .children(
+                self.ask
+                    .as_ref()
+                    .map(|ask| div().absolute().inset_0().child(ask.render(&theme))),
+            )
     }
 }
 

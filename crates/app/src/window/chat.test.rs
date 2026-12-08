@@ -2232,7 +2232,7 @@ fn a_heading_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
         "with no list of settings beside them"
     );
 
-    click(cx, "back-to-chat");
+    click(cx, "kept-close");
     click(cx, "side-memory");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(cx.debug_bounds("page-memory").is_some(), "the memory opens");
@@ -2253,7 +2253,7 @@ fn a_row_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
         "a routine opens the routines"
     );
 
-    click(cx, "back-to-chat");
+    click(cx, "kept-close");
     click(cx, "side-memory-0");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
@@ -2275,12 +2275,16 @@ fn a_narrow_window_reaches_the_routines_and_the_memory_from_the_strip(cx: &mut T
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(cx.debug_bounds("page-routines").is_some());
 
-    click(cx, "back-to-chat");
+    click(cx, "kept-close");
     click(cx, "memory");
     assert!(cx.debug_bounds("page-memory").is_some());
 
-    click(cx, "back-to-chat");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Chat));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.showing == Showing::Chat),
+        "Escape closes the card"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
