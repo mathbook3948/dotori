@@ -1,8 +1,10 @@
+use crate::pc_store::Relayer;
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::MemorySettings;
 use crate::settings::local_model;
 use crate::vault::Shown;
 use dotori_connectors::peer::hub::JoinError;
+use dotori_connectors::peer::hub::Keep;
 use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
 use dotori_memory::LocalModel;
@@ -96,7 +98,7 @@ fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext
     click(cx, "section-model");
     type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-ant-pasted");
 
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     assert_eq!(
         vault.get(ANTHROPIC_KEY).expect("read").shown(),
         Some("sk-ant-pasted")
@@ -421,11 +423,14 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-account", json!({}));
     let account = home.account("claude-1");
     std::fs::create_dir_all(&account).expect("an account folder");
-    std::fs::write(
-        account.join("dotori-account.json"),
-        r#"{"id":"claude-1","kind":"claude-code","email":"owner@example.com"}"#,
-    )
-    .expect("a card");
+    PcStore::new(&home)
+        .remember_account(&crate::pc_store::AccountCard {
+            id: String::from("claude-1"),
+            kind: String::from("claude-code"),
+            email: Some(String::from("owner@example.com")),
+            plan: None,
+        })
+        .expect("a card");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
@@ -470,11 +475,14 @@ fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) 
     let (home, root) = onboarding_home("providers-card-status", json!({}));
     let account = home.account("claude-1");
     std::fs::create_dir_all(&account).expect("an account folder");
-    std::fs::write(
-        account.join("dotori-account.json"),
-        r#"{"id":"claude-1","kind":"claude-code","email":"owner@example.com","plan":"pro"}"#,
-    )
-    .expect("a card");
+    PcStore::new(&home)
+        .remember_account(&crate::pc_store::AccountCard {
+            id: String::from("claude-1"),
+            kind: String::from("claude-code"),
+            email: Some(String::from("owner@example.com")),
+            plan: Some(String::from("pro")),
+        })
+        .expect("a card");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
@@ -630,7 +638,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let kept = accounts::VaultAccounts {
-        vault: Arc::new(Vault::new(&root)),
+        vault: Arc::new(Vault::without_keychain(&root)),
     };
     let first = Account {
         site: String::from("쿠팡"),
@@ -798,7 +806,10 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(ANTHROPIC_KEY)
+            .expect("read")
+            .shown(),
         Some("sk-ant-walked")
     );
     assert!(view.read_with(cx, |view, _| view.note.is_none()));
@@ -825,7 +836,12 @@ fn a_refused_key_holds_the_walk_and_is_not_kept(cx: &mut TestAppContext) {
     assert_eq!(walked(&view, cx), Some(Step::Key));
     let note = view.read_with(cx, |view, _| view.note.clone());
     assert!(matches!(note, Some(Note::Failed(error)) if error == words().onboarding.key_refused));
-    assert_eq!(Vault::new(&root).get(ANTHROPIC_KEY).expect("read"), None);
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(ANTHROPIC_KEY)
+            .expect("read"),
+        None
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -946,7 +962,7 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
     click(cx, "next");
     assert_eq!(walked(&view, cx), Some(Step::Sandbox));
     assert_eq!(
-        first_run::read(&home.first_run()),
+        first_run::read(&PcStore::new(&home)),
         FirstRun::At(Step::Sandbox)
     );
 
@@ -963,7 +979,7 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
 
     view.update(cx, |view, _| view.open_chat = |_| {});
     click(cx, "next");
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -998,7 +1014,7 @@ fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppCon
     click(cx, "next");
 
     assert_eq!(walked(&view, cx), Some(Step::Elsewhere));
-    assert_ne!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1045,7 +1061,7 @@ fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
 
     click(cx, "sandbox-later");
 
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1074,7 +1090,7 @@ fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
 
     click(cx, "next");
 
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1136,7 +1152,10 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(
-        Vault::new(&root).get(ANTHROPIC_KEY).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(ANTHROPIC_KEY)
+            .expect("read")
+            .shown(),
         Some("sk-ant-checked")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -1168,7 +1187,12 @@ fn back_waits_for_the_check_and_an_answer_after_the_walk_moved_is_dropped(cx: &m
     answer_now(cx, Ok(()));
 
     assert_eq!(walked(&view, cx), Some(Step::Welcome));
-    assert_eq!(Vault::new(&root).get(ANTHROPIC_KEY).expect("read"), None);
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(ANTHROPIC_KEY)
+            .expect("read"),
+        None
+    );
     assert!(view.read_with(cx, |view, _| !view.checking()));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1176,7 +1200,7 @@ fn back_waits_for_the_check_and_an_answer_after_the_walk_moved_is_dropped(cx: &m
 #[gpui::test]
 fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("resume", json!({}));
-    first_run::write(&home.first_run(), FirstRun::At(Step::Look)).expect("written");
+    first_run::write(&PcStore::new(&home), FirstRun::At(Step::Look)).expect("written");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|_, cx| SettingsView::onboarding(home.clone(), settings, cx));
@@ -1186,13 +1210,13 @@ fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
     click(cx, "next");
     assert_eq!(walked(&view, cx), Some(Step::Elsewhere));
     assert_eq!(
-        first_run::read(&home.first_run()),
+        first_run::read(&PcStore::new(&home)),
         FirstRun::At(Step::Elsewhere)
     );
 
     view.update(cx, |view, _| view.open_chat = |_| {});
     click(cx, "next");
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1233,7 +1257,7 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
             (said.channel_missing)("Slack", &[said.missing_app_token, said.missing_bot_token])
         );
     });
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     assert_eq!(
         vault.get(TELEGRAM_KEY).expect("read"),
         None,
@@ -1304,7 +1328,12 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
     click(cx, "next");
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
-    assert_eq!(Vault::new(&root).get(DISCORD_KEY).expect("read"), None);
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(DISCORD_KEY)
+            .expect("read"),
+        None
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1409,9 +1438,9 @@ fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
             ready: true,
         })
     );
-    assert_ne!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     click(cx, "next");
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1534,12 +1563,15 @@ fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
     );
 
     click(cx, "next");
-    assert_ne!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
 
     click(cx, "set-up-here");
     assert_eq!(joining(&view, cx), None);
     assert_eq!(walked(&view, cx), Some(Step::Key));
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::At(Step::Key));
+    assert_eq!(
+        first_run::read(&PcStore::new(&home)),
+        FirstRun::At(Step::Key)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2455,11 +2487,14 @@ fn claude_account_settings() -> Value {
 fn keep_account(home: &Home, id: &str) {
     let folder = home.account(id);
     std::fs::create_dir_all(&folder).expect("an account folder");
-    std::fs::write(
-        folder.join("dotori-account.json"),
-        format!(r#"{{"id":"{id}","kind":"claude-code","email":"owner@example.com"}}"#),
-    )
-    .expect("a card");
+    PcStore::new(home)
+        .remember_account(&crate::pc_store::AccountCard {
+            id: id.to_owned(),
+            kind: String::from("claude-code"),
+            email: Some(String::from("owner@example.com")),
+            plan: None,
+        })
+        .expect("a card");
 }
 
 #[gpui::test]
@@ -2697,11 +2732,16 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     let kept = notes.token_name.clone().expect("a token");
     assert!(kept.starts_with("connector:notes#"), "{kept}");
     assert_eq!(
-        Vault::new(&root).get(&kept).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(&kept)
+            .expect("read")
+            .shown(),
         Some("notes-secret")
     );
     assert_eq!(
-        Vault::new(&root).get("NOTES_TOKEN").expect("read"),
+        Vault::without_keychain(&root)
+            .get("NOTES_TOKEN")
+            .expect("read"),
         None,
         "a connector of the same name on another PC never shares the token"
     );
@@ -2721,7 +2761,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
             .is_empty()
     );
     assert_eq!(
-        Vault::new(&root).get(&kept).expect("read"),
+        Vault::without_keychain(&root).get(&kept).expect("read"),
         None,
         "the token leaves the vault with its connector"
     );
@@ -2764,7 +2804,7 @@ fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext)
     fill_connector(&view, cx, "a_b", "second");
 
     let saved = Settings::load(&home.settings()).expect("loaded");
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     let token = |at: usize| {
         let kept = saved.mcp[at].token_name.as_deref().expect("a token");
         vault.get(kept).expect("read")
@@ -2852,16 +2892,20 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
     };
     assert_eq!(shown(cx), (Some(copied.clone()), None));
 
-    let mut book = dotori_connectors::peer::Book::default();
-    book.approve(dotori_connectors::peer::Peer {
-        device: String::from("c9d8e7f6a5b4"),
-        name: String::from("거실"),
-        public_key: "c".repeat(64),
-        address: None,
-        since: dotori_connectors::peer::now(),
-    });
-    book.save(&home.peers()).expect("saved");
-    std::fs::remove_file(home.invite()).expect("the code was used");
+    let store = PcStore::new(&home);
+    store
+        .edit_book(&mut |book| {
+            book.approve(dotori_connectors::peer::Peer {
+                device: String::from("c9d8e7f6a5b4"),
+                name: String::from("거실"),
+                public_key: "c".repeat(64),
+                address: None,
+                since: dotori_connectors::peer::now(),
+            })
+        })
+        .expect("saved");
+    assert!(store.invite().is_some());
+    store.close_invite();
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(2) + std::time::Duration::from_millis(16));
     cx.run_until_parked();
@@ -2977,7 +3021,7 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
             ]
         }),
     );
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     vault.set("connector:mine#1", "mine", 1).expect("kept");
     vault.set("connector:other#1", "other", 1).expect("kept");
     vault
@@ -3031,7 +3075,7 @@ fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_t
             }]
         }),
     );
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     for name in [
         "connector:google#t",
         "connector:google#l",
@@ -3068,7 +3112,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("connector-leftover", json!({}));
-    Vault::new(&root)
+    Vault::without_keychain(&root)
         .set("GITHUB_TOKEN", "someone else's", 1)
         .expect("kept");
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -3087,14 +3131,14 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
         "a connector that needs a token is not added with another's"
     );
 
-    Vault::new(&root)
+    Vault::without_keychain(&root)
         .set("NOTES_TOKEN", "left from before", 1)
         .expect("kept");
     fill_connector(&view, cx, "notes", "");
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
     assert_eq!(saved.mcp[0].token_name, None);
-    let kept = Arc::new(Vault::new(&root));
+    let kept = Arc::new(Vault::without_keychain(&root));
     let logins: Arc<dyn dotori_mcp::oauth::Store> = Arc::clone(&kept) as _;
     let (relayed, _) = saved.relays(vault::lookup(&kept), false, &[], &logins);
     assert_eq!(
@@ -3108,7 +3152,10 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
 
     view.update(cx, |view, cx| view.remove_connector("notes", cx));
     assert_eq!(
-        Vault::new(&root).get("NOTES_TOKEN").expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get("NOTES_TOKEN")
+            .expect("read")
+            .shown(),
         Some("left from before"),
         "what the vault keeps for others stays"
     );
@@ -3218,7 +3265,10 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     );
 
     assert_eq!(
-        Vault::new(&root).get(EMBEDDING_KEY).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(EMBEDDING_KEY)
+            .expect("read")
+            .shown(),
         Some("sk-embedding")
     );
     assert!(view.read_with(cx, |view, cx| view.embedding.key.read(cx).text().is_empty()));
@@ -3364,14 +3414,14 @@ fn embedding_api() -> Value {
 }
 
 fn keep(root: &std::path::Path, names: &[&str]) {
-    let vault = Vault::new(root);
+    let vault = Vault::without_keychain(root);
     for name in names {
         vault.set(name, "sk-ant-listed", now_ms()).expect("kept");
     }
 }
 
 fn kept_in(root: &std::path::Path) -> Vec<String> {
-    Vault::new(root).names().expect("names")
+    Vault::without_keychain(root).names().expect("names")
 }
 
 #[gpui::test]
@@ -3463,9 +3513,10 @@ fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut Te
 
     click(cx, "invite");
     assert!(peers_on(), "a code opens this PC to the others");
-    assert!(home.invite().exists());
+    let store = PcStore::new(&home);
+    assert!(store.invite().is_some());
     click(cx, "revoke");
-    assert!(!home.invite().exists(), "a revoked code cannot be used");
+    assert!(store.invite().is_none(), "a revoked code cannot be used");
     assert!(!peers_on(), "this PC is closed again as before the code");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3548,7 +3599,7 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
 #[gpui::test]
 fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("reach-failed", json!({}));
-    std::fs::create_dir_all(home.invite()).expect("a folder where the invite goes");
+    std::fs::create_dir_all(home.pc()).expect("a folder where this PC's store goes");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
@@ -3588,7 +3639,10 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
         ModelSettings::OpenaiCompatible { .. }
     ));
     assert_eq!(
-        Vault::new(&root).get(MODEL_KEY).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(MODEL_KEY)
+            .expect("read")
+            .shown(),
         Some("sk-server")
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -4220,7 +4274,8 @@ fn a_connector_that_wants_a_login_offers_one_and_waits_for_the_browser(cx: &mut 
         json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
     );
     connector_states::write(
-        &home.connector_states(false),
+        &PcStore::new(&home),
+        Relayer::McpServer,
         &[(String::from("notes"), State::NeedsLogin)],
     );
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -4256,7 +4311,8 @@ fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestApp
         ] }),
     );
     connector_states::write(
-        &home.connector_states(true),
+        &PcStore::new(&home),
+        Relayer::Daemon,
         &[
             (String::from("notes"), State::Connected { tools: 3 }),
             (
@@ -4292,7 +4348,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
             "login": "connector:notes#old"
         }] }),
     );
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     vault
         .set(
             "connector:notes#old",
@@ -4426,7 +4482,10 @@ fn the_google_form_saves_its_parts_scope_client_and_secret_and_starts_the_sign_i
     assert_eq!(google.token_name, None);
     let secret = google.client_secret_name.clone().expect("a secret name");
     assert_eq!(
-        Vault::new(&root).get(&secret).expect("read").shown(),
+        Vault::without_keychain(&root)
+            .get(&secret)
+            .expect("read")
+            .shown(),
         Some("shh")
     );
     assert!(
@@ -4455,7 +4514,8 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         }] }),
     );
     connector_states::write(
-        &home.connector_states(true),
+        &PcStore::new(&home),
+        Relayer::Daemon,
         &[
             (String::from("google_gmail"), State::Connected { tools: 3 }),
             (String::from("google_calendar"), State::NeedsLogin),
@@ -4478,7 +4538,8 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
     assert!(cx.debug_bounds("forget-connector-google").is_some());
 
     connector_states::write(
-        &home.connector_states(true),
+        &PcStore::new(&home),
+        Relayer::Daemon,
         &[
             (String::from("google_gmail"), State::Connected { tools: 3 }),
             (
@@ -4492,7 +4553,7 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         ],
     );
     view.update(cx, |view, cx| {
-        view.connector_states = connector_states::read(&home);
+        view.connector_states = connector_states::read(&PcStore::new(&home));
         cx.notify();
     });
     cx.run_until_parked();
@@ -4516,7 +4577,8 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
         json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
     );
     connector_states::write(
-        &home.connector_states(false),
+        &PcStore::new(&home),
+        Relayer::McpServer,
         &[(String::from("notes"), State::NeedsLogin)],
     );
     let settings = Settings::load(&home.settings()).expect("loaded");

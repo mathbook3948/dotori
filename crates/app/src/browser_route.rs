@@ -26,6 +26,7 @@ use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::main_session::Linked;
+use crate::pc_store::PcStore;
 
 pub(crate) const BROWSER_JOB: &str = "browser";
 const ANSWER_WAIT: Duration = Duration::from_secs(150);
@@ -384,19 +385,9 @@ impl Toolbox for OwnerRoute {
 }
 
 /// Tells the MCP server here whether this PC holds `job` now.
-pub(crate) fn write_job(jobs: &std::path::Path, job: &str, holds: bool) {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().expect("unpoisoned");
-    let mut all = std::fs::read_to_string(jobs)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Map<String, Value>>(&text).ok())
-        .unwrap_or_default();
-    all.insert(job.to_owned(), Value::Bool(holds));
-    let text = Value::Object(all).to_string();
-    let draft = jobs.with_extension("json.new");
-    let written = std::fs::write(&draft, text).and_then(|()| std::fs::rename(&draft, jobs));
-    if let Err(error) = written {
-        eprintln!("dotori: {}: {error}", jobs.display());
+pub(crate) fn write_job(store: &PcStore, job: &str, holds: bool) {
+    if let Err(error) = store.set_job(job, holds) {
+        eprintln!("dotori: whether this PC holds the {job} job was not kept: {error}");
     }
 }
 

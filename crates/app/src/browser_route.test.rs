@@ -67,7 +67,6 @@ mod linked {
 
     use dotori_connectors::peer::Code;
     use dotori_connectors::peer::Identity;
-    use dotori_connectors::peer::Invite;
     use dotori_connectors::peer::hex;
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
@@ -96,14 +95,12 @@ mod linked {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("folder");
         HubConfig {
-            identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+            identity: Identity::generate().expect("key"),
             device: name.to_owned(),
             name: name.to_owned(),
             address: None,
             listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-            book: folder.join("peers.json"),
-            invite: folder.join("invite.json"),
-            seen: folder.join("peers-seen.json"),
+            keep: std::sync::Arc::new(dotori_connectors::peer::hub::KeptInMemory::default()),
         }
     }
 
@@ -163,7 +160,7 @@ mod linked {
         let b_config = config("b", true);
         let a_config = config("a", false);
         let (b_route, b) = start(b_config.clone(), &[BROWSER_JOB], "B").await;
-        let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
+        let secret = b_config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: b_config.identity.public,
             secret,
@@ -180,7 +177,7 @@ mod linked {
             &hello,
             &code,
             std::slice::from_ref(&address),
-            &a_config.book,
+            a_config.keep.as_ref(),
         )
         .await
         .expect("joined");
@@ -240,7 +237,7 @@ mod linked {
             None,
         )
         .await;
-        let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
+        let secret = b_config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: b_config.identity.public,
             secret,
@@ -257,7 +254,7 @@ mod linked {
             &hello,
             &code,
             std::slice::from_ref(&address),
-            &a_config.book,
+            a_config.keep.as_ref(),
         )
         .await
         .expect("joined");
@@ -299,7 +296,7 @@ mod linked {
             b_runs_a_job.then_some(a_key),
         )
         .await;
-        let (_, secret) = Invite::make(&b_config.invite, now() + 600).expect("invite");
+        let secret = b_config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: b_config.identity.public,
             secret,
@@ -316,7 +313,7 @@ mod linked {
             &hello,
             &code,
             std::slice::from_ref(&address),
-            &a_config.book,
+            a_config.keep.as_ref(),
         )
         .await
         .expect("joined");
@@ -390,14 +387,15 @@ async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
 }
 
 #[test]
-fn jobs_are_written_whole() {
-    let folder = std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
-    let jobs = folder.join("jobs.json");
-    write_job(&jobs, "linked", false);
-    write_job(&jobs, "browser", true);
-    let written: Value =
-        serde_json::from_str(&std::fs::read_to_string(&jobs).expect("read")).expect("json");
-    assert_eq!(written, json!({ "browser": true, "linked": false }));
-    assert!(!jobs.with_extension("json.new").exists());
+fn each_job_is_kept_apart() {
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
+    write_job(&store, "linked", false);
+    write_job(&store, "browser", true);
+    assert_eq!(store.job("browser").expect("read"), Some(true));
+    assert_eq!(store.job("linked").expect("read"), Some(false));
+    let _ = std::fs::remove_dir_all(&home.root);
 }

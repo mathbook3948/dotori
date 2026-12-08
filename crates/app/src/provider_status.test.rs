@@ -1,17 +1,24 @@
 use super::*;
 
+fn scratch(name: &str) -> Home {
+    let home = Home {
+        root: std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    home
+}
+
 #[test]
 fn a_signed_in_account_is_kept_and_named_by_its_email() {
-    let root = std::env::temp_dir().join(format!("dotori-accounts-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let home = scratch("accounts");
     let ready = Status::Ready {
         version: String::from("2.1.332"),
         account: Some(String::from("owner@example.com")),
         plan: Some(String::from("max")),
     };
-    remember(&root, RunnerKind::ClaudeCode, "claude-1", &ready);
+    remember(&home, RunnerKind::ClaudeCode, "claude-1", &ready);
     remember(
-        &root,
+        &home,
         RunnerKind::Codex,
         "codex-1",
         &Status::SignedOut {
@@ -19,17 +26,17 @@ fn a_signed_in_account_is_kept_and_named_by_its_email() {
         },
     );
 
-    let found = accounts(&root, RunnerKind::ClaudeCode);
+    let found = accounts(&home, RunnerKind::ClaudeCode);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].id, "claude-1");
     assert_eq!(found[0].named().as_deref(), Some("owner@example.com"));
     assert_eq!(found[0].plan.as_deref(), Some("max"));
     assert!(
-        accounts(&root, RunnerKind::Codex).is_empty(),
+        accounts(&home, RunnerKind::Codex).is_empty(),
         "a signed out account"
     );
-    assert!(accounts(&root, RunnerKind::Pi).is_empty());
-    let _ = std::fs::remove_dir_all(&root);
+    assert!(accounts(&home, RunnerKind::Pi).is_empty());
+    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -77,15 +84,14 @@ fn claude_says_where_to_go_and_never_a_code_of_its_own() {
 }
 
 #[test]
-fn only_a_signed_in_agent_writes_a_card() {
-    let root = std::env::temp_dir().join(format!("dotori-accounts-none-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    remember(&root, RunnerKind::ClaudeCode, "claude-1", &Status::Checking);
+fn only_a_signed_in_agent_is_kept() {
+    let home = scratch("accounts-none");
+    remember(&home, RunnerKind::ClaudeCode, "claude-1", &Status::Checking);
     assert!(
-        !root.join("accounts").join("claude-1").join(CARD).exists(),
+        accounts(&home, RunnerKind::ClaudeCode).is_empty(),
         "nothing was signed in"
     );
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -141,18 +147,26 @@ fn the_sign_in_address_wins_over_other_addresses_the_agent_prints() {
 
 #[test]
 fn a_sign_in_folder_without_an_account_is_abandoned() {
-    let root = std::env::temp_dir().join(format!("dotori-abandon-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let empty = root.join("claude-1");
-    let kept = root.join("claude-2");
+    let home = scratch("abandon");
+    let empty = home.account("claude-1");
+    let kept = home.account("claude-2");
     std::fs::create_dir_all(&empty).expect("a folder");
     std::fs::create_dir_all(&kept).expect("a folder");
-    std::fs::write(kept.join(CARD), "{}").expect("a card");
-    assert!(abandon(&empty));
+    remember(
+        &home,
+        RunnerKind::ClaudeCode,
+        "claude-2",
+        &Status::Ready {
+            version: String::from("2.1.332"),
+            account: None,
+            plan: None,
+        },
+    );
+    assert!(abandon(&home, "claude-1"));
     assert!(!empty.exists());
-    assert!(!abandon(&kept));
+    assert!(!abandon(&home, "claude-2"));
     assert!(kept.exists());
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]

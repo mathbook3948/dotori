@@ -38,6 +38,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::home::Home;
 use crate::main_session::Linked;
 use crate::settings::Settings;
 use dotori_connectors::versioned;
@@ -116,24 +117,30 @@ pub(crate) struct Vault {
 }
 
 impl Vault {
-    /// The vault of the dotori home at `root`, opened with a key from the keychain, or from
-    /// `vault.key` there when the keychain cannot keep one. Tests never touch the keychain.
-    pub(crate) fn new(root: &Path) -> Self {
-        Self::at(root, !cfg!(test))
+    /// The vault of `home`, opened with a key from the keychain, or from the home's key file
+    /// when the keychain cannot keep one. Tests never touch the keychain.
+    pub(crate) fn new(home: &Home) -> Self {
+        Self::at(home, !cfg!(test))
     }
 
-    /// A vault whose key is kept in `vault.key` in `root` and never in the keychain, for tests.
+    /// The vault of the dotori home at `root`, whose key is kept in the home's key file and never
+    /// in the keychain, for tests.
     #[cfg(test)]
     pub(crate) fn without_keychain(root: &Path) -> Self {
-        Self::at(root, false)
+        Self::at(
+            &Home {
+                root: root.to_owned(),
+            },
+            false,
+        )
     }
 
-    fn at(root: &Path, keychain: bool) -> Self {
+    fn at(home: &Home, keychain: bool) -> Self {
         Self {
-            path: root.join("vault.sqlite3"),
+            path: home.vault(),
             keychain,
-            key_file: root.join("vault.key"),
-            lock_file: root.join("vault.lock"),
+            key_file: home.vault_key(),
+            lock_file: home.vault_lock(),
             held: Mutex::new(None),
             key: Mutex::new(None),
         }

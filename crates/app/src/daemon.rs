@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -18,9 +17,7 @@ use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
-use dotori_connectors::record::jsonl::JsonlStore;
 use dotori_connectors::record::sqlite::SqliteStore;
-use dotori_connectors::record::sqlite::read_legacy;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_connectors::sub_session::cli::CodingAgent;
@@ -34,7 +31,6 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
 use dotori_core::llm::Model;
-use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Agent;
 use dotori_core::runtime::AgentConfig;
@@ -66,7 +62,6 @@ use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
 use crate::connector_states;
-use crate::device;
 use crate::door;
 use crate::door::Door;
 use crate::extraction;
@@ -97,7 +92,6 @@ use crate::live::Followed;
 use crate::live::LiveModel;
 use crate::lock::Exclusive;
 use crate::logins;
-use crate::logins::LoginFiles;
 use crate::main_session;
 use crate::main_session::AgentApp;
 use crate::main_session::Fenced;
@@ -110,6 +104,8 @@ use crate::main_session::lost;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
+use crate::pc_store::PcStore;
+use crate::pc_store::Relayer;
 use crate::peers;
 use crate::recall;
 use crate::recall::Recall;
@@ -169,16 +165,17 @@ pub(crate) async fn serve(
     keep_to_itself();
     dotori_native::return_freed_memory_at_once();
     let _lock = Exclusive::take(&home.lock())?;
+    let store = PcStore::new(&home);
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
-    let vault = Arc::new(Vault::new(&home.root));
+    let vault = Arc::new(Vault::new(&home));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let peers = peers::start(&home, &Settings::load(&home.settings())?)
         .await
         .map(|(hub, heard)| {
             let rest = take_shared(
                 heard,
-                home.first_run(),
+                store.clone(),
                 Arc::clone(&settings_copies),
                 Arc::clone(&vault),
             );
@@ -250,7 +247,7 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
         Arc::clone(&fleet),
     ));
-    let records = open_record(&home).await?;
+    let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
     let routines = Routines::of(&home);
@@ -304,8 +301,9 @@ pub(crate) async fn serve(
     let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
-    connector_states::write(&home.connector_states(true), &connected.states());
-    let _states_follower = connector_states::follow(home.connector_states(true), connected.watch());
+    connector_states::write(&store, Relayer::Daemon, &connected.states());
+    let _states_follower =
+        connector_states::follow(store.clone(), Relayer::Daemon, connected.watch());
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
@@ -390,9 +388,9 @@ pub(crate) async fn serve(
         let asking = Arc::clone(&asking);
         let forget = Arc::clone(&forget);
         let connected = Arc::new(tokio::sync::Mutex::new(connected));
-        let states = home.connector_states(true);
+        let store = store.clone();
         Arc::new(move |settings: Settings| {
-            let states = states.clone();
+            let store = store.clone();
             let vault = Arc::clone(&vault);
             let guarded = Arc::clone(&guarded);
             let asking = Arc::clone(&asking);
@@ -413,7 +411,7 @@ pub(crate) async fn serve(
                     guarding(connected.tools());
                 }
                 let failed = connected.connect(wanted).await;
-                connector_states::write(&states, &connected.states());
+                connector_states::write(&store, Relayer::Daemon, &connected.states());
                 for problem in wrong.iter().chain(&failed) {
                     eprintln!("dotori: an MCP server is left out: {problem}");
                 }
@@ -490,15 +488,11 @@ pub(crate) async fn serve(
         handoff.link(linked.clone(), Arc::clone(&records));
         fleet.link(linked.clone());
     }
-    write_job(&home.jobs(), BROWSER_JOB, linked.is_none());
-    write_job(&home.jobs(), "linked", linked.is_some());
-    let login_files = LoginFiles {
-        out: home.logins_out(),
-        into: home.logins_in(),
-    };
+    write_job(&store, BROWSER_JOB, linked.is_none());
+    write_job(&store, "linked", linked.is_some());
     if let Some(linked) = linked.clone() {
-        tokio::spawn(logins::share(linked.clone(), login_files.clone()));
-        let jobs = home.jobs();
+        tokio::spawn(logins::share(linked.clone(), store.clone()));
+        let jobs = store.clone();
         tokio::spawn(async move {
             let Some(mut holder) = linked.keeper.watch(BROWSER_JOB) else {
                 return;
@@ -613,6 +607,7 @@ pub(crate) async fn serve(
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
         let sub_sessions = Arc::clone(&sub_sessions);
+        let store = store.clone();
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
@@ -642,7 +637,7 @@ pub(crate) async fn serve(
                 if browser.hear(&heard) {
                     continue;
                 }
-                if logins::hear(&linked, &login_files, &heard) {
+                if logins::hear(&linked, &store, &heard) {
                     continue;
                 }
                 if routines::hear(&routines, &linked.hub, &heard) {
@@ -697,7 +692,7 @@ pub(crate) async fn serve(
         tool_timeout: TOOL_TIMEOUT,
         gather_for: GATHER_FOR,
     };
-    door.write(&home.door())?;
+    store.open_door(door::DAEMON, &door)?;
     eprintln!("dotori: running; open the chat window from the tray");
     ready();
     let stopped = loop {
@@ -800,7 +795,9 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
-    let _ = fs::remove_file(home.door());
+    if let Err(error) = store.close_door(door::DAEMON, &door) {
+        eprintln!("dotori: windows may still try to reach this dotori: {error}");
+    }
     if let Some(linked) = &linked {
         linked.keeper.release_all();
         time::sleep(RELEASE_SENT).await;
@@ -912,6 +909,7 @@ async fn model_when_set_up(
     stop: &mut (impl Future<Output = Result<(), String>> + Unpin),
     quit: &mut (impl Future<Output = ()> + Unpin),
 ) -> Result<Keyed, String> {
+    let store = PcStore::new(home);
     let mut onboard = onboard;
     let mut told = false;
     loop {
@@ -921,15 +919,15 @@ async fn model_when_set_up(
             Err(ModelError::MissingKey { .. }) => None,
             Err(error) => return Err(error.to_string()),
         };
-        let first_run = first_run::read(&home.first_run());
+        let first_run = first_run::read(&store);
         match (model, first_run) {
             (Some(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
             (Some(model), FirstRun::Unbegun) => {
-                first_run::write(&home.first_run(), FirstRun::Done)?;
+                first_run::write(&store, FirstRun::Done)?;
                 return Ok(Keyed::Ready(Box::new(settings), model));
             }
             (None, FirstRun::Unbegun) => {
-                first_run::write(&home.first_run(), FirstRun::At(Step::Welcome))?;
+                first_run::write(&store, FirstRun::At(Step::Welcome))?;
             }
             _ => {}
         }
@@ -952,14 +950,14 @@ async fn model_when_set_up(
 
 fn take_shared(
     mut heard: mpsc::UnboundedReceiver<Heard>,
-    first_run: PathBuf,
+    store: PcStore,
     settings: Arc<SettingsCopies>,
     vault: Arc<Vault>,
 ) -> mpsc::UnboundedReceiver<Heard> {
     let (rest, passed) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Some(heard) = heard.recv().await {
-            let joining = first_run::read(&first_run) != FirstRun::Done;
+            let joining = first_run::read(&store) != FirstRun::Done;
             if settings.take_heard(&heard, joining) || vault::take_heard(&vault, &heard) {
                 continue;
             }
@@ -1014,57 +1012,8 @@ fn link(
 
 type Hearing = (mpsc::UnboundedReceiver<Heard>, Arc<Copies>);
 
-async fn open_record(home: &Home) -> Result<SqliteStore, String> {
-    let device = device::name(&home.device())?;
-    let store = SqliteStore::new(home.record(), device.as_str());
-    let [single, lines] = home.old_records();
-    let Some(old) = [single, lines].into_iter().find(|path| path.exists()) else {
-        return Ok(store);
-    };
-    let fail = |error: RecordError| error.to_string();
-    let io = |error: std::io::Error| error.to_string();
-    if !store.is_empty().await.map_err(fail)? {
-        eprintln!(
-            "dotori: {} is left alone because the record folder already has records",
-            old.display()
-        );
-        return Ok(store);
-    }
-    drop(store);
-    let earlier = match old.extension().and_then(|extension| extension.to_str()) {
-        Some("jsonl") => JsonlStore::new(old.clone()).load().await,
-        _ => {
-            let path = old.clone();
-            tokio::task::spawn_blocking(move || read_legacy(&path))
-                .await
-                .map_err(|error| error.to_string())?
-        }
-    }
-    .map_err(fail)?;
-    let staging = home.record().with_extension("moving");
-    if staging.exists() {
-        fs::remove_dir_all(&staging).map_err(io)?;
-    }
-    SqliteStore::new(staging.clone(), device.as_str())
-        .import(earlier)
-        .await
-        .map_err(fail)?;
-    if home.record().exists() {
-        fs::remove_dir_all(home.record()).map_err(io)?;
-    }
-    fs::rename(&staging, home.record()).map_err(io)?;
-    let extension = old
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_owned();
-    let mut moved = old.with_extension(format!("{extension}.moved"));
-    let mut n = 1;
-    while moved.exists() {
-        moved = old.with_extension(format!("{extension}.moved.{n}"));
-        n += 1;
-    }
-    fs::rename(&old, moved).map_err(io)?;
+fn open_record(home: &Home) -> Result<SqliteStore, String> {
+    let device = PcStore::new(home).device()?;
     Ok(SqliteStore::new(home.record(), device))
 }
 

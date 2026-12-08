@@ -59,6 +59,7 @@ use crate::home::Home;
 use crate::icons;
 use crate::language;
 use crate::language::Language;
+use crate::pc_store::PcStore;
 use crate::provider_status;
 use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Login;
@@ -603,7 +604,7 @@ impl ProviderForm {
         self.code = None;
         self.seen = LoginSeen::default();
         self.choose(signing.previous);
-        if provider_status::abandon(&home.account(&signing.id)) {
+        if provider_status::abandon(home, &signing.id) {
             self.forget(&signing.id);
         }
     }
@@ -629,7 +630,7 @@ impl SettingsView {
     /// else from the welcome.
     pub(crate) fn onboarding(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
         let linux = cfg!(target_os = "linux");
-        let step = match first_run::read(&home.first_run()) {
+        let step = match first_run::read(&PcStore::new(&home)) {
             FirstRun::At(Step::Sandbox) if !linux => Step::Elsewhere,
             FirstRun::At(step) => step,
             FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
@@ -704,13 +705,13 @@ impl SettingsView {
         let discord_token = secret(cx);
         let slack_app_token = secret(cx);
         let slack_bot_token = secret(cx);
-        let vault = Vault::new(&home.root);
+        let vault = Vault::new(&home);
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
-        let connector_states = connector_states::read(&home);
+        let connector_states = connector_states::read(&PcStore::new(&home));
         let watch_vault = {
-            let watched = Arc::new(Vault::new(&home.root));
-            let states_home = home.clone();
+            let watched = Arc::new(Vault::new(&home));
+            let states_store = PcStore::new(&home);
             cx.spawn(async move |view, cx| {
                 let mut seen = None;
                 loop {
@@ -720,7 +721,7 @@ impl SettingsView {
                         .await;
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
-                    let states_at = states_home.clone();
+                    let states_at = states_store.clone();
                     let states = cx
                         .background_spawn(async move { connector_states::read(&states_at) })
                         .await;
@@ -1561,9 +1562,9 @@ impl SettingsView {
     fn step_on(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.step_after(step, cx);
         let reached = next.map_or(FirstRun::Done, FirstRun::At);
-        let path = self.home.first_run();
-        let recorded = reached == FirstRun::Done || first_run::read(&path) != FirstRun::Done;
-        if recorded && let Err(error) = first_run::write(&path, reached) {
+        let store = PcStore::new(&self.home);
+        let recorded = reached == FirstRun::Done || first_run::read(&store) != FirstRun::Done;
+        if recorded && let Err(error) = first_run::write(&store, reached) {
             self.note = Some(Note::Failed(SharedString::from(error)));
             return;
         }
@@ -2977,7 +2978,7 @@ impl SettingsView {
     }
 
     fn remove_account(&mut self, id: String, cx: &mut Context<Self>) {
-        let _ = std::fs::remove_dir_all(self.home.account(&id));
+        provider_status::forget(&self.home, &id);
         let mut used = false;
         for provider in &mut self.providers {
             if provider.account.as_deref() == Some(id.as_str()) {
@@ -3031,7 +3032,7 @@ impl SettingsView {
                 None,
             ),
         };
-        let mut accounts = provider_status::accounts(&self.home.root, kind);
+        let mut accounts = provider_status::accounts(&self.home, kind);
         if let Some(account) = &account
             && !accounts.iter().any(|kept| &kept.id == account)
         {
@@ -3493,7 +3494,7 @@ impl SettingsView {
                 self.poll_login(kind, program, id, cx);
             }
             Err(error) => {
-                provider_status::abandon(&folder);
+                provider_status::abandon(&self.home, &id);
                 if let Some(form) = self.provider_form.as_mut() {
                     form.note = Some(SharedString::from(error));
                 }
@@ -3601,8 +3602,8 @@ impl SettingsView {
                 }
                 if matches!(status, ProviderStatus::Ready { .. }) {
                     form.status = status.clone();
-                    provider_status::remember(&view.home.root, kind, &id, &status);
-                    form.accounts = provider_status::accounts(&view.home.root, kind);
+                    provider_status::remember(&view.home, kind, &id, &status);
+                    form.accounts = provider_status::accounts(&view.home, kind);
                     form.note = None;
                     form.signing = None;
                     form.login = None;
@@ -6103,7 +6104,7 @@ fn check_model(
             .build()
             .map_err(|error| unbuilt(error.to_string()))
             .and_then(|runtime| {
-                let vault = Vault::new(&home.root);
+                let vault = Vault::new(&home);
                 let saved = vault::lookup(&vault);
                 let key = |name: &str| match &typed {
                     Some((typed_name, value)) if typed_name == name => Some(value.clone()),

@@ -66,7 +66,7 @@
 - 실행기에 계정이 있으면 코딩 에이전트에 그 계정 폴더를 `CLAUDE_CONFIG_DIR`이나 `CODEX_HOME`으로 넘기고, 없으면 CLI의 기본 계정을 쓴다.
 - OpenCode와 Pi는 각자 도구로 로그인하고, dotori는 그 계정을 만들지 않는다.
 - OpenCode의 로그인 상태는 확인하고, Pi는 설치 여부만 확인한다.
-- 계정 폴더는 도토리 폴더의 `accounts` 아래에 둔다.
+- 계정 폴더는 dotori 폴더의 `agents/accounts` 아래에 두고, 계정 이름은 `pc.sqlite3`에 둔다.
 - 설정 창이 로그인과 상태 확인으로 띄우는 Claude Code와 Codex에도 셸과 같이 비밀값 환경 변수를 넘기지 않는다.
 - 계정을 지우면 그 계정을 쓰던 실행기는 CLI의 기본 계정으로 돌아간다.
 - Claude Code와 Codex는 같은 종류의 실행기를 여러 개 두어 서로 다른 계정으로 로그인할 수 있다.

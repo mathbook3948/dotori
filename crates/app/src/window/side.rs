@@ -1,7 +1,7 @@
-//! The side panel of the chat window: the routines that run next and the facts dotori
-//! remembered lately, as a card floating at the window's top right. It shows only where the
-//! window is wide enough that it takes no width from the conversation, and says nothing for a
-//! part with nothing in it.
+//! The side panel of the chat window: the routines that run next, the facts dotori remembered
+//! lately and the way to the settings, on a card floating at the window's top right, in the
+//! margin the conversation leaves at the window's center. It shows only where that margin holds
+//! it, and says nothing for a part with nothing in it.
 
 use std::sync::Arc;
 
@@ -12,7 +12,6 @@ use gpui::Div;
 use gpui::FontWeight;
 use gpui::Pixels;
 use gpui::SharedString;
-use gpui::Stateful;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
@@ -32,6 +31,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::memory;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
+use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::prose;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
@@ -52,11 +52,6 @@ const MD: f32 = 8.;
 const XL: f32 = 16.;
 const BADGE: f32 = 44.;
 const FACT_CHARS: usize = 30;
-
-/// Whether a window `width` wide holds the panel and a whole conversation column with its edges.
-pub(crate) fn fits(width: Pixels) -> bool {
-    width >= px(SIDEBAR + COLUMN + 2. * EDGE)
-}
 
 /// A routine as the panel lists it: its name and when it runs next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,15 +132,14 @@ impl Keeper {
     }
 }
 
-/// The panel, or nothing when there is nothing to say.
-pub(crate) fn panel(
-    held: &Held,
-    theme: &Theme,
-    cx: &mut Context<ChatView>,
-) -> Option<Stateful<Div>> {
-    if held.routines.is_empty() && held.remembered.is_empty() {
-        return None;
-    }
+/// Whether a window `width` wide holds a whole conversation column at its center and the panel,
+/// with its edges, in the margin on each side, so the panel never moves the column off center.
+pub(crate) fn fits(width: Pixels) -> bool {
+    width >= px(COLUMN + 2. * (SIDEBAR + 2. * EDGE))
+}
+
+/// The panel: what dotori holds, then the way to the settings.
+pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> Div {
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
@@ -214,31 +208,64 @@ pub(crate) fn panel(
             cx,
         ),
     ];
-    Some(
-        div()
-            .id("side")
-            .debug_selector(|| String::from("side"))
-            .flex_none()
-            .w(px(SIDEBAR + 2. * EDGE))
-            .h_full()
-            .flex()
-            .flex_col()
-            .px(px(EDGE))
-            .pt(px(TOP_HEIGHT + TOP_GAP))
-            .pb(px(EDGE))
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(GAP))
-                    .w(px(SIDEBAR))
-                    .p(px(PAD))
-                    .rounded(px(XL))
-                    .card(theme)
-                    .children(sections.into_iter().flatten()),
-            ),
-    )
+    let settings = div()
+        .id("side-settings")
+        .debug_selector(|| String::from("side-settings"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .px(px(PAD))
+        .py(px(6.))
+        .rounded(px(MD))
+        .cursor_pointer()
+        .text_size(px(SMALL.0))
+        .line_height(px(SMALL.1))
+        .hover(|row| row.bg(theme.bubble))
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
+        .child(
+            svg()
+                .path(SETTINGS_ICON)
+                .flex_none()
+                .size(px(13.))
+                .text_color(theme.muted),
+        )
+        .child(words().common.settings);
+    div()
+        .absolute()
+        .top(px(TOP_HEIGHT + TOP_GAP))
+        .right(px(EDGE))
+        .bottom(px(EDGE))
+        .w(px(SIDEBAR))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .id("side")
+                .debug_selector(|| String::from("side"))
+                .occlude()
+                .flex_none()
+                .max_h_full()
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .p(px(PAD))
+                .rounded(px(XL))
+                .card(theme)
+                .child(
+                    div()
+                        .id("side-parts")
+                        .flex_shrink()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(GAP))
+                        .overflow_y_scroll()
+                        .children(sections.into_iter().flatten()),
+                )
+                .child(settings),
+        )
 }
 
 fn quiet(day: String, theme: &Theme) -> Div {

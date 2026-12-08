@@ -15,7 +15,7 @@ fn browser() -> Arc<Browser> {
         accounts: None,
         executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
         downloads: base.join("chrome"),
-        profile: base.join("profile"),
+        profiles: base.join("profile"),
         hidden_env: vec![String::from("CARGO_PKG_NAME")],
     })
 }
@@ -33,7 +33,7 @@ fn used_profile(browser: &Browser) -> PathBuf {
         Install::Ready(chosen) => chosen.kind,
         _ => Kind::Testing,
     };
-    profile_for(&browser.config.profile, kind)
+    profile_for(&browser.config.profiles, kind)
 }
 
 fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
@@ -42,7 +42,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
         accounts: None,
         executable,
         downloads: base.join("chrome"),
-        profile: base.join("browser"),
+        profiles: base.join("browser"),
         hidden_env: Vec::new(),
     }
 }
@@ -361,7 +361,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
             .expect("the browser of an owner that is gone made way"),
     );
     assert!(!cdp.open(), "the first browser is gone");
-    let _ = std::fs::remove_dir_all(profile_for(&config.profile, Kind::Custom));
+    let _ = std::fs::remove_dir_all(profile_for(&config.profiles, Kind::Custom));
 }
 
 #[tokio::test]
@@ -688,30 +688,63 @@ async fn a_popup_to_a_refused_address_never_loads_it() {
     let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
+#[derive(Debug, Default)]
+struct HeldLogins {
+    ours: std::sync::Mutex<Option<LoginCopy>>,
+    theirs: std::sync::Mutex<Option<LoginCopy>>,
+    taken: std::sync::Mutex<i64>,
+}
+
+impl HeldLogins {
+    fn carry(&self, copy: LoginCopy) {
+        *self.theirs.lock().expect("unpoisoned") = Some(copy);
+    }
+}
+
+impl Logins for HeldLogins {
+    fn ours(&self) -> Option<LoginCopy> {
+        self.ours.lock().expect("unpoisoned").clone()
+    }
+
+    fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
+        *self.ours.lock().expect("unpoisoned") = Some(copy.clone());
+        Ok(())
+    }
+
+    fn newer(&self) -> Option<LoginCopy> {
+        let ours = self.ours().map_or(0, |ours| ours.at);
+        let taken = *self.taken.lock().expect("unpoisoned");
+        self.theirs
+            .lock()
+            .expect("unpoisoned")
+            .clone()
+            .filter(|theirs| theirs.at > ours.max(taken))
+    }
+
+    fn taken(&self, at: i64) -> Result<(), String> {
+        let mut taken = self.taken.lock().expect("unpoisoned");
+        *taken = (*taken).max(at);
+        Ok(())
+    }
+}
+
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn logins_from_one_browser_are_taken_when_another_starts() {
     let base = std::env::temp_dir().join(format!("dotori-logins-real-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    let made = |name: &str, logins: Logins| {
+    let made = |name: &str, logins: Arc<HeldLogins>| {
         Browser::new(BrowserConfig {
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
-            profile: base.join(name).join("profile"),
+            profiles: base.join(name).join("profile"),
             hidden_env: Vec::new(),
             logins: Some(logins),
             accounts: None,
         })
     };
-    std::fs::create_dir_all(base.join("a")).expect("folder");
-    std::fs::create_dir_all(base.join("b")).expect("folder");
-    let a = made(
-        "a",
-        Logins {
-            out: base.join("a").join("logins-out.json"),
-            into: base.join("a").join("logins-in.json"),
-        },
-    );
+    let a_logins = Arc::new(HeldLogins::default());
+    let a = made("a", Arc::clone(&a_logins));
     {
         let running = a.page().await.expect("a started");
         running
@@ -728,14 +761,13 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             .expect("cookie set");
     }
     tokio::spawn(Arc::clone(&a).share_logins(|| true));
-    let out = base.join("a").join("logins-out.json");
     for _ in 0..100 {
-        if out.exists() {
+        if a_logins.ours().is_some() {
             break;
         }
         time::sleep(Duration::from_millis(100)).await;
     }
-    let copied = read_copy(&out).expect("a wrote its logins");
+    let copied = a_logins.ours().expect("a kept its logins");
     assert!(
         copied
             .cookies
@@ -744,15 +776,9 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             .any(|cookie| cookie["name"] == "sid")
     );
 
-    let into = base.join("b").join("logins-in.json");
-    std::fs::copy(&out, &into).expect("carried");
-    let b = made(
-        "b",
-        Logins {
-            out: base.join("b").join("logins-out.json"),
-            into: into.clone(),
-        },
-    );
+    let b_logins = Arc::new(HeldLogins::default());
+    b_logins.carry(copied.clone());
+    let b = made("b", Arc::clone(&b_logins));
     let running = b.page().await.expect("b started");
     let cookies = running
         .cdp
@@ -766,7 +792,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         .expect("b has the login");
     assert_eq!(sid["value"], "도토리-login");
     assert_eq!(sid["httpOnly"], true);
-    assert!(!into.exists(), "a copy is taken once");
+    assert!(b_logins.newer().is_none(), "a copy is taken once");
 
     running
         .cdp
@@ -786,12 +812,8 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
                 .collect(),
         ),
     };
-    write_privately(&into, &newer).expect("carried");
-    let logins = Logins {
-        out: base.join("b").join("logins-out.json"),
-        into: into.clone(),
-    };
-    take_logins(&running.cdp, &logins).await;
+    b_logins.carry(newer.clone());
+    take_logins(&running.cdp, b_logins.as_ref()).await;
     let names: Vec<String> = running
         .cdp
         .send("Storage.getCookies", json!({}), None)
@@ -807,9 +829,11 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         !names.contains(&String::from("stale")),
         "a login the other PC no longer has is gone: {names:?}"
     );
-    write_privately(&into, &newer).expect("carried again");
-    take_logins(&running.cdp, &logins).await;
-    assert!(into.exists(), "a copy already taken is not taken twice");
+    b_logins.carry(newer);
+    assert!(
+        b_logins.newer().is_none(),
+        "a copy already taken is not taken twice"
+    );
 }
 
 const FRAMED: &str = "data:text/html,<html><head><title>Framed</title></head><body><h1>Outer</h1>\
@@ -914,7 +938,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             accounts: None,
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
-            profile: base.join("profile"),
+            profiles: base.join("profile"),
             hidden_env: Vec::new(),
         },
         screen,
@@ -1170,7 +1194,7 @@ async fn watched(
             hidden_env: Vec::new(),
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),
-            profile: base.join("profile"),
+            profiles: base.join("profile"),
         },
         Arc::clone(&screen),
         asks,
@@ -2207,10 +2231,9 @@ fn every_kind_of_browser_keeps_its_logins_in_a_folder_of_its_own() {
     let kinds = [Kind::Testing, Kind::Chrome, Kind::Edge, Kind::Custom];
     let folders: Vec<PathBuf> = kinds.iter().map(|kind| profile_for(base, *kind)).collect();
 
-    assert_eq!(folders[0], base, "dotori's own browser keeps its folder");
     for (at, folder) in folders.iter().enumerate() {
         assert!(!folders[..at].contains(folder), "{folder:?}");
-        assert_eq!(folder.parent(), base.parent());
+        assert_eq!(folder.parent(), Some(base));
     }
 }
 

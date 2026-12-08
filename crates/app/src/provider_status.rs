@@ -24,9 +24,10 @@ use dotori_connectors::sub_session::cli::CodingAgent;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::home::Home;
+use crate::pc_store::AccountCard;
+use crate::pc_store::PcStore;
 use crate::settings::RunnerKind;
-
-const CARD: &str = "dotori-account.json";
 
 const SAID: usize = 600;
 
@@ -86,22 +87,25 @@ impl Account {
 }
 
 /// Every account of `kind` that dotori signed in before, newest first.
-pub(crate) fn accounts(root: &Path, kind: RunnerKind) -> Vec<Account> {
-    let Ok(folders) = std::fs::read_dir(root.join("accounts")) else {
+pub(crate) fn accounts(home: &Home, kind: RunnerKind) -> Vec<Account> {
+    let Some(code) = kind_code(kind) else {
         return Vec::new();
     };
-    let mut found: Vec<Account> = folders
-        .flatten()
-        .filter_map(|folder| std::fs::read(folder.path().join(CARD)).ok())
-        .filter_map(|card| serde_json::from_slice::<Account>(&card).ok())
-        .filter(|account| account.kind == kind)
-        .collect();
-    found.sort_by(|left, right| right.id.cmp(&left.id));
-    found
+    PcStore::new(home)
+        .accounts(&code)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|card| Account {
+            id: card.id,
+            kind,
+            email: card.email,
+            plan: card.plan,
+        })
+        .collect()
 }
 
 /// Keeps the name of the account just signed in, so it can be picked again.
-pub(crate) fn remember(root: &Path, kind: RunnerKind, id: &str, status: &Status) {
+pub(crate) fn remember(home: &Home, kind: RunnerKind, id: &str, status: &Status) {
     let Status::Ready {
         account: email,
         plan,
@@ -110,24 +114,40 @@ pub(crate) fn remember(root: &Path, kind: RunnerKind, id: &str, status: &Status)
     else {
         return;
     };
-    let account = Account {
+    let Some(code) = kind_code(kind) else {
+        return;
+    };
+    let card = AccountCard {
         id: id.to_owned(),
-        kind,
+        kind: code,
         email: email.clone(),
         plan: plan.clone(),
     };
-    let folder = root.join("accounts").join(id);
-    if std::fs::create_dir_all(&folder).is_ok()
-        && let Ok(card) = serde_json::to_vec(&account)
-    {
-        let _ = std::fs::write(folder.join(CARD), card);
+    if let Err(error) = PcStore::new(home).remember_account(&card) {
+        eprintln!("dotori: the account just signed in was not kept: {error}");
     }
 }
 
 /// Removes the folder of a sign-in that never finished, unless it already holds an account.
 /// Says whether it was removed.
-pub(crate) fn abandon(folder: &Path) -> bool {
-    !folder.join(CARD).exists() && std::fs::remove_dir_all(folder).is_ok()
+pub(crate) fn abandon(home: &Home, id: &str) -> bool {
+    !PcStore::new(home).has_account(id).unwrap_or(true)
+        && std::fs::remove_dir_all(home.account(id)).is_ok()
+}
+
+/// Removes an account the owner no longer wants, with the folder it signed in with.
+pub(crate) fn forget(home: &Home, id: &str) {
+    if let Err(error) = PcStore::new(home).forget_account(id) {
+        eprintln!("dotori: the account is still listed: {error}");
+    }
+    let _ = std::fs::remove_dir_all(home.account(id));
+}
+
+fn kind_code(kind: RunnerKind) -> Option<String> {
+    match serde_json::to_value(kind) {
+        Ok(serde_json::Value::String(code)) => Some(code),
+        _ => None,
+    }
 }
 
 /// Looks at the agent without a terminal. Anything it takes longer than a few seconds to answer

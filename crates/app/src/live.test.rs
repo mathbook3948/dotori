@@ -122,7 +122,7 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
     let root = std::env::temp_dir().join(format!("dotori-live-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
-    let vault = Vault::new(&root);
+    let vault = Vault::without_keychain(&root);
     let parse = |parts: Value| serde_json::from_value::<Settings>(parts).expect("settings");
 
     let alone = channels_of(&parse(json!({})), &vault);
@@ -175,7 +175,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
     kept_at(&home.settings(), settings());
     let reloads = Arc::clone(reloads);
     Followed {
-        vault: Arc::new(Vault::new(&home.root)),
+        vault: Arc::new(Vault::new(&home)),
         home,
         main: LiveModel::new(Arc::new(Unbuilt(String::new()))),
         sub_sessions: Arc::new(HandedOff::new(

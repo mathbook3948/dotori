@@ -2430,6 +2430,7 @@ impl ChatView {
                 width,
                 div()
                     .id("composer")
+                    .debug_selector(|| String::from("composer"))
                     .flex()
                     .items_end()
                     .gap_2()
@@ -2609,7 +2610,10 @@ impl Render for ChatView {
             .clone()
             .filter(|_| self.in_settings)
             .map(|settings| div().flex_1().min_h_0().child(settings));
-        let strip = frame.strip(&theme, self.settings_button(&theme, cx), div());
+        let strip = match self.glancing {
+            Some(_) => frame.strip(&theme, div(), div()),
+            None => frame.strip(&theme, self.settings_button(&theme, cx), div()),
+        };
         let canvas = Hsla::from(theme.canvas);
         let (strip, body) = match settings {
             Some(settings) => (Some(strip), settings),
@@ -2621,12 +2625,6 @@ impl Render for ChatView {
                     .relative()
                     .flex()
                     .child(conversation)
-                    .children(
-                        self.glancing
-                            .is_some()
-                            .then(|| side::panel(&self.held, &theme, cx))
-                            .flatten(),
-                    )
                     .child(
                         div()
                             .absolute()
@@ -2639,6 +2637,11 @@ impl Render for ChatView {
                                 linear_color_stop(canvas, 0.5),
                                 linear_color_stop(canvas.opacity(0.), 1.),
                             )),
+                    )
+                    .children(
+                        self.glancing
+                            .is_some()
+                            .then(|| side::panel(&self.held, &theme, cx)),
                     )
                     .child(div().absolute().top_0().left_0().right_0().child(strip)),
             ),
