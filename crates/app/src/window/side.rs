@@ -31,6 +31,7 @@ use crate::window::chat::TOP_GAP;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::TabStopExt;
 use crate::window::kept::Kept;
+use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
@@ -271,11 +272,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
 }
 
 fn quiet(day: String, theme: &Theme) -> Div {
-    div()
-        .truncate()
-        .text_xs()
-        .text_color(theme.muted)
-        .child(day)
+    div().text_xs().text_color(theme.muted).child(line(day))
 }
 
 fn section(

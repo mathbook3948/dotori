@@ -18,3 +18,18 @@ rule:
       any:
         - regex: \.size\(px\([1-9]\.\)\)\s*\.rounded_full\(\)
         - regex: \.rounded_full\(\)\s*\.size\(px\([1-9]\.\)\)
+---
+id: one-line-text-comes-from-line
+language: rust
+severity: error
+message: GPUI cuts text with "…" at a width it measured earlier, so the line can be clipped mid-glyph instead. Show one line of text with `line(...)` from window/line.rs.
+note: |
+  Replace `div().truncate().child(text)` with `div().child(line(text))`.
+  `line` cuts the text at the width it is painted at.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  any:
+    - pattern: $X.truncate()
+    - pattern: $X.text_ellipsis()
+    - pattern: $X.text_overflow($$$)

@@ -40,6 +40,7 @@ use crate::home::Home;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::line::line;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
@@ -325,7 +326,6 @@ impl MemoryView {
         &self,
         theme: &Theme,
         fact: &FoundFact,
-        budget: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = fact.id.clone();
@@ -353,11 +353,10 @@ impl MemoryView {
                     .text_size(px(15.))
                     .line_height(px(LINE))
                     .map(|text| {
-                        let line = SharedString::from(one_line(&fact.text, budget));
                         if chosen {
-                            text.child(self.whole_text(&fact.text, line))
+                            text.child(self.whole_text(&fact.text))
                         } else {
-                            text.truncate().child(line)
+                            text.child(line(fact.text.clone()))
                         }
                     }),
             )
@@ -418,7 +417,7 @@ impl MemoryView {
             .when(chosen, |row| row.child(self.expanded(theme, cx)))
     }
 
-    fn whole_text(&self, text: &str, line: SharedString) -> AnyElement {
+    fn whole_text(&self, text: &str) -> AnyElement {
         let measured = self.head_height.get().max(LINE);
         let whole = measured_by(
             &self.head_height,
@@ -427,10 +426,10 @@ impl MemoryView {
         if cfg!(test) {
             return self.unfolding("memory-head", whole, |head, _| head);
         }
-        let line = self.unfolding(
+        let first = self.unfolding(
             "memory-head-line",
-            div().h(px(LINE)).truncate().child(line),
-            |line, t| line.opacity(1. - t),
+            div().h(px(LINE)).child(line(text.to_owned())),
+            |first, t| first.opacity(1. - t),
         );
         let whole = self.unfolding(
             "memory-head-whole",
@@ -439,7 +438,11 @@ impl MemoryView {
         );
         self.unfolding(
             "memory-head",
-            div().h(px(LINE)).overflow_hidden().child(line).child(whole),
+            div()
+                .h(px(LINE))
+                .overflow_hidden()
+                .child(first)
+                .child(whole),
             move |head, t| head.h(px(LINE + (measured - LINE) * t)),
         )
     }
@@ -517,7 +520,6 @@ impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let said = &words().memory;
-        let budget = one_line_budget(window);
         if self.remembers_nothing() {
             return nothing_yet(&theme).into_any_element();
         }
@@ -564,7 +566,7 @@ impl Render for MemoryView {
             );
         }
         for fact in &self.facts {
-            part = part.child(self.fact_row(&theme, fact, budget, cx));
+            part = part.child(self.fact_row(&theme, fact, cx));
         }
         part.into_any_element()
     }
@@ -719,30 +721,6 @@ fn measured_by(height: &Rc<Cell<f32>>, content: Div) -> Div {
         .absolute()
         .inset_0(),
     )
-}
-
-fn one_line_budget(window: &Window) -> f32 {
-    (f32::from(window.viewport_size().width) - 390.).max(160.)
-}
-
-fn one_line(text: &str, budget: f32) -> String {
-    let text = text.replace('\n', " ");
-    let mut used = 0.0;
-    let mut line = String::new();
-    for ch in text.chars() {
-        let width = char_width(ch);
-        if used + width > budget - 13. {
-            line.push('…');
-            return line;
-        }
-        used += width;
-        line.push(ch);
-    }
-    line
-}
-
-fn char_width(ch: char) -> f32 {
-    if ch.is_ascii() { 7.5 } else { 13.5 }
 }
 
 fn date(at_ms: i64) -> String {

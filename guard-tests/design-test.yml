@@ -1,0 +1,8 @@
+id: one-line-text-comes-from-line
+valid:
+  - 'fn shown() -> Div { div().child(line(name)) }'
+  - 'fn listed(mut kept: Vec<u8>) { kept.truncate(3); }'
+invalid:
+  - 'fn shown() -> Div { div().truncate().child(name) }'
+  - 'fn shown() -> Div { div().text_ellipsis().child(name) }'
+  - 'fn shown() -> Div { div().text_overflow(TextOverflow::Truncate("…".into())).child(name) }'
