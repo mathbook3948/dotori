@@ -1,0 +1,18 @@
+id: window-words-come-from-the-tables
+language: rust
+severity: error
+message: A window shows words only from crates/app/src/words, so each one exists in every language and the words tests read it.
+note: |
+  Add the string to the window's table in crates/app/src/words, in Korean and English,
+  and read it through `words()`. Search aliases and particles are data, not shown words.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/**/*.test.rs
+  - crates/app/src/window/picker.rs
+  - crates/app/src/window/identity.rs
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  regex: '[가-힣]'

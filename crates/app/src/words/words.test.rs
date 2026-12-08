@@ -55,6 +55,15 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.rest_on_pc", (chat.rest_on_pc)()),
         ("chat.keep_account", (chat.keep_account)("example.com")),
         ("chat.log_in_to", (chat.log_in_to)("example.com")),
+        ("chat.pressed", (chat.pressed)("Next")),
+        ("chat.filled", (chat.filled)("Wi-Fi")),
+        ("chat.linked_site", (chat.linked_site)("example.com")),
+        ("chat.lapsed", (chat.lapsed)("Wi-Fi")),
+        (
+            "chat.logged_in_with_kept",
+            (chat.logged_in_with_kept)("example.com"),
+        ),
+        ("chat.login_declined", (chat.login_declined)("example.com")),
         ("chat.say_to", (chat.say_to)()),
         ("chat.cut_note", (chat.cut_note)(700)),
         ("chat.thread", (chat.thread)("general")),
@@ -304,6 +313,47 @@ fn no_caption_says_what_an_empty_field_does() {
                 "{name} says what an empty field does, which belongs in its placeholder: {text}"
             );
         }
+    }
+}
+
+#[test]
+fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let enough = ["면 돼요", "면 되요", "면 됩니다"]
+                .iter()
+                .any(|said| text.contains(said));
+            let lower = text.to_lowercase();
+            let allowed = lower.contains("you can ") || lower.contains("you may ");
+            assert!(
+                !(enough || allowed),
+                "{name} tells the owner what is enough or allowed instead of suggesting it: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_korean_string_is_formal_or_a_bare_order() {
+    let words = of(Language::Korean);
+    let functions = every_function(words)
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text));
+    for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+        let formal = text.contains("니다");
+        let bare_order = text
+            .replace("안녕하세요", "")
+            .replace("보세요", "")
+            .replace("주세요", "")
+            .contains("세요");
+        assert!(
+            !(formal || bare_order),
+            "{name} is not in 해요체, or orders without 보세요 or 주세요: {text}"
+        );
     }
 }
 

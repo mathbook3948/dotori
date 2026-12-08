@@ -48,7 +48,7 @@ pub(crate) const KOREAN: Screen = Screen {
     files_title: "파일 고르는 중",
     put: "넣기",
     files_owner: "파일 대화상자에서 고르면 브라우저에 올라가요.",
-    files_agent: "페이지가 파일을 달라고 해요. 넘겨받으면 파일을 고를 수 있어요.",
+    files_agent: "페이지가 파일을 달라고 해요. 넘겨받아서 직접 골라 보세요.",
     close: "닫기",
     login_title: "로그인이 필요해요",
     login_name: "아이디",

@@ -1,0 +1,9 @@
+id: window-words-come-from-the-tables
+valid:
+  - 'fn shown() -> &str { words().chat.linked }'
+  - 'fn shown() -> &str { "Dotori" }'
+invalid:
+  - 'fn shown() -> &str { "연동됨" }'
+  - 'fn shown() -> &str { r"연동됨" }'
+  - 'fn shown() -> &str { r#"연동됨"# }'
+  - 'fn shown(site: &str) -> String { format!("{site} 연동") }'

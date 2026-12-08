@@ -265,8 +265,8 @@ pub(crate) const KOREAN: Settings = Settings {
     account_open: "열기",
     account_copy: "복사",
     account_code_hint: "브라우저에 나온 코드",
-    account_code_enter: "이 코드를 페이지에 입력하세요",
-    account_code_help: "로그인하면 페이지에 코드가 나옵니다. 여기에 붙여넣으세요.",
+    account_code_enter: "이 코드를 페이지에 입력해 주세요",
+    account_code_help: "로그인하면 페이지에 코드가 나와요. 여기에 붙여 넣어 주세요.",
     account_continue: "계속",
     account_cancel: "취소",
     account_login_failed: "로그인을 마치지 못했어요",
@@ -286,7 +286,7 @@ pub(crate) const KOREAN: Settings = Settings {
     models_need_address: "주소를 넣으면 서버의 모델을 불러와요.",
     models_asking: "서버에서 모델을 불러오고 있어요.",
     models_none: "서버에 쓸 수 있는 모델이 없어요.",
-    models_failed: "서버에서 모델을 불러오지 못했어요. 주소와 서버가 켜져 있는지 확인해 주세요.",
+    models_failed: "서버에서 모델을 불러오지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
     base_url: "API 주소",
     api_key: "API 키",
     effort: "생각하는 정도",
@@ -345,7 +345,7 @@ pub(crate) const KOREAN: Settings = Settings {
     telegram_steps: [
         "Telegram에서 @BotFather에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요.",
         "토큰을 아래에 붙여 넣어 주세요.",
-        "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 주세요.",
+        "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 보세요.",
     ],
     telegram_owner: "내 Telegram 사용자 ID",
     telegram_owner_hint: "@userinfobot에게 아무 말이나 보내면 알려 줘요. 이 사람의 말만 들어요.",
@@ -377,7 +377,7 @@ pub(crate) const KOREAN: Settings = Settings {
     instructions_title: "지침",
     instructions_about: || {
         format!(
-            "{} 답할 때마다 지키는 규칙이에요. 채팅창에서 부탁해도 바뀌어요.",
+            "{} 답할 때마다 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
             identity::called(Particle::Subject)
         )
     },
@@ -586,7 +586,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     instructions_title: "Instructions",
     instructions_about: || {
         format!(
-            "Rules {} keeps in every reply. You can also ask in the chat to change them.",
+            "Rules {} keeps in every reply. Ask me in the chat to change them.",
             identity::name()
         )
     },
@@ -615,7 +615,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_program: "Program",
     connector_args: "Arguments",
     connector_token: "Token",
-    connector_name_hint: "You can use lowercase letters, digits, - and _.",
+    connector_name_hint: "Use lowercase letters, digits, - and _.",
     connector_ask: "Ask every time it is used",
     connector_needs_name: "Enter a name.",
     connector_name_shape: "Use lowercase letters, digits, - and _ in up to 32 characters.",

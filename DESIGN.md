@@ -410,6 +410,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Active sentences with a doer: 저장했어요, not 저장되었습니다. Passive only when no one acts, such as how a key is kept: 암호화되어 보관돼요.
 - Verbs over stacked Sino-Korean nouns: 키를 저장했어요, not 키 저장 완료.
 - The tone is soft and friendly: every sentence ends in 요.
+- A way to start, a place to go, or a fix that may work is suggested with ~해 보세요: "채팅창에서 부탁해 보세요", "인터넷 연결을 확인해 보세요". Never told as enough with ~하면 돼요, and never as a bare order with ~하세요.
+- A step dotori waits on to go on is asked with ~해 주세요: "브라우저에서 로그인을 마쳐 주세요".
+- ~할 수 있어요 stays for a limit or for where something can be undone later, such as "이름은 20자까지 쓸 수 있어요", never to invite an action.
 - Buttons that do something are short noun or verb phrases without 요, such as 저장, 다음, 키 만들기. Buttons that answer dotori end in 요, such as 다 했어요.
 - The particle after the assistant's name follows the name's last sound, through `Particle` in `identity.rs`.
 - Spelling and spacing follow the standard: 돼요, not 되요.
@@ -419,8 +422,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Sentence case everywhere, buttons and titles too.
 - Plain words and contractions: "You can change it later."
 - dotori says "I" when it speaks for itself and "you" to the owner.
-- Buttons that do something start with a verb, and buttons that answer dotori are what the owner would say, such as I'm done. Buttons have no period. Sentences end with a period.
+- Buttons that do something start with a verb, and buttons that answer dotori are what the owner would say, such as I'm done. Buttons have no period, and neither does a line on a card that reports what happened, such as Also sent to Slack. Other sentences end with a period.
 - No "please" or "sorry" as filler, and no "successfully".
+- A suggestion is a plain imperative or starts with Try, such as "Ask me in the chat" or "Try again in a moment", never "You can …".
 
 ## Components
 

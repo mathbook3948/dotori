@@ -652,7 +652,7 @@ const CAME_BACK: &str = "<!doctype html><meta charset=utf-8><title>dotori</title
 const WENT_WRONG: &str = "<!doctype html><meta charset=utf-8><title>dotori</title>\
 <body style=\"font:16px system-ui;margin:4em auto;max-width:28em\">\
 <p>The sign-in did not finish. Go back to dotori and try again.</p>\
-<p>로그인을 마치지 못했어요. dotori로 돌아가 다시 해 주세요.</p>";
+<p>로그인을 마치지 못했어요. dotori로 돌아가 다시 해 보세요.</p>";
 
 impl Started {
     /// Waits up to `wait` for the browser to come back, then trades the code for tokens.
