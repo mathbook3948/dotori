@@ -15,7 +15,6 @@ use serde::Serialize;
 use super::FactSource;
 use super::Memory;
 use super::NewFact;
-use super::Part;
 use super::State;
 use super::facts::EntityName;
 use super::facts::put_in;
@@ -80,7 +79,7 @@ impl Memory {
     /// Makes the writes owed here while this PC writes the graph. A fact waits while a record it
     /// rests on is not in the graph yet, and leaves the records the raw record forgot.
     pub(crate) fn redo(&self, state: &mut State) -> Result<(), String> {
-        if self.config.read_only || state.part == Part::Follows {
+        if !self.writes(&state.part) {
             return Ok(());
         }
         let owed = self.owed()?;

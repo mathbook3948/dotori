@@ -93,6 +93,7 @@ pub struct Memory {
     embedder: RwLock<Current>,
     meaning_ready: AtomicBool,
     leading: AtomicBool,
+    holds_the_right: RwLock<Option<HoldsTheRight>>,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
     state: Mutex<State>,
@@ -127,6 +128,8 @@ struct State {
     dictionary_failed: bool,
     part: Part,
 }
+
+type HoldsTheRight = Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Part {
@@ -184,6 +187,7 @@ impl Memory {
         };
         Arc::new(Self {
             leading: AtomicBool::new(!config.follows && !config.read_only),
+            holds_the_right: RwLock::new(None),
             config,
             embedder: RwLock::new(Current::of(embedding)),
             meaning_ready: AtomicBool::new(false),
@@ -258,7 +262,7 @@ impl Memory {
 
     fn caught_up<'a>(&self, state: &'a mut State) -> Result<Option<&'a Graph>, String> {
         self.open(state)?;
-        let writes = !self.config.read_only && matches!(state.part, Part::Writes(_));
+        let writes = self.writes(&state.part);
         if writes {
             self.load_words(state);
         }
@@ -316,8 +320,10 @@ impl Memory {
             state.graph = Graph::open_read_only(&self.config.graph)?;
             return Ok(());
         }
-        let graph = Graph::open(&self.config.graph, state.part == Part::Follows)?;
-        if let Err(error) = graph.take(&state.part) {
+        let writes = self.writes(&state.part);
+        let graph = Graph::open(&self.config.graph, !writes)?;
+        let takes_its_part = writes || state.part == Part::Follows;
+        if takes_its_part && let Err(error) = graph.take(&state.part) {
             state.part = Part::Follows;
             self.leading.store(false, Ordering::SeqCst);
             return Err(error);
@@ -326,11 +332,22 @@ impl Memory {
         Ok(())
     }
 
+    fn writes(&self, part: &Part) -> bool {
+        !self.config.read_only
+            && matches!(part, Part::Writes(_))
+            && self
+                .holds_the_right
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+                .is_none_or(|holds| holds())
+    }
+
     fn writer<'a>(&self, state: &'a mut State) -> Result<(&'a Graph, &'a Analyzer), String> {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
-        if state.part == Part::Follows {
+        if !self.writes(&state.part) {
             return Err(String::from(NOT_WRITER));
         }
         self.worded(state)?
@@ -344,7 +361,7 @@ impl Memory {
         let wanted = model.clone();
         let (records, facts, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let follows = state.part == Part::Follows;
+            let follows = !memory.writes(&state.part);
             if let Err(error) = memory.redo(&mut state) {
                 eprintln!("dotori: memory waits to write what another graph lost: {error}");
             }
@@ -383,7 +400,7 @@ impl Memory {
         tokio::task::spawn_blocking(move || {
             let state = memory.lock();
             if !memory.embedder().is_some_and(|now| now.name() == model)
-                || state.part == Part::Follows
+                || !memory.writes(&state.part)
             {
                 return Ok(());
             }
@@ -405,8 +422,8 @@ impl Memory {
 
     /// Erases from the graph every record the raw record has forgotten since the last time,
     /// with the facts that rest on them alone, without waiting for the next search.
-    /// On a PC that only follows another's graph it does nothing, since the erasures arrive
-    /// with that graph.
+    /// On a PC that only follows another's graph, or that lost the right to write it, it does
+    /// nothing, since the erasures arrive with the writer's graph.
     pub fn drop_forgotten(&self) -> Result<(), String> {
         if self.config.read_only {
             return Ok(());
@@ -415,6 +432,9 @@ impl Memory {
         let Part::Writes(writer) = state.part.clone() else {
             return Ok(());
         };
+        if !self.writes(&state.part) {
+            return Ok(());
+        }
         let graph = self.writable(&mut state)?;
         if drop_forgotten(graph, &self.config.record, &writer)? {
             self.compacted(&mut state)?;
@@ -426,7 +446,7 @@ impl Memory {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
-        if state.part == Part::Follows {
+        if !self.writes(&state.part) {
             return Err(String::from(NOT_WRITER));
         }
         self.open(state)?;

@@ -5,10 +5,14 @@
 use std::path::PathBuf;
 
 use gpui::AnyElement;
+use gpui::App;
+use gpui::ClickEvent;
 use gpui::Div;
 use gpui::FontWeight;
+use gpui::Hsla;
 use gpui::SharedString;
 use gpui::Stateful;
+use gpui::Window;
 use gpui::div;
 use gpui::img;
 use gpui::prelude::*;
@@ -17,7 +21,11 @@ use gpui::relative;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::window::focus::TabStopExt;
 use crate::window::line::line;
+use crate::window::parts::CHEVRON_ICON;
+use crate::window::parts::CHEVRON_RIGHT_ICON;
+use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
 use crate::window::surface::SurfaceExt;
@@ -34,6 +42,8 @@ pub(crate) enum Width {
     Share(f32),
     /// What the other columns leave.
     Rest,
+    /// This many points, for what has one size, such as a switch.
+    Fixed(f32),
 }
 
 /// A column: its name in the header row and its width.
@@ -43,10 +53,12 @@ pub(crate) struct Column {
     pub(crate) width: Width,
 }
 
-/// What opens a row: the thing's own picture, or the first letter of its name.
+/// What opens a row: the thing's own picture, an icon for its kind, or the first letter of its
+/// name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Mark {
     Picture(PathBuf),
+    Icon(&'static str),
     Letter(String),
 }
 
@@ -60,18 +72,68 @@ impl Mark {
     }
 }
 
-/// A row: one cell for each column, and the button that removes the thing, which shows when the
-/// pointer rests on the row.
+type Opens = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
+
+/// A row: one cell for each column, the button that removes the thing, which shows when the
+/// pointer rests on the row, and what a click on the row does, such as fold out what `below`
+/// holds under it.
 pub(crate) struct Row {
-    pub(crate) key: SharedString,
-    pub(crate) cells: Vec<AnyElement>,
-    pub(crate) remove: Option<Stateful<Div>>,
+    key: SharedString,
+    cells: Vec<AnyElement>,
+    remove: Option<Stateful<Div>>,
+    open: Option<Box<Opens>>,
+    leaves: bool,
+    below: Option<AnyElement>,
 }
 
-/// The table of `rows` under `columns`. Every row keeps room for a remove button at its end
-/// when any row has one, so the columns line up.
+impl Row {
+    pub(crate) fn new(key: impl Into<SharedString>, cells: Vec<AnyElement>) -> Self {
+        Self {
+            key: key.into(),
+            cells,
+            remove: None,
+            open: None,
+            leaves: false,
+            below: None,
+        }
+    }
+
+    pub(crate) fn removed_by(mut self, button: Stateful<Div>) -> Self {
+        self.remove = Some(button);
+        self
+    }
+
+    /// A click anywhere on the row, or Enter on it, calls `open`.
+    pub(crate) fn opens(
+        mut self,
+        open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.open = Some(Box::new(open));
+        self
+    }
+
+    /// Like `opens`, for a row whose click leaves the table for another screen, so it marks
+    /// the row with a chevron to the right instead of one that folds down.
+    pub(crate) fn leads(
+        mut self,
+        open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.leaves = true;
+        self.opens(open)
+    }
+
+    /// Shows `below` across the row's whole width, under its cells.
+    pub(crate) fn below(mut self, below: Option<AnyElement>) -> Self {
+        self.below = below;
+        self
+    }
+}
+
+/// The table of `rows` under `columns`. Every row keeps room at its end for a remove button
+/// when any row has one, and for the fold mark when any row opens, so the columns line up.
 pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
     let removable = rows.iter().any(|row| row.remove.is_some());
+    let opening = rows.iter().any(|row| row.open.is_some());
     let header = line_up(
         columns,
         columns.iter().map(|column| {
@@ -83,6 +145,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .into_any_element()
         }),
         removable.then(|| div().into_any_element()),
+        opening.then(|| div().into_any_element()),
     )
     .py_2p5();
     let rows = rows.into_iter().map(|row| {
@@ -93,16 +156,56 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .group_hover(group.clone(), |button| button.opacity(1.))
                 .into_any_element()
         });
-        line_up(
+        let folded_out = row.below.is_some();
+        let fold = row.open.is_some().then(|| {
+            svg()
+                .path(if row.leaves {
+                    CHEVRON_RIGHT_ICON
+                } else if folded_out {
+                    CHEVRON_UP_ICON
+                } else {
+                    CHEVRON_ICON
+                })
+                .size(px(BUTTON_ICON))
+                .text_color(if folded_out { theme.text } else { theme.muted })
+                .into_any_element()
+        });
+        let cells = line_up(
             columns,
             row.cells.into_iter(),
             removable.then(|| remove.unwrap_or_else(|| div().into_any_element())),
+            opening.then(|| {
+                div()
+                    .flex()
+                    .justify_center()
+                    .children(fold)
+                    .into_any_element()
+            }),
         )
-        .group(group)
-        .py_2p5()
-        .border_t_1()
-        .border_color(theme.line)
-        .into_any_element()
+        .py_2p5();
+        let cells = match row.open {
+            Some(open) => {
+                let selector = row.key.to_string();
+                cells
+                    .id(SharedString::from(selector.clone()))
+                    .debug_selector(move || selector.clone())
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.bubble))
+                    .in_tab_order(theme)
+                    .on_click(open)
+                    .into_any_element()
+            }
+            None => cells.into_any_element(),
+        };
+        div()
+            .group(group)
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(theme.line)
+            .child(cells)
+            .children(row.below.map(|below| div().px_4().pb_4().child(below)))
+            .into_any_element()
     });
     div()
         .flex()
@@ -117,7 +220,8 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
 fn line_up(
     columns: &[Column],
     cells: impl Iterator<Item = AnyElement>,
-    end: Option<AnyElement>,
+    remove: Option<AnyElement>,
+    fold: Option<AnyElement>,
 ) -> Div {
     div()
         .flex()
@@ -129,14 +233,21 @@ fn line_up(
             match column.width {
                 Width::Share(share) => slot.flex_none().w(relative(share)),
                 Width::Rest => slot.flex_1(),
+                Width::Fixed(points) => slot.flex_none().w(px(points)),
             }
             .child(cell)
         }))
-        .children(end.map(|end| div().flex_none().w(px(BUTTON)).child(end)))
+        .children(
+            [remove, fold]
+                .into_iter()
+                .flatten()
+                .map(|end| div().flex_none().w(px(BUTTON)).child(end)),
+        )
 }
 
 /// The cell that opens a row: the mark, the name on one line, and under it one `muted` line,
-/// such as the address the thing lives at. Both lines take the cell's whole width.
+/// such as the address the thing lives at, unless `under` is empty. Both lines take the cell's
+/// whole width.
 pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyElement {
     div()
         .flex()
@@ -157,13 +268,26 @@ pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyE
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(line(name.to_owned())),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(line(under.to_owned())),
-                ),
+                .when(!under.is_empty(), |lines| {
+                    lines.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(line(under.to_owned())),
+                    )
+                }),
         )
+        .into_any_element()
+}
+
+/// A cell of words on one line in `color`, such as a state said in `ok` or `warn`.
+pub(crate) fn said(text: impl Into<SharedString>, color: impl Into<Hsla>) -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(13.))
+        .text_color(color)
+        .child(line(text))
         .into_any_element()
 }
 
@@ -185,7 +309,8 @@ pub(crate) fn stacked(theme: &Theme, top: &str, under: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
+/// The square tile that holds a row's mark.
+pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
     let tile = div()
         .flex()
         .flex_none()
@@ -196,6 +321,9 @@ fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
         .bg(theme.bubble);
     match mark {
         Mark::Picture(path) => tile.child(img(path.clone()).size(px(MARK * 0.56))),
+        Mark::Icon(icon) => {
+            tile.child(svg().path(*icon).size(px(MARK / 2.)).text_color(theme.text))
+        }
         Mark::Letter(letter) => tile.child(
             div()
                 .text_size(px(15.))

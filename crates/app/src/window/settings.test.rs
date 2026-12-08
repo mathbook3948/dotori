@@ -2705,7 +2705,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     cx.run_until_parked();
 
     click(cx, "section-connectors");
-    click(cx, "connector-new");
+    click(cx, "connector-own");
     assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
 
     view.update(cx, |view, cx| {
@@ -3457,42 +3457,49 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
 }
 
 #[gpui::test]
-fn the_suggested_cards_share_a_width_and_each_row_a_height(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("card-size", json!({}));
+fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("picker-empty", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    for width in [880., 720.] {
-        cx.simulate_resize(gpui::size(px(width), px(640.)));
-        cx.run_until_parked();
-        let github = cx.debug_bounds("preset-github").expect("github");
-        for [left, right] in [
-            ["preset-google", "preset-kakao"],
-            ["preset-notion", "preset-todoist"],
-            ["preset-github", "preset-firecrawl"],
-        ] {
-            let left_card = cx.debug_bounds(left).unwrap_or_else(|| panic!("{left}"));
-            let right_card = cx.debug_bounds(right).unwrap_or_else(|| panic!("{right}"));
-            assert_eq!(
-                left_card.size.height, right_card.size.height,
-                "{left} and {right} height at {width}"
-            );
-            assert_eq!(
-                left_card.origin.y, right_card.origin.y,
-                "{left} row at {width}"
-            );
-            for card in [left_card, right_card] {
-                assert_eq!(github.size.width, card.size.width, "width at {width}");
-            }
-        }
-        let context7 = cx.debug_bounds("preset-context7").expect("context7");
-        assert_eq!(
-            github.size.width, context7.size.width,
-            "context7 width at {width}"
-        );
-    }
+    assert!(view.read_with(cx, |view, _| view.picks_connector()));
     let _ = std::fs::remove_dir_all(&root);
+
+    let (home, root) = onboarding_home(
+        "picker-hidden",
+        json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp"}]}),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    assert!(!view.read_with(cx, |view, _| view.picks_connector()));
+    click(cx, "connector-new");
+    assert!(view.read_with(cx, |view, _| view.picks_connector()));
+    click(cx, "connector-pick-cancel");
+    assert!(!view.read_with(cx, |view, _| view.picks_connector()));
+    click(cx, "connector-new");
+    click(cx, "preset-github");
+    assert!(view.read_with(cx, |view, _| !view.picks_connector()
+        && view.connector_form.is_some()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_suggestions_leave_out_what_is_added_and_what_the_search_misses() {
+    let names =
+        |left: Vec<usize>| -> Vec<&str> { left.into_iter().map(|at| PRESETS[at].name).collect() };
+    let all = names(presets_left(&[], ""));
+    assert_eq!(all.len(), PRESETS.len());
+
+    let github: RelaySettings =
+        serde_json::from_value(json!({"name": "github", "url": "https://g.example"}))
+            .expect("a connector");
+    assert!(!names(presets_left(&[github], "")).contains(&"github"));
+
+    assert_eq!(names(presets_left(&[], " GitH ")), ["github"]);
+    assert!(presets_left(&[], "nothing-is-called-this").is_empty());
 }
 
 #[gpui::test]
@@ -3738,7 +3745,7 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    click(cx, "connector-new");
+    click(cx, "connector-own");
     for width in [880., 720.] {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
