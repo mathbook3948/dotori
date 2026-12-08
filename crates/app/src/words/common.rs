@@ -18,6 +18,11 @@ pub(crate) struct Common {
     pub(crate) show_typed: &'static str,
     /// The tooltip of the eye while the field shows what was typed.
     pub(crate) hide_typed: &'static str,
+    pub(crate) minimize: &'static str,
+    pub(crate) maximize: &'static str,
+    /// The tooltip of the maximize button while the window fills the screen.
+    pub(crate) restore: &'static str,
+    pub(crate) close: &'static str,
     /// The name of the theme DESIGN.md calls by the given name.
     pub(crate) theme: fn(&str) -> &'static str,
 }
@@ -34,6 +39,10 @@ pub(crate) const KOREAN: Common = Common {
     language: "언어",
     show_typed: "보기",
     hide_typed: "가리기",
+    minimize: "최소화",
+    maximize: "최대화",
+    restore: "이전 크기로",
+    close: "닫기",
     theme: |name| match name {
         "acorn" => "도토리",
         "graphite" => "그래파이트",
@@ -56,6 +65,10 @@ pub(crate) const ENGLISH: Common = Common {
     language: "Language",
     show_typed: "Show",
     hide_typed: "Hide",
+    minimize: "Minimize",
+    maximize: "Maximize",
+    restore: "Restore",
+    close: "Close",
     theme: |name| match name {
         "acorn" => "Acorn",
         "graphite" => "Graphite",

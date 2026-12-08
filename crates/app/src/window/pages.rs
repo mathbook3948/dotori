@@ -11,6 +11,8 @@ use gpui::px;
 use gpui::svg;
 
 use crate::window::parts::BACK_ICON;
+use crate::window::parts::ICON_BUTTON_SIDE;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -19,7 +21,6 @@ use crate::words::words;
 pub(crate) const PANE_EDGE: f32 = 40.;
 /// How far a page's first part sits below its name.
 pub(crate) const PANE_TOP: f32 = 20.;
-const BACK_ARROW_SIDE: f32 = 28.;
 const BACK_ARROW_GAP: f32 = 6.;
 
 /// The row that returns to the conversation. The caller says what a click does.
@@ -49,20 +50,9 @@ pub(crate) fn back_to_chat(theme: &Theme) -> Stateful<Div> {
 /// The arrow beside a page's name that returns to the conversation. The caller says what a click
 /// does.
 pub(crate) fn back_arrow(theme: &Theme) -> Stateful<Div> {
-    div()
-        .id("back-to-chat")
-        .debug_selector(|| "back-to-chat".to_owned())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(BACK_ARROW_SIDE))
-        .ml(px(-(BACK_ARROW_SIDE + BACK_ARROW_GAP)))
+    icon_button("back-to-chat", BACK_ICON, words().chat.back, theme)
+        .ml(px(-(ICON_BUTTON_SIDE + BACK_ARROW_GAP)))
         .mr(px(BACK_ARROW_GAP))
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|arrow| arrow.bg(theme.bubble))
-        .child(svg().path(BACK_ICON).size(px(17.)).text_color(theme.muted))
 }
 
 /// One `small` `muted` line that says what a page is for, under its name.
