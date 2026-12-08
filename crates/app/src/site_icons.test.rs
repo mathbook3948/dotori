@@ -327,18 +327,33 @@ fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
 }
 
 #[test]
-fn a_folder_keeps_only_the_icons_of_the_sources_asked_for() {
+fn an_icon_goes_only_after_a_week_that_no_source_named_it() {
     let folder = std::env::temp_dir().join(format!("dotori-icon-folder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let kept = site("https://kept.example");
-    let old = Source::Picture(String::from("https://a.example/old.png"));
-    for source in [&kept, &old] {
+    let now = SystemTime::now();
+    let used = site("https://used.example");
+    let left = Source::Picture(String::from("https://a.example/old.png"));
+    for source in [&used, &left] {
         keep(&folder, &path(&folder, source).unwrap(), &[1]).unwrap();
     }
 
-    forget_all_but(&folder, std::slice::from_ref(&kept));
+    forget_unused(&folder, &[], now);
+    assert!(
+        path(&folder, &left).unwrap().exists(),
+        "an empty list loses nothing"
+    );
 
-    assert!(path(&folder, &kept).unwrap().exists());
-    assert!(!path(&folder, &old).unwrap().exists());
+    let later = now + ASK_AGAIN + Duration::from_secs(60);
+    forget_unused(
+        &folder,
+        std::slice::from_ref(&used),
+        now + Duration::from_secs(60),
+    );
+    forget_unused(&folder, std::slice::from_ref(&used), later);
+    assert!(path(&folder, &used).unwrap().exists(), "named, so used");
+    assert!(
+        !path(&folder, &left).unwrap().exists(),
+        "unnamed for a week"
+    );
     std::fs::remove_dir_all(&folder).unwrap();
 }
