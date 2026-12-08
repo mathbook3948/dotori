@@ -755,6 +755,14 @@ impl Browser {
         }
     }
 
+    async fn origin_of_page(&self, page: &Page<'_>) -> Option<String> {
+        if self.config.skills.is_none() && self.config.trail.is_none() {
+            return None;
+        }
+        let origin = page.evaluate("location.origin").await.ok()?;
+        skills::origin_of(origin.as_str()?)
+    }
+
     fn leave(&self, footprint: &Footprint) {
         if let Some(trail) = &self.config.trail
             && let Err(error) = trail.step(footprint)
@@ -2355,6 +2363,7 @@ impl BrowserTool {
         }
         self.browser.screen.update(json!({ "mode": "agent" }));
         let mut stored = self.browser.stored_secrets(&page).await;
+        let before = self.browser.origin_of_page(&page).await;
         let said = match (&script, &open) {
             (None, None) => Ok(String::new()),
             (None, Some(url)) => match self.browser.close_others(&page).await {
@@ -2389,14 +2398,7 @@ impl BrowserTool {
         };
         stored.extend(self.browser.stored_secrets(&page).await);
         let locked = self.browser.locked_here(&page).await;
-        let site = match (&self.browser.config.skills, &self.browser.config.trail) {
-            (None, None) => None,
-            _ => page
-                .evaluate("location.origin")
-                .await
-                .ok()
-                .and_then(|origin| origin.as_str().and_then(skills::origin_of)),
-        };
+        let site = self.browser.origin_of_page(&page).await;
         let broken = !running.cdp.open();
         drop(running);
         self.browser.screen.update(json!({ "mode": "idle" }));
@@ -2409,11 +2411,13 @@ impl BrowserTool {
             (Some(folder), Some(site)) => skills::header(folder, site),
             _ => None,
         };
+        let crossed = crossed(before.as_deref(), site.as_deref());
         let step = Footing {
             browser: &self.browser,
             origin: site.as_deref(),
             tool: self.name(),
             input: script
+                .filter(|_| !crossed)
                 .map(str::to_owned)
                 .or_else(|| open.as_ref().map(Url::to_string)),
             stored: &stored,
@@ -2431,23 +2435,36 @@ impl BrowserTool {
             return Err(error);
         }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
+        let page_only = shown.clone();
         let told = match (said, shown) {
             (Ok(said), Ok(shown)) => Ok(format!("{said}{shown}")),
             (Err(error), Ok(shown)) => Err(format!("{error}\n\nThe page now:\n{shown}")),
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
         };
-        step.leave(
-            told.is_ok(),
-            Some(match &told {
-                Ok(text) | Err(text) => text.as_str(),
-            }),
-        );
+        let (ok, result) = recorded(crossed, &told, &page_only);
+        step.leave(ok, Some(result));
         let head = |text: String| match &header {
             Some(header) => format!("{header}\n\n{text}"),
             None => text,
         };
         told.map(head).map_err(head)
+    }
+}
+
+fn crossed(before: Option<&str>, after: Option<&str>) -> bool {
+    before.is_some_and(|before| after != Some(before))
+}
+
+fn recorded<'a>(
+    crossed: bool,
+    told: &'a Result<String, String>,
+    page_only: &'a Result<String, String>,
+) -> (bool, &'a str) {
+    let chosen = if crossed { page_only } else { told };
+    match chosen {
+        Ok(text) => (true, text.as_str()),
+        Err(text) => (false, text.as_str()),
     }
 }
 

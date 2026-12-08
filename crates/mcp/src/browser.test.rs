@@ -3236,3 +3236,31 @@ async fn the_owner_taking_the_browser_over_and_giving_it_back_leave_footprints()
         ]
     );
 }
+
+#[test]
+fn a_call_that_ends_on_another_site_is_crossed() {
+    assert!(crossed(Some("https://a.test"), Some("https://b.test")));
+    assert!(crossed(Some("https://a.test"), None));
+    assert!(!crossed(Some("https://a.test"), Some("https://a.test")));
+    assert!(!crossed(None, Some("https://b.test")));
+}
+
+#[test]
+fn a_crossed_call_leaves_only_the_page_it_ended_on() {
+    let told = Ok(String::from("A said this\n---\nB page"));
+    let page = Ok(String::from("B page"));
+    assert_eq!(recorded(true, &told, &page), (true, "B page"));
+    assert_eq!(
+        recorded(false, &told, &page),
+        (true, "A said this\n---\nB page")
+    );
+}
+
+#[test]
+fn a_crossed_call_is_a_failure_only_when_its_page_is_not_shown() {
+    let told = Err(String::from("A failed\n\nThe page now:\nB page"));
+    let page = Ok(String::from("B page"));
+    assert_eq!(recorded(true, &told, &page), (true, "B page"));
+    let cannot = Err(String::from("no page"));
+    assert_eq!(recorded(true, &told, &cannot), (false, "no page"));
+}
