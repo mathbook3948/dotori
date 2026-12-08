@@ -16,9 +16,8 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
-use dotori_mcp::browser::CARD_WAIT;
 use dotori_mcp::browser::OWNER_TOOLS;
-use dotori_mcp::browser::WAITS_FOR_OWNER;
+use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Browse;
 use serde_json::Value;
 use serde_json::json;
@@ -168,11 +167,7 @@ impl BrowserRoute {
         call: ToolCall,
         sub_session: bool,
     ) -> Result<String, ToolError> {
-        let wait = if WAITS_FOR_OWNER.contains(&call.name.as_str()) {
-            CARD_WAIT + ANSWER_WAIT
-        } else {
-            ANSWER_WAIT
-        };
+        let wait = ANSWER_WAIT + owner_wait(&call.name);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.waiting

@@ -7,17 +7,21 @@ const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color
 
 static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn browser() -> Arc<Browser> {
+fn config() -> BrowserConfig {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
-    Browser::new(BrowserConfig {
+    BrowserConfig {
         logins: None,
         accounts: None,
         executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
         hidden_env: vec![String::from("CARGO_PKG_NAME")],
-    })
+    }
+}
+
+fn browser() -> Arc<Browser> {
+    Browser::new(config())
 }
 
 async fn run_code(driver: &Driver<'_>, code: &str) -> Result<script::value::Outcome, String> {
@@ -502,17 +506,104 @@ fn the_owners_input_becomes_devtools_events() {
 }
 
 #[tokio::test]
-async fn asking_the_owner_shows_on_the_screen_and_returns_at_once() {
-    let browser = browser();
+async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
     let tools = browser.owner_tools();
     assert!(tools[0].call(json!({ "reason": " " })).await.is_err());
 
+    let asked = tools[0].call(json!({ "reason": "Log in to the bank" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        browser.screen.state.lock().expect("unpoisoned")["asked"],
+        "Log in to the bank"
+    );
+    asks.send(Ask::Give).expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err(),
+        "a browser the owner never took is not handed back"
+    );
+    *browser.owner.lock().await = Some(Arc::clone(&browser.acting).lock_owned().await);
+    asks.send(Ask::Give).expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, HANDED_BACK);
+}
+
+#[tokio::test]
+async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+
+    *browser.owner.lock().await = Some(Arc::clone(&browser.acting).lock_owned().await);
+    asks.send(Ask::Watch(false)).expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, WINDOWS_CLOSED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ask_never_handed_back_ends_and_leaves_the_window() {
+    let browser = browser();
+    let tools = browser.owner_tools();
+
     let said = tools[0]
-        .call(json!({ "reason": "Log in to the bank" }))
+        .call(json!({ "reason": "Pass the picture check" }))
         .await
         .expect("asked");
 
-    assert!(said.contains("Asked the owner"), "{said}");
+    assert!(said.contains("did not hand the browser back"), "{said}");
+    assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
+}
+
+#[tokio::test]
+async fn asking_the_owner_again_ends_the_ask_before() {
+    let browser = browser();
+    let tools = browser.owner_tools();
+    let first = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(first);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut first)
+            .await
+            .is_err()
+    );
+
+    let second = tools[0].call(json!({ "reason": "Log in to the bank" }));
+    tokio::pin!(second);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut second)
+            .await
+            .is_err()
+    );
+
+    let said = time::timeout(Duration::from_secs(5), first)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, ASKED_AGAIN);
     assert_eq!(
         browser.screen.state.lock().expect("unpoisoned")["asked"],
         "Log in to the bank"

@@ -19,7 +19,7 @@ use serde_json::json;
 const VERSION: &str = "2025-11-25";
 const SESSION: &str = "mcp-session-id";
 const PROTOCOL: &str = "mcp-protocol-version";
-const TIMEOUT: Duration = Duration::from_secs(300);
+const CALL_WAIT: Duration = Duration::from_secs(300);
 
 /// An MCP server's tools. The list is read once when connecting.
 #[derive(Debug)]
@@ -31,13 +31,14 @@ pub struct McpTools {
     version: String,
     specs: Vec<ToolSpec>,
     next_id: AtomicU64,
+    waits: fn(&str) -> Duration,
 }
 
 impl McpTools {
     /// Starts a session with the server at `url` and reads its tools.
     pub async fn connect(url: impl Into<String>, token: Secret<String>) -> Result<Self, String> {
         let client = Client::builder()
-            .timeout(TIMEOUT)
+            .timeout(CALL_WAIT)
             .no_proxy()
             .build()
             .map_err(|error| error.to_string())?;
@@ -49,6 +50,7 @@ impl McpTools {
             version: String::from(VERSION),
             specs: Vec::new(),
             next_id: AtomicU64::new(1),
+            waits: |_| Duration::ZERO,
         };
         let (reply, session_id) = tools
             .request(
@@ -58,6 +60,7 @@ impl McpTools {
                     "capabilities": {},
                     "clientInfo": { "name": "dotori", "version": env!("CARGO_PKG_VERSION") },
                 }),
+                Duration::ZERO,
             )
             .await?;
         tools.session_id = session_id;
@@ -65,14 +68,25 @@ impl McpTools {
             tools.version = version.to_owned();
         }
         tools.notify("notifications/initialized").await?;
-        let (listed, _) = tools.request("tools/list", json!({})).await?;
+        let (listed, _) = tools
+            .request("tools/list", json!({}), Duration::ZERO)
+            .await?;
         tools.specs = specs(&listed)?;
         Ok(tools)
     }
 
+    /// Gives a call to a tool as long as `waits` says it may wait for someone, on top of the usual
+    /// time.
+    #[must_use]
+    pub fn waiting(self, waits: fn(&str) -> Duration) -> Self {
+        Self { waits, ..self }
+    }
+
     /// The tools the server lists now, which can change while this session stays open.
     pub async fn listed(&self) -> Result<Vec<ToolSpec>, String> {
-        let (listed, _) = self.request("tools/list", json!({})).await?;
+        let (listed, _) = self
+            .request("tools/list", json!({}), Duration::ZERO)
+            .await?;
         specs(&listed)
     }
 
@@ -80,11 +94,13 @@ impl McpTools {
         &self,
         method: &str,
         params: Value,
+        waits: Duration,
     ) -> Result<(Value, Option<Secret<String>>), String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let response = self
             .post(body)
+            .timeout(CALL_WAIT + waits)
             .send()
             .await
             .map_err(|error| format!("MCP server unreachable: {error}"))?;
@@ -163,6 +179,7 @@ impl McpTools {
             .request(
                 "tools/call",
                 json!({ "name": call.name, "arguments": arguments }),
+                (self.waits)(&call.name),
             )
             .await
             .map_err(|detail| ToolError { detail })?;

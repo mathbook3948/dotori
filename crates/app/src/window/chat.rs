@@ -8,7 +8,7 @@ use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::llm::Failure;
-use dotori_mcp::browser::WAITS_FOR_OWNER;
+use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
 use gpui::AnimationExt;
 use gpui::AnyElement;
@@ -954,7 +954,7 @@ impl ChatView {
                 place,
                 text,
                 ..
-            } if channel == DECISION && WAITS_FOR_OWNER.contains(&place.as_str()) => {
+            } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
@@ -1661,7 +1661,7 @@ impl ChatView {
             if key.kind.is_some() && self.at_bottom() {
                 self.follow = Some((Instant::now(), 0.0));
             }
-            self.focus_card = key.kind == Some("card");
+            self.focus_card = key.kind == Some("card") && !self.writing(cx);
             self.card = key;
             self.card_picture = picture;
             self.preview_at = Some(Instant::now());
@@ -1687,6 +1687,11 @@ impl ChatView {
             });
         })
         .detach();
+    }
+
+    fn writing(&self, cx: &App) -> bool {
+        let input = self.input.read(cx);
+        input.composing() || !input.text().trim().is_empty()
     }
 
     fn browser_ask(&self, cx: &App) -> Option<BrowserAsk> {

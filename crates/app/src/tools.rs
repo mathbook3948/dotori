@@ -19,6 +19,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
+use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
@@ -444,7 +445,8 @@ async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
         format!("http://127.0.0.1:{}{PATH}", listening.owner_port),
         listening.owner_token,
     )
-    .await?;
+    .await?
+    .waiting(owner_wait);
     Ok(Running {
         child,
         tools: Arc::new(tools),

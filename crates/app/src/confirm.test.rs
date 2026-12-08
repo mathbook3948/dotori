@@ -211,7 +211,7 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
 }
 
 #[tokio::test]
-async fn a_card_call_returns_at_once_and_what_came_of_it_arrives_on_the_decision_channel() {
+async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_decision_channel() {
     let (asking, counting, _) = asking();
     let owner = Arc::new(Counting(AtomicUsize::new(0)));
     let (outcomes, mut heard) = mpsc::unbounded_channel();
@@ -221,37 +221,29 @@ async fn a_card_call_returns_at_once_and_what_came_of_it_arrives_on_the_decision
         outcomes,
     };
 
-    let shown = waits
-        .run(call(dotori_mcp::browser::FILL))
-        .await
-        .expect("shown");
+    for tool in dotori_mcp::browser::OWNER_TOOLS {
+        assert!(waits.waits_for_owner(&call(tool)));
+        assert_eq!(waits.run(call(tool)).await.expect("shown"), CARD_SHOWN);
+        let outcome = time::timeout(Duration::from_secs(5), heard.recv())
+            .await
+            .expect("in time")
+            .expect("an outcome");
+        assert_eq!(outcome.tool, tool);
+        assert_eq!(outcome.text, format!("ran {tool}"));
+        let incoming = incoming(&outcome).expect("a message");
+        assert_eq!(incoming.place, Place::new(tool));
+        assert_eq!(incoming.audience, Audience::Owner);
+    }
     let ran = waits.run(call("notes__read")).await.expect("ran");
 
-    assert_eq!(shown, CARD_SHOWN);
     assert_eq!(ran, "ran notes__read");
-    assert!(waits.waits_for_owner(&call(dotori_mcp::browser::FILL)));
     assert!(waits.waits_for_owner(&call("mail__send")));
     assert!(!waits.waits_for_owner(&call("notes__read")));
-    assert!(!waits.waits_for_owner(&call(dotori_mcp::browser::ASK)));
-    let outcome = time::timeout(Duration::from_secs(5), heard.recv())
-        .await
-        .expect("in time")
-        .expect("an outcome");
-    assert_eq!(outcome.tool, "ask_owner_to_fill");
-    assert_eq!(outcome.text, "ran ask_owner_to_fill");
     assert_eq!(counting.0.load(Ordering::SeqCst), 1);
-    assert_eq!(owner.0.load(Ordering::SeqCst), 1);
     assert_eq!(
-        waits
-            .run(call(dotori_mcp::browser::ASK))
-            .await
-            .expect("ran"),
-        "ran ask_owner_in_browser",
-        "an owner tool that does not wait runs at once and never waits for an OK"
+        owner.0.load(Ordering::SeqCst),
+        dotori_mcp::browser::OWNER_TOOLS.len()
     );
-    let incoming = incoming(&outcome).expect("a message");
-    assert_eq!(incoming.place, Place::new("ask_owner_to_fill"));
-    assert_eq!(incoming.audience, Audience::Owner);
 }
 
 struct Echo;
