@@ -223,23 +223,6 @@ async fn numbers_keep_growing_when_the_clock_goes_back_and_after_a_reopen() {
 }
 
 #[tokio::test]
-async fn imported_records_are_split_by_their_own_year() {
-    let folder = scratch();
-    let store = SqliteStore::new(folder.clone(), "pc-1");
-
-    store
-        .import(vec![
-            failed_at(DEC_31_2025, "old"),
-            failed_at(JAN_1_2026, "new"),
-        ])
-        .await
-        .expect("imported");
-
-    assert_eq!(ids(&folder, 2025).len(), 1);
-    assert_eq!(ids(&folder, 2026).len(), 1);
-}
-
-#[tokio::test]
 async fn the_record_refuses_edits_and_removals() {
     let folder = scratch();
     let store = SqliteStore::new(folder.clone(), "pc-1");
@@ -277,37 +260,6 @@ async fn a_file_from_a_newer_dotori_is_refused() {
         .await
         .expect_err("newer");
     assert!(error.detail.contains("newer dotori"), "{}", error.detail);
-}
-
-#[test]
-fn a_record_from_before_the_split_is_read_in_its_order() {
-    let path = scratch().with_extension("sqlite3");
-    std::fs::create_dir_all(path.parent().expect("has a folder")).expect("made");
-    let connection = Connection::open(&path).expect("opened");
-    connection
-        .execute_batch(
-            "CREATE TABLE records (seq INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL, \
-             kind TEXT NOT NULL, channel TEXT, place TEXT, sender_id TEXT, sender_name TEXT, \
-             role TEXT, text TEXT, line TEXT NOT NULL); PRAGMA user_version = 1;",
-        )
-        .expect("made");
-    for (at_ms, detail) in [(2, "second written"), (1, "first written")] {
-        let line = r#"{"at_ms":AT,"entry":{"kind":"model_failed","detail":"DETAIL"}}"#
-            .replace("AT", &at_ms.to_string())
-            .replace("DETAIL", detail);
-        connection
-            .execute(
-                "INSERT INTO records (at_ms, kind, line) VALUES (?1, 'model_failed', ?2)",
-                params![at_ms, line],
-            )
-            .expect("inserted");
-    }
-
-    let records = read_legacy(&path).expect("read");
-
-    assert_eq!(details(&records), vec!["second written", "first written"]);
-    let error = read_legacy(&scratch().with_extension("missing")).expect_err("no file");
-    assert!(!error.detail.is_empty());
 }
 
 #[test]

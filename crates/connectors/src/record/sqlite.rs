@@ -30,7 +30,6 @@ const VERSION: i64 = 6;
 const PRAGMAS: &str =
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const BEFORE_ARRIVALS: i64 = 2;
-const LEGACY_VERSION: i64 = 1;
 const SETTLE_TRIES: usize = 20;
 const SETTLE_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 const SCHEMA: &str = "
@@ -631,21 +630,6 @@ impl SqliteStore {
         })
         .await
     }
-
-    /// Stores records from another store, each in the file of its own year.
-    pub async fn import(&self, records: Vec<Record>) -> Result<(), RecordError> {
-        let mut rest = records.as_slice();
-        while let Some(first) = rest.first() {
-            let year = year_of(first.at);
-            let same = rest
-                .iter()
-                .take_while(|record| year_of(record.at) == year)
-                .count();
-            self.append(rest[..same].to_vec()).await?;
-            rest = &rest[same..];
-        }
-        Ok(())
-    }
 }
 
 impl Book {
@@ -745,36 +729,6 @@ pub fn year_of(at: SystemTime) -> i64 {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_index = (5 * day_of_year + 2) / 153;
     year_of_era + era * 400 + i64::from(month_index >= 10)
-}
-
-/// Reads a raw record from before it was split by year, in the order it was written. Closing it
-/// folds its write-ahead log back in, so the file can then be moved aside on its own.
-pub fn read_legacy(path: &Path) -> Result<Vec<Record>, RecordError> {
-    let connection =
-        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(fail)?;
-    if version != LEGACY_VERSION {
-        return Err(fail(format!(
-            "{} is not a format {LEGACY_VERSION} record (format {version})",
-            path.display()
-        )));
-    }
-    let mut query = connection
-        .prepare("SELECT seq, line FROM records ORDER BY seq")
-        .map_err(fail)?;
-    let rows = query
-        .query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(fail)?;
-    let mut records = Vec::new();
-    for row in rows {
-        let (seq, line) = row.map_err(fail)?;
-        records.push(parse(&line).map_err(|detail| fail(format!("record {seq}: {detail}")))?);
-    }
-    Ok(records)
 }
 
 fn parse(line: &str) -> Result<Record, String> {
