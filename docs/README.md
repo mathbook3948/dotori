@@ -20,6 +20,7 @@
 - [샌드박스](architecture/sandbox.md): dotori의 모델이 실행하는 셸 명령을 어떤 샌드박스에서 돌리는지 정한다.
 - [세션](architecture/sessions.md): 주인이 어디서 비서와 말하고, 대화를 어떤 세션으로 나누는지 정한다.
 - [설정](architecture/settings.md): 주인의 설정을 어디에 어떤 모양으로 두고, 여러 프로세스가 어떻게 읽고 쓰는지 정한다.
+- [스킬](architecture/skills.md): 비서가 일하는 방법을 스킬로 남기고, 다시 찾아 읽고, 고치는 방법을 정한다.
 - [Slack 연결](architecture/slack.md): Slack을 채널과 연동으로 어떻게 쓰는지 정한다.
 - [Telegram 연결](architecture/telegram.md): Telegram을 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [비밀값 보관](architecture/vault.md): API 키, 봇 토큰, 연동한 사이트의 계정 같은 비밀값을 어디에 두고 어떻게 다른 PC로 옮기는지 정한다.
