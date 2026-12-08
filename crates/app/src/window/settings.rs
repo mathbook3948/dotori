@@ -65,6 +65,8 @@ use crate::provider_status::Login;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
+use crate::secrets;
+use crate::secrets::Named;
 use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
@@ -213,6 +215,7 @@ pub(crate) struct SettingsView {
     read_site_icons: fn(&Path, &[String]) -> bool,
     kept: Vec<String>,
     sites: Vec<Site>,
+    named: Vec<Named>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
@@ -716,6 +719,7 @@ impl SettingsView {
         let vault = Vault::new(&home);
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
+        let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
@@ -744,17 +748,19 @@ impl SettingsView {
                     }
                     if changed {
                         let vault = Arc::clone(&watched);
-                        let (kept, sites) = cx
+                        let (kept, sites, named) = cx
                             .background_spawn(async move {
                                 (
                                     vault.names().unwrap_or_default(),
                                     accounts::sites(&vault).unwrap_or_default(),
+                                    secrets::named(&vault).unwrap_or_default(),
                                 )
                             })
                             .await;
                         let shown = view.update(cx, |view, cx| {
                             view.kept = kept;
                             view.sites = sites;
+                            view.named = named;
                             view.look_up_site_icons(cx);
                             cx.notify();
                         });
@@ -845,6 +851,7 @@ impl SettingsView {
             read_site_icons: site_icons::refresh,
             kept,
             sites,
+            named,
             _watch_vault: watch_vault,
             name,
             browser_path,
@@ -1298,6 +1305,7 @@ impl SettingsView {
         });
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
+        self.named = secrets::named(&self.vault).unwrap_or_default();
         saved
     }
 
@@ -3663,9 +3671,20 @@ impl SettingsView {
     fn unlink(&mut self, name: &str, cx: &mut Context<Self>) {
         let unlinked =
             accounts::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(unlinked, cx);
+    }
+
+    fn forget_secret(&mut self, name: &str, cx: &mut Context<Self>) {
+        let forgotten =
+            secrets::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(forgotten, cx);
+    }
+
+    fn refresh_vault(&mut self, done: Result<(), String>, cx: &mut Context<Self>) {
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
-        self.note = unlinked
+        self.named = secrets::named(&self.vault).unwrap_or_default();
+        self.note = done
             .err()
             .map(|error| Note::Failed(SharedString::from(error)));
         cx.notify();
@@ -3673,12 +3692,12 @@ impl SettingsView {
 
     fn vault_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
-        if self.sites.is_empty() {
+        if self.sites.is_empty() && self.named.is_empty() {
             return div()
                 .py_1p5()
                 .text_xs()
                 .text_color(theme.muted)
-                .child(said.no_sites);
+                .child(said.vault_empty);
         }
         let columns = [
             Column {
@@ -3690,39 +3709,62 @@ impl SettingsView {
                 width: Width::Rest,
             },
         ];
-        let rows = self
-            .sites
-            .iter()
-            .map(|site| {
-                let name = site.name.clone();
-                let mark =
-                    Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
-                let id = site.id.as_deref().unwrap_or(said.no_id);
-                let login = if site.trusted {
-                    said.trusted
-                } else {
-                    said.login_asks
-                };
-                let unlink = table::remove(
-                    theme,
-                    SharedString::from(format!("unlink-{name}")),
-                    said.unlink,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener({
-                    let name = name.clone();
-                    move |view, _, _, cx| view.unlink(&name, cx)
-                }));
-                Row::new(
-                    name,
-                    vec![
-                        table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
-                        table::stacked(theme, id, login),
-                    ],
-                )
-                .removed_by(unlink)
-            })
-            .collect();
+        let secrets = self.named.iter().map(|named| {
+            let name = named.name.clone();
+            let forget = table::remove(
+                theme,
+                SharedString::from(format!("forget-{name}")),
+                said.forget,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| view.forget_secret(&name, cx)
+            }));
+            Row::new(
+                format!("secret-{name}"),
+                vec![
+                    table::named(
+                        theme,
+                        &Mark::picture_or_letter(None, &name),
+                        &name,
+                        &named.hosts.join(", "),
+                    ),
+                    table::stacked(theme, said.token, said.token_sent),
+                ],
+            )
+            .removed_by(forget)
+        });
+        let sites = self.sites.iter().map(|site| {
+            let name = site.name.clone();
+            let mark =
+                Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
+            let id = site.id.as_deref().unwrap_or(said.no_id);
+            let login = if site.trusted {
+                said.trusted
+            } else {
+                said.login_asks
+            };
+            let unlink = table::remove(
+                theme,
+                SharedString::from(format!("unlink-{name}")),
+                said.unlink,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| view.unlink(&name, cx)
+            }));
+            Row::new(
+                name,
+                vec![
+                    table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                    table::stacked(theme, id, login),
+                ],
+            )
+            .removed_by(unlink)
+        });
+        let rows = secrets.chain(sites).collect();
         table(theme, &columns, rows)
     }
 

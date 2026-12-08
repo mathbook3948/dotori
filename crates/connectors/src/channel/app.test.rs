@@ -475,6 +475,31 @@ async fn a_window_asks_to_erase_a_fact_without_saying_it_to_the_agent() {
 }
 
 #[tokio::test]
+async fn what_the_owner_types_on_a_form_reaches_the_daemon_and_never_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut fills = channel.fills();
+    let mut window = Window::open(address, "secret").await;
+    let values = BTreeMap::from([(String::from("value"), Secret::from("tok-123"))]);
+    let line = serde_json::to_string(&FromWindow::Fill {
+        id: 4,
+        values: Some(values.clone()),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    let filled = time::timeout(WAIT, fills.recv())
+        .await
+        .expect("in time")
+        .expect("filled");
+    assert_eq!(filled, (4, Some(values)));
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn a_failure_and_a_retry_reach_windows_and_a_late_window_gets_the_backlog() {
     let (channel, address, _inbox) = start().await;
     let mut window = Window::open(address, "secret").await;
