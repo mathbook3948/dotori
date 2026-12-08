@@ -167,8 +167,9 @@ pub(crate) struct Chat {
     pub(crate) form_title: fn(&str, bool) -> String,
     /// Where a secret on a card may be sent, given its hosts.
     pub(crate) form_hosts: fn(&str) -> String,
-    /// That the card replaces what the vault keeps under the same name, given the hosts the old
-    /// value went to.
+    /// That the card replaces what the vault keeps under the same name: with the same hosts, or
+    /// given the other hosts the old value went to.
+    pub(crate) form_replaces_same: &'static str,
     pub(crate) form_replaces: fn(&str) -> String,
     /// The field for a token's value.
     pub(crate) form_value: &'static str,
@@ -350,6 +351,7 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("{hosts}에 보낼 때만 써요"),
+    form_replaces_same: "같은 이름의 값은 이 값으로 바뀌어요",
     form_replaces: |hosts| format!("{hosts}에 보내던 같은 이름의 값은 이 값으로 바뀌어요"),
     form_value: "토큰이나 키",
     form_keep: "맡기기",
@@ -541,6 +543,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("Only sent to {hosts}"),
+    form_replaces_same: "This replaces the one saved under the same name.",
     form_replaces: |hosts| {
         format!("This replaces the one saved under the same name, sent to {hosts}.")
     },

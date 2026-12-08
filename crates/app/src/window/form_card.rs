@@ -246,9 +246,12 @@ impl ChatView {
                                     SharedString::from((chat.form_hosts)(&hosts.join(", "))),
                                 ))
                                 .when_some(replaces.as_ref(), |head, old| {
-                                    head.child(div().text_xs().text_color(theme.muted).child(
-                                        SharedString::from((chat.form_replaces)(&old.join(", "))),
-                                    ))
+                                    let said = if old == hosts {
+                                        SharedString::new_static(chat.form_replaces_same)
+                                    } else {
+                                        SharedString::from((chat.form_replaces)(&old.join(", ")))
+                                    };
+                                    head.child(div().text_xs().text_color(theme.muted).child(said))
                                 }),
                         )
                         .children(rows)
