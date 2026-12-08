@@ -56,7 +56,8 @@ pub(crate) struct SkillCard {
     /// change.
     pub(crate) files: Vec<SkillFile>,
     pub(crate) source: Option<String>,
-    pub(crate) site: Option<String>,
+    /// The origin the skill is bound to, if it is bound to one.
+    pub(crate) origin: Option<String>,
     pub(crate) edit: Option<Edit>,
     /// What the source holds that a skill has no place for.
     pub(crate) skipped: Vec<String>,
@@ -114,7 +115,7 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         body,
         files,
         source: draft.source,
-        site: draft.site,
+        origin: draft.origin,
         edit: draft.edit,
         skipped: draft.skipped,
     })
@@ -132,9 +133,9 @@ pub(crate) fn shown_word(shown: Shown) -> &'static str {
 
 fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
     let mut described = card.description.clone();
-    if let Some(site) = &card.site {
+    if let Some(origin) = &card.origin {
         described.push('\n');
-        described.push_str(&(words().chat.skill_site_note)(site));
+        described.push_str(&(words().chat.skill_origin_note)(origin));
     }
     let mut fields = vec![
         (String::from(SKILL_NAME), card.name.clone()),

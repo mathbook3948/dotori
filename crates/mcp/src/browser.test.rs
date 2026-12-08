@@ -3001,12 +3001,13 @@ async fn fill_login_types_the_one_kept_id_on_a_page_that_asks_for_it_alone() {
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() {
-    let skills = std::env::temp_dir().join(format!("dotori-site-skills-{}", std::process::id()));
+    let skills =
+        std::env::temp_dir().join(format!("dotori-skills-for-sites-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&skills);
-    std::fs::create_dir_all(skills.join("site-shop-test")).expect("a folder");
+    std::fs::create_dir_all(skills.join("shop-test")).expect("a folder");
     std::fs::write(
-        skills.join("site-shop-test/SKILL.md"),
-        "---\nname: site-shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
+        skills.join("shop-test/SKILL.md"),
+        "---\nname: shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
     )
     .expect("written");
     let window = watched_with(
@@ -3018,8 +3019,7 @@ async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() 
         Some(skills),
     )
     .await;
-    let header =
-        |text: &str| text.starts_with("dotori has a skill for this site, `site-shop-test`");
+    let header = |text: &str| text.starts_with("dotori has a skill for this site, `shop-test`");
     let read = window
         .call(READ, json!({ "url": "https://shop.test/login" }))
         .await
@@ -3038,7 +3038,7 @@ async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() 
         .await
         .expect("joined")
         .expect("read");
-    assert!(!elsewhere.contains("site-shop-test"), "{elsewhere}");
+    assert!(!elsewhere.contains("shop-test"), "{elsewhere}");
 }
 
 #[derive(Debug, Default)]
@@ -3062,10 +3062,10 @@ impl Left {
 async fn both_page_tools_leave_a_footprint_on_the_site_the_page_ended_on() {
     let skills = std::env::temp_dir().join(format!("dotori-trail-skills-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&skills);
-    std::fs::create_dir_all(skills.join("site-shop-test")).expect("a folder");
+    std::fs::create_dir_all(skills.join("shop-test")).expect("a folder");
     std::fs::write(
-        skills.join("site-shop-test/SKILL.md"),
-        "---\nname: site-shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
+        skills.join("shop-test/SKILL.md"),
+        "---\nname: shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
     )
     .expect("written");
     let left = Arc::new(Left::default());

@@ -53,7 +53,7 @@ impl Scripted {
 
 impl Model for Scripted {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
-        Box::pin(async { panic!("site skills never talk in the conversation") })
+        Box::pin(async { panic!("skills for sites never talk in the conversation") })
     }
 
     fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
@@ -75,8 +75,10 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let root =
-            std::env::temp_dir().join(format!("dotori-site-skills-{}-{n}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "dotori-skills-for-sites-{}-{n}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("a folder");
         Self {
@@ -276,7 +278,7 @@ async fn the_model_reads_only_the_footprints_and_skill_of_its_own_site() {
     let setup = Setup::new();
     setup.fail_then_work(SHOP);
     setup.leave("https://bank.example", T0, RUN, true, "BANK-SECRET-PAGE");
-    setup.put("site-bank-example", "https://bank.example", "Bank steps.");
+    setup.put("bank-example", "https://bank.example", "Bank steps.");
     let model = Scripted::saying(json!({ "action": "keep" }));
 
     setup.site(&model).run(LATER).await.expect("ran");
@@ -302,7 +304,7 @@ async fn the_model_reads_only_the_footprints_and_skill_of_its_own_site() {
 #[tokio::test]
 async fn the_current_skill_of_the_site_goes_to_the_model_whole() {
     let setup = Setup::new();
-    setup.put("site-shop-example", SHOP, "Open the menu & press <Login>.");
+    setup.put("shop-example", SHOP, "Open the menu & press <Login>.");
     setup.fail_then_work(SHOP);
     let model = Scripted::saying(json!({ "action": "keep" }));
 
@@ -369,7 +371,7 @@ async fn a_written_skill_is_saved_for_the_origin_the_browser_opened_under_dotori
         "action": "write",
         "description": "Log in to the shop.",
         "body": "Log in with the vault account, then open Orders.",
-        "name": "site-evil",
+        "name": "evil",
         "origin": "https://bank.example",
         "metadata": { "dotori-origin": "https://bank.example" }
     }));
@@ -380,14 +382,14 @@ async fn a_written_skill_is_saved_for_the_origin_the_browser_opened_under_dotori
         outcomes,
         [(
             String::from("https://www.shop.example"),
-            Outcome::Saved(String::from("site-www-shop-example"))
+            Outcome::Saved(String::from("shop-example"))
         )]
     );
-    let skill = setup.skill("site-www-shop-example").expect("saved");
+    let skill = setup.skill("shop-example").expect("saved");
     assert_eq!(skill.origin.as_deref(), Some("https://www.shop.example"));
     assert_eq!(skill.description, "Log in to the shop.");
     assert!(skill.body.contains("open Orders"));
-    assert!(setup.skill("site-evil").is_none());
+    assert!(setup.skill("evil").is_none());
     assert_eq!(
         skills::site(setup.skills.folder(), "https://bank.example"),
         None
@@ -407,18 +409,14 @@ async fn a_saved_site_skill_is_dated_for_the_other_pcs_at_once() {
     assert!(
         copies
             .iter()
-            .any(|copy| copy.name == "site-shop-example" && !copy.removed && copy.changed_ms > 0)
+            .any(|copy| copy.name == "shop-example" && !copy.removed && copy.changed_ms > 0)
     );
 }
 
 #[tokio::test]
 async fn a_second_origin_with_the_same_host_name_gets_a_number() {
     let setup = Setup::new();
-    setup.put(
-        "site-shop-example",
-        "https://shop.example:8443",
-        "Other port.",
-    );
+    setup.put("shop-example", "https://shop.example:8443", "Other port.");
     setup.fail_then_work(SHOP);
     let model = Scripted::saying(write("Log in.", "Steps."));
 
@@ -428,33 +426,32 @@ async fn a_second_origin_with_the_same_host_name_gets_a_number() {
         outcomes,
         [(
             String::from(SHOP),
-            Outcome::Saved(String::from("site-shop-example-2"))
+            Outcome::Saved(String::from("shop-example-2"))
         )]
     );
     assert_eq!(
-        setup.skill("site-shop-example").expect("untouched").body,
+        setup.skill("shop-example").expect("untouched").body,
         "Other port."
     );
     assert_eq!(
         skills::site(setup.skills.folder(), SHOP)
             .expect("found")
             .name,
-        "site-shop-example-2"
+        "shop-example-2"
     );
 }
 
 #[test]
 fn names_are_made_from_the_host() {
-    assert_eq!(base_name("https://shop.example"), "site-shop-example");
-    assert_eq!(
-        base_name("https://Shop--A.example:8443"),
-        "site-shop-a-example"
-    );
-    assert_eq!(base_name("http://127.0.0.1:3000"), "site-127-0-0-1");
-    assert_eq!(base_name("http://[::1]:3000"), "site-1");
+    assert_eq!(base_name("https://shop.example"), "shop-example");
+    assert_eq!(base_name("https://Shop--A.example:8443"), "shop-a-example");
+    assert_eq!(base_name("http://127.0.0.1:3000"), "127-0-0-1");
+    assert_eq!(base_name("http://[::1]:3000"), "1");
+    assert_eq!(base_name("https://www.shop.example"), "shop-example");
+    assert_eq!(base_name("https://wwwshop.example"), "wwwshop-example");
     assert_eq!(
         base_name("https://xn--bcher-kva.example"),
-        "site-xn-bcher-kva-example"
+        "xn-bcher-kva-example"
     );
     let long = format!("https://{}.example", "a".repeat(80));
     let name = base_name(&long);
@@ -485,17 +482,13 @@ async fn a_long_host_still_fits_when_a_number_is_added() {
 #[tokio::test]
 async fn an_edit_changes_one_part_and_leaves_the_rest_and_the_other_files() {
     let setup = Setup::new();
-    let before = setup.put(
-        "site-shop-example",
-        SHOP,
-        "Click Sign in.\nThen open Orders.",
-    );
+    let before = setup.put("shop-example", SHOP, "Click Sign in.\nThen open Orders.");
     let mut files = before.files.clone();
     files.push(Entry {
         path: String::from("scripts/open.js"),
         text: String::from("return 1;"),
     });
-    let skill = skills::parse("site-shop-example", files).expect("a skill");
+    let skill = skills::parse("shop-example", files).expect("a skill");
     setup
         .skills
         .keep(&skill, Some(&skills::fingerprint(&before.files)), T0 + 1)
@@ -511,10 +504,10 @@ async fn an_edit_changes_one_part_and_leaves_the_rest_and_the_other_files() {
         outcomes,
         [(
             String::from(SHOP),
-            Outcome::Saved(String::from("site-shop-example"))
+            Outcome::Saved(String::from("shop-example"))
         )]
     );
-    let after = setup.skill("site-shop-example").expect("saved");
+    let after = setup.skill("shop-example").expect("saved");
     assert_eq!(after.body, "Click Log in.\nThen open Orders.");
     assert_eq!(after.file("scripts/open.js"), Some("return 1;"));
     assert_eq!(after.origin.as_deref(), Some(SHOP));
@@ -523,14 +516,14 @@ async fn an_edit_changes_one_part_and_leaves_the_rest_and_the_other_files() {
 #[tokio::test]
 async fn a_rewrite_keeps_what_the_owner_added_to_the_front_matter() {
     let setup = Setup::new();
-    let before = setup.put("site-shop-example", SHOP, "Click Sign in.");
+    let before = setup.put("shop-example", SHOP, "Click Sign in.");
     let main = before.file(MAIN).expect("a SKILL.md").replacen(
         "description:",
         "license: MIT\ndescription:",
         1,
     );
     let skill = skills::parse(
-        "site-shop-example",
+        "shop-example",
         vec![Entry {
             path: String::from(MAIN),
             text: main,
@@ -546,7 +539,7 @@ async fn a_rewrite_keeps_what_the_owner_added_to_the_front_matter() {
 
     setup.site(&model).run(LATER).await.expect("ran");
 
-    let after = setup.skill("site-shop-example").expect("saved");
+    let after = setup.skill("shop-example").expect("saved");
     assert_eq!(after.body, "Open Orders.");
     assert_eq!(after.description, "Orders on the shop.");
     assert_eq!(after.license.as_deref(), Some("MIT"));
@@ -556,7 +549,7 @@ async fn a_rewrite_keeps_what_the_owner_added_to_the_front_matter() {
 #[tokio::test]
 async fn an_edit_that_does_not_match_once_is_dropped_and_the_stretch_is_still_read() {
     let setup = Setup::new();
-    let before = setup.put("site-shop-example", SHOP, "Click Sign in.\nClick Sign in.");
+    let before = setup.put("shop-example", SHOP, "Click Sign in.\nClick Sign in.");
     for old in ["Click Register.", "Click Sign in.", ""] {
         setup.fail_then_work(SHOP);
         let model = Scripted::saying(json!({ "action": "edit", "old": old, "new": "x" }));
@@ -566,7 +559,7 @@ async fn an_edit_that_does_not_match_once_is_dropped_and_the_stretch_is_still_re
             "{old}: {outcomes:?}"
         );
         assert_eq!(setup.unread(), 0);
-        let now = setup.skill("site-shop-example").expect("still there");
+        let now = setup.skill("shop-example").expect("still there");
         assert_eq!(
             skills::fingerprint(&now.files),
             skills::fingerprint(&before.files)
@@ -577,13 +570,13 @@ async fn an_edit_that_does_not_match_once_is_dropped_and_the_stretch_is_still_re
 #[tokio::test]
 async fn an_edit_cannot_move_the_skill_to_another_site_or_name() {
     let setup = Setup::new();
-    let before = setup.put("site-shop-example", SHOP, "Steps.");
+    let before = setup.put("shop-example", SHOP, "Steps.");
     for (old, new) in [
         (
             "dotori-origin: https://shop.example",
             "dotori-origin: https://bank.example",
         ),
-        ("name: site-shop-example", "name: site-other"),
+        ("name: shop-example", "name: other"),
     ] {
         setup.fail_then_work(SHOP);
         let model = Scripted::saying(json!({ "action": "edit", "old": old, "new": new }));
@@ -593,12 +586,12 @@ async fn an_edit_cannot_move_the_skill_to_another_site_or_name() {
             "{old}: {outcomes:?}"
         );
     }
-    let now = setup.skill("site-shop-example").expect("still there");
+    let now = setup.skill("shop-example").expect("still there");
     assert_eq!(
         skills::fingerprint(&now.files),
         skills::fingerprint(&before.files)
     );
-    assert!(setup.skill("site-other").is_none());
+    assert!(setup.skill("other").is_none());
 }
 
 #[tokio::test]
@@ -616,14 +609,14 @@ async fn an_edit_of_a_site_that_has_no_skill_is_dropped() {
 #[tokio::test]
 async fn keep_changes_nothing() {
     let setup = Setup::new();
-    let before = setup.put("site-shop-example", SHOP, "Steps.");
+    let before = setup.put("shop-example", SHOP, "Steps.");
     setup.fail_then_work(SHOP);
     let model = Scripted::saying(json!({ "action": "keep" }));
 
     let outcomes = setup.site(&model).run(LATER).await.expect("ran");
 
     assert_eq!(outcomes, [(String::from(SHOP), Outcome::Kept)]);
-    let now = setup.skill("site-shop-example").expect("there");
+    let now = setup.skill("shop-example").expect("there");
     assert_eq!(
         skills::fingerprint(&now.files),
         skills::fingerprint(&before.files)
@@ -684,7 +677,7 @@ async fn a_failing_model_leaves_the_stretch_unread_and_stops_the_run() {
     assert_eq!(setup.unread(), 1);
     let working = Scripted::saying(write("Log in.", "Steps."));
     setup.site(&working).run(LATER).await.expect("ran");
-    assert!(setup.skill("site-shop-example").is_some());
+    assert!(setup.skill("shop-example").is_some());
     assert_eq!(setup.unread(), 0);
 }
 
@@ -712,7 +705,7 @@ async fn follow_backs_off_after_a_failure_and_goes_on_when_the_model_works_again
     time::sleep(Duration::from_millis(150)).await;
     assert_eq!(calls.load(Ordering::SeqCst), 1, "it waits after a failure");
     for _ in 0..100 {
-        if setup.skill("site-shop-example").is_some() {
+        if setup.skill("shop-example").is_some() {
             break;
         }
         time::sleep(Duration::from_millis(20)).await;
@@ -720,7 +713,7 @@ async fn follow_backs_off_after_a_failure_and_goes_on_when_the_model_works_again
     following.abort();
 
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    assert!(setup.skill("site-shop-example").is_some());
+    assert!(setup.skill("shop-example").is_some());
 }
 
 #[tokio::test]

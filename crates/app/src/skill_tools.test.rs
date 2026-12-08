@@ -288,7 +288,7 @@ async fn the_card_holds_the_whole_skill_and_what_is_saved_is_that_and_nothing_el
         )
     );
     assert!(card.files.is_empty());
-    assert_eq!(card.site, None);
+    assert_eq!(card.origin, None);
     stack.allow(id).await;
 
     let skill = saved(&stack, "expense-report");
@@ -297,7 +297,10 @@ async fn the_card_holds_the_whole_skill_and_what_is_saved_is_that_and_nothing_el
         1,
         "no field the model added makes a file"
     );
-    assert_eq!(skill.origin, None, "the model cannot make a site skill");
+    assert_eq!(
+        skill.origin, None,
+        "the model cannot bind a skill to a site"
+    );
     assert_eq!(skill.metadata.len(), 0);
     assert_eq!(skill.body, card.body.expect("a body"));
 }
@@ -361,10 +364,6 @@ async fn a_draft_that_is_not_a_valid_skill_fails_at_once_and_shows_no_card() {
         (
             json!({ "name": "taken", "description": "d", "body": "b" }),
             "already a skill named",
-        ),
-        (
-            json!({ "name": "site-example-com", "description": "d", "body": "b" }),
-            "site skills",
         ),
     ] {
         let detail = stack.refused(WRITE, input.clone()).await;
@@ -552,38 +551,38 @@ async fn an_edit_that_would_leave_something_that_is_not_a_skill_fails_at_once() 
 }
 
 #[tokio::test]
-async fn a_site_skill_can_be_changed_and_stays_the_skill_of_its_site() {
+async fn a_skill_bound_to_a_site_can_be_changed_and_stays_bound() {
     let mut stack = stack();
     let main = text(
-        "site-shop-example-com",
+        "shop-example-com",
         "How to buy at the shop.",
         "metadata:\n  dotori-origin: https://shop.example.com\n",
         "Click the cart.",
     );
-    keep(&stack.folder, "site-shop-example-com", "SKILL.md", &main);
+    keep(&stack.folder, "shop-example-com", "SKILL.md", &main);
 
     let (id, shown) = stack
         .ask(
             EDIT,
-            json!({ "name": "site-shop-example-com", "old": "Click the cart.", "new": "Click the basket." }),
+            json!({ "name": "shop-example-com", "old": "Click the cart.", "new": "Click the basket." }),
         )
         .await;
     assert_eq!(
         asked::skill_card(EDIT, &shown)
             .expect("a card")
-            .site
+            .origin
             .as_deref(),
         Some("https://shop.example.com")
     );
     stack.allow(id).await;
 
-    let skill = saved(&stack, "site-shop-example-com");
+    let skill = saved(&stack, "shop-example-com");
     assert_eq!(skill.body, "Click the basket.");
     assert_eq!(skill.origin.as_deref(), Some("https://shop.example.com"));
     let moved = stack
         .refused(
             EDIT,
-            json!({ "name": "site-shop-example-com", "old": "https://shop.example.com", "new": "https://other.example.com" }),
+            json!({ "name": "shop-example-com", "old": "https://shop.example.com", "new": "https://other.example.com" }),
         )
         .await;
     assert!(
@@ -759,7 +758,7 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
         ),
     );
     let detail = stack.refused(ADD, json!({ "url": site })).await;
-    assert!(detail.contains("belongs to a site"), "{detail}");
+    assert!(detail.contains("bound to a site"), "{detail}");
 
     let bad = "https://example.com/bad/SKILL.md";
     stack.web.put(bad, "no front matter");
@@ -779,24 +778,24 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
     }
     keep(
         &stack.folder,
-        "site-pay",
+        "shop-pay",
         "SKILL.md",
         &text(
-            "site-pay",
-            "Site.",
+            "shop-pay",
+            "Bound.",
             "metadata:\n  dotori-origin: https://pay.example.com\n",
             "Body.",
         ),
     );
-    let taken = "https://example.com/site-pay/SKILL.md";
+    let taken = "https://example.com/shop-pay/SKILL.md";
     stack
         .web
-        .put(taken, &text("site-pay", "From the internet.", "", "Body."));
+        .put(taken, &text("shop-pay", "From the internet.", "", "Body."));
     assert!(
         stack
             .refused(ADD, json!({ "url": taken }))
             .await
-            .contains("site skill")
+            .contains("bound to a site")
     );
 }
 
@@ -964,13 +963,22 @@ async fn a_call_that_did_not_come_through_the_card_saves_nothing() {
 }
 
 #[tokio::test]
-async fn add_skill_refuses_a_name_that_belongs_to_site_skills() {
+async fn write_and_add_accept_names_that_start_with_site() {
     let mut stack = stack();
+    let (id, _) = stack
+        .ask(
+            WRITE,
+            json!({ "name": "site-notes", "description": "d", "body": "b" }),
+        )
+        .await;
+    stack.allow(id).await;
+    assert_eq!(saved(&stack, "site-notes").origin, None);
+
     let address = "https://example.com/site-shop/SKILL.md";
     stack
         .web
         .put(address, &text("site-shop", "A shop.", "", "Body."));
-    let detail = stack.refused(ADD, json!({ "url": address })).await;
-    assert!(detail.contains("site skills"), "{detail}");
-    assert!(!stack.folder.join("site-shop").exists());
+    let (id, _) = stack.ask(ADD, json!({ "url": address })).await;
+    stack.allow(id).await;
+    assert_eq!(saved(&stack, "site-shop").origin, None);
 }

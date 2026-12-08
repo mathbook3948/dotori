@@ -33,8 +33,8 @@ pub(crate) struct Chat {
     pub(crate) skill_files_field: &'static str,
     pub(crate) skill_file_field: &'static str,
     pub(crate) skill_skipped_field: &'static str,
-    /// Under a skill that belongs to the site of the given origin.
-    pub(crate) skill_site_note: fn(&str) -> String,
+    /// Under a skill that is bound to the given origin.
+    pub(crate) skill_origin_note: fn(&str) -> String,
     /// How a file of a skill that is replaced changes.
     pub(crate) skill_added: &'static str,
     pub(crate) skill_changed: &'static str,
@@ -218,7 +218,7 @@ pub(crate) const KOREAN: Chat = Chat {
     skill_files_field: "다른 파일",
     skill_file_field: "고칠 파일",
     skill_skipped_field: "가져오지 않는 파일",
-    skill_site_note: |origin| format!("{origin}의 사이트 스킬이에요"),
+    skill_origin_note: |origin| format!("{origin}에 묶인 스킬이에요"),
     skill_added: "새 파일",
     skill_changed: "바뀜",
     skill_removed: "지워짐",
@@ -418,7 +418,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     skill_files_field: "Other files",
     skill_file_field: "File to change",
     skill_skipped_field: "Not imported",
-    skill_site_note: |origin| format!("Skill for the site {origin}"),
+    skill_origin_note: |origin| format!("Bound to {origin}"),
     skill_added: "New",
     skill_changed: "Changed",
     skill_removed: "Removed",

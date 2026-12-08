@@ -41,7 +41,6 @@ pub(crate) const REMOVE: &str = "remove_skill";
 pub(crate) const ADD: &str = "add_skill";
 /// The four tools, which always wait for the owner.
 pub(crate) const TOOLS: [&str; 4] = [WRITE, EDIT, REMOVE, ADD];
-const SITE_PREFIX: &str = "site-";
 const SHOWN_FILE: usize = 6000;
 
 /// Whether a file of a skill is new, changes or goes.
@@ -82,8 +81,8 @@ pub(crate) struct Draft {
     pub(crate) changes: Vec<Change>,
     pub(crate) skipped: Vec<String>,
     pub(crate) edit: Option<Edit>,
-    /// The site the skill belongs to, if it is a site skill.
-    pub(crate) site: Option<String>,
+    /// The origin the skill is bound to, if it is bound to one.
+    pub(crate) origin: Option<String>,
 }
 
 fn field<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -184,7 +183,7 @@ impl Shelf {
             changes: Vec::new(),
             skipped: Vec::new(),
             edit: None,
-            site: skill.origin.clone(),
+            origin: skill.origin.clone(),
         }
     }
 
@@ -194,12 +193,6 @@ impl Shelf {
         if !skills::is_name(name) {
             return Err(format!(
                 "`{name}` is not a skill name: use lowercase letters, digits and single hyphens"
-            ));
-        }
-        if name.starts_with(SITE_PREFIX) {
-            return Err(format!(
-                "names that start with `{SITE_PREFIX}` are the site skills dotori writes itself \
-                 from your browser work: pick another name"
             ));
         }
         if body.trim().is_empty() {
@@ -291,16 +284,10 @@ impl Shelf {
             .find(|entry| entry.path == MAIN)
             .ok_or_else(|| format!("there is no {MAIN}"))?;
         let name = skills::name_in(&main.text)?;
-        if name.starts_with(SITE_PREFIX) {
-            return Err(format!(
-                "names that start with `{SITE_PREFIX}` are the site skills dotori writes itself \
-                 from your browser work, so a skill from the internet cannot take one"
-            ));
-        }
         if skills::parse(&name, vec![main.clone()])?.origin.is_some() {
             return Err(format!(
-                "that skill says it belongs to a site (`{}`). Only the site's own browsing makes \
-                 a site skill",
+                "that skill says it is bound to a site (`{}`). Only dotori's own browser work binds \
+                 a skill to a site",
                 skills::ORIGIN_KEY
             ));
         }
@@ -313,7 +300,7 @@ impl Shelf {
             Ok(before) => {
                 if before.origin.is_some() {
                     return Err(format!(
-                        "the skill `{name}` is a site skill, and one from the internet does not \
+                        "the skill `{name}` is bound to a site, and one from the internet does not \
                          replace it"
                     ));
                 }
@@ -345,7 +332,7 @@ impl Shelf {
         }
         let skill = self.ready(&draft.name, draft.files.clone())?;
         if tool != EDIT && skill.origin.is_some() {
-            return Err(String::from("a skill made here cannot belong to a site"));
+            return Err(String::from("a skill made here cannot be bound to a site"));
         }
         if tool == WRITE && draft.base.is_some() {
             return Err(String::from("a new skill replaces nothing"));
@@ -398,9 +385,8 @@ impl Tool for SkillTool {
                 "Never put a secret or personal data in a skill: no password, key, token, card ",
                 "or account number, and nothing about the owner. Write \"log in with the vault ",
                 "account\" and leave the value out. Do not write a skill about how to use a ",
-                "website: dotori writes those itself from your browser work, and names starting ",
-                "with `site-` are theirs. A name already in use is refused: change that skill ",
-                "with edit_skill. The owner sees the whole skill on a card and decides in the ",
+                "website: dotori keeps those itself from your browser work. A name already in ",
+                "use is refused: change that skill with edit_skill. The owner sees the whole skill on a card and decides in the ",
                 "chat window, and nothing is saved until they allow it."
             ),
             EDIT => concat!(
@@ -412,9 +398,10 @@ impl Tool for SkillTool {
                 "another file of the skill, such as references/login.md, which is made when it is ",
                 "not there and `old` is empty. SKILL.md starts with front matter that must stay ",
                 "valid. Never put a secret or personal data in a skill: write \"log in with the ",
-                "vault account\" instead. It works on the site skills dotori wrote too. The owner ",
-                "sees the old and the new text and decides in the chat window, and nothing is ",
-                "saved until they allow it."
+                "vault account\" instead. It works on any skill, but the `dotori-origin` in the front ",
+                "matter cannot be added, changed or taken out. The owner sees the old and the ",
+                "new text and decides in the chat window, and nothing is saved until they allow ",
+                "it."
             ),
             REMOVE => concat!(
                 "Removes a skill, when the owner asks, or when it is wrong and edit_skill cannot ",

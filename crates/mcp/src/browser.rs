@@ -194,7 +194,7 @@ pub struct BrowserConfig {
     pub logins: Option<Arc<dyn Logins>>,
     /// Where the accounts the owner linked are kept.
     pub accounts: Option<Arc<dyn Accounts>>,
-    /// The skills folder, whose site skill is named in front of what a page shows.
+    /// The skills folder, whose skill for a site is named in front of what a page shows.
     pub skills: Option<PathBuf>,
     /// Where each call, and the owner's taking over the browser, leaves a footprint.
     pub trail: Option<Arc<dyn Trail>>,

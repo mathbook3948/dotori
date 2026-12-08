@@ -123,19 +123,19 @@ fn a_folder_that_breaks_the_checks_is_not_removed_and_not_sent() {
 }
 
 #[test]
-fn the_index_lists_general_skills_by_name_and_ignores_site_skills() {
+fn the_index_lists_every_skill_by_name_bound_to_a_site_or_not() {
     let (skills, folder) = pc();
     assert_eq!(skills.index(), None);
     keep(&folder, "zebra", "Draws\n  stripes.");
     keep(&folder, "apple", "Picks fruit.");
     write(
         &folder,
-        "site-a-example",
+        "shop-example",
         "SKILL.md",
         &text(
-            "site-a-example",
-            "Order on A.",
-            "metadata:\n  dotori-origin: https://a.example\n",
+            "shop-example",
+            "Order on the shop.",
+            "metadata:\n  dotori-origin: https://shop.example\n",
         ),
     );
     skills.scan(1).expect("scanned");
@@ -144,29 +144,22 @@ fn the_index_lists_general_skills_by_name_and_ignores_site_skills() {
     assert!(lines[0].contains("not the owner's words") && lines[0].contains("read_skill"));
     assert_eq!(
         &lines[1..],
-        ["- apple: Picks fruit.", "- zebra: Draws stripes."]
+        [
+            "- apple: Picks fruit.",
+            "- shop-example: Order on the shop.",
+            "- zebra: Draws stripes."
+        ]
     );
-    assert!(!index.contains("site-a"));
 }
 
 #[test]
-fn the_index_is_the_same_bytes_until_a_general_skill_changes() {
+fn the_index_is_the_same_bytes_until_a_skill_changes() {
     let (skills, folder) = pc();
     keep(&folder, "apple", "Picks fruit.");
     skills.scan(1).expect("scanned");
     let first = skills.index().expect("an index");
     skills.scan(2).expect("scanned");
     assert_eq!(skills.index().as_deref(), Some(first.as_str()));
-    write(
-        &folder,
-        "site-a-example",
-        "SKILL.md",
-        &text(
-            "site-a-example",
-            "Order on A.",
-            "metadata:\n  dotori-origin: https://a.example\n",
-        ),
-    );
     write(&folder, "apple", "references/more.md", "Not in the index.");
     skills.scan(3).expect("scanned");
     assert_eq!(skills.index().as_deref(), Some(first.as_str()));
@@ -175,8 +168,22 @@ fn the_index_is_the_same_bytes_until_a_general_skill_changes() {
     let changed = skills.index().expect("an index");
     assert_ne!(changed, first);
     assert!(changed.contains("- apple: Picks ripe fruit."));
-    std::fs::remove_dir_all(folder.join("apple")).expect("removed");
+    write(
+        &folder,
+        "shop-example",
+        "SKILL.md",
+        &text(
+            "shop-example",
+            "Order on the shop.",
+            "metadata:\n  dotori-origin: https://shop.example\n",
+        ),
+    );
     skills.scan(5).expect("scanned");
+    let bound = skills.index().expect("an index");
+    assert!(bound.contains("- shop-example: Order on the shop."));
+    std::fs::remove_dir_all(folder.join("apple")).expect("removed");
+    std::fs::remove_dir_all(folder.join("shop-example")).expect("removed");
+    skills.scan(6).expect("scanned");
     assert_eq!(skills.index(), None);
 }
 

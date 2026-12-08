@@ -75,11 +75,11 @@ pub(crate) fn skill_view(theme: &Theme, id: u64, card: &SkillCard, pen: &Pen) ->
                     .child(prose_in(&card.name, Some(pen))),
             )
             .child(prose_in(&card.description, Some(pen)))
-            .children(card.site.as_ref().map(|origin| {
+            .children(card.origin.as_ref().map(|origin| {
                 div()
                     .text_xs()
                     .text_color(theme.muted)
-                    .child(SharedString::from((chat.skill_site_note)(origin)))
+                    .child(SharedString::from((chat.skill_origin_note)(origin)))
             })),
     );
     if let Some(source) = &card.source {

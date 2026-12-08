@@ -987,7 +987,7 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
         "changes": [],
         "skipped": [],
         "edit": null,
-        "site": null,
+        "origin": null,
     })
     .to_string();
 

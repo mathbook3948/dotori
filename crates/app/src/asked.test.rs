@@ -114,7 +114,7 @@ fn draft(files: &[(&str, &str)]) -> skill_tools::Draft {
         changes: Vec::new(),
         skipped: Vec::new(),
         edit: None,
-        site: None,
+        origin: None,
     }
 }
 
@@ -187,7 +187,7 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
     let mut shown = draft(&[("SKILL.md", MAIN_TEXT), ("scripts/run.js", "x")]);
     shown.source = Some(String::from("https://github.com/acme/skills/tree/main/pay"));
     shown.skipped = vec![String::from("README.md")];
-    shown.site = Some(String::from("https://shop.example.com"));
+    shown.origin = Some(String::from("https://shop.example.com"));
     let input = serde_json::to_string(&shown).expect("json");
 
     let (fields, cut) = asked_fields("add_skill", &input, false);
@@ -203,7 +203,7 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
             (String::from("Name"), String::from("pay")),
             (
                 String::from("Description"),
-                String::from("Pays bills.\nSkill for the site https://shop.example.com")
+                String::from("Pays bills.\nBound to https://shop.example.com")
             ),
             (
                 String::from("From"),

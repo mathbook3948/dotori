@@ -54,7 +54,7 @@ impl WebFetch {
         })
     }
 
-    /// Names the site skill in front of a page whose address has one in the skills folder.
+    /// Names the skill of the site in front of a page whose address has one in the skills folder.
     #[must_use]
     pub fn with_skills(mut self, folder: PathBuf) -> Self {
         self.skills = Some(folder);

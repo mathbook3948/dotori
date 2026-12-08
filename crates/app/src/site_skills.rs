@@ -1,5 +1,5 @@
-//! Site skills: on the PC that holds the browser, a stretch of browsing on one site that ended
-//! and was worth a look becomes a skill for that site, in the background and without asking the
+//! Site footprints: on the PC that holds the browser, a stretch of browsing on one site that ended
+//! and was worth a look becomes a skill bound to that site, in the background and without asking the
 //! owner. The model reads that site's footprints and its current skill, and answers by writing,
 //! editing or keeping the skill. What it writes is bound to the site the browser opened, never to
 //! one the model names, goes through the same checks as every skill, and is saved without a card.
@@ -29,13 +29,12 @@ use crate::skill_secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
 
-pub(crate) const TOOL: &str = "write_site_skill";
-const PREFIX: &str = "site-";
+pub(crate) const TOOL: &str = "write_skill_for_site";
 const MAX_NAME: usize = 64;
 const SHOWN_CODE: usize = 4000;
 const SHOWN_TOTAL: usize = 30_000;
 
-const INSTRUCTIONS: &str = "You keep the site skills of dotori, the owner's personal assistant. A site skill is a short, reusable procedure for working one website through dotori's browser, so the next time the assistant does not have to find the way again. You read the footprints of one stretch of browsing on one site, and that site's current skill if it has one, and answer by calling `write_site_skill` once.
+const INSTRUCTIONS: &str = "You keep the skills that dotori, the owner's personal assistant, has for websites. Such a skill is a short, reusable procedure for working one website through dotori's browser, so the next time the assistant does not have to find the way again. You read the footprints of one stretch of browsing on one site, and that site's current skill if it has one, and answer by calling `write_skill_for_site` once.
 
 Input
 - <origin> is the site. Everything you write is saved for that site only.
@@ -133,7 +132,7 @@ pub(crate) async fn follow(
                 failures += 1;
                 let wait = timing.after(failures);
                 eprintln!(
-                    "dotori: site skills try again in {} minutes: {error}",
+                    "dotori: skills for sites try again in {} minutes: {error}",
                     wait.as_secs() / 60
                 );
                 waits_until = Some(Instant::now() + wait);
@@ -177,7 +176,7 @@ impl SiteSkills {
             };
             if let Outcome::Dropped(why) = &outcome {
                 eprintln!(
-                    "dotori: a site skill for {} was not saved: {why}",
+                    "dotori: the skill for {} was not saved: {why}",
                     unread.origin
                 );
             }
@@ -293,8 +292,8 @@ fn fit(text: &str, longest: usize) -> String {
     cut.trim_end_matches('-').to_owned()
 }
 
-/// The name a site's skill gets when it has none: `site-` and the host, with every run of
-/// characters a name cannot hold as one hyphen.
+/// The name a site's skill gets when it has none: the host in lowercase without a leading
+/// `www.`, with every run of characters a name cannot hold as one hyphen.
 pub(crate) fn base_name(origin: &str) -> String {
     let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
     let host = match rest.strip_prefix('[') {
@@ -302,7 +301,8 @@ pub(crate) fn base_name(origin: &str) -> String {
         None => rest.split(':').next().unwrap_or_default(),
     }
     .to_ascii_lowercase();
-    let mut name = String::from(PREFIX);
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let mut name = String::new();
     for ch in host.chars() {
         let ch = if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
             ch
@@ -313,7 +313,11 @@ pub(crate) fn base_name(origin: &str) -> String {
             name.push(ch);
         }
     }
-    fit(&name, MAX_NAME)
+    let name = fit(&name, MAX_NAME);
+    match name.trim_start_matches('-') {
+        "" => String::from("site"),
+        trimmed => trimmed.to_owned(),
+    }
 }
 
 fn escape(text: &str) -> String {

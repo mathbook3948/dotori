@@ -2511,7 +2511,7 @@ fn skill_input(body: &str, extra: &[(&str, &str)]) -> String {
         "changes": [],
         "skipped": [],
         "edit": null,
-        "site": null,
+        "origin": null,
     })
     .to_string()
 }

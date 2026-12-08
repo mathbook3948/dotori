@@ -116,10 +116,10 @@ impl Skills {
         done
     }
 
-    /// The general skills as the main session is told them, one `name: description` line each in
-    /// the order of the names, or `None` while there are none. The same words come until a
-    /// general skill changes, so a request carries them without breaking the cache of the one
-    /// before. A look at the folder renews them.
+    /// The skills as the main session is told them, one `name: description` line each in the
+    /// order of the names, or `None` while there are none. The same words come until a skill
+    /// changes, so a request carries them without breaking the cache of the one before. A look
+    /// at the folder renews them.
     pub(crate) fn index(&self) -> Option<String> {
         let known = self
             .index
@@ -133,7 +133,7 @@ impl Skills {
     }
 
     fn remember(&self, found: &[Skill]) -> Option<String> {
-        let index = general_index(found);
+        let index = skill_index(found);
         *self
             .index
             .lock()
@@ -345,17 +345,14 @@ impl Skills {
     }
 }
 
-fn general_index(found: &[Skill]) -> Option<String> {
-    let mut general: Vec<&Skill> = found
-        .iter()
-        .filter(|skill| skill.origin.is_none())
-        .collect();
-    if general.is_empty() {
+fn skill_index(found: &[Skill]) -> Option<String> {
+    if found.is_empty() {
         return None;
     }
-    general.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut sorted: Vec<&Skill> = found.iter().collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
     let mut index = String::from(INDEX_HEADER);
-    for skill in general {
+    for skill in sorted {
         index.push_str(&format!("\n- {}: {}", skill.name, skill.summary()));
     }
     Some(index)

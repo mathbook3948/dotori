@@ -4,7 +4,7 @@
 //! process that needs them, and gives the model `read_skill`.
 //!
 //! A folder that does not pass the checks is not a skill. It is left where it is and reported with
-//! the reason. A skill whose `metadata` has `dotori-origin` belongs to that one site.
+//! the reason. A skill whose `metadata` has `dotori-origin` is bound to that one site.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -77,7 +77,7 @@ pub struct Skill {
     pub metadata: BTreeMap<String, String>,
     /// What the skill says it may use. dotori reads it and never obeys it.
     pub allowed_tools: Option<String>,
-    /// The one site a site skill belongs to, as `scheme://host[:port]`.
+    /// The one site the skill is bound to, as `scheme://host[:port]`.
     pub origin: Option<String>,
     /// What `SKILL.md` says after its front matter.
     pub body: String,

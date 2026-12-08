@@ -213,13 +213,8 @@ fn caps_on_files_sizes_and_duplicates_hold() {
 }
 
 #[test]
-fn a_site_skill_is_bound_to_one_normalized_origin() {
-    let site = |origin: &str| {
-        skill(
-            "site-x",
-            &format!("metadata:\n  dotori-origin: \"{origin}\"\n"),
-        )
-    };
+fn a_skill_is_bound_to_one_normalized_origin() {
+    let site = |origin: &str| skill("x", &format!("metadata:\n  dotori-origin: \"{origin}\"\n"));
     assert_eq!(
         site("https://Example.com:443")
             .expect("ok")
@@ -351,30 +346,30 @@ fn links_are_never_followed() {
 }
 
 #[test]
-fn the_site_skill_is_found_by_origin() {
+fn the_skill_of_a_site_is_found_by_origin() {
     let root = folder();
     let origin = |o: &str| format!("metadata:\n  dotori-origin: {o}\n");
     put(
         &root,
-        "site-a/SKILL.md",
-        &main("site-a", &origin("https://a.example")),
+        "a/SKILL.md",
+        &main("a", &origin("https://a.example")),
     );
     put(
         &root,
-        "site-b/SKILL.md",
-        &main("site-b", &origin("https://b.example:8443")),
+        "b/SKILL.md",
+        &main("b", &origin("https://b.example:8443")),
     );
-    put(&root, "general/SKILL.md", &main("general", ""));
+    put(&root, "plain/SKILL.md", &main("plain", ""));
     put(
         &root,
-        "site-c/SKILL.md",
+        "c/SKILL.md",
         &main("other", &origin("https://c.example")),
     );
-    let found = site(&root, "https://a.example/some/page?q=1").expect("a site skill");
-    assert_eq!(found.name, "site-a");
+    let found = site(&root, "https://a.example/some/page?q=1").expect("a skill");
+    assert_eq!(found.name, "a");
     assert_eq!(
         site(&root, "https://b.example:8443").expect("port").name,
-        "site-b"
+        "b"
     );
     assert!(site(&root, "https://b.example").is_none());
     assert!(site(&root, "http://a.example").is_none());
@@ -388,12 +383,12 @@ fn the_header_names_the_skill_on_one_line_and_only_for_its_site() {
     let root = folder();
     put(
         &root,
-        "site-a/SKILL.md",
-        "---\nname: site-a\ndescription: >\n  Order food\n  on A.\nmetadata:\n  dotori-origin: https://a.example\n---\nBody\n",
+        "a/SKILL.md",
+        "---\nname: a\ndescription: >\n  Order food\n  on A.\nmetadata:\n  dotori-origin: https://a.example\n---\nBody\n",
     );
     let header = header(&root, "https://a.example/x").expect("a header");
     assert!(!header.contains('\n'), "{header}");
-    assert!(header.contains("`site-a`"), "{header}");
+    assert!(header.contains("`a`"), "{header}");
     assert!(header.contains("Order food on A."), "{header}");
     assert!(header.contains("read_skill"), "{header}");
     let shown = with_header(&root, Some("https://a.example"), String::from("page"));
