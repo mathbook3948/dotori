@@ -34,9 +34,6 @@ pub(crate) struct Trace {
     pub(crate) raw: Box<RawValue>,
     pub(crate) ids: Vec<String>,
     pub(crate) rejected: Vec<Rejected>,
-    /// The reply was text with no tool call, so it reached no one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) unsent: bool,
 }
 
 /// The reply split into what core runs and what was turned down, in the provider's order.

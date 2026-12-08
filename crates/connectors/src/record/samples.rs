@@ -126,6 +126,9 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             channel: ChannelId::parse("slack").expect("valid"),
             detail: None,
         },
+        Entry::Unsent {
+            text: String::from("."),
+        },
         Entry::Summarized {
             kept: MessageRef {
                 channel: ChannelId::parse("slack").expect("valid"),

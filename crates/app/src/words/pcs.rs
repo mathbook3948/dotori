@@ -34,7 +34,7 @@ pub(crate) struct Pcs {
 }
 
 pub(crate) const KOREAN: Pcs = Pcs {
-    title: "기기 연결",
+    title: "기기",
     name_title: "이름",
     name_hint: "다른 PC에는 이 이름으로 보여요.",
     reach_title: "다른 PC의 연결 받기",

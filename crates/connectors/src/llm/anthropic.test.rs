@@ -192,9 +192,12 @@ fn text_with_no_tool_use_is_unsent() {
     )
     .expect("parsed");
 
-    assert!(text_only.unsent);
+    assert_eq!(
+        text_only.unsent.as_deref(),
+        Some("It mostly stays the same.")
+    );
     assert!(text_only.trace.is_some());
-    assert!(!parse(TOOL_REPLY).expect("parsed").unsent);
+    assert_eq!(parse(TOOL_REPLY).expect("parsed").unsent, None);
 }
 
 #[test]

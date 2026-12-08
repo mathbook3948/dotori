@@ -91,7 +91,7 @@ fn say(thread: ThreadRef, text: &str) -> ModelReply {
             privately: false,
         }],
         trace: None,
-        unsent: false,
+        unsent: None,
     }
 }
 
@@ -99,7 +99,7 @@ fn silence() -> ModelReply {
     ModelReply {
         actions: Vec::new(),
         trace: None,
-        unsent: false,
+        unsent: None,
     }
 }
 
@@ -145,7 +145,7 @@ fn tool_then_report(seen: mpsc::UnboundedSender<Result<String, ToolError>>) -> F
         None => ModelReply {
             actions: vec![tool_call()],
             trace: None,
-            unsent: false,
+            unsent: None,
         },
     })
 }
@@ -412,7 +412,7 @@ fn panicking_sub_session_is_reported_as_failed() {
                     pc: None,
                 })],
                 trace: None,
-                unsent: false,
+                unsent: None,
             },
         }));
         ports.sub_sessions = Arc::new(FnSubSessions(Box::new(|_| panic!("runner crashed"))));
@@ -527,7 +527,7 @@ fn shutdown_returns_while_a_model_call_and_a_sub_session_hang() {
                         pc: None,
                     })],
                     trace: None,
-                    unsent: false,
+                    unsent: None,
                 })
             })
         });
@@ -613,7 +613,7 @@ fn queued_reply_is_delivered_before_shutdown_returns() {
                     tool_call(),
                 ],
                 trace: None,
-                unsent: false,
+                unsent: None,
             },
         }));
         ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
@@ -1051,7 +1051,7 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
                         pc: None,
                     })],
                     trace: None,
-                    unsent: false,
+                    unsent: None,
                 }
             } else {
                 silence()
@@ -1166,7 +1166,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
                 ModelReply {
                     actions: vec![Action::Delegate(delegated.clone())],
                     trace: None,
-                    unsent: false,
+                    unsent: None,
                 }
             } else {
                 silence()

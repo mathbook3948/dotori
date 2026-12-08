@@ -26,8 +26,10 @@ const SAID: &str = "Queued for delivery. A failure arrives as a message of its o
 const DELEGATED: &str = "Started. The result arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
-const UNSENT: &str = "Nobody saw the text of your last reply, because it was not sent with \
-                      `say`. If it was meant for someone, send it with `say` now.";
+const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
+                      with `say`. What you sent with `say` already went out, so do not send it \
+                      again. If this text was meant for someone, send it with `say` now. If \
+                      not, reply with nothing.";
 const LEFT_OUT: &str = "<earlier_conversation_left_out>The start of this conversation is not \
                         shown, to keep it short. Search memory for what was said \
                         before.</earlier_conversation_left_out>";
@@ -104,6 +106,9 @@ pub(crate) fn build(
     }
     for index in order(conversation, carried.start) {
         let entry = &conversation[index];
+        if matches!(entry, Entry::Unsent { .. }) && index + 1 < conversation.len() {
+            continue;
+        }
         builder.add(index, entry, provider, zone);
         if let Entry::Heard { message, .. } = entry
             && let Some(added) = attached.iter().find(|added| {
@@ -186,7 +191,7 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
             &[("title", &spec.title)],
             &clip(&spec.brief),
         )],
-        Entry::Summarized { .. } => Vec::new(),
+        Entry::Summarized { .. } | Entry::Unsent { .. } => Vec::new(),
         other => vec![note(other, zone)],
     }
 }
@@ -357,7 +362,6 @@ impl Builder {
             calls.push(Use { id, name, input });
         }
         let mut expected: Vec<String> = calls.iter().map(|call| call.id.clone()).collect();
-        let unsent = trace.as_ref().is_some_and(|trace| trace.unsent);
         let raw = match trace {
             Some(trace) => {
                 for rejected in trace.rejected {
@@ -385,9 +389,6 @@ impl Builder {
                 .push(Turn::User(vec![Part::Note(String::from(NOTHING_NEW))]));
         }
         self.turns.push(Turn::Assistant(Said { raw, calls }));
-        if unsent {
-            self.notes.push(String::from(UNSENT));
-        }
     }
 
     fn flush(&mut self) {
@@ -490,6 +491,7 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             &[("channel", channel.as_str())],
             detail.as_deref().unwrap_or("It stopped without an error."),
         ),
+        Entry::Unsent { text } => format!("{UNSENT}\n{}", tagged("unsent", &[], &clip(text))),
         Entry::Acted { .. } | Entry::ToolReturned { .. } | Entry::Summarized { .. } => {
             String::new()
         }

@@ -1635,22 +1635,22 @@ fn the_gear_shows_the_settings_in_the_same_window_and_back_returns(cx: &mut Test
     let (view, cx, root) = open_at_home(cx, "gear");
 
     open_settings(cx);
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
     assert!(
         cx.debug_bounds("section-general").is_some(),
         "the settings are drawn here"
     );
     open_settings(cx);
     assert!(
-        view.read_with(cx, |view, _| view.in_settings),
+        view.read_with(cx, |view, _| view.showing == Showing::Settings),
         "the way to the settings hides while they show, so where it was does nothing"
     );
 
     click(cx, "back-to-chat");
-    assert!(!view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Chat));
     open_settings(cx);
     assert!(
-        view.read_with(cx, |view, _| view.in_settings),
+        view.read_with(cx, |view, _| view.showing == Showing::Settings),
         "the way to the settings comes back with the chat"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -2008,7 +2008,7 @@ fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) 
 
     click(cx, "failure-settings");
 
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
     assert!(
         cx.debug_bounds("part-model").is_some(),
         "the model part opens"
@@ -2153,14 +2153,14 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
     });
     click(cx, "settings");
     assert!(
-        view.read_with(cx, |view, _| view.in_settings),
+        view.read_with(cx, |view, _| view.showing == Showing::Settings),
         "and keeps the way to the settings in the strip"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn the_side_panel_holds_only_the_way_to_the_settings_while_dotori_holds_nothing(
+fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
     cx: &mut TestAppContext,
 ) {
     let AtHome { view, cx, root, .. } = wired_at_home(cx, "side-empty");
@@ -2175,16 +2175,20 @@ fn the_side_panel_holds_only_the_way_to_the_settings_while_dotori_holds_nothing(
         side.contains(&settings.center()),
         "the settings are reached from the panel, not the strip"
     );
-    assert!(cx.debug_bounds("side-routines").is_none());
-    assert!(cx.debug_bounds("side-memory").is_none());
+    assert!(
+        cx.debug_bounds("side-routines").is_some() && cx.debug_bounds("side-memory").is_some(),
+        "each heading still leads to its page"
+    );
+    assert!(cx.debug_bounds("side-routines-0").is_none());
+    assert!(cx.debug_bounds("side-memory-0").is_none());
 
     click(cx, "side-settings");
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn the_side_panel_lists_only_the_parts_that_hold_something(cx: &mut TestAppContext) {
+fn the_side_panel_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-chat-side-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
@@ -2195,12 +2199,12 @@ fn the_side_panel_lists_only_the_parts_that_hold_something(cx: &mut TestAppConte
 
     assert!(cx.debug_bounds("side-routines").is_some());
     assert!(cx.debug_bounds("side-routines-0").is_some());
-    assert!(cx.debug_bounds("side-memory").is_none());
+    assert!(cx.debug_bounds("side-memory-0").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
+fn a_heading_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
     let (home, _, root) = crate::window::memory::tests::seeded("side-memory");
     a_morning_routine(&home);
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
@@ -2208,43 +2212,86 @@ fn a_heading_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppCo
     assert!(cx.debug_bounds("side-memory-0").is_some());
 
     click(cx, "side-routines");
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
         view.read_with(cx, |view, _| view.glancing.is_none()),
-        "the settings hide the panel and stop its reading"
+        "the page hides the panel and stops its reading"
     );
     assert!(
-        cx.debug_bounds("part-routines").is_some(),
+        cx.debug_bounds("page-routines").is_some(),
         "the routines open"
+    );
+    assert!(
+        cx.debug_bounds("section-general").is_none(),
+        "with no list of settings beside them"
     );
 
     click(cx, "back-to-chat");
     click(cx, "side-memory");
-    assert!(view.read_with(cx, |view, _| view.in_settings));
-    assert!(cx.debug_bounds("part-memory").is_some(), "the memory opens");
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    assert!(cx.debug_bounds("page-memory").is_some(), "the memory opens");
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn a_row_of_the_side_panel_opens_its_part_of_the_settings(cx: &mut TestAppContext) {
+fn a_row_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
     let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
     a_morning_routine(&home);
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
     wide(cx);
 
     click(cx, "side-routines-0");
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
-        cx.debug_bounds("part-routines").is_some(),
+        cx.debug_bounds("page-routines").is_some(),
         "a routine opens the routines"
     );
 
     click(cx, "back-to-chat");
     click(cx, "side-memory-0");
-    assert!(view.read_with(cx, |view, _| view.in_settings));
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
-        cx.debug_bounds("part-memory").is_some(),
+        cx.debug_bounds("page-memory").is_some(),
         "a fact opens the memory"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_narrow_window_reaches_the_routines_and_the_memory_from_the_strip(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("strip-kept");
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("side").is_none(), "the panel does not fit");
+
+    click(cx, "routines");
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    assert!(cx.debug_bounds("page-routines").is_some());
+
+    click(cx, "back-to-chat");
+    click(cx, "memory");
+    assert!(cx.debug_bounds("page-memory").is_some());
+
+    click(cx, "back-to-chat");
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Chat));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_time_zone_link_on_the_routines_opens_it_in_the_settings(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("zone-from-routines");
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    click(cx, "routines");
+    click(cx, "zone-general");
+
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
+    assert!(
+        cx.debug_bounds("part-zone").is_some(),
+        "the time zone is drawn"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

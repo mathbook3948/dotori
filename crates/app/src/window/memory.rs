@@ -1,8 +1,10 @@
-//! The memory part of the settings: the facts dotori remembers, the records they rest on, and
+//! The memory page: the facts dotori remembers, the records they rest on, and
 //! the facts they replaced. A fact opens where it sits, and erasing it asks the owner in a
 //! modal. Nothing here writes the graph.
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +23,7 @@ use gpui::Div;
 use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::Global;
 use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Task;
@@ -54,7 +57,7 @@ const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
 
-/// Asks the settings to offer the chosen fact for erasing in a modal: its number and what it
+/// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
 /// says.
 #[derive(Clone)]
 pub(crate) struct ForgetFact {
@@ -64,9 +67,8 @@ pub(crate) struct ForgetFact {
 
 impl gpui::EventEmitter<ForgetFact> for MemoryView {}
 
-/// The memory part. It reads the graph in the window, beside the daemon that writes it, and
-/// loads off the drawing thread. One fact opens in place, so the part reads like the rest of the
-/// settings instead of a screen of its own.
+/// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
+/// and loads off the drawing thread. One fact opens in place in the list.
 pub(crate) struct MemoryView {
     memory: Arc<Memory>,
     can_forget: bool,
@@ -90,21 +92,31 @@ pub(crate) struct MemoryView {
     _refresh: Task<()>,
 }
 
-/// The graph of `home`, opened to read beside the daemon that writes it.
-pub(crate) fn read_only(home: &Home) -> Arc<Memory> {
-    Memory::read_only(MemoryConfig {
-        record: home.record(),
-        graph: home.graph(),
-        dictionaries: home.dictionaries(),
-        embedding: None,
-        follows: false,
-        read_only: true,
-    })
+#[derive(Default)]
+struct Shared(HashMap<PathBuf, Arc<Memory>>);
+
+impl Global for Shared {}
+
+/// The memory of `home`, read beside the daemon that writes it, through the one handle this
+/// process keeps for it.
+pub(crate) fn shared(home: &Home, cx: &mut App) -> Arc<Memory> {
+    let graph = home.graph();
+    let held = &mut cx.default_global::<Shared>().0;
+    Arc::clone(held.entry(graph).or_insert_with(|| {
+        Memory::read_only(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: true,
+        })
+    }))
 }
 
 impl MemoryView {
     pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
-        let memory = read_only(&home);
+        let memory = shared(&home, cx);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
         let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
@@ -298,6 +310,11 @@ impl MemoryView {
         if shown && !self.loading {
             self.reload(cx);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_shown(&self) -> bool {
+        self.shown
     }
 
     pub(crate) fn remembers_nothing(&self) -> bool {

@@ -64,6 +64,7 @@ fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppCon
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     click(cx, "theme-forest");
     click(cx, "look-dark");
@@ -1619,19 +1620,18 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |view, _| view.section), Section::General);
+    assert_eq!(view.read_with(cx, |view, _| view.section), Section::Profile);
 
     for section in Section::ALL {
         let selector = match section {
+            Section::Profile => "section-profile",
             Section::General => "section-general",
             Section::Model => "section-model",
             Section::SubSessions => "section-sub-sessions",
-            Section::Elsewhere => "section-elsewhere",
+            Section::Messengers => "section-messengers",
             Section::Connectors => "section-connectors",
-            Section::Memory => "section-memory",
-            Section::Routines => "section-routines",
-            Section::Pcs => "section-pcs",
             Section::Vault => "section-vault",
+            Section::Pcs => "section-pcs",
         };
         click(cx, selector);
         assert_eq!(view.read_with(cx, |view, _| view.section), section);
@@ -1691,6 +1691,7 @@ fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     type_and_leave(
         &view,
@@ -1715,6 +1716,7 @@ fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppConte
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     type_and_leave(
         &view,
@@ -1737,6 +1739,7 @@ fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut 
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     for typed in [
         root.join("no-such-browser").display().to_string(),
@@ -1794,7 +1797,7 @@ fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-elsewhere");
+    click(cx, "section-messengers");
 
     click(cx, "telegram-switch");
 
@@ -1813,9 +1816,9 @@ fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
         assert!(!view.alarmed(&view.telegram_owner));
     });
 
-    click(cx, "section-general");
+    click(cx, "section-profile");
     type_and_leave(&view, cx, |view, _| view.name.clone(), "별");
-    click(cx, "section-elsewhere");
+    click(cx, "section-messengers");
     view.read_with(cx, |view, _| {
         assert!(
             view.alarmed(&view.telegram_token),
@@ -2186,7 +2189,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
         ["switch"],
         "a tab the owner picks slides"
     );
-    click(cx, "section-elsewhere");
+    click(cx, "section-messengers");
     assert_eq!(
         moved_while(cx, |cx| click(cx, "telegram-switch")),
         ["switch"],
@@ -2201,7 +2204,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
             "opening {selector} moves nothing"
         );
     }
-    for section in [Section::Model, Section::Elsewhere] {
+    for section in [Section::Model, Section::Messengers] {
         let selector = format!("section-{}", section.id()).leak();
         assert_eq!(
             moved_while(cx, |cx| click(cx, selector)),
@@ -2251,6 +2254,7 @@ fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut 
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     click(cx, "zone-picker");
     cx.simulate_input("seoul");
@@ -2280,6 +2284,7 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
     cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     click(cx, "zone-picker");
     cx.simulate_input("서울");
@@ -2316,6 +2321,7 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     click(cx, "language-picker");
     cx.simulate_keystrokes("up up");
@@ -2352,35 +2358,12 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_routines_point_to_general_for_the_time_zone(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("zone-link", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-routines");
-
-    cx.simulate_resize(gpui::size(px(880.), px(480.)));
-    click(cx, "zone-general");
-    glided(cx);
-
-    assert_eq!(view.read_with(cx, |view, _| view.section), Section::General);
-    let card = cx
-        .debug_bounds("part-zone")
-        .expect("the time zone is drawn");
-    let seen = cx.update(|window, _| window.viewport_size().height);
-    assert!(
-        card.bottom() <= seen,
-        "the time zone is scrolled into view: {card:?} in {seen:?}"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
 fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("language", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.run_until_parked();
+    click(cx, "section-general");
 
     click(cx, "language-picker");
 
@@ -2442,10 +2425,9 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
     cx.simulate_resize(gpui::size(px(880.), px(420.)));
     cx.run_until_parked();
-    click(cx, "section-routines");
 
     let moved = moved_while(cx, |cx| {
-        click(cx, "zone-general");
+        view.update(cx, |view, cx| view.go_to(Part::Zone, cx));
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         std::thread::sleep(crate::window::motion::GLIDE.duration / 3);
@@ -3968,7 +3950,7 @@ fn shown_instructions(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -
 }
 
 #[gpui::test]
-fn the_owner_writes_the_instructions_in_one_field_in_the_general_section(cx: &mut TestAppContext) {
+fn the_owner_writes_the_instructions_in_one_field_in_the_profile(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "instructions",
         json!({"instructions": ["존댓말로 답해 줘"]}),
@@ -3976,7 +3958,7 @@ fn the_owner_writes_the_instructions_in_one_field_in_the_general_section(cx: &mu
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-general");
+    click(cx, "section-profile");
     assert!(cx.debug_bounds("part-instructions").is_some());
     assert!(cx.debug_bounds("instruction-field").is_some());
 
@@ -4003,7 +3985,7 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-general");
+    click(cx, "section-profile");
 
     cx.update(|window, _| window.activate_window());
     click(cx, "instruction-field");
@@ -4029,7 +4011,7 @@ fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext)
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-general");
+    click(cx, "section-profile");
     let long = "가".repeat(crate::instructions::MAX_LENGTH + 1);
 
     type_and_leave(&view, cx, |view, _| view.instructions.field.clone(), &long);
@@ -4101,7 +4083,7 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
-    click(cx, "section-general");
+    click(cx, "section-profile");
     cx.update(|window, _| window.activate_window());
     click(cx, "instruction-field");
     cx.simulate_input("내가 적는 중");
@@ -4130,126 +4112,6 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
         "내가 적는 중\n다른 곳에서 더한 지침",
         "leaving keeps what was added elsewhere too"
     );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn the_memory_section_shows_the_facts_in_place(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-memory-open-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.simulate_resize(gpui::size(px(880.), px(640.)));
-    cx.run_until_parked();
-
-    view.update(cx, |view, cx| view.open_section(Section::Memory, cx));
-    cx.run_until_parked();
-    assert!(view.read_with(cx, |view, _| view.memory.is_some()));
-    assert!(cx.debug_bounds("memory-back").is_none());
-    assert!(cx.debug_bounds("part-memory").is_some());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn the_trash_opens_a_modal_in_the_settings_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-memory-modal-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (say, mut said) = mpsc::unbounded_channel();
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_say(home, settings, say, cx));
-    cx.simulate_resize(gpui::size(px(880.), px(640.)));
-    cx.run_until_parked();
-
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("modal-card").is_some());
-    assert!(cx.debug_bounds("modal-allow").is_some());
-    assert!(cx.debug_bounds("modal-decline").is_some());
-    assert!(
-        cx.debug_bounds("modal-scrim").is_some(),
-        "the settings stay under the modal, and nothing turns to the chat"
-    );
-
-    click(cx, "modal-allow");
-
-    assert_eq!(
-        said.try_recv().ok(),
-        Some(FromWindow::ForgetFact {
-            id: String::from("f1")
-        })
-    );
-    assert!(said.try_recv().is_err());
-    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-memory-decline-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (say, mut said) = mpsc::unbounded_channel();
-    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_say(home, settings, say, cx));
-    cx.simulate_resize(gpui::size(px(880.), px(640.)));
-    cx.run_until_parked();
-
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
-    cx.run_until_parked();
-
-    click(cx, "modal-decline");
-
-    assert!(said.try_recv().is_err());
-    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("routine-switch", json!({}));
-    let routines = crate::routines::Routines::of(&home);
-    let draft = routines
-        .draft_add(
-            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "task": "Say hi" }),
-            0,
-        )
-        .expect("a routine");
-    routines.save(&draft, 0).expect("saved");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-routines");
-
-    let moved = moved_while(cx, |cx| click(cx, "routine-switch-morning"));
-
-    assert_eq!(moved, ["switch"], "only the switch slides");
-    let listed = routines.list().expect("listed");
-    assert!(!listed.routines[0].meta.enabled, "the routine is off");
-    assert!(
-        cx.debug_bounds("routine-remove-morning").is_some(),
-        "it can still be removed"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn no_routines_say_so_the_way_an_empty_memory_does(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("routines-empty", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_, cx) = cx.add_window_view(|_, cx| SettingsView::new(home, settings, cx));
-    cx.run_until_parked();
-    click(cx, "section-routines");
-
-    assert!(cx.debug_bounds("routines-empty").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
 

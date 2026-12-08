@@ -567,7 +567,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                 Ok(ModelReply {
                     actions: Vec::new(),
                     trace: None,
-                    unsent: false,
+                    unsent: None,
                 })
             })
         }

@@ -84,6 +84,9 @@ use crate::window::identity::called;
 use crate::window::input::Copy;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::kept::Kept;
+use crate::window::kept::KeptView;
+use crate::window::kept::OpenSettings;
 use crate::window::motion::CROSS_FADE;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
@@ -98,6 +101,7 @@ use crate::window::parts::COPIED_FOR;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
+use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::channel_icon;
@@ -201,7 +205,16 @@ pub(crate) struct ChatView {
     _pump: Task<()>,
     home: Option<Home>,
     settings: Option<Entity<SettingsView>>,
-    in_settings: bool,
+    kept: Option<Entity<KeptView>>,
+    showing: Showing,
+}
+
+/// What the chat window shows: the conversation, or a page it turned to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Showing {
+    Chat,
+    Settings,
+    Kept,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -240,10 +253,18 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
-        view.keeper = home.as_ref().map(Keeper::of);
+        view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
         view.home = home;
         if settings_first {
             view.open_settings(None, cx);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
+            view.open_kept(Kept::Memory, cx);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
+            view.open_kept(Kept::Routines, cx);
         }
         view
     }
@@ -275,7 +296,7 @@ impl ChatView {
 
     /// Shows the settings in this window, at `part` when one is named.
     pub(crate) fn open_settings(&mut self, part: Option<Part>, cx: &mut Context<Self>) {
-        if !self.in_settings {
+        if self.showing != Showing::Settings {
             self.settings = None;
         }
         if self.settings.is_none() {
@@ -289,25 +310,62 @@ impl ChatView {
                     return;
                 }
             };
-            let view = cx.new(|cx| SettingsView::with_say(home, settings, self.say.clone(), cx));
-            cx.subscribe(&view, |chat, _, _: &BackToChat, cx| {
-                chat.keep_settings(cx);
-                if let Some(settings) = &chat.settings {
-                    settings.update(cx, |settings, cx| settings.set_visible(false, cx));
-                }
-                chat.in_settings = false;
-                chat.focus_composer = true;
-                cx.notify();
-            })
-            .detach();
+            let view = cx.new(|cx| SettingsView::new(home, settings, cx));
+            cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
+                .detach();
             self.settings = Some(view);
         }
         if let (Some(settings), Some(part)) = (&self.settings, part) {
             settings.update(cx, |settings, cx| settings.go_to(part, cx));
         }
-        self.in_settings = true;
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.set_visible(true, cx));
+        self.turn_to(Showing::Settings, cx);
+    }
+
+    /// Shows the memory or the routines in this window.
+    pub(crate) fn open_kept(&mut self, page: Kept, cx: &mut Context<Self>) {
+        match &self.kept {
+            Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
+            None => {
+                let Some(home) = self.home.clone() else {
+                    return;
+                };
+                let say = self.say.clone();
+                let view = cx.new(|cx| KeptView::new(home, say, page, cx));
+                cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
+                    .detach();
+                cx.subscribe(&view, |chat, _, event: &OpenSettings, cx| {
+                    chat.open_settings(Some(event.0), cx)
+                })
+                .detach();
+                self.kept = Some(view);
+            }
+        }
+        self.turn_to(Showing::Kept, cx);
+    }
+
+    fn page(&self) -> Option<Div> {
+        let page = match self.showing {
+            Showing::Chat => None,
+            Showing::Settings => self.settings.clone().map(AnyView::from),
+            Showing::Kept => self.kept.clone().map(AnyView::from),
+        };
+        page.map(|page| div().flex_1().min_h_0().child(page))
+    }
+
+    fn back_to_chat(&mut self, cx: &mut Context<Self>) {
+        self.turn_to(Showing::Chat, cx);
+        self.focus_composer = true;
+    }
+
+    fn turn_to(&mut self, showing: Showing, cx: &mut Context<Self>) {
+        if self.showing == Showing::Settings && showing != Showing::Settings {
+            self.keep_settings(cx);
+        }
+        self.showing = showing;
+        if let Some(kept) = &self.kept {
+            kept.update(cx, |kept, cx| {
+                kept.set_visible(showing == Showing::Kept, cx)
+            });
         }
         cx.notify();
     }
@@ -319,22 +377,44 @@ impl ChatView {
     }
 
     fn shows_buttons(&self) -> bool {
-        !matches!(self.link, LinkState::Opening | LinkState::Starting) || self.in_settings
+        !matches!(self.link, LinkState::Opening | LinkState::Starting)
+            || self.showing != Showing::Chat
     }
 
-    fn settings_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        div().children((!self.in_settings).then(|| {
-            round_button("settings", theme)
+    fn strip_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, icon: &'static str, theme: &Theme| {
+            round_button(id, theme)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    svg()
-                        .path(SETTINGS_ICON)
-                        .size(px(18.))
-                        .text_color(theme.muted),
+                .child(svg().path(icon).size(px(18.)).text_color(theme.muted))
+        };
+        let kept = self.home.is_some() && self.showing == Showing::Chat && !self.link.splash();
+        div()
+            .flex()
+            .gap_2()
+            .when(kept, |strip| {
+                strip
+                    .child(
+                        button("routines", CLOCK_ICON, theme)
+                            .in_tab_order(theme)
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Routines, cx)),
+                            ),
+                    )
+                    .child(
+                        button("memory", NOTEBOOK_ICON, theme)
+                            .in_tab_order(theme)
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Memory, cx)),
+                            ),
+                    )
+            })
+            .when(self.showing == Showing::Chat, |strip| {
+                strip.child(
+                    button("settings", SETTINGS_ICON, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx))),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
-        }))
+            })
     }
 
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
@@ -425,7 +505,8 @@ impl ChatView {
             _pump: pump,
             home: None,
             settings: None,
-            in_settings: false,
+            kept: None,
+            showing: Showing::Chat,
         }
     }
 
@@ -2505,7 +2586,7 @@ impl Focusable for ChatView {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.title.keep(window);
-        if self.focus_composer && !self.in_settings {
+        if self.focus_composer && self.showing == Showing::Chat {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
         }
@@ -2525,7 +2606,9 @@ impl Render for ChatView {
         }
         let frame = Frame::of(window);
         self.show_side(
-            !self.link.splash() && !self.in_settings && side::fits(window.viewport_size().width),
+            !self.link.splash()
+                && self.showing == Showing::Chat
+                && side::fits(window.viewport_size().width),
             cx,
         );
         if self.link.splash() {
@@ -2542,16 +2625,14 @@ impl Render for ChatView {
                     root.child(frame.bare().strip(&theme, div(), div()))
                 })
                 .when(!starting, |root| {
-                    root.child(frame.strip(&theme, self.settings_button(&theme, cx), div()))
+                    root.child(frame.strip(&theme, self.strip_buttons(&theme, cx), div()))
                 })
-                .when(self.in_settings, |root| {
-                    root.children(
-                        self.settings
-                            .clone()
-                            .map(|settings| div().flex_1().min_h_0().child(settings)),
-                    )
+                .when(self.showing != Showing::Chat, |root| {
+                    root.children(self.page())
                 })
-                .when(!self.in_settings, |root| root.child(self.splash(&theme)))
+                .when(self.showing == Showing::Chat, |root| {
+                    root.child(self.splash(&theme))
+                })
                 .into_any_element();
         }
         let working = self.shows_working();
@@ -2605,14 +2686,10 @@ impl Render for ChatView {
                         .child(self.composer(&theme, window, cx)),
                 ),
             );
-        let settings = self
-            .settings
-            .clone()
-            .filter(|_| self.in_settings)
-            .map(|settings| div().flex_1().min_h_0().child(settings));
+        let settings = self.page();
         let strip = match self.glancing {
             Some(_) => frame.strip(&theme, div(), div()),
-            None => frame.strip(&theme, self.settings_button(&theme, cx), div()),
+            None => frame.strip(&theme, self.strip_buttons(&theme, cx), div()),
         };
         let canvas = Hsla::from(theme.canvas);
         let (strip, body) = match settings {
