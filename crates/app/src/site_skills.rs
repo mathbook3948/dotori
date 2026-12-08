@@ -245,8 +245,13 @@ impl SiteSkills {
                 if description.trim().is_empty() || body.trim().is_empty() {
                     return Err(String::from("a skill needs a description and a body"));
                 }
-                let main = skills::compose(name, &description, &body)?;
-                skills::with_metadata(&main, skills::ORIGIN_KEY, origin)?
+                match current.and_then(|skill| skill.file(MAIN)) {
+                    Some(text) => skills::rewritten(text, &description, &body)?,
+                    None => {
+                        let main = skills::compose(name, &description, &body)?;
+                        skills::with_metadata(&main, skills::ORIGIN_KEY, origin)?
+                    }
+                }
             }
             Answer::Edit { old, new } => {
                 let text = current

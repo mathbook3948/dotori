@@ -521,6 +521,39 @@ async fn an_edit_changes_one_part_and_leaves_the_rest_and_the_other_files() {
 }
 
 #[tokio::test]
+async fn a_rewrite_keeps_what_the_owner_added_to_the_front_matter() {
+    let setup = Setup::new();
+    let before = setup.put("site-shop-example", SHOP, "Click Sign in.");
+    let main = before.file(MAIN).expect("a SKILL.md").replacen(
+        "description:",
+        "license: MIT\ndescription:",
+        1,
+    );
+    let skill = skills::parse(
+        "site-shop-example",
+        vec![Entry {
+            path: String::from(MAIN),
+            text: main,
+        }],
+    )
+    .expect("a skill");
+    setup
+        .skills
+        .keep(&skill, Some(&skills::fingerprint(&before.files)), T0 + 1)
+        .expect("kept");
+    setup.fail_then_work(SHOP);
+    let model = Scripted::saying(write("Orders on the shop.", "Open Orders."));
+
+    setup.site(&model).run(LATER).await.expect("ran");
+
+    let after = setup.skill("site-shop-example").expect("saved");
+    assert_eq!(after.body, "Open Orders.");
+    assert_eq!(after.description, "Orders on the shop.");
+    assert_eq!(after.license.as_deref(), Some("MIT"));
+    assert_eq!(after.origin.as_deref(), Some(SHOP));
+}
+
+#[tokio::test]
 async fn an_edit_that_does_not_match_once_is_dropped_and_the_stretch_is_still_read() {
     let setup = Setup::new();
     let before = setup.put("site-shop-example", SHOP, "Click Sign in.\nClick Sign in.");

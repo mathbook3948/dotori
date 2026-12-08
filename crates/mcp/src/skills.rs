@@ -233,6 +233,23 @@ pub fn with_metadata(text: &str, key: &str, value: &str) -> Result<String, Strin
     Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
 }
 
+/// `text`, a `SKILL.md`, with `description` and `body` in place of its own, and the rest of
+/// its front matter as it was.
+pub fn rewritten(text: &str, description: &str, body: &str) -> Result<String, String> {
+    let (yaml, _) = split(text)?;
+    let mut front: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml)
+        .map_err(|error| format!("the front matter of {MAIN} is not a skill's: {error}"))?;
+    front
+        .as_mapping_mut()
+        .ok_or_else(|| format!("the front matter of {MAIN} is not a skill's"))?
+        .insert(
+            serde_yaml_ng::Value::from("description"),
+            serde_yaml_ng::Value::from(description.trim()),
+        );
+    let yaml = serde_yaml_ng::to_string(&front).map_err(|error| error.to_string())?;
+    Ok(format!("{FENCE}\n{yaml}{FENCE}\n\n{}\n", body.trim()))
+}
+
 /// The skill named `name` with these `files`, when they pass every check.
 pub fn parse(name: &str, mut files: Vec<Entry>) -> Result<Skill, String> {
     if !is_name(name) {
