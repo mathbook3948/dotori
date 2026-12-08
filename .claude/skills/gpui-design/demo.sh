@@ -44,6 +44,14 @@ open_window() {
   sleep 2
 }
 
+daemon_door() {
+  python3 -I -c 'import sqlite3, sys
+try:
+    sys.exit(0 if sqlite3.connect(sys.argv[1]).execute("SELECT 1 FROM doors WHERE name = ?", ("daemon",)).fetchone() else 1)
+except sqlite3.Error:
+    sys.exit(1)' "$home/pc.sqlite3"
+}
+
 case "$command" in
 start)
   (cd "$repo" && mise exec -- cargo build --quiet -p dotori --bin dotori --example demo_model --example demo_screen)
@@ -58,7 +66,8 @@ start)
   for _ in $(seq 50); do [ -s "$home/model.port" ] && break; sleep 0.1; done
   [ -s "$home/model.port" ] || { echo "the fake model did not start; see $home/model.log" >&2; exit 1; }
   port="$(cat "$home/model.port")"
-  python3 -I - "$home/settings.sqlite3" "$port" <<'EOF'
+  mkdir -p "$home/data"
+  python3 -I - "$home/data/settings.sqlite3" "$port" <<'EOF'
 import json, sqlite3, sys
 store = sqlite3.connect(sys.argv[1])
 store.executescript(
@@ -72,13 +81,16 @@ for name, value in [("model", model), ("browser", {"path": "no-browser-in-demo"}
 store.execute("INSERT INTO meta (key, value) VALUES ('changes', 1) ON CONFLICT (key) DO UPDATE SET value = value + 1")
 store.commit()
 EOF
-  rm -f "$home/door.json"
+  [ -f "$home/pc.sqlite3" ] && python3 -I -c 'import sqlite3, sys
+store = sqlite3.connect(sys.argv[1])
+store.execute("DELETE FROM doors WHERE name = ?", ("daemon",))
+store.commit()' "$home/pc.sqlite3" 2>/dev/null
   background "$home/dotori.log" \
     env -u WAYLAND_DISPLAY DISPLAY=":$display" HOME="$home" DOTORI_HOME="$home" \
     HTTPS_PROXY="$offline" HTTP_PROXY="$offline" ALL_PROXY="$offline" NO_PROXY=127.0.0.1,localhost \
     "$dotori"
-  for _ in $(seq 100); do [ -s "$home/door.json" ] && break; sleep 0.1; done
-  [ -s "$home/door.json" ] || { echo "dotori did not start; see $home/dotori.log" >&2; exit 1; }
+  for _ in $(seq 100); do daemon_door && break; sleep 0.1; done
+  daemon_door || { echo "dotori did not start; see $home/dotori.log" >&2; exit 1; }
   echo "ready: $home"
   ;;
 talk)

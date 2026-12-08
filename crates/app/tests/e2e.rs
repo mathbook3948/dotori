@@ -50,6 +50,22 @@ impl Drop for Running {
     }
 }
 
+/// The port and token the daemon keeps in this PC's store while it runs.
+fn daemon_door(store: &Path) -> Option<(u16, String)> {
+    if !store.exists() {
+        return None;
+    }
+    rusqlite::Connection::open(store)
+        .and_then(|store| {
+            store.query_row(
+                "SELECT port, token FROM doors WHERE name = 'daemon'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .ok()
+}
+
 struct Window {
     lines: Lines<BufReader<OwnedReadHalf>>,
     write: OwnedWriteHalf,
@@ -57,15 +73,12 @@ struct Window {
 
 impl Window {
     async fn open(home: &Path) -> Self {
-        let door = home.join("door.json");
+        let store = home.join("pc.sqlite3");
         let stream = time::timeout(WAIT, async {
             loop {
-                if let Ok(text) = std::fs::read_to_string(&door)
-                    && let Ok(found) = serde_json::from_str::<Value>(&text)
-                    && let Some(port) = found["port"].as_u64()
-                    && let Ok(stream) = TcpStream::connect(("127.0.0.1", port as u16)).await
+                if let Some((port, token)) = daemon_door(&store)
+                    && let Ok(stream) = TcpStream::connect(("127.0.0.1", port)).await
                 {
-                    let token = found["token"].as_str().unwrap_or_default().to_owned();
                     return (stream, token);
                 }
                 time::sleep(Duration::from_millis(200)).await;
@@ -179,7 +192,9 @@ fn settings(home: &Path, model: std::net::SocketAddr) {
             }),
         ),
     ];
-    let mut store = rusqlite::Connection::open(home.join("settings.sqlite3")).expect("settings");
+    std::fs::create_dir_all(home.join("data")).expect("a data folder");
+    let mut store =
+        rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).expect("settings");
     store.busy_timeout(WAIT).expect("waits");
     store
         .execute_batch(
@@ -227,7 +242,8 @@ fn daemon(home: &Path) -> Child {
 }
 
 fn instructions(home: &Path) -> Option<Value> {
-    let settings = rusqlite::Connection::open(home.join("settings.sqlite3")).expect("settings");
+    let settings =
+        rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).expect("settings");
     let kept: Option<String> = settings
         .query_row(
             "SELECT value FROM parts WHERE name = 'instructions'",
@@ -240,7 +256,7 @@ fn instructions(home: &Path) -> Option<Value> {
 
 fn recorded(home: &Path) -> Vec<String> {
     let mut texts = Vec::new();
-    for file in std::fs::read_dir(home.join("record")).expect("a record") {
+    for file in std::fs::read_dir(home.join("data").join("record")).expect("a record") {
         let file = file.expect("a file").path();
         if file.extension().and_then(|extension| extension.to_str()) != Some("sqlite3") {
             continue;
@@ -259,7 +275,7 @@ fn recorded(home: &Path) -> Vec<String> {
 
 fn routines_named(home: &Path, name: &str) -> i64 {
     let named = format!("\"name\": \"{name}\"");
-    let Ok(files) = std::fs::read_dir(home.join("routines")) else {
+    let Ok(files) = std::fs::read_dir(home.join("data").join("routines")) else {
         return 0;
     };
     let count = files

@@ -1,15 +1,19 @@
-use std::fs;
-use std::fs::OpenOptions;
-use std::path::Path;
-
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::replace::replace;
+use crate::pc_store::PcStore;
 
-/// How a window reaches the running daemon. The daemon writes it on start and removes it on stop.
-/// Only the user can read it, because the token lets a window speak as the owner.
+/// The door of the daemon, which every window and the MCP server reach it at.
+pub(crate) const DAEMON: &str = "daemon";
+/// The door of the process that holds the windows, which another launch asks for a window at.
+pub(crate) const WINDOWS: &str = "windows";
+/// The door of the browser's screen, which the MCP server opens and the chat window shows.
+pub(crate) const SCREEN: &str = "screen";
+
+/// Where a running process is reached on this PC: a port on 127.0.0.1 and the token it asks
+/// for. The process keeps it in this PC's store while it runs, where only the user can read it,
+/// because the token lets the caller speak as the owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Door {
     pub(crate) port: u16,
@@ -17,28 +21,13 @@ pub(crate) struct Door {
 }
 
 impl Door {
-    pub(crate) fn write(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string(self).map_err(|error| error.to_string())?;
-        let mut options = OpenOptions::new();
-        only_the_user(&mut options);
-        replace(path, text.as_bytes(), options)
-    }
-
-    pub(crate) fn read(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("dotori is not running ({}: {error})", path.display()))?;
-        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
+    /// The door of the process `name`, or why it cannot be reached.
+    pub(crate) fn read(store: &PcStore, name: &str) -> Result<Self, String> {
+        store
+            .door(name)?
+            .ok_or_else(|| format!("dotori is not running (no {name} door)"))
     }
 }
-
-#[cfg(unix)]
-fn only_the_user(options: &mut OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt;
-    options.mode(0o600);
-}
-
-#[cfg(not(unix))]
-fn only_the_user(_options: &mut OpenOptions) {}
 
 /// 128 bits from the operating system's random source, as hex.
 pub(crate) fn random_hex() -> Result<String, String> {

@@ -1,6 +1,6 @@
 //! Stands in for dotori's browser so an agent can see the windows ask the owner for it. Usage:
-//! `cargo run -p dotori --example demo_screen -- <home> <what dotori asks>`. It writes
-//! `<home>/screen.json` over the daemon's, sends one page asking the owner, and prints what the
+//! `cargo run -p dotori --example demo_screen -- <home> <what dotori asks>`. It puts its own
+//! screen door in `<home>/pc.sqlite3` in place of the MCP server's, sends one page asking the owner, and prints what the
 //! windows send back, such as `{"kind":"take"}`, until it is stopped. What dotori asks may also
 //! be a JSON object of the browser's state, such as `{"card": {...}}`, which is sent as it is.
 
@@ -25,8 +25,15 @@ fn main() {
     let asked = args.next().expect("usage: demo_screen <home> <asked>");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bound");
     let port = listener.local_addr().expect("an address").port();
-    let door = serde_json::json!({ "port": port, "token": "demo" });
-    std::fs::write(home.join("screen.json"), door.to_string()).expect("door written");
+    rusqlite::Connection::open(home.join("pc.sqlite3"))
+        .and_then(|store| {
+            store.execute(
+                "INSERT INTO doors (name, port, token) VALUES ('screen', ?1, 'demo') \
+                 ON CONFLICT (name) DO UPDATE SET port = excluded.port, token = excluded.token",
+                [port],
+            )
+        })
+        .expect("door written");
     let page = page();
     for stream in listener.incoming().flatten() {
         let asked = asked.clone();

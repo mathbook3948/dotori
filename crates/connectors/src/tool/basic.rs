@@ -79,8 +79,7 @@ impl Private {
         if std::fs::symlink_metadata(&self.open)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
         {
-            let _ = std::fs::create_dir_all(&self.folder);
-            let _ = std::fs::create_dir(&self.open);
+            let _ = std::fs::create_dir_all(&self.open);
         }
         let plain =
             std::fs::symlink_metadata(&self.open).is_ok_and(|meta| meta.file_type().is_dir());

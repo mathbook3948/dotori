@@ -42,8 +42,10 @@ use tokio::time;
 
 use crate::asked;
 use crate::confirm::Status;
+use crate::door;
 use crate::door::Door;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::words::words;
@@ -723,7 +725,7 @@ async fn listen(
     cards: &Arc<RoomCards>,
     lines: &mut mpsc::UnboundedReceiver<Value>,
 ) -> Option<()> {
-    let Ok(door) = Door::read(&home.screen()) else {
+    let Ok(door) = Door::read(&PcStore::new(home), door::SCREEN) else {
         return Some(());
     };
     let Ok(Ok(stream)) =

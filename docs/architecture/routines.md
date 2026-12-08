@@ -8,7 +8,7 @@
 
 ## 내용
 
-- 루틴 하나는 파일 하나다: `<dotori 폴더>/routines/<이름>.js`.
+- 루틴 하나는 파일 하나다: `<dotori 폴더>/data/routines/<이름>.js`.
 - 파일 맨 앞의 `const meta = { ... };`가 루틴을 정하고, 그 뒤에 `async function check`가 있을 수 있다.
 - `meta`는 JSON처럼 읽히는 자바스크립트 값이다: 주석, 따옴표 없는 키, 작은따옴표, 끝의 쉼표를 받는다.
 - `meta`는 Rust가 직접 읽고, 창은 스크립트 엔진 없이 루틴을 보여 준다.

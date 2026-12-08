@@ -1,3 +1,4 @@
+use std::fs;
 use std::future;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -60,8 +61,8 @@ fn a_provider_is_chosen_by_id_or_the_first_one() {
 #[tokio::test]
 async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_saved_meanwhile() {
     let home = home_needing_a_key("waits");
-    first_run::write(&home.first_run(), FirstRun::Done).expect("first run");
-    let vault = Vault::new(&home.root);
+    first_run::write(&PcStore::new(&home), FirstRun::Done).expect("first run");
+    let vault = Vault::new(&home);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
     let mut waiting = std::pin::pin!(model_when_set_up(
@@ -93,14 +94,14 @@ fn home_set_up_to(name: &str, settings: Value, first_run: FirstRun) -> Home {
     fs::create_dir_all(&root).expect("a home");
     let home = Home { root };
     kept_at(&home.settings(), settings);
-    first_run::write(&home.first_run(), first_run).expect("first run");
+    first_run::write(&PcStore::new(&home), first_run).expect("first run");
     home
 }
 
 #[tokio::test]
 async fn the_daemon_does_not_start_after_the_key_step_alone() {
     let home = home_set_up_to("key-alone", no_key_needed(), FirstRun::At(Step::Look));
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let asked = AtomicBool::new(false);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
@@ -127,7 +128,7 @@ async fn the_daemon_does_not_start_after_the_key_step_alone() {
 #[tokio::test]
 async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_chosen() {
     let home = home_set_up_to("walked", no_key_needed(), FirstRun::At(Step::Look));
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
     let mut waiting = std::pin::pin!(model_when_set_up(
@@ -146,7 +147,7 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
     parts["telegram"] = json!({"owner": 12345});
     parts["assistant"] = json!({"name": "별"});
     kept_at(&home.settings(), parts);
-    first_run::write(&home.first_run(), FirstRun::Done).expect("done");
+    first_run::write(&PcStore::new(&home), FirstRun::Done).expect("done");
     let started = time::timeout(Duration::from_secs(10), &mut waiting)
         .await
         .expect("started once first run was done")
@@ -172,7 +173,7 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
 #[tokio::test]
 async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
     let home = home_set_up_to("upgraded", no_key_needed(), FirstRun::Unbegun);
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let asked = AtomicBool::new(false);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
@@ -196,14 +197,14 @@ async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
         !asked.load(Ordering::SeqCst),
         "no window walks an install already set up"
     );
-    assert_eq!(first_run::read(&home.first_run()), FirstRun::Done);
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = fs::remove_dir_all(&home.root);
 }
 
 #[tokio::test]
 async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
     let home = home_needing_a_key("begun");
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
     let waiting = model_when_set_up(&home, &vault, Some(|| {}), &mut stop, &mut quit);
@@ -211,7 +212,7 @@ async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
     let _ = time::timeout(Duration::from_millis(200), waiting).await;
 
     assert_eq!(
-        first_run::read(&home.first_run()),
+        first_run::read(&PcStore::new(&home)),
         FirstRun::At(Step::Welcome)
     );
     let _ = fs::remove_dir_all(&home.root);
@@ -220,7 +221,7 @@ async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
 #[tokio::test]
 async fn quitting_ends_the_wait_for_a_key() {
     let home = home_needing_a_key("quits");
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let (quit_now, quitting) = oneshot::channel::<()>();
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = Box::pin(async {
@@ -245,7 +246,7 @@ async fn quitting_ends_the_wait_for_a_key() {
 #[tokio::test]
 async fn a_stop_signal_ends_the_wait_with_what_it_reports() {
     let home = home_needing_a_key("stops");
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let mut stop = Box::pin(async {
         time::sleep(Duration::from_millis(200)).await;
         Err(String::from("no signal handler"))
@@ -269,8 +270,9 @@ async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("a home");
     let home = Home { root };
+    fs::create_dir_all(home.settings().parent().expect("a folder")).expect("a data folder");
     fs::write(home.settings(), "[model\n").expect("settings");
-    let vault = Vault::new(&home.root);
+    let vault = Vault::new(&home);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
 
@@ -293,12 +295,12 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
         .set(key, "sk-from-the-other-pc", vault::now_ms())
         .expect("kept there");
     let home = home_needing_a_key("joined");
-    first_run::write(&home.first_run(), FirstRun::At(Step::Welcome)).expect("first run");
+    first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");
     let vault = Arc::new(Vault::without_keychain(&home.root));
     let (send, heard) = mpsc::unbounded_channel();
     let mut rest = take_shared(
         heard,
-        home.first_run(),
+        PcStore::new(&home),
         Arc::new(SettingsCopies::new(home.settings())),
         Arc::clone(&vault),
     );
@@ -338,7 +340,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     ))
     .expect("sent");
     time::sleep(Duration::from_millis(200)).await;
-    first_run::write(&home.first_run(), FirstRun::Done).expect("the owner starts chatting");
+    first_run::write(&PcStore::new(&home), FirstRun::Done).expect("the owner starts chatting");
     let started = time::timeout(Duration::from_secs(10), &mut waiting)
         .await
         .expect("started once the model and key arrived")
@@ -368,11 +370,11 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
 #[tokio::test]
 async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_rest() {
     let home = home_needing_a_key("lease-talk");
-    first_run::write(&home.first_run(), FirstRun::At(Step::Welcome)).expect("first run");
+    first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");
     let (send, heard) = mpsc::unbounded_channel();
     let mut rest = take_shared(
         heard,
-        home.first_run(),
+        PcStore::new(&home),
         Arc::new(SettingsCopies::new(home.settings())),
         Arc::new(Vault::without_keychain(&home.root)),
     );
@@ -389,7 +391,7 @@ async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_re
         "linked"
     );
 
-    first_run::write(&home.first_run(), FirstRun::Done).expect("done");
+    first_run::write(&PcStore::new(&home), FirstRun::Done).expect("done");
     send.send(from("leases")).expect("sent");
     assert_eq!(
         rest.recv().await.expect("passed on").message["kind"],

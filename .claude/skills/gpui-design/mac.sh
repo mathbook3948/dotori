@@ -42,6 +42,10 @@ for window in windows where window[kCGWindowOwnerPID as String] as? Int32 == pid
 SWIFT
 }
 
+daemon_door() {
+  [ -n "$(sqlite3 "$home/pc.sqlite3" "SELECT 1 FROM doors WHERE name = 'daemon'" 2>/dev/null)" ]
+}
+
 case "$command" in
 start)
   (cd "$repo" && cargo build --quiet -p dotori --bin dotori --example demo_model --example demo_owner)
@@ -50,7 +54,8 @@ start)
   for _ in $(seq 50); do [ -s "$home/model.port" ] && break; sleep 0.1; done
   [ -s "$home/model.port" ] || { echo "the fake model did not start; see $home/model.log" >&2; exit 1; }
   port="$(cat "$home/model.port")"
-  sqlite3 "$home/settings.sqlite3" <<SQL
+  mkdir -p "$home/data"
+  sqlite3 "$home/data/settings.sqlite3" <<SQL
 CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 PRAGMA user_version = 1;
@@ -59,13 +64,13 @@ INSERT OR REPLACE INTO parts (name, value) VALUES
   ('browser', '{"path":"no-browser-in-demo"}');
 INSERT INTO meta (key, value) VALUES ('changes', 1) ON CONFLICT (key) DO UPDATE SET value = value + 1;
 SQL
-  rm -f "$home/door.json"
+  [ -f "$home/pc.sqlite3" ] && sqlite3 "$home/pc.sqlite3" "DELETE FROM doors WHERE name = 'daemon'" 2>/dev/null
   background "$home/dotori.log" \
     env HOME="$home" DOTORI_HOME="$home" DOTORI_TEST_WITHOUT_TRAY=1 \
     HTTPS_PROXY="$offline" HTTP_PROXY="$offline" ALL_PROXY="$offline" NO_PROXY=127.0.0.1,localhost \
     "$dotori"
-  for _ in $(seq 100); do [ -s "$home/door.json" ] && break; sleep 0.1; done
-  [ -s "$home/door.json" ] || { echo "dotori did not start; see $home/dotori.log" >&2; exit 1; }
+  for _ in $(seq 100); do daemon_door && break; sleep 0.1; done
+  daemon_door || { echo "dotori did not start; see $home/dotori.log" >&2; exit 1; }
   echo "ready: $home"
   ;;
 say)

@@ -10,8 +10,8 @@ use tokio::time;
 use super::*;
 use crate::peer::Code;
 use crate::peer::Identity;
-use crate::peer::Invite;
 use crate::peer::hub::HubConfig;
+use crate::peer::hub::KeptInMemory;
 use crate::peer::hub::join;
 use crate::peer::now;
 use crate::peer::wire::Hello;
@@ -27,14 +27,12 @@ fn pc(name: &str, listen: bool) -> Pc {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let config = HubConfig {
-        identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+        identity: Identity::generate().expect("key"),
         device: name.to_owned(),
         name: name.to_owned(),
         address: None,
         listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-        book: folder.join("peers.json"),
-        invite: folder.join("invite.json"),
-        seen: folder.join("peers-seen.json"),
+        keep: Arc::new(KeptInMemory::default()),
     };
     let store = SqliteStore::new(folder.join("record"), name);
     Pc {
@@ -102,7 +100,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     let (a_hub, a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let a_copies = Copies::start(Arc::clone(&a_hub), a.store.clone());
     hear_all(Arc::clone(&a_copies), a_heard);
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -119,7 +117,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
         &hello,
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");
@@ -156,7 +154,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
     let (a_hub, a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let a_copies = Copies::start(Arc::clone(&a_hub), a.store.clone());
     hear_all(Arc::clone(&a_copies), a_heard);
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -173,7 +171,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
         &hello,
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");

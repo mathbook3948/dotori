@@ -10,6 +10,7 @@
 - [Discord 연결](architecture/discord.md): Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [문서 읽기](architecture/documents.md): 모델이 PDF와 워드 문서 파일을 어떻게 읽는지 정한다.
 - [그래프 DB](architecture/graph.md): 메모리의 대상과 관계를 저장하고 질의하는 그래프 DB를 Rust로 직접 만든다.
+- [dotori 폴더](architecture/home-folder.md): dotori가 쓰는 파일을 한 폴더 안에서 어떻게 나누는지 정한다.
 - [언어](architecture/language.md): dotori가 주인에게 어떤 언어로 말하는지 정한다.
 - [LLM 연결](architecture/llm.md): 메인 세션이 LLM API와 주고받는 방식을 정한다.
 - [MCP](architecture/mcp.md): 에이전트가 쓰는 도구를 어떻게 제공하는지 정한다.
