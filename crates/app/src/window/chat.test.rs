@@ -142,8 +142,6 @@ fn type_and_send(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str
     cx.run_until_parked();
 }
 
-/// Opens the settings where the window offers them: the side panel's last row, or the round
-/// button in the strip of a window too narrow for the panel.
 fn open_settings(cx: &mut VisualTestContext) {
     let width = cx.update(|window, _| window.viewport_size().width);
     if crate::window::side::fits(width) {
