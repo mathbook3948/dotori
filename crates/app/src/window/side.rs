@@ -53,6 +53,7 @@ const FACTS: usize = 2;
 const SMALL: (f32, f32) = (13., 18.);
 const GAP: f32 = 8.;
 const PAD: f32 = 8.;
+const EMPTY_PAD: f32 = 12.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
 const FACT_CHARS: usize = 30;
@@ -329,7 +330,7 @@ fn section(
         div()
             .debug_selector(move || format!("{id}-empty"))
             .px(px(PAD))
-            .py(px(4.))
+            .py(px(EMPTY_PAD))
             .text_size(px(SMALL.0))
             .line_height(px(SMALL.1))
             .text_color(theme.muted)
