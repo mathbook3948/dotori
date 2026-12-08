@@ -16,8 +16,8 @@ fn recorded(name: &str) -> (Home, PathBuf) {
     let root =
         std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("record")).expect("a record folder");
     let home = Home { root: root.clone() };
+    std::fs::create_dir_all(home.record()).expect("a record folder");
     let record = Connection::open(home.record().join("2023.sqlite3")).expect("opened");
     record
         .execute_batch(

@@ -10,7 +10,9 @@ const FOLDER: &str = if cfg!(debug_assertions) {
     "dotori"
 };
 
-/// The folder that holds the settings, the raw record, and how windows reach the daemon.
+/// The folder that holds every dotori file, split by what each is: the owner's data, which the
+/// owner's PCs copy to each other record by record, this PC's own store, the browser, the coding
+/// agents' folders, what is fetched again when lost, and the locks of running processes.
 #[derive(Clone, Debug)]
 pub(crate) struct Home {
     pub(crate) root: PathBuf,
@@ -28,128 +30,72 @@ impl Home {
             .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))
     }
 
+    fn data(&self) -> PathBuf {
+        self.root.join("data")
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+
+    fn agents(&self) -> PathBuf {
+        self.root.join("agents")
+    }
+
+    fn run(&self) -> PathBuf {
+        self.root.join("run")
+    }
+
     /// The owner's settings, which only the settings window changes.
     pub(crate) fn settings(&self) -> PathBuf {
-        self.root.join("settings.sqlite3")
+        self.data().join("settings.sqlite3")
+    }
+
+    /// The owner's secrets, sealed with this PC's key.
+    pub(crate) fn vault(&self) -> PathBuf {
+        self.data().join("vault.sqlite3")
+    }
+
+    /// The vault's key on a PC whose keychain cannot keep it.
+    pub(crate) fn vault_key(&self) -> PathBuf {
+        self.data().join("vault.key")
+    }
+
+    /// The lock a process holds while it makes the vault's key.
+    pub(crate) fn vault_lock(&self) -> PathBuf {
+        self.run().join("vault.lock")
     }
 
     /// The raw record, one SQLite file per year.
     pub(crate) fn record(&self) -> PathBuf {
-        self.root.join("record")
-    }
-
-    /// Earlier forms of the raw record, newest first: one SQLite file, and before that JSON Lines.
-    /// Either is copied over once and then renamed.
-    pub(crate) fn old_records(&self) -> [PathBuf; 2] {
-        [
-            self.root.join("record.sqlite3"),
-            self.root.join("record.jsonl"),
-        ]
-    }
-
-    /// This PC's name in the records it makes, chosen once.
-    pub(crate) fn device(&self) -> PathBuf {
-        self.root.join("device")
-    }
-
-    /// This PC's lasting key, which the owner's other PCs know it by.
-    pub(crate) fn peer_key(&self) -> PathBuf {
-        self.root.join("peer.key")
-    }
-
-    /// The owner's other PCs this one may link with.
-    pub(crate) fn peers(&self) -> PathBuf {
-        self.root.join("peers.json")
-    }
-
-    /// The invite this PC handed out for another PC to join it, while it is open.
-    pub(crate) fn invite(&self) -> PathBuf {
-        self.root.join("invite.json")
-    }
-
-    /// Which of the other PCs are linked now. The daemon writes it.
-    pub(crate) fn peers_seen(&self) -> PathBuf {
-        self.root.join("peers-seen.json")
-    }
-
-    /// Which jobs that one PC at a time does this PC holds now, for the MCP server. The daemon
-    /// writes it.
-    pub(crate) fn jobs(&self) -> PathBuf {
-        self.root.join("jobs.json")
-    }
-
-    /// The browser's cookies, for the owner's other PCs, while this PC holds the browser.
-    pub(crate) fn logins_out(&self) -> PathBuf {
-        self.root.join("logins-out.json")
-    }
-
-    /// Another PC's browser cookies, taken in when the browser here starts next.
-    pub(crate) fn logins_in(&self) -> PathBuf {
-        self.root.join("logins-in.json")
-    }
-
-    pub(crate) fn lock(&self) -> PathBuf {
-        self.root.join("daemon.lock")
-    }
-
-    /// The lock the process that holds the windows keeps while any window is open.
-    pub(crate) fn windows_lock(&self) -> PathBuf {
-        self.root.join("windows.lock")
-    }
-
-    /// Where another launch reaches the process that holds the windows. That process writes it.
-    pub(crate) fn windows_front(&self) -> PathBuf {
-        self.root.join("windows.json")
-    }
-
-    /// The pictures the owner gave the assistant, each named by random letters.
-    pub(crate) fn icons(&self) -> PathBuf {
-        self.root.join("icons")
-    }
-
-    /// What happened while the routines ran, and the time zone they run in.
-    pub(crate) fn routines(&self) -> PathBuf {
-        self.root.join("routines.sqlite3")
-    }
-
-    /// The routines' files, one for each routine the owner asked dotori to do at set times.
-    pub(crate) fn routine_files(&self) -> PathBuf {
-        self.root.join("routines")
+        self.data().join("record")
     }
 
     /// The memory graph: record nodes, which can always be made again from the record, and
     /// facts.
     pub(crate) fn graph(&self) -> PathBuf {
-        self.root.join("graph.rhizodb")
+        self.data().join("graph.rhizodb")
     }
 
-    /// Files of earlier versions, deleted unread: the search index that came before the graph,
-    /// and the notes that facts in the graph replaced, each with its side files.
-    pub(crate) fn old_memory(&self) -> [PathBuf; 6] {
-        [
-            "search.sqlite3",
-            "search.sqlite3-wal",
-            "search.sqlite3-shm",
-            "notes.sqlite3",
-            "notes.sqlite3-wal",
-            "notes.sqlite3-shm",
-        ]
-        .map(|name| self.root.join(name))
+    /// What happened while the routines ran, and the time zone they run in.
+    pub(crate) fn routines(&self) -> PathBuf {
+        self.data().join("routines.sqlite3")
     }
 
-    /// The embedding models memory search runs on this PC, fetched on first use.
-    pub(crate) fn models(&self) -> PathBuf {
-        self.root.join("models")
+    /// The routines' files, one for each routine the owner asked dotori to do at set times.
+    pub(crate) fn routine_files(&self) -> PathBuf {
+        self.data().join("routines")
     }
 
-    /// Dictionaries for splitting words, fetched on first use.
-    pub(crate) fn dictionaries(&self) -> PathBuf {
-        self.root.join("dictionaries")
+    /// The pictures the owner gave the assistant, each named by random letters.
+    pub(crate) fn icons(&self) -> PathBuf {
+        self.data().join("icons")
     }
 
-    /// dotori's own Chrome for Testing, downloaded on first use.
-    pub(crate) fn chrome(&self) -> PathBuf {
-        self.root.join("chrome")
+    /// What belongs to this PC alone and is never copied to the others: its name and key, the
+    /// PCs it links with, and how its running processes reach and tell each other.
+    pub(crate) fn pc(&self) -> PathBuf {
+        self.root.join("pc.sqlite3")
     }
 
     /// The browser profile, which keeps the owner's logins.
@@ -159,36 +105,42 @@ impl Home {
 
     /// The folder coding agents work in.
     pub(crate) fn work(&self) -> PathBuf {
-        self.root.join("work")
+        self.agents().join("work")
+    }
+
+    /// The folders coding agents sign in with, one for each account.
+    pub(crate) fn accounts(&self) -> PathBuf {
+        self.agents().join("accounts")
     }
 
     /// The folder a coding agent signs in with, so several accounts can live side by side.
     pub(crate) fn account(&self, name: &str) -> PathBuf {
-        self.root.join("accounts").join(name)
+        self.accounts().join(name)
     }
 
-    /// How a chat window reaches the browser's screen. The MCP server writes it when it starts.
-    pub(crate) fn screen(&self) -> PathBuf {
-        self.root.join("screen.json")
+    /// The embedding models memory search runs on this PC, fetched on first use.
+    pub(crate) fn models(&self) -> PathBuf {
+        self.cache().join("models")
     }
 
-    /// How the relayed MCP servers are doing: those that `asked` the owner, which the daemon
-    /// relays, or the rest, which the MCP server relays.
-    pub(crate) fn connector_states(&self, asked: bool) -> PathBuf {
-        self.root.join(if asked {
-            "connectors-asked.json"
-        } else {
-            "connectors-shared.json"
-        })
+    /// Dictionaries for splitting words, fetched on first use.
+    pub(crate) fn dictionaries(&self) -> PathBuf {
+        self.cache().join("dictionaries")
     }
 
-    pub(crate) fn door(&self) -> PathBuf {
-        self.root.join("door.json")
+    /// dotori's own Chrome for Testing, downloaded on first use.
+    pub(crate) fn chrome(&self) -> PathBuf {
+        self.cache().join("chrome")
     }
 
-    /// How far the owner got through first run.
-    pub(crate) fn first_run(&self) -> PathBuf {
-        self.root.join("first-run")
+    /// The lock the daemon holds while it runs.
+    pub(crate) fn lock(&self) -> PathBuf {
+        self.run().join("daemon.lock")
+    }
+
+    /// The lock the process that holds the windows keeps while any window is open.
+    pub(crate) fn windows_lock(&self) -> PathBuf {
+        self.run().join("windows.lock")
     }
 }
 

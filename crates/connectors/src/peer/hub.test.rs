@@ -1,28 +1,19 @@
-use std::path::Path;
-
 use super::*;
 
 struct Pc {
-    folder: PathBuf,
     config: HubConfig,
 }
 
-fn pc(test: &str, name: &str, listen: bool) -> Pc {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-hub-{test}-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+fn pc(name: &str, listen: bool) -> Pc {
     let config = HubConfig {
-        identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+        identity: Identity::generate().expect("key"),
         device: name.to_owned(),
         name: format!("PC {name}"),
         address: None,
         listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-        book: folder.join("peers.json"),
-        invite: folder.join("invite.json"),
-        seen: folder.join("peers-seen.json"),
+        keep: Arc::new(KeptInMemory::default()),
     };
-    Pc { folder, config }
+    Pc { config }
 }
 
 fn hello(pc: &Pc) -> Hello {
@@ -43,17 +34,17 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
     panic!("{what} did not happen in time");
 }
 
-fn approved(book: &Path, key: &[u8; KEY]) -> bool {
-    Book::load(book).expect("book").find(&hex(key)).is_some()
+fn approved(keep: &dyn Keep, key: &[u8; KEY]) -> bool {
+    keep.book().expect("book").find(&hex(key)).is_some()
 }
 
 #[tokio::test]
 async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
-    let a = pc("join", "a", true);
-    let b = pc("join", "b", false);
+    let a = pc("a", true);
+    let b = pc("b", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let address = a_hub.listening().expect("listening").to_string();
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -65,23 +56,23 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
         &hello(&b),
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");
 
     assert_eq!(joined.device, "a");
     until("a approves b", || {
-        approved(&a.config.book, &b.config.identity.public)
+        approved(a.config.keep.as_ref(), &b.config.identity.public)
     })
     .await;
-    assert!(!a.config.invite.exists(), "an invite is used once");
+    assert!(a.config.keep.invite().is_none(), "an invite is used once");
     let used = join(
         &b.config.identity,
         &hello(&b),
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await;
     assert!(used.is_err());
@@ -97,19 +88,14 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
     let heard = b_heard.recv().await.expect("heard");
     assert_eq!(heard.device, "a");
     assert_eq!(heard.message["kind"], "hi");
-    let seen: Seen = serde_json::from_str(&std::fs::read_to_string(&b.config.seen).expect("seen"))
-        .expect("read");
+    let seen = b.config.keep.seen();
     assert!(seen.peers[&hex(&a.config.identity.public)].linked);
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[tokio::test]
 async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers() {
-    let a = pc("later", "a", false);
-    let b = pc("later", "b", false);
+    let a = pc("a", false);
+    let b = pc("b", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     assert_eq!(a_hub.listening(), None);
     let listening = a_hub
@@ -118,7 +104,7 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
         .expect("listens");
     assert_eq!(a_hub.listening(), Some(listening));
     let port_no_test_listens_on = String::from("127.0.0.1:1");
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -130,7 +116,7 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
         &hello(&b),
         &code,
         &[port_no_test_listens_on, listening.to_string()],
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");
@@ -142,20 +128,17 @@ async fn a_pc_that_listens_later_takes_a_join_at_the_first_address_that_answers(
         std::net::TcpListener::bind(listening).is_ok()
     })
     .await;
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[tokio::test]
 async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
-    let a = pc("gossip", "a", true);
-    let b = pc("gossip", "b", false);
-    let c = pc("gossip", "c", false);
+    let a = pc("a", true);
+    let b = pc("b", false);
+    let c = pc("c", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let address = a_hub.listening().expect("listening").to_string();
     for joiner in [&b, &c] {
-        let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+        let secret = a.config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: a.config.identity.public,
             secret,
@@ -166,40 +149,37 @@ async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
             &hello(joiner),
             &code,
             std::slice::from_ref(&address),
-            &joiner.config.book,
+            joiner.config.keep.as_ref(),
         )
         .await
         .expect("joined");
         until("a approves the joiner", || {
-            approved(&a.config.book, &joiner.config.identity.public)
+            approved(a.config.keep.as_ref(), &joiner.config.identity.public)
         })
         .await;
     }
 
     let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     until("b learns of c", || {
-        approved(&b.config.book, &c.config.identity.public)
+        approved(b.config.keep.as_ref(), &c.config.identity.public)
     })
     .await;
 
-    let mut book = Book::load(&a.config.book).expect("book");
-    book.remove(&hex(&b.config.identity.public), now() + 1);
-    book.save(&a.config.book).expect("saved");
+    a.config
+        .keep
+        .edit_book(&mut |book| book.remove(&hex(&b.config.identity.public), now() + 1))
+        .expect("saved");
     until("a drops b", || a_hub.linked().is_empty()).await;
     drop(b_hub);
-
-    for folder in [a.folder, b.folder, c.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[tokio::test]
 async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
-    let a = pc("crowd", "a", true);
-    let b = pc("crowd", "b", false);
+    let a = pc("a", true);
+    let b = pc("b", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let address = a_hub.listening().expect("listening").to_string();
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -216,7 +196,7 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
         &hello(&b),
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await;
     assert!(crowded.is_err());
@@ -228,31 +208,28 @@ async fn greetings_past_the_limit_are_hung_up_on_until_they_end() {
         &hello(&b),
         &code,
         std::slice::from_ref(&address),
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");
     assert_eq!(joined.device, "a");
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
-fn approve(book: &Path, other: &Pc, address: Option<String>) {
-    let mut kept = Book::load(book).expect("book");
-    kept.approve(Peer {
-        device: other.config.device.clone(),
-        name: other.config.name.clone(),
-        public_key: hex(&other.config.identity.public),
-        address,
-        since: now(),
-    });
-    kept.save(book).expect("saved");
+fn approve(keep: &dyn Keep, other: &Pc, address: Option<String>) {
+    keep.edit_book(&mut |book| {
+        book.approve(Peer {
+            device: other.config.device.clone(),
+            name: other.config.name.clone(),
+            public_key: hex(&other.config.identity.public),
+            address: address.clone(),
+            since: now(),
+        })
+    })
+    .expect("saved");
 }
 
 async fn joined(a: &Pc, b: &Pc, address: &str) {
-    let (_, secret) = Invite::make(&a.config.invite, now() + 600).expect("invite");
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: a.config.identity.public,
         secret,
@@ -263,12 +240,12 @@ async fn joined(a: &Pc, b: &Pc, address: &str) {
         &hello(b),
         &code,
         &[address.to_owned()],
-        &b.config.book,
+        b.config.keep.as_ref(),
     )
     .await
     .expect("joined");
     until("a approves b", || {
-        approved(&a.config.book, &b.config.identity.public)
+        approved(a.config.keep.as_ref(), &b.config.identity.public)
     })
     .await;
 }
@@ -279,8 +256,8 @@ fn filler() -> Value {
 
 #[tokio::test]
 async fn a_pc_that_stops_reading_is_unlinked_and_sending_to_it_says_false() {
-    let a = pc("stuck", "a", true);
-    let b = pc("stuck", "b", false);
+    let a = pc("a", true);
+    let b = pc("b", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let address = a_hub.listening().expect("listening").to_string();
     joined(&a, &b, &address).await;
@@ -314,22 +291,20 @@ async fn a_pc_that_stops_reading_is_unlinked_and_sending_to_it_says_false() {
     assert!(a_hub.linked().is_empty());
     assert!(!a_hub.send(&b_key, filler()));
     until("a marks b unlinked", || {
-        std::fs::read_to_string(&a.config.seen)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Seen>(&text).ok())
-            .is_some_and(|seen| seen.peers.get(&b_key).is_some_and(|peer| !peer.linked))
+        a.config
+            .keep
+            .seen()
+            .peers
+            .get(&b_key)
+            .is_some_and(|peer| !peer.linked)
     })
     .await;
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[tokio::test]
 async fn a_pc_that_keeps_reading_stays_linked_through_more_messages_than_a_queue_holds() {
-    let a = pc("steady", "a", true);
-    let b = pc("steady", "b", false);
+    let a = pc("a", true);
+    let b = pc("b", false);
     let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
     let address = a_hub.listening().expect("listening").to_string();
     joined(&a, &b, &address).await;
@@ -357,10 +332,6 @@ async fn a_pc_that_keeps_reading_stays_linked_through_more_messages_than_a_queue
         }
     }
     assert_eq!(a_hub.linked().len(), 1);
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[test]
@@ -401,8 +372,8 @@ fn redials_are_spread_between_half_and_all_of_the_wait() {
 
 #[tokio::test]
 async fn a_pc_that_was_unreachable_is_linked_soon_after_it_starts_listening() {
-    let a = pc("late", "a", false);
-    let b = pc("late", "b", false);
+    let a = pc("a", false);
+    let b = pc("b", false);
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .expect("bound")
         .local_addr()
@@ -412,8 +383,12 @@ async fn a_pc_that_was_unreachable_is_linked_soon_after_it_starts_listening() {
         listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
         ..a.config.clone()
     };
-    approve(&a.config.book, &b, None);
-    approve(&b.config.book, &a, Some(format!("127.0.0.1:{port}")));
+    approve(a.config.keep.as_ref(), &b, None);
+    approve(
+        b.config.keep.as_ref(),
+        &a,
+        Some(format!("127.0.0.1:{port}")),
+    );
     let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     time::sleep(Duration::from_millis(300)).await;
     assert!(b_hub.linked().is_empty());
@@ -424,10 +399,6 @@ async fn a_pc_that_was_unreachable_is_linked_soon_after_it_starts_listening() {
         a_hub.linked().len() == 1 && b_hub.linked().len() == 1
     })
     .await;
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[test]

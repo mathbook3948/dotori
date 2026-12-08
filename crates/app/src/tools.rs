@@ -19,7 +19,6 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
-use dotori_mcp::browser::Logins;
 use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
@@ -50,6 +49,8 @@ use crate::door::Door;
 use crate::home::Home;
 use crate::live;
 use crate::live::Looked;
+use crate::pc_store::PcStore;
+use crate::pc_store::Relayer;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
@@ -69,17 +70,13 @@ pub(crate) struct Listening {
     pub(crate) owner_token: Secret<String>,
 }
 
-/// `dotori mcp`: serves the shared tools until its input closes.
-/// Whether this PC holds `job` now, as the daemon wrote. Without the file, this PC alone does
+/// Whether this PC holds `job` now, as the daemon said. Before it said, this PC alone does
 /// everything.
-pub(crate) fn holds_job(jobs: &std::path::Path, job: &str) -> bool {
-    std::fs::read_to_string(jobs)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|jobs| jobs.get(job).and_then(serde_json::Value::as_bool))
-        .unwrap_or(true)
+pub(crate) fn holds_job(store: &PcStore, job: &str) -> bool {
+    store.job(job).ok().flatten().unwrap_or(true)
 }
 
+/// `dotori mcp`: serves the shared tools until its input closes.
 pub(crate) async fn serve(home: Home) -> Result<(), String> {
     crate::daemon::keep_to_itself();
     let mut input = BufReader::new(tokio::io::stdin());
@@ -90,7 +87,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let daemon: DaemonChannel = serde_json::from_str(first.trim())
         .map_err(|error| format!("the daemon gave no channel: {error}"))?;
-    let vault = Arc::new(Vault::new(&home.root));
+    let vault = Arc::new(Vault::new(&home));
+    let store = PcStore::new(&home);
     let relayed_at = live::looked(&home.settings(), &vault);
     let settings = Settings::load(&home.settings())?;
     let chosen = settings.browser.clone().unwrap_or_default();
@@ -99,12 +97,9 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         BrowserConfig {
             executable: chosen.path,
             downloads: home.chrome(),
-            profile: home.browser(),
+            profiles: home.browser(),
             hidden_env: vault::secret_names(&settings, &vault),
-            logins: Some(Logins {
-                out: home.logins_out(),
-                into: home.logins_in(),
-            }),
+            logins: Some(Arc::new(store.clone())),
             accounts: Some(Arc::new(VaultAccounts {
                 vault: Arc::clone(&vault),
             })),
@@ -113,7 +108,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         asks,
     );
     {
-        let jobs = home.jobs();
+        let jobs = store.clone();
         tokio::spawn(
             Arc::clone(&browser)
                 .share_logins(move || holds_job(&jobs, "browser") && holds_job(&jobs, "linked")),
@@ -129,10 +124,10 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             .port(),
         token: door::token()?,
     };
-    screen_door.write(&home.screen())?;
+    store.open_door(door::SCREEN, &screen_door)?;
     tokio::spawn(screen.serve(shown, screen_door.token));
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(WebFetch::new()?)];
-    let jobs = home.jobs();
+    let jobs = store.clone();
     let here: Arc<dyn Fn() -> bool + Send + Sync> =
         Arc::new(move || holds_job(&jobs, "browser") || !holds_job(&jobs, "linked"));
     base.extend(browser.tools().into_iter().map(|tool| {
@@ -149,9 +144,9 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     for problem in connect_relays(&mut connected, &settings, &vault, &hidden).await {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
-    connector_states::write(&home.connector_states(false), &connected.states());
+    connector_states::write(&store, Relayer::McpServer, &connected.states());
     let _states_follower =
-        connector_states::follow(home.connector_states(false), connected.watch());
+        connector_states::follow(store.clone(), Relayer::McpServer, connected.watch());
     let token = door::token()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -251,7 +246,8 @@ async fn watch_relays(mut relays: Relays) {
         }
         let failed = relays.connected.connect(wanted).await;
         connector_states::write(
-            &relays.home.connector_states(false),
+            &PcStore::new(&relays.home),
+            Relayer::McpServer,
             &relays.connected.states(),
         );
         for problem in wrong.into_iter().chain(failed) {

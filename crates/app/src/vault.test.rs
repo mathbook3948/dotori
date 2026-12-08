@@ -7,6 +7,20 @@ use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
+fn key_file(root: &Path) -> PathBuf {
+    Home {
+        root: root.to_owned(),
+    }
+    .vault_key()
+}
+
+fn vault_file(root: &Path) -> PathBuf {
+    Home {
+        root: root.to_owned(),
+    }
+    .vault()
+}
+
 fn folder() -> PathBuf {
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
     let folder = std::env::temp_dir().join(format!("dotori-vault-{}-{n}", std::process::id()));
@@ -40,15 +54,13 @@ fn a_kept_key_reads_back_and_is_not_in_the_file_as_written() {
         Some("sk-ant-secret-1234")
     );
     assert_eq!(vault.names().expect("names"), vec!["ANTHROPIC_API_KEY"]);
-    let file = std::fs::read(folder.join("vault.sqlite3")).expect("the file");
+    let file = std::fs::read(vault_file(&folder)).expect("the file");
     assert!(
         !file.windows(18).any(|part| part == b"sk-ant-secret-1234"),
         "the value is sealed on disk"
     );
     assert_eq!(
-        std::fs::read(folder.join("vault.key"))
-            .expect("a key")
-            .len(),
+        std::fs::read(key_file(&folder)).expect("a key").len(),
         KEY_BYTES
     );
     let _ = std::fs::remove_dir_all(&folder);
@@ -93,7 +105,7 @@ fn a_sealed_value_does_not_open_under_another_name() {
 fn a_key_that_does_not_open_the_vault_is_never_used() {
     let folder = folder();
     vault(&folder).set("A", "one", 10).expect("kept");
-    std::fs::write(folder.join("vault.key"), [7_u8; KEY_BYTES]).expect("another key");
+    std::fs::write(key_file(&folder), [7_u8; KEY_BYTES]).expect("another key");
     let vault = vault(&folder);
 
     let read = vault.get("A");
@@ -116,7 +128,7 @@ fn a_lost_key_lets_the_owner_give_keys_again_and_the_other_pcs_refill_the_rest()
             .take(&here_vault.copy().expect("copy"), 20)
             .expect("took")
     );
-    std::fs::remove_file(here.join("vault.key")).expect("lost the key");
+    std::fs::remove_file(key_file(&here)).expect("lost the key");
     let here_vault = vault(&here);
 
     assert!(
@@ -179,8 +191,8 @@ fn a_removed_key_goes_from_every_pc() {
 
     assert_eq!(there_vault.get("A").expect("read"), None);
     assert_ne!(
-        std::fs::read(here.join("vault.key")).expect("key"),
-        std::fs::read(there.join("vault.key")).expect("key"),
+        std::fs::read(key_file(&here)).expect("key"),
+        std::fs::read(key_file(&there)).expect("key"),
         "each PC seals with its own key"
     );
     let _ = std::fs::remove_dir_all(&here);
@@ -264,14 +276,14 @@ fn a_key_is_read_from_the_vault_whatever_the_environment_holds() {
 fn a_message_from_another_pc_never_empties_a_vault_that_lost_its_key() {
     let folder = folder();
     vault(&folder).set("A", "one", 10).expect("kept");
-    std::fs::remove_file(folder.join("vault.key")).expect("lost the key");
+    std::fs::remove_file(key_file(&folder)).expect("lost the key");
     let vault = vault(&folder);
 
     let took = vault.take(&[copy("B", Some("two"), 20)], 30);
 
     assert!(took.expect_err("no key").contains("give the keys again"));
     assert_eq!(vault.names().expect("names"), vec!["A"]);
-    assert!(!folder.join("vault.key").exists());
+    assert!(!key_file(&folder).exists());
     let _ = std::fs::remove_dir_all(&folder);
 }
 

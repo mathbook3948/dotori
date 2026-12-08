@@ -14,9 +14,10 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time;
 
-use crate::door::Door;
+use crate::door;
 use crate::home::Home;
 use crate::lock::Exclusive;
+use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(2);
 const WELCOME_WAIT: Duration = Duration::from_secs(5);
@@ -166,13 +167,9 @@ async fn session(
     if *daemon != Daemon::Reached {
         *daemon = Daemon::Seen;
     }
-    let door = Door::read(&home.door()).map_err(|error| {
-        if home.door().exists() {
-            error
-        } else {
-            String::from(STARTING)
-        }
-    })?;
+    let door = PcStore::new(home)
+        .door(door::DAEMON)?
+        .ok_or_else(|| String::from(STARTING))?;
     let stream = TcpStream::connect(("127.0.0.1", door.port))
         .await
         .map_err(|error| format!("dotori is not reachable: {error}"))?;

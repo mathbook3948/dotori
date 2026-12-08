@@ -139,21 +139,17 @@ fn start(config: &BrowserConfig) -> Option<Chosen> {
 }
 
 fn profile_for(base: &Path, kind: Kind) -> PathBuf {
-    let suffix = match kind {
-        Kind::Testing => return base.to_path_buf(),
+    base.join(match kind {
+        Kind::Testing => "testing",
         Kind::Chrome => "chrome",
         Kind::Edge => "edge",
         Kind::Custom => "custom",
-    };
-    let mut name = base.file_name().unwrap_or_default().to_os_string();
-    name.push("-");
-    name.push(suffix);
-    base.with_file_name(name)
+    })
 }
 
-/// How the browser runs. The profile folder keeps logins between runs, and `profile` itself is the
-/// one dotori's own Chrome for Testing uses: every other kind of browser gets a folder of its own
-/// next to it, since one browser may refuse or reset a profile that another build wrote. Without
+/// How the browser runs. A profile folder keeps logins between runs, and each kind of browser gets
+/// a folder of its own in `profiles`, since one browser may refuse or reset a profile that another
+/// build wrote. Without
 /// an executable that is a file, a Chrome or Edge already on this computer is used, and then
 /// dotori's own Chrome for Testing in `downloads`, fetched there on first use. The browser has no
 /// window of its own: the owner sees it on the chat window's screen.
@@ -161,22 +157,30 @@ fn profile_for(base: &Path, kind: Kind) -> PathBuf {
 pub struct BrowserConfig {
     pub executable: Option<PathBuf>,
     pub downloads: PathBuf,
-    pub profile: PathBuf,
+    pub profiles: PathBuf,
     /// Variables the browser does not inherit from dotori, such as every secret.
     pub hidden_env: Vec<String>,
     /// Where the browser's logins go out to the owner's other PCs, and where theirs come in.
-    pub logins: Option<Logins>,
+    pub logins: Option<Arc<dyn Logins>>,
     /// Where the accounts the owner linked are kept.
     pub accounts: Option<Arc<dyn Accounts>>,
 }
 
-/// Files that carry the browser's cookies between the owner's PCs. Only the user can read them.
-/// `out` is written while this PC's browser is open; `into` is what another PC's browser had,
-/// taken in when this browser starts if it is newer than what this browser last wrote.
-#[derive(Clone, Debug)]
-pub struct Logins {
-    pub out: PathBuf,
-    pub into: PathBuf,
+/// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
+/// goes out to them, and the newest copy another PC's browser had, which comes in. Only the user
+/// can read them.
+pub trait Logins: Send + Sync + std::fmt::Debug {
+    /// The copy this browser last kept.
+    fn ours(&self) -> Option<LoginCopy>;
+
+    /// Keeps `copy` as this browser's own.
+    fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String>;
+
+    /// Another PC's copy, when it is newer than this browser's own and than any taken in before.
+    fn newer(&self) -> Option<LoginCopy>;
+
+    /// Marks the copy made at `at` taken in, so it is not taken again.
+    fn taken(&self, at: i64) -> Result<(), String>;
 }
 
 /// A copy of a browser's cookies and when it was made, in milliseconds since the Unix epoch.
@@ -1260,7 +1264,7 @@ impl Browser {
                 Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
                 _ => continue,
             };
-            take_logins(&cdp, &logins).await;
+            take_logins(&cdp, logins.as_ref()).await;
             let Ok(reply) = cdp.send("Storage.getCookies", json!({}), None).await else {
                 continue;
             };
@@ -1276,7 +1280,7 @@ impl Browser {
                 at: now_ms(),
                 cookies: Secret::new(cookies.clone()),
             };
-            match write_privately(&logins.out, &copy) {
+            match logins.keep_ours(&copy) {
                 Ok(()) => written = Some(cookies),
                 Err(error) => eprintln!("dotori: the browser's logins were not kept: {error}"),
             }
@@ -1374,7 +1378,7 @@ impl Browser {
     async fn launch(&self) -> Result<Running, String> {
         let chosen = self.executable()?;
         let executable = chosen.executable;
-        let profile = profile_for(&self.config.profile, chosen.kind);
+        let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         self.close_left_over(&profile).await;
         forget_passwords(&profile)?;
@@ -1518,7 +1522,7 @@ impl Browser {
             page("Page.startScreencast", screencast()).await?;
         }
         if let Some(logins) = &self.config.logins {
-            take_logins(&cdp, logins).await;
+            take_logins(&cdp, logins.as_ref()).await;
         }
         Ok(Running {
             child,
@@ -1535,19 +1539,10 @@ impl Browser {
     }
 }
 
-async fn take_logins(cdp: &Cdp, logins: &Logins) {
-    let Some(theirs) = read_copy(&logins.into) else {
+async fn take_logins(cdp: &Cdp, logins: &dyn Logins) {
+    let Some(theirs) = logins.newer() else {
         return;
     };
-    let taken_mark = logins.into.with_extension("taken");
-    let taken: i64 = std::fs::read_to_string(&taken_mark)
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0);
-    let ours = read_copy(&logins.out).map_or(0, |ours| ours.at);
-    if theirs.at <= ours.max(taken) {
-        return;
-    }
     if let Err(error) = cdp.send("Storage.clearCookies", json!({}), None).await {
         eprintln!("dotori: the logins from another PC were not taken: {error}");
         return;
@@ -1565,11 +1560,8 @@ async fn take_logins(cdp: &Cdp, logins: &Logins) {
     if refused > 0 {
         eprintln!("dotori: {refused} cookies from another PC did not fit this browser");
     }
-    if let Err(error) = std::fs::write(&taken_mark, theirs.at.to_string()) {
-        eprintln!("dotori: {}: {error}", taken_mark.display());
-    }
-    if read_copy(&logins.into).is_some_and(|now| now.at == theirs.at) {
-        let _ = std::fs::remove_file(&logins.into);
+    if let Err(error) = logins.taken(theirs.at) {
+        eprintln!("dotori: the logins from another PC may be taken again: {error}");
     }
 }
 
@@ -1598,27 +1590,6 @@ pub(crate) fn settable(cookie: &Value) -> Value {
         kept.remove("expires");
     }
     Value::Object(kept)
-}
-
-fn read_copy(path: &std::path::Path) -> Option<LoginCopy> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
-}
-
-fn write_privately(path: &std::path::Path, copy: &LoginCopy) -> Result<(), String> {
-    use std::io::Write;
-    let text = serde_json::to_vec(copy).map_err(|error| error.to_string())?;
-    let draft = path.with_extension("json.new");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&draft).map_err(|error| error.to_string())?;
-    file.write_all(&text).map_err(|error| error.to_string())?;
-    file.sync_all().map_err(|error| error.to_string())?;
-    std::fs::rename(&draft, path).map_err(|error| error.to_string())
 }
 
 fn now_ms() -> i64 {
