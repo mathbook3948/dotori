@@ -24,19 +24,19 @@ use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::MAXIMIZE_ICON;
 use crate::window::parts::MINIMIZE_ICON;
 use crate::window::parts::RESTORE_ICON;
-use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 
 const RESIZE_MARGIN: f32 = 6.;
 const MAC: bool = cfg!(target_os = "macos");
-const ROUND_BUTTON_SIDE: f32 = 36.;
+const STRIP_BUTTON_SIDE: f32 = 28.;
+const STRIP_ICON_SIDE: f32 = 16.;
 const BUTTON_INSET: f32 = 8.;
 const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
 const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
 /// The height of the strip at the top of a window, with its buttons as far from the window's top
 /// as from its side.
 pub(crate) const TOP_HEIGHT: f32 =
-    STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + ROUND_BUTTON_SIDE;
+    STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + STRIP_BUTTON_SIDE;
 const MAC_SYSTEM_BUTTON_HEIGHT: f32 = 14.;
 /// Where macOS draws its close, minimize and zoom buttons: on the center line of the strip's
 /// buttons.
@@ -168,8 +168,9 @@ impl Frame {
     }
 }
 
-/// A round button of the top strip, raised a little off the canvas.
-pub(crate) fn round_button(id: &'static str, theme: &Theme) -> Stateful<Div> {
+/// A button of the top strip: a `muted` icon flat on the strip that shows `bubble` under the
+/// pointer.
+pub(crate) fn strip_button(id: &'static str, icon: &'static str, theme: &Theme) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -177,11 +178,16 @@ pub(crate) fn round_button(id: &'static str, theme: &Theme) -> Stateful<Div> {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(ROUND_BUTTON_SIDE))
-        .rounded_full()
-        .card(theme)
+        .size(px(STRIP_BUTTON_SIDE))
+        .rounded_md()
         .cursor_pointer()
         .hover(|button| button.bg(theme.bubble))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(STRIP_ICON_SIDE))
+                .text_color(theme.muted),
+        )
 }
 
 fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement> {
@@ -205,8 +211,7 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
     }
     buttons
         .map(|(id, icon, area)| {
-            let button = round_button(id, theme)
-                .child(svg().path(icon).size(px(16.)).text_color(theme.muted));
+            let button = strip_button(id, icon, theme);
             if native {
                 return button.window_control_area(area).into_any_element();
             }

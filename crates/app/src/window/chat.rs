@@ -75,7 +75,7 @@ use crate::window::browser;
 use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
-use crate::window::chrome::round_button;
+use crate::window::chrome::strip_button;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::identity;
@@ -383,14 +383,13 @@ impl ChatView {
 
     fn strip_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let button = |id: &'static str, icon: &'static str, theme: &Theme| {
-            round_button(id, theme)
+            strip_button(id, icon, theme)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon).size(px(18.)).text_color(theme.muted))
         };
         let kept = self.home.is_some() && self.showing == Showing::Chat && !self.link.splash();
         div()
             .flex()
-            .gap_2()
+            .gap_1()
             .when(kept, |strip| {
                 strip
                     .child(
