@@ -167,14 +167,26 @@ where
 }
 
 async fn main_of<'a>(a: &'a Pc, b: &'a Pc) -> (&'a Pc, &'a Pc) {
+    let agreed_and_alone_writing = || {
+        let main = a.linked.main_pc()?;
+        if b.linked.main_pc().as_deref() != Some(main.as_str()) {
+            return None;
+        }
+        let (holder, other) = if main == a.linked.own {
+            (a, b)
+        } else if main == b.linked.own {
+            (b, a)
+        } else {
+            return None;
+        };
+        (holder.memory.leads() && !other.memory.leads()).then_some((holder, other))
+    };
     eventually(
-        "one PC runs the main session and writes the graph",
-        || async {
-            a.memory.leads() != b.memory.leads() && a.linked.main_pc() == b.linked.main_pc()
-        },
+        "both PCs agree on the main PC, and it alone writes the graph",
+        || async { agreed_and_alone_writing().is_some() },
     )
     .await;
-    if a.memory.leads() { (a, b) } else { (b, a) }
+    agreed_and_alone_writing().expect("settled")
 }
 
 fn said(text: &str) -> Record {

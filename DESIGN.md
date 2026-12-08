@@ -356,6 +356,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
 - A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
+- A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, sits under that field as its caption, not as a row of its own.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
 ## Elevation & Depth

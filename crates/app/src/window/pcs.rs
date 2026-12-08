@@ -27,7 +27,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use gpui::svg;
 use tokio::sync::oneshot;
 
 use crate::home::Home;
@@ -42,13 +41,18 @@ use crate::window::line::line;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::MONO;
 use crate::window::parts::SCREEN_ICON;
-use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
 use crate::window::parts::copy_mark;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
+use crate::window::table;
+use crate::window::table::Column;
+use crate::window::table::Mark;
+use crate::window::table::Row;
+use crate::window::table::Width;
+use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -515,79 +519,59 @@ impl PcsView {
 
     fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
-        let mut list = div().flex().flex_col();
         if self.book.peers.is_empty() {
-            list = list.child(
-                div()
-                    .py_2()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(words.no_pcs),
-            );
+            return div()
+                .py_2()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(words.no_pcs);
         }
-        for peer in &self.book.peers {
-            let seen = self.seen.peers.get(&peer.public_key);
-            let linked = seen.is_some_and(|seen| seen.linked);
-            let state = match seen {
-                Some(seen) if seen.linked => String::from(words.connected),
-                Some(seen) => (words.dropped)(now().saturating_sub(seen.at)),
-                None => String::from(words.never_connected),
-            };
-            let name = shown_name(&peer.name, &peer.device);
-            let key = peer.public_key.clone();
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("pc-{}", peer.public_key)))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .py_2p5()
-                    .child(
-                        svg()
-                            .path(SCREEN_ICON)
-                            .flex_none()
-                            .size(px(18.))
-                            .text_color(if linked { theme.ok } else { theme.muted }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(
-                                        div()
-                                            .text_color(if linked { theme.ok } else { theme.muted })
-                                            .child(state),
-                                    )
-                                    .children(
-                                        peer.address
-                                            .clone()
-                                            .map(|address| div().font_family(MONO).child(address)),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        icon_button(
+        let columns = [
+            Column {
+                name: words.pc_column,
+                width: Width::Share(0.5),
+            },
+            Column {
+                name: words.state_column,
+                width: Width::Rest,
+            },
+        ];
+        let rows = self
+            .book
+            .peers
+            .iter()
+            .map(|peer| {
+                let seen = self.seen.peers.get(&peer.public_key);
+                let (state, color) = match seen {
+                    Some(seen) if seen.linked => (String::from(words.connected), theme.ok),
+                    Some(seen) => ((words.dropped)(now().saturating_sub(seen.at)), theme.muted),
+                    None => (String::from(words.never_connected), theme.muted),
+                };
+                let name = shown_name(&peer.name, &peer.device);
+                let key = peer.public_key.clone();
+                let remove = table::remove(
+                    theme,
+                    SharedString::from(format!("remove-{}", peer.public_key)),
+                    words.remove,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx)));
+                Row::new(
+                    peer.public_key.clone(),
+                    vec![
+                        table::named(
                             theme,
-                            SharedString::from(format!("remove-{}", peer.public_key)),
-                            trash(theme),
-                            true,
-                        )
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx))),
-                    ),
-            );
-        }
-        list
+                            &Mark::Icon(SCREEN_ICON),
+                            &name,
+                            peer.address.as_deref().unwrap_or_default(),
+                        ),
+                        table::said(state, color),
+                    ],
+                )
+                .removed_by(remove)
+            })
+            .collect();
+        table(theme, &columns, rows)
     }
 
     fn this_pc(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -704,41 +688,6 @@ fn radio(theme: &Theme, on: bool) -> gpui::Div {
                 .bg(theme.surface)
         })
         .when(!on, |radio| radio.bg(theme.bubble))
-}
-
-pub(super) fn icon_button(
-    theme: &Theme,
-    id: SharedString,
-    mark: gpui::Svg,
-    danger: bool,
-) -> gpui::Stateful<gpui::Div> {
-    let selector = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || selector.clone())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(30.))
-        .rounded_md()
-        .cursor_pointer()
-        .hover(move |button| {
-            button.bg(if danger {
-                theme.danger_soft
-            } else {
-                theme.bubble
-            })
-        })
-        .child(mark)
-}
-
-fn trash(theme: &Theme) -> gpui::Svg {
-    svg()
-        .path(TRASH_ICON)
-        .flex_none()
-        .size(px(16.))
-        .text_color(theme.muted)
 }
 
 fn input_box(
