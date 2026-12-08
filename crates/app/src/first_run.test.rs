@@ -2,23 +2,25 @@ use super::*;
 
 #[test]
 fn each_state_reads_back_as_it_was_written() {
-    let root = std::env::temp_dir().join(format!("dotori-first-run-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    let path = root.join("first-run");
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-first-run-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
 
-    assert_eq!(read(&path), FirstRun::Unbegun);
+    assert_eq!(read(&store), FirstRun::Unbegun);
     for state in Step::ALL
         .into_iter()
         .map(FirstRun::At)
         .chain([FirstRun::Done])
     {
-        write(&path, state).expect("written");
-        assert_eq!(read(&path), state);
+        write(&store, state).expect("written");
+        assert_eq!(read(&store), state);
     }
 
-    fs::write(&path, "somewhere else\n").expect("written");
-    assert_eq!(read(&path), FirstRun::At(Step::Welcome));
-    let _ = fs::remove_dir_all(&root);
+    store.set_first_run("somewhere else").expect("written");
+    assert_eq!(read(&store), FirstRun::At(Step::Welcome));
+    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]

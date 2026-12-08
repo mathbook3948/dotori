@@ -11,19 +11,16 @@ fn peer(key: &str, since: u64) -> Peer {
 }
 
 #[test]
-fn a_key_pair_is_made_once_and_kept() {
-    let folder = std::env::temp_dir().join(format!("dotori-identity-{}", std::process::id()));
-    let path = folder.join("peer.key");
-    let _ = fs::remove_dir_all(&folder);
+fn a_key_pair_reads_back_from_what_it_wrote() {
+    let made = Identity::generate().expect("made");
 
-    let made = Identity::load_or_make(&path).expect("made");
-    let kept = Identity::load_or_make(&path).expect("kept");
+    let kept = Identity::read(made.written().expose()).expect("read");
 
     assert_eq!(made.public, kept.public);
     assert_eq!(made.private_key(), kept.private_key());
     assert_ne!(&made.public, made.private_key());
     assert!(!format!("{made:?}").contains(&format!("{:?}", made.private_key())));
-    let _ = fs::remove_dir_all(&folder);
+    assert!(Identity::read("not a key").is_none());
 }
 
 #[test]
@@ -128,13 +125,10 @@ fn an_invite_and_a_code_keep_their_secret_out_of_debug_output() {
 
 #[test]
 fn an_invite_is_good_only_until_its_time() {
-    let folder = std::env::temp_dir().join(format!("dotori-invite-{}", std::process::id()));
-    let path = folder.join("invite.json");
-    let (_, secret) = Invite::make(&path, 100).expect("made");
+    let (invite, secret) = Invite::new(100).expect("made");
 
-    assert_eq!(Invite::open(&path, 99), Some(secret));
-    assert_eq!(Invite::open(&path, 100), None);
-    let _ = fs::remove_dir_all(&folder);
+    assert_eq!(invite.open(99), Some(secret));
+    assert_eq!(invite.open(100), None);
 }
 
 #[test]

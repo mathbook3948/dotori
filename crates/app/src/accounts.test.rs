@@ -82,7 +82,13 @@ fn an_account_is_found_only_by_the_origin_it_was_kept_for() {
         names.iter().all(|name| !name.contains("minji")),
         "{names:?}"
     );
-    let file = std::fs::read(folder.join("vault.sqlite3")).expect("the vault file");
+    let file = std::fs::read(
+        crate::home::Home {
+            root: folder.clone(),
+        }
+        .vault(),
+    )
+    .expect("the vault file");
     let file = String::from_utf8_lossy(&file);
     assert!(!file.contains("hunter22") && !file.contains("minji.example"));
 }

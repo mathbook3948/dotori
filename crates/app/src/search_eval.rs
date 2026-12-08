@@ -32,7 +32,7 @@ pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> 
     let settings = Settings::load(&home.settings())?;
     language::choose(language::saved(&home.settings()));
     let embedding = settings.search_embedding(
-        vault::lookup(&Vault::new(&home.root)),
+        vault::lookup(&Vault::new(&home)),
         language::current(),
         home.models(),
     )?;

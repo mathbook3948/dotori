@@ -31,7 +31,6 @@ pub(crate) async fn start(
     follows: bool,
     browse: Browser,
 ) -> Result<(Arc<Memory>, DaemonChannel), String> {
-    delete_old_memory(home);
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
         graph: home.graph(),
@@ -42,16 +41,6 @@ pub(crate) async fn start(
     });
     let channel = answer(Arc::clone(&memory), browse).await?;
     Ok((memory, channel))
-}
-
-fn delete_old_memory(home: &Home) {
-    for old in home.old_memory() {
-        if let Err(error) = std::fs::remove_file(&old)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("dotori: {}: {error}", old.display());
-        }
-    }
 }
 
 async fn answer(memory: Arc<Memory>, browse: Browser) -> Result<DaemonChannel, String> {

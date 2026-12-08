@@ -1,3 +1,4 @@
+use std::fs;
 use std::io::Read;
 use std::io::Write;
 use std::net::TcpStream;
@@ -11,7 +12,7 @@ fn home(name: &str) -> Home {
 }
 
 fn sent(home: &Home, line: &[u8]) -> Vec<u8> {
-    let address = Door::read(&home.windows_front()).expect("address");
+    let address = Door::read(&PcStore::new(home), door::WINDOWS).expect("address");
     let target = SocketAddr::from(([127, 0, 0, 1], address.port));
     let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).expect("connects");
     stream.write_all(line).expect("writes");
@@ -95,11 +96,12 @@ fn the_address_goes_when_the_last_window_closes() {
     let home = home("closes");
     let (asked, _told) = mpsc::unbounded_channel();
     let front = Front::open(&home, asked).expect("listens");
-    assert!(home.windows_front().exists());
+    let store = PcStore::new(&home);
+    assert!(store.door(door::WINDOWS).expect("read").is_some());
 
     drop(front);
 
-    assert!(!home.windows_front().exists());
+    assert!(store.door(door::WINDOWS).expect("read").is_none());
     let _ = fs::remove_dir_all(&home.root);
 }
 
@@ -124,7 +126,9 @@ fn a_launch_that_names_no_window_gets_none() {
     let home = home("unnamed");
     let (asked, mut told) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
-    let token = Door::read(&home.windows_front()).expect("address").token;
+    let token = Door::read(&PcStore::new(&home), door::WINDOWS)
+        .expect("address")
+        .token;
 
     let reply = sent(&home, format!("{} terminal\n", token.expose()).as_bytes());
 

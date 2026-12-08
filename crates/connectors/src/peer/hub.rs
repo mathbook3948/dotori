@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -13,6 +12,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -29,6 +29,7 @@ use crate::peer::Identity;
 use crate::peer::Invite;
 use crate::peer::KEY;
 use crate::peer::Peer;
+use crate::peer::SECRET;
 use crate::peer::hex;
 use crate::peer::now;
 use crate::peer::unhex;
@@ -37,7 +38,6 @@ use crate::peer::wire::Hello;
 use crate::peer::wire::Line;
 use crate::peer::wire::Outbox;
 use crate::peer::wire::Start;
-use crate::peer::write_privately;
 
 const DIAL_TICK: Duration = Duration::from_millis(500);
 const REDIAL_FIRST: Duration = Duration::from_secs(2);
@@ -56,9 +56,82 @@ pub struct HubConfig {
     pub name: String,
     pub address: Option<String>,
     pub listen: Option<SocketAddr>,
-    pub book: PathBuf,
-    pub invite: PathBuf,
-    pub seen: PathBuf,
+    pub keep: Arc<dyn Keep>,
+}
+
+/// Where this PC keeps what the hub needs between runs: the book of approved PCs, the invite it
+/// handed out, and which PCs are linked now, for the settings window. Other processes of this PC
+/// read and change them too.
+pub trait Keep: Send + Sync + std::fmt::Debug {
+    /// The book of approved PCs, empty before the first.
+    fn book(&self) -> Result<Book, String>;
+
+    /// Changes the book with `edit` while no other process changes it. Gives the book when
+    /// `edit` says it changed.
+    fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String>;
+
+    /// The invite this PC handed out, while there is one.
+    fn invite(&self) -> Option<Invite>;
+
+    /// Keeps `invite` in place of any other.
+    fn put_invite(&self, invite: &Invite) -> Result<(), String>;
+
+    /// Hands out a new invite, good until `until`, and gives its secret for the code.
+    fn open_invite(&self, until: u64) -> Result<Secret<[u8; SECRET]>, String> {
+        let (invite, secret) = Invite::new(until)?;
+        self.put_invite(&invite)?;
+        Ok(secret)
+    }
+
+    /// Drops the invite, once a PC joined with it or the owner took it back.
+    fn close_invite(&self);
+
+    /// Which PCs were linked when the hub last said.
+    fn seen(&self) -> Seen;
+
+    /// Keeps `seen` in place of what was there. Only the hub writes it, so it is replaced whole.
+    fn keep_seen(&self, seen: &Seen) -> Result<(), String>;
+}
+
+/// A [`Keep`] that lasts only as long as the process, for a PC that keeps nothing between runs.
+#[derive(Debug, Default)]
+pub struct KeptInMemory {
+    book: Mutex<Book>,
+    invite: Mutex<Option<Invite>>,
+    seen: Mutex<Seen>,
+}
+
+impl Keep for KeptInMemory {
+    fn book(&self) -> Result<Book, String> {
+        Ok(self.book.lock().expect("unpoisoned").clone())
+    }
+
+    fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
+        let mut book = self.book.lock().expect("unpoisoned");
+        Ok(edit(&mut book).then(|| book.clone()))
+    }
+
+    fn invite(&self) -> Option<Invite> {
+        self.invite.lock().expect("unpoisoned").clone()
+    }
+
+    fn put_invite(&self, invite: &Invite) -> Result<(), String> {
+        *self.invite.lock().expect("unpoisoned") = Some(invite.clone());
+        Ok(())
+    }
+
+    fn close_invite(&self) {
+        *self.invite.lock().expect("unpoisoned") = None;
+    }
+
+    fn seen(&self) -> Seen {
+        self.seen.lock().expect("unpoisoned").clone()
+    }
+
+    fn keep_seen(&self, seen: &Seen) -> Result<(), String> {
+        self.seen.lock().expect("unpoisoned").clone_from(seen);
+        Ok(())
+    }
 }
 
 /// A message from another PC.
@@ -143,10 +216,7 @@ impl Hub {
     pub async fn start(
         config: HubConfig,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
-        let mut seen: Seen = std::fs::read_to_string(&config.seen)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let mut seen = config.keep.seen();
         for peer in seen.peers.values_mut() {
             peer.linked = false;
         }
@@ -311,7 +381,7 @@ impl Hub {
 
     fn book(&self) -> Book {
         let mut kept = self.kept.lock().expect("unpoisoned");
-        match Book::load(&self.config.book) {
+        match self.config.keep.book() {
             Ok(book) => {
                 kept.clone_from(&book);
                 book
@@ -325,23 +395,23 @@ impl Hub {
 
     fn edit_book(&self, edit: impl FnOnce(&mut Book) -> bool) -> Option<Book> {
         let mut kept = self.kept.lock().expect("unpoisoned");
-        let mut book = match Book::load(&self.config.book) {
+        let mut edit = Some(edit);
+        let mut last = None;
+        let edited = self.config.keep.edit_book(&mut |book| {
+            let changed = edit.take().is_some_and(|edit| edit(book));
+            last = Some(book.clone());
+            changed
+        });
+        if let Some(last) = last {
+            *kept = last;
+        }
+        match edited {
             Ok(book) => book,
             Err(error) => {
                 eprintln!("dotori: the book of PCs is left alone: {error}");
-                return None;
+                None
             }
-        };
-        if !edit(&mut book) {
-            kept.clone_from(&book);
-            return None;
         }
-        if let Err(error) = book.save(&self.config.book) {
-            eprintln!("dotori: {error}");
-            return None;
-        }
-        kept.clone_from(&book);
-        Some(book)
     }
 
     fn share_changed(&self, book: &Book, except: Option<&str>) {
@@ -380,7 +450,10 @@ impl Hub {
                         return None;
                     }
                     took.store(true, Ordering::SeqCst);
-                    Invite::open(&hub.config.invite, now())
+                    hub.config
+                        .keep
+                        .invite()
+                        .and_then(|invite| invite.open(now()))
                 };
                 let answered = wire::answer(
                     stream,
@@ -410,7 +483,7 @@ impl Hub {
     }
 
     fn welcome(&self, line: &Line) {
-        let _ = std::fs::remove_file(&self.config.invite);
+        self.config.keep.close_invite();
         let peer = Peer {
             device: line.hello.device.clone(),
             name: line.hello.name.clone(),
@@ -628,9 +701,8 @@ impl Hub {
     }
 
     fn write_seen(&self) -> Result<(), String> {
-        let text = serde_json::to_string(&*self.seen.lock().expect("unpoisoned"))
-            .map_err(|error| error.to_string())?;
-        write_privately(&self.config.seen, text.as_bytes())
+        let seen = self.seen.lock().expect("unpoisoned").clone();
+        self.config.keep.keep_seen(&seen)
     }
 }
 
@@ -669,7 +741,7 @@ pub async fn join(
     hello: &Hello,
     code: &Code,
     addresses: &[String],
-    book: &std::path::Path,
+    keep: &dyn Keep,
 ) -> Result<Peer, JoinError> {
     let (stream, address) = first_answer(addresses).await?;
     let line = wire::dial(
@@ -694,9 +766,8 @@ pub async fn join(
         address: Some(address),
         since: now(),
     };
-    let mut kept = Book::load(book).map_err(JoinError::Here)?;
-    kept.approve(peer.clone());
-    kept.save(book).map_err(JoinError::Here)?;
+    keep.edit_book(&mut |book| book.approve(peer.clone()))
+        .map_err(JoinError::Here)?;
     Ok(peer)
 }
 

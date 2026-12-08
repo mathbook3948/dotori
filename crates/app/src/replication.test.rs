@@ -4,7 +4,6 @@ use std::time::UNIX_EPOCH;
 
 use dotori_connectors::peer::Code;
 use dotori_connectors::peer::Identity;
-use dotori_connectors::peer::Invite;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
@@ -55,14 +54,12 @@ fn config(name: &str, listen: bool) -> (HubConfig, PathBuf) {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let config = HubConfig {
-        identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+        identity: Identity::generate().expect("key"),
         device: name.to_owned(),
         name: name.to_owned(),
         address: None,
         listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-        book: folder.join("peers.json"),
-        invite: folder.join("invite.json"),
-        seen: folder.join("peers-seen.json"),
+        keep: std::sync::Arc::new(dotori_connectors::peer::hub::KeptInMemory::default()),
     };
     (config, folder)
 }
@@ -118,7 +115,11 @@ async fn start(name: &str, (config, folder): (HubConfig, PathBuf)) -> Pc {
 }
 
 async fn join_to(dialer: &HubConfig, listener: &Pc) {
-    let (_, secret) = Invite::make(&listener.config.invite, now() + 600).expect("invite");
+    let secret = listener
+        .config
+        .keep
+        .open_invite(now() + 600)
+        .expect("invite");
     let code = Code {
         public_key: listener.config.identity.public,
         secret,
@@ -140,7 +141,7 @@ async fn join_to(dialer: &HubConfig, listener: &Pc) {
         &hello,
         &code,
         std::slice::from_ref(&address),
-        &dialer.book,
+        dialer.keep.as_ref(),
     )
     .await
     .expect("joined");

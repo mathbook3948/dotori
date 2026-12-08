@@ -6,11 +6,6 @@ pub mod hub;
 pub mod lease;
 pub mod wire;
 
-use std::fs;
-use std::fs::OpenOptions;
-use std::io::ErrorKind;
-use std::io::Write;
-use std::path::Path;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -33,32 +28,23 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// The key pair kept in `path`, made the first time. Only the user can read the file.
-    pub fn load_or_make(path: &Path) -> Result<Self, String> {
-        let fail = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                let (private, public) = text
-                    .trim()
-                    .split_once(':')
-                    .ok_or_else(|| fail(&"does not hold a key pair"))?;
-                let read = |half: &str| {
-                    unhex(half)
-                        .and_then(|bytes| <[u8; KEY]>::try_from(bytes).ok())
-                        .ok_or_else(|| fail(&"does not hold a key pair"))
-                };
-                return Ok(Self {
-                    private_key: Secret::new(read(private)?),
-                    public: read(public)?,
-                });
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(fail(&error)),
-        }
-        let made = Self::generate()?;
-        let text = format!("{}:{}", hex(made.private_key.expose()), hex(&made.public));
-        write_privately(path, text.as_bytes())?;
-        Ok(made)
+    /// The key pair [`Identity::written`] wrote, if `text` holds one.
+    pub fn read(text: &str) -> Option<Self> {
+        let (private, public) = text.trim().split_once(':')?;
+        let read = |half: &str| unhex(half).and_then(|bytes| <[u8; KEY]>::try_from(bytes).ok());
+        Some(Self {
+            private_key: Secret::new(read(private)?),
+            public: read(public)?,
+        })
+    }
+
+    /// Both halves as text, for this PC to keep where only the user can read it.
+    pub fn written(&self) -> Secret<String> {
+        Secret::new(format!(
+            "{}:{}",
+            hex(self.private_key.expose()),
+            hex(&self.public)
+        ))
     }
 
     /// A new key pair from the operating system's random source.
@@ -111,22 +97,6 @@ pub struct Removed {
 }
 
 impl Book {
-    /// The book kept in `path`, or an empty one if there is none yet.
-    pub fn load(path: &Path) -> Result<Self, String> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(format!("{}: {error}", path.display())),
-        }
-    }
-
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
-        write_privately(path, text.as_bytes())
-    }
-
     pub fn find(&self, key: &str) -> Option<&Peer> {
         self.peers.iter().find(|peer| peer.public_key == key)
     }
@@ -240,25 +210,21 @@ pub struct Invite {
 }
 
 impl Invite {
-    /// A new invite, good until `until`, kept in `path` for the daemon to accept.
-    pub fn make(path: &Path, until: u64) -> Result<(Self, Secret<[u8; SECRET]>), String> {
+    /// A new invite, good until `until`, and its secret as the code carries it.
+    pub fn new(until: u64) -> Result<(Self, Secret<[u8; SECRET]>), String> {
         let mut secret = [0u8; SECRET];
         getrandom::fill(&mut secret).map_err(|error| format!("no random source: {error}"))?;
         let invite = Self {
             secret: Secret::new(hex(&secret)),
             until,
         };
-        let text = serde_json::to_string(&invite).map_err(|error| error.to_string())?;
-        write_privately(path, text.as_bytes())?;
         Ok((invite, Secret::new(secret)))
     }
 
-    /// The secret of the invite in `path`, if it is still good at `now`.
-    pub fn open(path: &Path, now: u64) -> Option<Secret<[u8; SECRET]>> {
-        let text = fs::read_to_string(path).ok()?;
-        let invite: Self = serde_json::from_str(&text).ok()?;
-        (invite.until > now)
-            .then(|| unhex(invite.secret.expose()))
+    /// The secret of this invite, if it is still good at `now`.
+    pub fn open(&self, now: u64) -> Option<Secret<[u8; SECRET]>> {
+        (self.until > now)
+            .then(|| unhex(self.secret.expose()))
             .flatten()
             .and_then(|bytes| <[u8; SECRET]>::try_from(bytes).ok())
             .map(Secret::new)
@@ -362,31 +328,6 @@ pub fn unbase64url(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-pub(crate) fn write_privately(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |error: std::io::Error| format!("{}: {error}", path.display());
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(fail)?;
-    }
-    static DRAFTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let mut draft = path.as_os_str().to_owned();
-    draft.push(format!(
-        ".{}-{}.new",
-        std::process::id(),
-        DRAFTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&draft).map_err(fail)?;
-    file.write_all(bytes).map_err(fail)?;
-    file.sync_all().map_err(fail)?;
-    fs::rename(&draft, path).map_err(fail)
 }
 
 #[cfg(test)]

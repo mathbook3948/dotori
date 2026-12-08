@@ -2,7 +2,6 @@
 //! quitting from the tray stops the daemon.
 
 use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
@@ -21,9 +20,11 @@ use tray_icon::menu::MenuEvent;
 use tray_icon::menu::MenuItem;
 
 use crate::daemon;
+use crate::door;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
+use crate::pc_store::PcStore;
 use crate::window::app_icon;
 use crate::window::identity;
 use crate::words::words;
@@ -44,7 +45,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     let daemon_ready = Arc::clone(&ready);
     let onboarding = Arc::new(AtomicBool::new(false));
     let daemon_onboarding = Arc::clone(&onboarding);
-    let door = home.door();
+    let store = PcStore::new(&home);
     let daemon = runtime.spawn(daemon::serve(
         home,
         Some(move || daemon_onboarding.store(true, Ordering::SeqCst)),
@@ -66,7 +67,9 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
         && !daemon.is_finished()
     {
         let _ = quit.send(());
-        let _ = fs::remove_file(&door);
+        if let Ok(Some(open)) = store.door(door::DAEMON) {
+            let _ = store.close_door(door::DAEMON, &open);
+        }
     }
     let stopped = runtime
         .block_on(daemon)

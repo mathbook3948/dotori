@@ -1,0 +1,252 @@
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use serde_json::json;
+
+use super::*;
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+struct Scratch {
+    home: Home,
+}
+
+impl Scratch {
+    fn new() -> Self {
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let home = Home {
+            root: std::env::temp_dir().join(format!("dotori-pc-store-{}-{n}", std::process::id())),
+        };
+        let _ = std::fs::remove_dir_all(&home.root);
+        Self { home }
+    }
+
+    fn store(&self) -> PcStore {
+        PcStore::new(&self.home)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.home.root);
+    }
+}
+
+fn copy(at: i64) -> LoginCopy {
+    LoginCopy {
+        at,
+        cookies: Secret::new(vec![
+            json!({ "name": "sid", "value": format!("v{at}"), "domain": "example.com" }),
+        ]),
+    }
+}
+
+#[test]
+fn a_pc_keeps_the_name_and_key_it_made_first() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    let name = store.device().expect("chosen");
+    let key = store.identity().expect("made");
+
+    assert_eq!(store.device().expect("read"), name);
+    assert_eq!(name.len(), 32);
+    assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()), "{name}");
+    assert_eq!(store.identity().expect("read").public, key.public);
+    assert_ne!(Scratch::new().store().device().expect("chosen"), name);
+}
+
+#[test]
+fn only_the_user_can_read_the_store() {
+    let scratch = Scratch::new();
+    scratch.store().device().expect("chosen");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(scratch.home.pc())
+            .expect("made")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn a_door_is_closed_only_by_the_process_that_opened_it() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let first = Door {
+        port: 4242,
+        token: door::token().expect("random"),
+    };
+    let second = Door {
+        port: 4343,
+        token: door::token().expect("random"),
+    };
+
+    assert!(Door::read(&store, door::DAEMON).is_err());
+    store.open_door(door::DAEMON, &first).expect("opened");
+    assert_eq!(Door::read(&store, door::DAEMON).expect("read"), first);
+    store.open_door(door::DAEMON, &second).expect("opened");
+    store.close_door(door::DAEMON, &first).expect("closed");
+    assert_eq!(Door::read(&store, door::DAEMON).expect("read"), second);
+    store.close_door(door::DAEMON, &second).expect("closed");
+    assert!(store.door(door::DAEMON).expect("read").is_none());
+}
+
+#[test]
+fn a_job_reads_back_as_the_daemon_set_it() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    assert_eq!(store.job("browser").expect("read"), None);
+    store.set_job("browser", true).expect("set");
+    store.set_job("linked", false).expect("set");
+
+    assert_eq!(store.job("browser").expect("read"), Some(true));
+    assert_eq!(store.job("linked").expect("read"), Some(false));
+}
+
+#[test]
+fn only_logins_newer_than_any_here_are_kept_and_each_is_taken_once() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    store.keep_ours(&copy(10)).expect("kept");
+
+    assert!(
+        !store.keep_theirs(&copy(5)).expect("checked"),
+        "older than this browser's own"
+    );
+    assert!(store.newer().is_none());
+    assert!(store.keep_theirs(&copy(20)).expect("kept"));
+    assert!(!store.keep_theirs(&copy(20)).expect("checked"));
+    assert_eq!(store.newer(), Some(copy(20)));
+
+    store.taken(20).expect("taken");
+
+    assert!(store.newer().is_none());
+    assert!(
+        !store.keep_theirs(&copy(20)).expect("checked"),
+        "a copy taken in is not kept again"
+    );
+    assert!(store.keep_theirs(&copy(30)).expect("kept"));
+    assert_eq!(store.ours(), Some(copy(10)));
+}
+
+#[test]
+fn the_book_of_pcs_reads_back_as_edited() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let peer = Peer {
+        device: String::from("pc-b"),
+        name: String::from("Laptop"),
+        public_key: String::from("bb"),
+        address: Some(String::from("100.64.0.2:47820")),
+        since: 1_700_000_000,
+    };
+
+    let edited = store
+        .edit_book(&mut |book| book.approve(peer.clone()))
+        .expect("edited");
+    assert_eq!(store.edit_book(&mut |_| false).expect("read"), None);
+    store
+        .edit_book(&mut |book| book.remove("cc", 1_700_000_100))
+        .expect("edited");
+
+    let book = store.book().expect("read");
+    assert_eq!(edited.map(|book| book.peers), Some(vec![peer.clone()]));
+    assert_eq!(book.peers, vec![peer]);
+    assert_eq!(book.removed[0].public_key, "cc");
+    assert_eq!(book.removed[0].at, 1_700_000_100);
+}
+
+#[test]
+fn an_invite_stays_until_closed() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    let secret = store.open_invite(200).expect("opened");
+
+    assert_eq!(
+        store.invite().and_then(|invite| invite.open(100)),
+        Some(secret)
+    );
+    store.close_invite();
+    assert!(store.invite().is_none());
+}
+
+#[test]
+fn which_pcs_are_linked_reads_back_as_kept() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let mut seen = Seen::default();
+    seen.peers.insert(
+        String::from("bb"),
+        SeenPeer {
+            linked: true,
+            at: 1_700_000_000,
+        },
+    );
+
+    store.keep_seen(&seen).expect("kept");
+
+    assert_eq!(store.seen(), seen);
+}
+
+#[test]
+fn accounts_are_found_by_kind_newest_first() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let card = |id: &str, kind: &str| AccountCard {
+        id: id.to_owned(),
+        kind: kind.to_owned(),
+        email: Some(format!("{id}@example.com")),
+        plan: None,
+    };
+    store
+        .remember_account(&card("1", "claude-code"))
+        .expect("kept");
+    store
+        .remember_account(&card("2", "claude-code"))
+        .expect("kept");
+    store.remember_account(&card("3", "codex")).expect("kept");
+
+    let found = store.accounts("claude-code").expect("read");
+
+    assert_eq!(
+        found,
+        vec![card("2", "claude-code"), card("1", "claude-code")]
+    );
+    assert!(store.has_account("3").expect("read"));
+    assert!(!store.has_account("4").expect("read"));
+}
+
+#[test]
+fn the_store_is_made_private_again_and_runs_in_wal() {
+    let scratch = Scratch::new();
+    std::fs::create_dir_all(&scratch.home.root).expect("a home");
+    std::fs::write(scratch.home.pc(), b"").expect("an empty file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(scratch.home.pc(), std::fs::Permissions::from_mode(0o644))
+            .expect("opened up");
+    }
+    let store = scratch.store();
+    store.device().expect("chosen");
+
+    let mode: String = store
+        .with(|connection| connection.query_row("PRAGMA journal_mode", [], |row| row.get(0)))
+        .expect("read");
+    assert_eq!(mode, "wal");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(scratch.home.pc())
+            .expect("made")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}

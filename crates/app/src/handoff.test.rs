@@ -209,7 +209,6 @@ mod linked {
 
     use dotori_connectors::peer::Code;
     use dotori_connectors::peer::Identity;
-    use dotori_connectors::peer::Invite;
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::join;
@@ -248,14 +247,12 @@ mod linked {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("folder");
         let config = HubConfig {
-            identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+            identity: Identity::generate().expect("key"),
             device: name.to_owned(),
             name: name.to_owned(),
             address: None,
             listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-            book: folder.join("peers.json"),
-            invite: folder.join("invite.json"),
-            seen: folder.join("peers-seen.json"),
+            keep: std::sync::Arc::new(dotori_connectors::peer::hub::KeptInMemory::default()),
         };
         (config, folder)
     }
@@ -322,7 +319,7 @@ mod linked {
             kind: crate::settings::RunnerKind::ClaudeCode,
         };
         let b_pc = start(b_config.clone(), &[], vec![work], "work").await;
-        let (_, secret) = Invite::make(&b_config.0.invite, now() + 600).expect("invite");
+        let secret = b_config.0.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: b_config.0.identity.public,
             secret,
@@ -339,7 +336,7 @@ mod linked {
             &hello,
             &code,
             std::slice::from_ref(&address),
-            &a_config.0.book,
+            a_config.0.keep.as_ref(),
         )
         .await
         .expect("joined");
