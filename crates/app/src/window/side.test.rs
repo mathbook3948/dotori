@@ -19,10 +19,10 @@ fn add(home: &Home, name: &str, at: &str) {
 }
 
 #[test]
-fn the_panel_needs_room_for_itself_and_a_whole_conversation_column() {
-    assert!(!fits(px(979.)));
-    assert!(fits(px(980.)));
-    assert!(!fits(px(880.)));
+fn the_panel_shows_only_where_the_centered_column_leaves_room_for_it() {
+    assert!(!fits(px(1239.)));
+    assert!(fits(px(1240.)));
+    assert!(!fits(px(980.)));
 }
 
 #[test]
