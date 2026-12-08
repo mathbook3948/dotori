@@ -1,6 +1,6 @@
 //! Each linked site's own icon, read from the site itself and kept small in the cache, so the
 //! windows show a site the way the owner knows it. No icon service in between learns which sites
-//! are linked: dotori asks only the site, or the domain it belongs to.
+//! are linked: dotori asks only the site itself.
 //!
 //! An icon is kept as a PNG named for the site's host. A site that gave no icon leaves an empty
 //! file, so it is asked again only after a week.
@@ -9,6 +9,7 @@ use std::future::Future;
 use std::io::Cursor;
 use std::path::Path;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -22,11 +23,15 @@ use image::ImageReader;
 use image::Limits;
 use image::RgbaImage;
 use image::imageops::FilterType;
+use tokio::task::JoinSet;
+use tokio::task::LocalSet;
+use tokio::time;
 
 /// The side of a kept icon, in pixels.
 pub(crate) const SIDE: u32 = 64;
 const ASK_AGAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(10);
+const SITE_LONGEST: Duration = Duration::from_secs(20);
 const PAGE_LONGEST: usize = 512 * 1024;
 const ICON_LONGEST: usize = 256 * 1024;
 const SIDE_LONGEST: u32 = 1024;
@@ -51,7 +56,8 @@ pub(crate) fn shown(folder: &Path, origin: &str) -> Option<PathBuf> {
 }
 
 /// Reads the icon of each of `origins` that has none kept yet, or gave none over a week ago,
-/// and keeps what it finds. Says whether any icon was newly kept. Blocks while it reads.
+/// all at once and each for at most `SITE_LONGEST`, and keeps what it finds. Says whether any
+/// icon was newly kept. Blocks while it reads.
 pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
     let now = SystemTime::now();
     let due: Vec<&String> = origins
@@ -70,12 +76,26 @@ pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
     else {
         return false;
     };
+    let reader = Rc::new(reader);
+    let found = LocalSet::new().block_on(&runtime, async move {
+        let mut asking = JoinSet::new();
+        for origin in due {
+            let (reader, origin) = (Rc::clone(&reader), origin.clone());
+            asking.spawn_local(async move {
+                let png = time::timeout(SITE_LONGEST, find(&*reader, &origin))
+                    .await
+                    .ok()
+                    .flatten();
+                (origin, png)
+            });
+        }
+        asking.join_all().await
+    });
     let mut changed = false;
-    for origin in due {
-        let Some(path) = path(folder, origin) else {
+    for (origin, png) in found {
+        let Some(path) = path(folder, &origin) else {
             continue;
         };
-        let png = runtime.block_on(find(&reader, origin));
         changed |= png.is_some();
         let _ = keep(folder, &path, png.as_deref().unwrap_or_default());
     }
@@ -123,60 +143,36 @@ fn keep(folder: &Path, path: &Path, png: &[u8]) -> Result<(), String> {
 }
 
 /// The icon of the site at `origin`, as a PNG `SIDE` pixels a side with its shape kept. It asks
-/// the site's home page for the icons it names, scalable ones and then the largest first, then
-/// `/favicon.ico`, and then the same of the domain the site belongs to, such as
-/// `microsoftonline.com` for `login.microsoftonline.com`.
+/// the site's home page, after any redirect, for the icons it names, scalable ones and then the
+/// largest first, and then `/favicon.ico`. It never asks the domain above the site: without the
+/// list of public suffixes, that could be `co.uk` or `github.io`.
 pub(crate) async fn find(reader: &impl Read, origin: &str) -> Option<Vec<u8>> {
-    for base in bases(origin) {
-        if let Ok(page) = reader.read(&format!("{base}/"), PAGE_LONGEST).await
-            && page.kind.contains("html")
+    let origin = origin.trim_end_matches('/');
+    if let Ok(page) = reader.read(&format!("{origin}/"), PAGE_LONGEST).await
+        && page.kind.contains("html")
+    {
+        for link in links(&page.url, &String::from_utf8_lossy(&page.body))
+            .into_iter()
+            .take(LINKS_TRIED)
         {
-            for link in links(&page.url, &String::from_utf8_lossy(&page.body))
-                .into_iter()
-                .take(LINKS_TRIED)
-            {
-                let icon = match link.strip_prefix("data:") {
-                    Some(data) => inline(data),
-                    None => reader
-                        .read(&link, ICON_LONGEST)
-                        .await
-                        .ok()
-                        .map(|got| got.body),
-                };
-                if let Some(png) = icon.as_deref().and_then(shrink) {
-                    return Some(png);
-                }
+            let icon = match link.strip_prefix("data:") {
+                Some(data) => inline(data),
+                None => reader
+                    .read(&link, ICON_LONGEST)
+                    .await
+                    .ok()
+                    .map(|got| got.body),
+            };
+            if let Some(png) = icon.as_deref().and_then(shrink) {
+                return Some(png);
             }
         }
-        if let Ok(icon) = reader
-            .read(&format!("{base}/favicon.ico"), ICON_LONGEST)
-            .await
-            && let Some(png) = shrink(&icon.body)
-        {
-            return Some(png);
-        }
     }
-    None
-}
-
-fn bases(origin: &str) -> Vec<String> {
-    let mut bases = vec![origin.trim_end_matches('/').to_owned()];
-    let Some((scheme, host)) = origin.split_once("://") else {
-        return bases;
-    };
-    let host = host.trim_end_matches('/');
-    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    let labels: Vec<&str> = name.split('.').collect();
-    let numeric = labels
-        .iter()
-        .all(|label| label.bytes().all(|byte| byte.is_ascii_digit()));
-    if labels.len() > 2 && !numeric && !name.starts_with('[') {
-        bases.push(format!(
-            "{scheme}://{}",
-            labels[labels.len() - 2..].join(".")
-        ));
-    }
-    bases
+    let icon = reader
+        .read(&format!("{origin}/favicon.ico"), ICON_LONGEST)
+        .await
+        .ok()?;
+    shrink(&icon.body)
 }
 
 fn links(page: &str, html: &str) -> Vec<String> {
@@ -383,7 +379,14 @@ fn looks_like_svg(icon: &[u8]) -> bool {
 }
 
 fn drawn(svg: &[u8]) -> Option<DynamicImage> {
-    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).ok()?;
+    let options = resvg::usvg::Options {
+        image_href_resolver: resvg::usvg::ImageHrefResolver {
+            resolve_data: resvg::usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..resvg::usvg::Options::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(svg, &options).ok()?;
     let size = tree.size();
     let scale = SIDE as f32 / size.width().max(size.height());
     if !scale.is_finite() || scale <= 0. {

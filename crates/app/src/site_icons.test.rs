@@ -121,29 +121,40 @@ fn an_icon_written_into_the_page_is_read_from_it() {
 }
 
 #[test]
-fn a_sign_in_host_with_no_icon_takes_its_domain_s() {
-    let html = r#"<link rel="shortcut icon" href="/favicon.ico">"#;
-    let web = Web::new(&[
-        (
-            "https://microsoftonline.com/",
-            "text/html; charset=utf-8",
-            html.as_bytes().to_vec(),
-        ),
-        (
-            "https://microsoftonline.com/favicon.ico",
-            "image/x-icon",
-            ico(32),
-        ),
-    ]);
-    let icon = found(&web, "https://login.microsoftonline.com").expect("the domain's icon");
+fn a_sign_in_host_takes_the_icon_of_the_page_it_sends_the_owner_to() {
+    let mut web = Web::new(&[(
+        "https://www.office.com/favicon.ico",
+        "image/x-icon",
+        ico(32),
+    )]);
+    web.files.insert(
+        String::from("https://login.microsoftonline.com/"),
+        Got {
+            url: String::from("https://www.office.com/login?es=Click"),
+            kind: String::from("text/html; charset=utf-8"),
+            body: br#"<link rel="shortcut icon" href="/favicon.ico">"#.to_vec(),
+        },
+    );
+    let icon = found(&web, "https://login.microsoftonline.com").expect("the page's icon");
     assert_eq!(side_of(&icon), (SIDE, SIDE));
     assert_eq!(
         *web.asked.borrow(),
         [
             "https://login.microsoftonline.com/",
-            "https://login.microsoftonline.com/favicon.ico",
-            "https://microsoftonline.com/",
-            "https://microsoftonline.com/favicon.ico",
+            "https://www.office.com/favicon.ico",
+        ]
+    );
+}
+
+#[test]
+fn the_domain_above_a_site_is_never_asked() {
+    let web = Web::new(&[("https://github.io/favicon.ico", "image/x-icon", ico(32))]);
+    assert_eq!(found(&web, "https://someone.github.io"), None);
+    assert_eq!(
+        *web.asked.borrow(),
+        [
+            "https://someone.github.io/",
+            "https://someone.github.io/favicon.ico",
         ]
     );
 }
@@ -192,19 +203,6 @@ fn a_site_with_no_icon_anywhere_gives_none() {
 }
 
 #[test]
-fn only_a_named_host_has_a_domain_above_it() {
-    assert_eq!(
-        bases("https://login.microsoftonline.com:8443"),
-        [
-            "https://login.microsoftonline.com:8443",
-            "https://microsoftonline.com"
-        ]
-    );
-    assert_eq!(bases("https://crates.io"), ["https://crates.io"]);
-    assert_eq!(bases("http://10.0.0.12:8080"), ["http://10.0.0.12:8080"]);
-}
-
-#[test]
 fn an_icon_is_kept_square_at_its_side() {
     let wide = {
         let image = RgbaImage::from_pixel(40, 20, Rgba([0, 0, 0, 255]));
@@ -225,6 +223,22 @@ fn an_icon_is_kept_square_at_its_side() {
 fn a_drawn_icon_is_kept_as_a_picture() {
     let svg = br##"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#f80"/></svg>"##;
     assert_eq!(side_of(&shrink(svg).unwrap()), (SIDE, SIDE));
+}
+
+#[test]
+fn a_drawn_icon_never_draws_a_file_from_this_pc() {
+    let file = std::env::temp_dir().join(format!("dotori-site-icon-{}.svg", std::process::id()));
+    std::fs::write(
+        &file,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="red"/></svg>"#,
+    )
+    .unwrap();
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 16 16"><image width="16" height="16" xlink:href="{}"/></svg>"#,
+        file.display()
+    );
+    assert_eq!(shrink(svg.as_bytes()), None);
+    std::fs::remove_file(&file).unwrap();
 }
 
 #[test]
