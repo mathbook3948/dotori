@@ -322,6 +322,7 @@ impl Windows {
                             screen_link::open(home.clone()),
                             Some(home),
                             which == Which::Settings,
+                            window,
                             cx,
                         )
                     });
@@ -337,7 +338,12 @@ impl Windows {
                     let view = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                             .detach();
-                        SettingsView::onboarding(home, settings, cx)
+                        SettingsView::onboarding(home, settings, window, cx)
+                    });
+                    let closing = view.downgrade();
+                    window.on_window_should_close(cx, move |_, cx| {
+                        let _ = closing.update(cx, |view, cx| view.save_on_close(cx));
+                        true
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
                     dress(window);

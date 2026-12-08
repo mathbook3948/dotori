@@ -1,0 +1,14 @@
+id: window-callbacks-are-set-as-the-window-opens
+valid:
+  - |
+    fn open(cx: &mut App) {
+        cx.open_window(options, |window, cx| {
+            window.on_window_should_close(cx, |_, _| true);
+            cx.new(|_| View)
+        });
+    }
+invalid:
+  - |
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.on_window_should_close(cx, |_, _| true);
+    }

@@ -31,10 +31,11 @@ use dotori_memory::NewFact;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::accounts::LinkedSites;
+use crate::accounts::VaultListing;
 use crate::confirm;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
+use crate::forms;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
@@ -46,16 +47,17 @@ use dotori_mcp::routine::Web;
 const ADD_MEMORY: &str = "add_memory";
 const EDIT_INSTRUCTION: &str = "edit_instruction";
 const READ_ROUTINES: &str = "read_routines";
-const READ_SITES: &str = "read_sites";
+const READ_VAULT: &str = "read_vault";
 const OWN_TOOLS: [&str; 7] = [
     ADD_MEMORY,
     EDIT_INSTRUCTION,
     READ_ROUTINES,
-    READ_SITES,
+    READ_VAULT,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
 ];
+const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
 pub(crate) const MAX_LENGTH: usize = 500;
 pub(crate) const MAX_NAME: usize = 100;
 pub(crate) const MAX_ABOUT: usize = 5;
@@ -100,9 +102,9 @@ impl OwnerTurn {
             .clone()
             .ok_or_else(|| {
                 String::from(
-                    "only the owner can change memory, instructions and routines, right after \
-                     they ask and before any tool or sub-session result; ask the owner to say it \
-                     again",
+                    "only the owner can change memory, instructions and routines, or ask for a \
+                     vault card, right after they ask and before any tool or sub-session result; \
+                     ask the owner to say it again",
                 )
             })
     }
@@ -132,7 +134,9 @@ fn owner_asked(conversation: &[Entry]) -> Option<&Message> {
         .flatten()
         .filter_map(|action| match action {
             Action::UseTool(call)
-                if OWN_TOOLS.contains(&call.name.as_str()) && !brings_the_web(call) =>
+                if (OWN_TOOLS.contains(&call.name.as_str())
+                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()))
+                    && !brings_the_web(call) =>
             {
                 Some(call.id.as_str())
             }
@@ -237,7 +241,7 @@ pub(crate) struct MainTools {
     pub(crate) settings: PathBuf,
     pub(crate) routines: Arc<Routines>,
     pub(crate) web: Arc<dyn Web>,
-    pub(crate) sites: Option<Arc<LinkedSites>>,
+    pub(crate) sites: Option<Arc<VaultListing>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -416,10 +420,12 @@ impl Toolbox for MainTools {
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
             ToolSpec {
-                name: String::from(READ_SITES),
+                name: String::from(READ_VAULT),
                 description: String::from(
-                    "Lists the sites the owner linked, with the id of each account. Their \
-                     passwords stay in the vault, and you never see them.",
+                    "Lists what the owner gave dotori to keep in the vault: the sites they \
+                     linked, with the id of each account, and the secrets they gave by name, with \
+                     the hosts each may be sent to. Passwords and values stay in the vault, and \
+                     you never see them.",
                 ),
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
@@ -439,6 +445,12 @@ impl Toolbox for MainTools {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
+            if let Err(detail) = self.turn.spoke() {
+                return Box::pin(async { Err(ToolError { detail }) });
+            }
+            return self.shared.run(call);
+        }
         if !OWN_TOOLS.contains(&call.name.as_str()) {
             return self.shared.run(call);
         }
@@ -459,8 +471,8 @@ impl Toolbox for MainTools {
                             .spoke()
                             .and_then(|_| instructions::edit_told(&settings, &input)),
                         READ_ROUTINES => Ok(routines.listed()),
-                        READ_SITES => Ok(sites.map_or_else(
-                            || String::from("No sites are linked."),
+                        READ_VAULT => Ok(sites.map_or_else(
+                            || String::from("The vault cannot be read here."),
                             |sites| sites.listed(),
                         )),
                         _ => turn.spoke().and_then(|_| {

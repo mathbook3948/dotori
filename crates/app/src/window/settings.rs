@@ -65,6 +65,8 @@ use crate::provider_status::Login;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
+use crate::secrets;
+use crate::secrets::Named;
 use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
@@ -213,6 +215,7 @@ pub(crate) struct SettingsView {
     read_site_icons: fn(&Path, &[String]) -> bool,
     kept: Vec<String>,
     sites: Vec<Site>,
+    named: Vec<Named>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
@@ -246,7 +249,6 @@ pub(crate) struct SettingsView {
     served_for: Option<picker::Asked>,
     asking: Option<Task<()>>,
     list: picker::List,
-    served_watch: Vec<Subscription>,
     zone: Option<String>,
     search: Entity<TextInput>,
     embedding: search::Search,
@@ -619,20 +621,30 @@ impl ProviderForm {
 }
 
 impl SettingsView {
-    pub(crate) fn new(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
-        Self::opened(home, settings, None, cx)
+    pub(crate) fn new(
+        home: Home,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::opened(home, settings, None, window, cx)
     }
 
     /// The settings walked one step at a time, from the step the owner had not finished, or
     /// else from the welcome.
-    pub(crate) fn onboarding(home: Home, settings: Settings, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn onboarding(
+        home: Home,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let linux = cfg!(target_os = "linux");
         let step = match first_run::read(&PcStore::new(&home)) {
             FirstRun::At(Step::Sandbox) if !linux => Step::Elsewhere,
             FirstRun::At(step) => step,
             FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
         };
-        let mut view = Self::opened(home.clone(), settings, Some(step), cx);
+        let mut view = Self::opened(home.clone(), settings, Some(step), window, cx);
         if linux {
             let setup = cx.new(|cx| SandboxSetup::new(home, cx));
             view.watch_sandbox(setup, cx);
@@ -640,7 +652,13 @@ impl SettingsView {
         view
     }
 
-    fn opened(home: Home, settings: Settings, walk: Option<Step>, cx: &mut Context<Self>) -> Self {
+    fn opened(
+        home: Home,
+        settings: Settings,
+        walk: Option<Step>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let form = Form::of(&settings.model);
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
@@ -701,6 +719,7 @@ impl SettingsView {
         let vault = Vault::new(&home);
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
+        let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
@@ -729,17 +748,19 @@ impl SettingsView {
                     }
                     if changed {
                         let vault = Arc::clone(&watched);
-                        let (kept, sites) = cx
+                        let (kept, sites, named) = cx
                             .background_spawn(async move {
                                 (
                                     vault.names().unwrap_or_default(),
                                     accounts::sites(&vault).unwrap_or_default(),
+                                    secrets::named(&vault).unwrap_or_default(),
                                 )
                             })
                             .await;
                         let shown = view.update(cx, |view, cx| {
                             view.kept = kept;
                             view.sites = sites;
+                            view.named = named;
                             view.look_up_site_icons(cx);
                             cx.notify();
                         });
@@ -830,6 +851,7 @@ impl SettingsView {
             read_site_icons: site_icons::refresh,
             kept,
             sites,
+            named,
             _watch_vault: watch_vault,
             name,
             browser_path,
@@ -863,7 +885,6 @@ impl SettingsView {
             served_for: None,
             asking: None,
             list: picker::LIST,
-            served_watch: Vec::new(),
             zone,
             search,
             embedding,
@@ -875,6 +896,7 @@ impl SettingsView {
             .iter()
             .map(|part| (*part, view.shown_part(part, cx)))
             .collect();
+        view.watch_fields(window, cx);
         view
     }
 
@@ -1109,16 +1131,18 @@ impl SettingsView {
         self.drop_unused_keys();
     }
 
-    fn watch_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.served_watch.is_empty() {
-            for input in [&self.base_url, &self.api_key] {
-                let handle = input.focus_handle(cx);
-                let watched = cx.on_blur(&handle, window, |view, _, cx| view.ask_served(cx));
-                self.served_watch.push(watched);
-            }
+    /// Saves every part as the owner closes the window, unless the walk is still going.
+    pub(crate) fn save_on_close(&mut self, cx: &mut Context<Self>) {
+        if self.walk.is_none() {
+            self.save_all(cx);
         }
-        if self.walk.is_some() || !self.watching.is_empty() {
-            return;
+    }
+
+    fn watch_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.base_url, &self.api_key] {
+            let handle = input.focus_handle(cx);
+            let watched = cx.on_blur(&handle, window, |view, _, cx| view.ask_served(cx));
+            self.watching.push(watched);
         }
         let fields = [
             (&self.model, "model"),
@@ -1145,18 +1169,19 @@ impl SettingsView {
         .map(|(input, part)| (input.focus_handle(cx), part));
         for (handle, part) in fields {
             let watched = cx.on_blur(&handle, window, move |view, _, cx| {
-                view.save_part(part, false, cx);
+                if view.walk.is_none() {
+                    view.save_part(part, false, cx);
+                }
             });
             self.watching.push(watched);
         }
         let field = self.instructions.field.focus_handle(cx);
-        let watched = cx.on_blur(&field, window, |view, _, cx| view.save_instructions(cx));
-        self.watching.push(watched);
-        let view = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
-            let _ = view.update(cx, |view, cx| view.save_all(cx));
-            true
+        let watched = cx.on_blur(&field, window, |view, _, cx| {
+            if view.walk.is_none() {
+                view.save_instructions(cx);
+            }
         });
+        self.watching.push(watched);
     }
 
     fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -1280,6 +1305,7 @@ impl SettingsView {
         });
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
+        self.named = secrets::named(&self.vault).unwrap_or_default();
         saved
     }
 
@@ -1561,14 +1587,12 @@ impl Render for SettingsView {
         self.name_the_fields(cx);
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
-            self.watch_fields(window, cx);
             return self
                 .walk_view(step, &theme, window, cx)
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
                 .keyboard_root()
                 .into_any_element();
         }
-        self.watch_fields(window, cx);
         self.step_glide(window);
         if self.section == Section::Model {
             self.ask_served_once(cx);
@@ -3647,9 +3671,20 @@ impl SettingsView {
     fn unlink(&mut self, name: &str, cx: &mut Context<Self>) {
         let unlinked =
             accounts::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(unlinked, cx);
+    }
+
+    fn forget_secret(&mut self, name: &str, cx: &mut Context<Self>) {
+        let forgotten =
+            secrets::forget(&self.vault, name).map_err(|error| vault_failed(false, &error));
+        self.refresh_vault(forgotten, cx);
+    }
+
+    fn refresh_vault(&mut self, done: Result<(), String>, cx: &mut Context<Self>) {
         self.kept = self.vault.names().unwrap_or_default();
         self.sites = accounts::sites(&self.vault).unwrap_or_default();
-        self.note = unlinked
+        self.named = secrets::named(&self.vault).unwrap_or_default();
+        self.note = done
             .err()
             .map(|error| Note::Failed(SharedString::from(error)));
         cx.notify();
@@ -3657,12 +3692,12 @@ impl SettingsView {
 
     fn vault_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
-        if self.sites.is_empty() {
+        if self.sites.is_empty() && self.named.is_empty() {
             return div()
                 .py_1p5()
                 .text_xs()
                 .text_color(theme.muted)
-                .child(said.no_sites);
+                .child(said.vault_empty);
         }
         let columns = [
             Column {
@@ -3674,39 +3709,62 @@ impl SettingsView {
                 width: Width::Rest,
             },
         ];
-        let rows = self
-            .sites
-            .iter()
-            .map(|site| {
-                let name = site.name.clone();
-                let mark =
-                    Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
-                let id = site.id.as_deref().unwrap_or(said.no_id);
-                let login = if site.trusted {
-                    said.trusted
-                } else {
-                    said.login_asks
-                };
-                let unlink = table::remove(
-                    theme,
-                    SharedString::from(format!("unlink-{name}")),
-                    said.unlink,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener({
-                    let name = name.clone();
-                    move |view, _, _, cx| view.unlink(&name, cx)
-                }));
-                Row::new(
-                    name,
-                    vec![
-                        table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
-                        table::stacked(theme, id, login),
-                    ],
-                )
-                .removed_by(unlink)
-            })
-            .collect();
+        let secrets = self.named.iter().map(|named| {
+            let name = named.name.clone();
+            let forget = table::remove(
+                theme,
+                SharedString::from(format!("forget-{name}")),
+                said.forget,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| view.forget_secret(&name, cx)
+            }));
+            Row::new(
+                format!("secret-{name}"),
+                vec![
+                    table::named(
+                        theme,
+                        &Mark::picture_or_letter(None, &name),
+                        &name,
+                        &named.hosts.join(", "),
+                    ),
+                    table::stacked(theme, said.token, said.token_sent),
+                ],
+            )
+            .removed_by(forget)
+        });
+        let sites = self.sites.iter().map(|site| {
+            let name = site.name.clone();
+            let mark =
+                Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
+            let id = site.id.as_deref().unwrap_or(said.no_id);
+            let login = if site.trusted {
+                said.trusted
+            } else {
+                said.login_asks
+            };
+            let unlink = table::remove(
+                theme,
+                SharedString::from(format!("unlink-{name}")),
+                said.unlink,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| view.unlink(&name, cx)
+            }));
+            Row::new(
+                name,
+                vec![
+                    table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                    table::stacked(theme, id, login),
+                ],
+            )
+            .removed_by(unlink)
+        });
+        let rows = secrets.chain(sites).collect();
         table(theme, &columns, rows)
     }
 

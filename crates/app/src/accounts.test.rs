@@ -139,9 +139,16 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         .vault
         .set("ANTHROPIC_API_KEY", "sk-ant-1234", now_ms())
         .expect("kept");
+    secrets::keep(
+        &accounts.vault,
+        "todoist",
+        "tok-xyz",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
 
     let listed = sites(&accounts.vault).expect("listed");
-    let told = LinkedSites::new(Arc::clone(&accounts.vault)).listed();
+    let told = VaultListing::new(Arc::clone(&accounts.vault)).listed();
 
     let shown: Vec<(&str, Option<&str>)> = listed
         .iter()
@@ -163,7 +170,8 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         told.contains("- 네이버 (https://nid.naver.com): minji_k"),
         "{told}"
     );
-    for secret in ["hunter22", "other-pass", "sk-ant"] {
+    assert!(told.contains("- todoist: api.todoist.com"), "{told}");
+    for secret in ["hunter22", "other-pass", "sk-ant", "tok-xyz"] {
         assert!(!told.contains(secret), "{told}");
     }
     assert!(listed.iter().all(|site| is_account(&site.name)));
@@ -185,7 +193,7 @@ fn unlinking_one_of_two_accounts_leaves_the_other_on_every_linked_pc() {
         plain(there.find("https://www.coupang.com").expect("read")).len(),
         2
     );
-    let told = LinkedSites::new(Arc::clone(&there.vault));
+    let told = VaultListing::new(Arc::clone(&there.vault));
     assert!(told.listed().contains("minji.example@mail.com"));
 
     std::thread::sleep(std::time::Duration::from_millis(5));

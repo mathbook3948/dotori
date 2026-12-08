@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
@@ -29,6 +30,9 @@ use dotori_core::tool::Origin;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::channel::form::Closed;
+use crate::channel::form::Form;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -114,6 +118,11 @@ pub enum FromWindow {
     },
     /// The owner asks to call the model again after it failed.
     Retry,
+    /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
+    Fill {
+        id: u64,
+        values: Option<BTreeMap<String, Secret<String>>>,
+    },
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -180,6 +189,16 @@ pub enum ToWindow {
     },
     /// The owner's ask to try again was taken, so the model is called again.
     Retried,
+    /// dotori asks the owner to type something it keeps, on a card. What they type goes back
+    /// with [`FromWindow::Fill`].
+    Form {
+        id: u64,
+        form: Form,
+        #[serde(default)]
+        at: i64,
+    },
+    /// The form card `id` no longer waits, and how it ended.
+    FormClosed { id: u64, closed: Closed },
 }
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
@@ -204,8 +223,13 @@ struct Hub {
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
+    fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
 }
+
+/// What the owner typed on a form card, by its id: the values by field, or `None` when they put
+/// it off.
+pub type Filled = (u64, Option<BTreeMap<String, Secret<String>>>);
 
 /// One line every window shows, and the other PC whose window it came from, if it did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +260,7 @@ impl AppChannel {
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
                 retries: Mutex::new(None),
+                fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
             }),
         };
@@ -346,6 +371,32 @@ impl AppChannel {
         heard
     }
 
+    /// What the owner types on form cards in the windows here, from now on. Only the last caller
+    /// hears.
+    pub fn fills(&self) -> mpsc::UnboundedReceiver<Filled> {
+        let (fills, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .fills
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(fills);
+        heard
+    }
+
+    /// Shows every window a form card that asks the owner to type something dotori keeps.
+    pub fn form(&self, id: u64, form: Form) {
+        self.hub.publish(&ToWindow::Form {
+            id,
+            form,
+            at: now_ms(),
+        });
+    }
+
+    /// Shows every window that the form card `id` no longer waits, and how it ended.
+    pub fn form_closed(&self, id: u64, closed: Closed) {
+        self.hub.publish(&ToWindow::FormClosed { id, closed });
+    }
+
     /// Takes the owner's ask to try again somewhere other than a window here, such as a chat
     /// room's card, as if they asked in a window.
     pub fn retry(&self) {
@@ -413,6 +464,17 @@ impl Hub {
             .as_ref()
         {
             let _ = retries.send(());
+        }
+    }
+
+    fn fill(&self, filled: Filled) {
+        if let Some(fills) = self
+            .fills
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = fills.send(filled);
         }
     }
 
@@ -661,6 +723,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::Retry) => {
                     hub.retry();
+                    continue;
+                }
+                Ok(FromWindow::Fill { id, values }) => {
+                    hub.fill((id, values));
                     continue;
                 }
                 Err(_) => continue,

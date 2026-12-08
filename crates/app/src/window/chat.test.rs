@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use dotori_mcp::card::Note;
 use gpui::Modifiers;
 use gpui::TestAppContext;
@@ -111,12 +113,13 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
         cx.bind_keys(bindings());
         crate::window::focus::install(cx);
     });
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link { updates, say },
             ScreenLink { seen, send },
             None,
             false,
+            window,
             cx,
         )
     });
@@ -233,6 +236,93 @@ fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert_eq!(view.decided.get(&7), Some(&Some(true)));
+    });
+}
+
+#[gpui::test]
+fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
+    cx: &mut TestAppContext,
+) {
+    use dotori_connectors::channel::form::Closed;
+    use dotori_connectors::channel::form::Form;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for (id, login) in [(5, false), (6, true)] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Form {
+                id,
+                form: Form::Secret {
+                    name: String::from("todoist"),
+                    hosts: vec![String::from("api.todoist.com")],
+                    login,
+                    replaces: None,
+                },
+                at: 0,
+            }))
+            .expect("sent");
+    }
+    cx.run_until_parked();
+    let token = view.read_with(cx, |view, _| {
+        assert!(view.waits_on_the_owner());
+        assert_eq!(view.forms[&6].inputs.len(), 2);
+        view.forms[&5].inputs[0].1.clone()
+    });
+    token.update(cx, |input, cx| input.set_text("tok-123", cx));
+
+    click(cx, "form-keep-5");
+    click(cx, "form-later-6");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 5,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                dotori_secret::Secret::from("tok-123")
+            )])),
+        })
+    );
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 6,
+            values: None
+        })
+    );
+    token.read_with(cx, |input, _| assert_eq!(input.text(), ""));
+    view.read_with(cx, |view, _| assert!(!view.waits_on_the_owner()));
+    wired
+        .updates
+        .send(Update::Event(ToWindow::FormClosed {
+            id: 5,
+            closed: Closed::Kept,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.forms[&5].closed, Some(Closed::Kept));
+        assert!(!view.came.contains(&5));
+    });
+    let came = dotori_connectors::channel::form::Came {
+        id: 5,
+        form: view.read_with(cx, |view, _| view.forms[&5].form.clone()),
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::forms::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner gave the secret `todoist`."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.came.contains(&5), "the result takes the card's place");
     });
 }
 
@@ -1663,12 +1753,13 @@ fn open_at_home<'a>(
     let (say, _said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
     let (send, _browser) = mpsc::unbounded_channel();
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link { updates, say },
             ScreenLink { seen, send },
             Some(home),
             false,
+            window,
             cx,
         )
     });
@@ -1725,7 +1816,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
     let (_shown, seen) = mpsc::unbounded_channel();
     let (send, _browser) = mpsc::unbounded_channel();
     cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
-    let (view, cx) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link {
                 updates: updates_rx,
@@ -1734,6 +1825,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
             ScreenLink { seen, send },
             Some(home),
             false,
+            window,
             cx,
         )
     });
