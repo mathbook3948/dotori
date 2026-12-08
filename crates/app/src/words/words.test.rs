@@ -66,6 +66,13 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.logged_in_with_kept)("example.com"),
         ),
         ("chat.login_declined", (chat.login_declined)("example.com")),
+        ("chat.form_title", (chat.form_title)("todoist", false)),
+        ("chat.form_hosts", (chat.form_hosts)("api.todoist.com")),
+        (
+            "chat.form_replaces",
+            (chat.form_replaces)("api.todoist.com"),
+        ),
+        ("chat.form_kept", (chat.form_kept)("todoist", false)),
         ("chat.say_to", (chat.say_to)()),
         ("chat.cut_note", (chat.cut_note)(700)),
         ("chat.thread", (chat.thread)("general")),
