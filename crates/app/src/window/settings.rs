@@ -93,6 +93,7 @@ use crate::settings::TelegramForm;
 use crate::settings::WindowSettings;
 use crate::settings::new_provider_id;
 use crate::settings::optional_key;
+use crate::site_icons;
 use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
@@ -133,7 +134,6 @@ use crate::window::parts::SLIDERS_ICON;
 use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::add_button;
-use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
 use crate::window::pcs::Joiner;
@@ -145,6 +145,12 @@ use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
+use crate::window::table;
+use crate::window::table::Column;
+use crate::window::table::Mark;
+use crate::window::table::Row;
+use crate::window::table::Width;
+use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::SIDEBAR;
@@ -199,6 +205,10 @@ pub(crate) struct SettingsView {
     connector_login: Option<ConnectorLogin>,
     connector_said: Option<ConnectorSaid>,
     vault: Vault,
+    site_icons: HashMap<String, PathBuf>,
+    site_icons_task: Option<Task<()>>,
+    site_icons_stale: bool,
+    read_site_icons: fn(&Path, &[String]) -> bool,
     kept: Vec<String>,
     sites: Vec<Site>,
     _watch_vault: Task<()>,
@@ -725,6 +735,7 @@ impl SettingsView {
                         let shown = view.update(cx, |view, cx| {
                             view.kept = kept;
                             view.sites = sites;
+                            view.look_up_site_icons(cx);
                             cx.notify();
                         });
                         if shown.is_err() {
@@ -806,6 +817,10 @@ impl SettingsView {
             connector_login: None,
             connector_said: None,
             vault,
+            site_icons: HashMap::new(),
+            site_icons_task: None,
+            site_icons_stale: false,
+            read_site_icons: site_icons::refresh,
             kept,
             sites,
             _watch_vault: watch_vault,
@@ -1151,6 +1166,7 @@ impl SettingsView {
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
         }
+        self.look_up_site_icons(cx);
         self.slides.clear();
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         cx.notify();
@@ -3667,93 +3683,98 @@ impl SettingsView {
     }
 
     fn vault_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let action = |id: SharedString, icon: &'static str| {
-            let selector = id.to_string();
-            div()
-                .id(id)
-                .debug_selector(move || selector.clone())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|action| action.bg(theme.bubble))
-                .child(svg().path(icon).size(px(16.)).text_color(theme.muted))
-        };
-        let row = |title: AnyElement, under: AnyElement| {
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .py_1p5()
-                .child(lock(theme, 16.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(title)
-                        .child(under),
-                )
-        };
-        let muted = |words: String| {
-            div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(words)
-                .into_any_element()
-        };
-        let empty = |words: &'static str| {
-            div()
+        let said = &words().settings;
+        if self.sites.is_empty() {
+            return div()
                 .py_1p5()
                 .text_xs()
                 .text_color(theme.muted)
-                .child(words)
-        };
-        let site_rows: Vec<AnyElement> = if self.sites.is_empty() {
-            vec![empty(words().settings.no_sites).into_any_element()]
-        } else {
-            self.sites
-                .iter()
-                .map(|site| {
-                    let name = site.name.clone();
-                    let title = div()
-                        .flex()
-                        .min_w_0()
-                        .gap_1()
-                        .child(div().child(line(accounts::host(&site.origin))))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(theme.muted)
-                                .child(format!("({})", site.site)),
+                .child(said.no_sites);
+        }
+        let columns = [
+            Column {
+                name: said.vault_site,
+                width: Width::Share(0.5),
+            },
+            Column {
+                name: said.vault_account,
+                width: Width::Rest,
+            },
+        ];
+        let rows = self
+            .sites
+            .iter()
+            .map(|site| {
+                let name = site.name.clone();
+                let mark =
+                    Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
+                let id = site.id.as_deref().unwrap_or(said.no_id);
+                let login = if site.trusted {
+                    said.trusted
+                } else {
+                    said.login_asks
+                };
+                Row {
+                    key: SharedString::from(name.clone()),
+                    cells: vec![
+                        table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                        table::stacked(theme, id, login),
+                    ],
+                    remove: Some(
+                        table::remove(
+                            theme,
+                            SharedString::from(format!("unlink-{name}")),
+                            said.unlink,
                         )
-                        .into_any_element();
-                    let id = site
-                        .id
-                        .clone()
-                        .unwrap_or_else(|| String::from(words().settings.no_id));
-                    let under = muted(if site.trusted {
-                        format!("{id}, {}", words().settings.trusted)
-                    } else {
-                        id
-                    });
-                    row(title, under)
-                        .child(
-                            action(SharedString::from(format!("unlink-{name}")), TRASH_ICON)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.unlink(&name, cx);
-                                })),
-                        )
-                        .into_any_element()
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.unlink(&name, cx);
+                        })),
+                    ),
+                }
+            })
+            .collect();
+        table(theme, &columns, rows)
+    }
+
+    fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
+        if self.section != Section::Vault {
+            return;
+        }
+        if self.site_icons_task.is_some() {
+            self.site_icons_stale = true;
+            return;
+        }
+        self.site_icons_stale = false;
+        let folder = self.home.site_icons();
+        let read = self.read_site_icons;
+        let mut origins: Vec<String> = self.sites.iter().map(|site| site.origin.clone()).collect();
+        origins.sort();
+        origins.dedup();
+        self.site_icons_task = Some(cx.spawn(async move |view, cx| {
+            let shown = cx
+                .background_spawn(async move {
+                    read(&folder, &origins);
+                    origins
+                        .into_iter()
+                        .filter_map(|origin| {
+                            let path = site_icons::shown(&folder, &origin)?;
+                            Some((origin, path))
+                        })
+                        .collect::<HashMap<String, PathBuf>>()
                 })
-                .collect()
-        };
-        div().flex().flex_col().gap_0p5().children(site_rows)
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.site_icons_task = None;
+                if view.site_icons != shown {
+                    view.site_icons = shown;
+                    cx.notify();
+                }
+                if view.site_icons_stale {
+                    view.look_up_site_icons(cx);
+                }
+            });
+        }));
     }
 
     fn secret_field(

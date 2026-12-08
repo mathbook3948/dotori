@@ -669,7 +669,22 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         ids,
         [Some("family@mail.com"), Some("minji.example@mail.com")]
     );
+    fn icon_for_coupang(folder: &Path, origins: &[String]) -> bool {
+        assert_eq!(origins, ["https://www.coupang.com"], "one site, asked once");
+        std::fs::create_dir_all(folder).expect("a folder");
+        std::fs::write(folder.join("www.coupang.com.png"), [1]).expect("written");
+        true
+    }
+    view.update(cx, |view, _| view.read_site_icons = icon_for_coupang);
     click(cx, "section-vault");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.site_icons.clone()),
+        HashMap::from([(
+            String::from("https://www.coupang.com"),
+            root.join("cache/sites/www.coupang.com.png")
+        )]),
+        "the site's icon shows once it is read"
+    );
     let name = shown[1].name.clone();
     let selector: &'static str = Box::leak(format!("unlink-{name}").into_boxed_str());
     assert!(
