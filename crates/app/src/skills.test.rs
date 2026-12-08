@@ -439,7 +439,7 @@ fn a_backup_is_deleted_only_when_the_skill_it_backs_up_is_there() {
 
 #[test]
 fn a_save_over_a_crashed_swap_starts_from_the_restored_skill() {
-    let (skills, folder) = pc();
+    let (_, folder) = pc();
     write(
         &folder,
         ".replaced-pay",
