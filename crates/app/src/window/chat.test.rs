@@ -142,6 +142,17 @@ fn type_and_send(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str
     cx.run_until_parked();
 }
 
+/// Opens the settings where the window offers them: the side panel's last row, or the round
+/// button in the strip of a window too narrow for the panel.
+fn open_settings(cx: &mut VisualTestContext) {
+    let width = cx.update(|window, _| window.viewport_size().width);
+    if crate::window::side::fits(width) {
+        click(cx, "side-settings");
+    } else {
+        click(cx, "settings");
+    }
+}
+
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
         .debug_bounds(selector)
@@ -588,7 +599,7 @@ fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut
         "the composer keeps the keyboard, as under a title bar"
     );
 
-    click(cx, "settings");
+    open_settings(cx);
     assert!(
         press(cx),
         "the strip over the settings moves the window too"
@@ -1625,24 +1636,24 @@ fn open_at_home<'a>(
 fn the_gear_shows_the_settings_in_the_same_window_and_back_returns(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "gear");
 
-    click(cx, "settings");
+    open_settings(cx);
     assert!(view.read_with(cx, |view, _| view.in_settings));
     assert!(
         cx.debug_bounds("section-general").is_some(),
         "the settings are drawn here"
     );
-    click(cx, "settings");
+    open_settings(cx);
     assert!(
         view.read_with(cx, |view, _| view.in_settings),
-        "the gear hides while the settings show, so where it was does nothing"
+        "the way to the settings hides while they show, so where it was does nothing"
     );
 
     click(cx, "back-to-chat");
     assert!(!view.read_with(cx, |view, _| view.in_settings));
-    click(cx, "settings");
+    open_settings(cx);
     assert!(
         view.read_with(cx, |view, _| view.in_settings),
-        "the gear comes back with the chat"
+        "the way to the settings comes back with the chat"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1705,7 +1716,7 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
     cx.simulate_input("안녕");
     cx.run_until_parked();
 
-    click(cx, "settings");
+    open_settings(cx);
     click(cx, "section-model");
     cx.update(|window, cx| {
         let settings = view.read(cx).settings.clone().expect("the settings show");
@@ -1732,10 +1743,10 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
 fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "reread");
 
-    click(cx, "settings");
+    open_settings(cx);
     let first = view.read_with(cx, |view, _| view.settings.as_ref().map(Entity::entity_id));
     click(cx, "back-to-chat");
-    click(cx, "settings");
+    open_settings(cx);
     let second = view.read_with(cx, |view, _| view.settings.as_ref().map(Entity::entity_id));
 
     assert!(first.is_some() && first != second);
@@ -2142,6 +2153,11 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
             "a narrower window hides the panel and stops reading"
         );
     });
+    click(cx, "settings");
+    assert!(
+        view.read_with(cx, |view, _| view.in_settings),
+        "and keeps the way to the settings in the strip"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2156,7 +2172,7 @@ fn the_side_panel_holds_only_the_way_to_the_settings_while_dotori_holds_nothing(
         assert!(view.held.routines.is_empty() && view.held.remembered.is_empty());
     });
     let side = cx.debug_bounds("side").expect("the panel is drawn");
-    let settings = cx.debug_bounds("settings").expect("the settings row");
+    let settings = cx.debug_bounds("side-settings").expect("the settings row");
     assert!(
         side.contains(&settings.center()),
         "the settings are reached from the panel, not the strip"
@@ -2164,7 +2180,7 @@ fn the_side_panel_holds_only_the_way_to_the_settings_while_dotori_holds_nothing(
     assert!(cx.debug_bounds("side-routines").is_none());
     assert!(cx.debug_bounds("side-memory").is_none());
 
-    click(cx, "settings");
+    click(cx, "side-settings");
     assert!(view.read_with(cx, |view, _| view.in_settings));
     let _ = std::fs::remove_dir_all(&root);
 }

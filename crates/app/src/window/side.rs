@@ -209,8 +209,8 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
         ),
     ];
     let settings = div()
-        .id("settings")
-        .debug_selector(|| String::from("settings"))
+        .id("side-settings")
+        .debug_selector(|| String::from("side-settings"))
         .flex()
         .flex_none()
         .items_center()
