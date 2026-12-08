@@ -253,7 +253,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
-        view.keeper = home.as_ref().map(Keeper::of);
+        view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
         view.home = home;
         if settings_first {
             view.open_settings(None, cx);

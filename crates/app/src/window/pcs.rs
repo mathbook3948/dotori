@@ -7,10 +7,9 @@ use std::time::Duration;
 
 use dotori_connectors::peer::Book;
 use dotori_connectors::peer::Code;
-use dotori_connectors::peer::Identity;
-use dotori_connectors::peer::Invite;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::JoinError;
+use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
@@ -32,6 +31,7 @@ use gpui::svg;
 use tokio::sync::oneshot;
 
 use crate::home::Home;
+use crate::pc_store::PcStore;
 use crate::peers;
 use crate::peers::Reach;
 use crate::peers::Route;
@@ -122,13 +122,11 @@ impl PcsView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let book = Book::load(&self.home.peers()).unwrap_or_default();
-        let seen = std::fs::read_to_string(self.home.peers_seen())
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let store = PcStore::new(&self.home);
+        let book = store.book().unwrap_or_default();
+        let seen = store.seen();
         if let Some((_, until)) = &self.invite
-            && (*until <= now() || !self.home.invite().exists())
+            && (*until <= now() || store.invite().is_none())
         {
             self.close_invite();
         }
@@ -169,11 +167,12 @@ impl PcsView {
     }
 
     fn issue(&mut self) -> Result<(Secret<String>, u64), String> {
-        let identity = Identity::load_or_make(&self.home.peer_key())?;
+        let store = PcStore::new(&self.home);
+        let identity = store.identity()?;
         self.reaches = peers::reaches();
         let made = now();
         let until = made + INVITE_OPEN;
-        let (_, secret) = Invite::make(&self.home.invite(), until)?;
+        let secret = store.open_invite(until)?;
         let code = Code {
             public_key: identity.public,
             secret,
@@ -181,7 +180,7 @@ impl PcsView {
         };
         let was_off = !self.reachable();
         if let Err(error) = self.reach(true) {
-            let _ = std::fs::remove_file(self.home.invite());
+            store.close_invite();
             return Err(error);
         }
         self.opened_by_code |= was_off;
@@ -236,12 +235,8 @@ impl PcsView {
     }
 
     fn revoke(&mut self, cx: &mut Context<Self>) {
-        match std::fs::remove_file(self.home.invite()) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                self.note = Some(Err(SharedString::from(error.to_string())));
-            }
-            _ => self.close_invite(),
-        }
+        PcStore::new(&self.home).close_invite();
+        self.close_invite();
         cx.notify();
     }
 
@@ -265,16 +260,8 @@ impl PcsView {
     }
 
     fn remove(&mut self, key: String, cx: &mut Context<Self>) {
-        let mut book = match Book::load(&self.home.peers()) {
-            Ok(book) => book,
-            Err(error) => {
-                self.note = Some(Err(SharedString::from(error)));
-                cx.notify();
-                return;
-            }
-        };
-        book.remove(&key, now());
-        if let Err(error) = book.save(&self.home.peers()) {
+        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(&key, now()));
+        if let Err(error) = removed {
             self.note = Some(Err(SharedString::from(error)));
         }
         self.reload(cx);
@@ -338,10 +325,11 @@ pub(crate) fn join_in_background(
     addresses: Vec<String>,
 ) -> oneshot::Receiver<Result<Peer, JoinError>> {
     let (done, result) = oneshot::channel();
-    let prepared = Identity::load_or_make(&home.peer_key())
+    let store = PcStore::new(home);
+    let prepared = store
+        .identity()
         .and_then(|identity| Ok((identity, peers::hello(home, settings)?)))
         .map_err(JoinError::Here);
-    let book = home.peers();
     thread::spawn(move || {
         let joined = prepared.and_then(|(identity, hello)| {
             tokio::runtime::Builder::new_current_thread()
@@ -349,7 +337,7 @@ pub(crate) fn join_in_background(
                 .build()
                 .map_err(|error| JoinError::Here(error.to_string()))
                 .and_then(|runtime| {
-                    runtime.block_on(join(&identity, &hello, &code, &addresses, &book))
+                    runtime.block_on(join(&identity, &hello, &code, &addresses, &store))
                 })
         });
         let _ = done.send(joined);

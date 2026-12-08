@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use dotori_memory::Memory;
+use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
@@ -84,10 +85,10 @@ pub(crate) struct Keeper {
 }
 
 impl Keeper {
-    pub(crate) fn of(home: &Home) -> Self {
+    pub(crate) fn of(home: &Home, cx: &mut App) -> Self {
         Self {
             routines: Routines::of(home),
-            memory: memory::read_only(home),
+            memory: memory::shared(home, cx),
         }
     }
 

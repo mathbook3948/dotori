@@ -2,7 +2,6 @@
 //! that one process, so a second launch speaks to it over a line on this PC, and it opens the
 //! window or brings it to the front, instead of starting another.
 
-use std::fs;
 use std::io::BufRead;
 use std::io::BufReader;
 use std::io::Read;
@@ -10,7 +9,6 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::path::PathBuf;
 use std::sync::mpsc as std_mpsc;
 use std::thread;
 use std::time::Duration;
@@ -18,9 +16,11 @@ use std::time::Instant;
 
 use tokio::sync::mpsc;
 
+use crate::door;
 use crate::door::Door;
 use crate::door::token;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 use crate::window::Which;
 
 const CONNECT_WAIT: Duration = Duration::from_millis(500);
@@ -60,7 +60,8 @@ impl Ask {
 /// The line another launch asks for a window on, kept for as long as any window is open.
 #[derive(Debug)]
 pub(crate) struct Front {
-    path: PathBuf,
+    store: PcStore,
+    door: Door,
 }
 
 impl Front {
@@ -77,26 +78,32 @@ impl Front {
             port,
             token: token()?,
         };
-        let path = home.windows_front();
-        address.write(&path)?;
-        thread::spawn(move || keep(listener, address, asked));
-        Ok(Self { path })
+        let store = PcStore::new(home);
+        store.open_door(door::WINDOWS, &address)?;
+        thread::spawn({
+            let address = address.clone();
+            move || keep(listener, address, asked)
+        });
+        Ok(Self {
+            store,
+            door: address,
+        })
     }
 }
 
 impl Drop for Front {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = self.store.close_door(door::WINDOWS, &self.door);
     }
 }
 
 /// Asks the process that already holds the windows to show the window of `which`, and tells what
 /// came of it. `None` means no process took the call.
 pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
-    let path = home.windows_front();
+    let store = PcStore::new(home);
     let until = Instant::now() + ASK_WAIT;
     loop {
-        if let Ok(address) = Door::read(&path)
+        if let Ok(address) = Door::read(&store, door::WINDOWS)
             && let Some(shown) = call(&address, which)
         {
             return Some(shown);

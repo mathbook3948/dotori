@@ -107,15 +107,12 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let config = dotori_connectors::peer::hub::HubConfig {
-        identity: dotori_connectors::peer::Identity::load_or_make(&folder.join("peer.key"))
-            .expect("key"),
+        identity: dotori_connectors::peer::Identity::generate().expect("key"),
         device: String::from("here"),
         name: String::from("here"),
         address: None,
         listen: None,
-        book: folder.join("peers.json"),
-        invite: folder.join("invite.json"),
-        seen: folder.join("peers-seen.json"),
+        keep: std::sync::Arc::new(dotori_connectors::peer::hub::KeptInMemory::default()),
     };
     let (hub, _heard) = Hub::start(config).await.expect("started");
     let linked = Linked {

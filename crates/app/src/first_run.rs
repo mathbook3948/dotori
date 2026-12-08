@@ -1,13 +1,8 @@
-//! How far the owner got through first run, kept in the dotori home so it outlives a restart.
+//! How far the owner got through first run, kept in this PC's store so it outlives a restart.
 //! The daemon waits until first run is done, and the onboarding window opens again at the step
 //! the owner had not finished.
 
-use std::fs;
-use std::fs::OpenOptions;
-use std::io::ErrorKind;
-use std::path::Path;
-
-use crate::replace::replace;
+use crate::pc_store::PcStore;
 
 /// A screen of the onboarding window, in the order the owner walks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,11 +65,10 @@ pub(crate) enum FirstRun {
 
 const DONE: &str = "done";
 
-/// What `path` keeps. A file that cannot be read or makes no sense starts over at the greeting.
-pub(crate) fn read(path: &Path) -> FirstRun {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            let text = text.trim();
+/// What `store` keeps. A state that cannot be read or makes no sense starts over at the greeting.
+pub(crate) fn read(store: &PcStore) -> FirstRun {
+    match store.first_run() {
+        Ok(Some(text)) => {
             if text == DONE {
                 return FirstRun::Done;
             }
@@ -85,19 +79,19 @@ pub(crate) fn read(path: &Path) -> FirstRun {
                     .unwrap_or(Step::Welcome),
             )
         }
-        Err(error) if error.kind() == ErrorKind::NotFound => FirstRun::Unbegun,
+        Ok(None) => FirstRun::Unbegun,
         Err(_) => FirstRun::At(Step::Welcome),
     }
 }
 
-/// Keeps `state` at `path`. Nothing marks an unbegun first run, so it writes nothing for one.
-pub(crate) fn write(path: &Path, state: FirstRun) -> Result<(), String> {
+/// Keeps `state` in `store`. Nothing marks an unbegun first run, so it keeps nothing for one.
+pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     let text = match state {
         FirstRun::Unbegun => return Ok(()),
         FirstRun::At(step) => step.code(),
         FirstRun::Done => DONE,
     };
-    replace(path, format!("{text}\n").as_bytes(), OpenOptions::new())
+    store.set_first_run(text)
 }
 
 #[cfg(test)]

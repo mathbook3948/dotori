@@ -9,6 +9,7 @@ use dotori_core::message::Incoming;
 use dotori_secret::Secret;
 
 use super::*;
+use crate::door::Door;
 
 #[test]
 fn starts_dotori_once_when_it_was_never_seen() {
@@ -70,12 +71,15 @@ fn running(name: &str, port: u16) -> Running {
     std::fs::create_dir_all(&root).expect("made");
     let home = Home { root };
     let lock = Exclusive::take(&home.lock()).expect("locked");
-    Door {
-        port,
-        token: Secret::from("secret"),
-    }
-    .write(&home.door())
-    .expect("written");
+    PcStore::new(&home)
+        .open_door(
+            door::DAEMON,
+            &Door {
+                port,
+                token: Secret::from("secret"),
+            },
+        )
+        .expect("written");
     Running { home, _lock: lock }
 }
 

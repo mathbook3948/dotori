@@ -7,7 +7,6 @@ use std::net::UdpSocket;
 use std::process::Command;
 use std::sync::Arc;
 
-use dotori_connectors::peer::Identity;
 use dotori_connectors::peer::PORT;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
@@ -15,8 +14,8 @@ use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::wire::Hello;
 use tokio::sync::mpsc;
 
-use crate::device;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 use crate::settings::Settings;
 
 /// Where this PC listens for the others: nowhere unless the settings let them, else every
@@ -27,15 +26,14 @@ pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
 }
 
 pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, String> {
+    let store = PcStore::new(home);
     Ok(HubConfig {
-        identity: Identity::load_or_make(&home.peer_key())?,
-        device: device::name(&home.device())?,
+        identity: store.identity()?,
+        device: store.device()?,
         name: name(settings),
         address: advertised(settings),
         listen: listen(settings),
-        book: home.peers(),
-        invite: home.invite(),
-        seen: home.peers_seen(),
+        keep: Arc::new(store),
     })
 }
 

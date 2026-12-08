@@ -100,8 +100,8 @@ mod linked {
     use super::*;
     use crate::peer::Code;
     use crate::peer::Identity;
-    use crate::peer::Invite;
     use crate::peer::hub::HubConfig;
+    use crate::peer::hub::KeptInMemory;
     use crate::peer::hub::join;
     use crate::peer::now;
     use crate::peer::wire::Hello;
@@ -112,14 +112,12 @@ mod linked {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("folder");
         let config = HubConfig {
-            identity: Identity::load_or_make(&folder.join("peer.key")).expect("key"),
+            identity: Identity::generate().expect("key"),
             device: name.to_owned(),
             name: name.to_owned(),
             address: None,
             listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
-            book: folder.join("peers.json"),
-            invite: folder.join("invite.json"),
-            seen: folder.join("peers-seen.json"),
+            keep: Arc::new(KeptInMemory::default()),
         };
         (folder, config)
     }
@@ -151,7 +149,7 @@ mod linked {
         hear_all(Arc::clone(&a_keeper), a_heard);
         until("a holds the job alone", || a_keeper.holds("main")).await;
 
-        let (_, secret) = Invite::make(&a.invite, now() + 600).expect("invite");
+        let secret = a.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: a.identity.public,
             secret,
@@ -168,7 +166,7 @@ mod linked {
             &hello,
             &code,
             std::slice::from_ref(&address),
-            &b.book,
+            b.keep.as_ref(),
         )
         .await
         .expect("joined");

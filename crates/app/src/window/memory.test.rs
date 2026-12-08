@@ -16,8 +16,8 @@ fn recorded(name: &str) -> (Home, PathBuf) {
     let root =
         std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("record")).expect("a record folder");
     let home = Home { root: root.clone() };
+    std::fs::create_dir_all(home.record()).expect("a record folder");
     let record = Connection::open(home.record().join("2023.sqlite3")).expect("opened");
     record
         .execute_batch(
@@ -260,5 +260,21 @@ fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContex
     cx.run_until_parked();
     let still = view.read_with(cx, |view, _| view.load_seq);
     assert_eq!(still, hidden, "a hidden screen does not read");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_side_panel_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("side-by-side");
+    let keeper = cx.update(|cx| crate::window::side::Keeper::of(&home, cx));
+    assert_eq!(keeper.read().remembered.len(), 1);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert!(view.failed.is_none());
+        assert_eq!(view.facts.len(), 1);
+    });
+    assert_eq!(keeper.read().remembered.len(), 1);
     let _ = std::fs::remove_dir_all(&root);
 }

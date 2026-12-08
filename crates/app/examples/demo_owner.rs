@@ -20,13 +20,17 @@ fn main() {
     let usage = "usage: demo_owner <home> say <text> | allow | decline";
     let home = PathBuf::from(args.next().expect(usage));
     let what = args.next().expect(usage);
-    let door: Value = serde_json::from_str(
-        &std::fs::read_to_string(home.join("door.json")).expect("dotori is running"),
-    )
-    .expect("a door");
-    let port = door["port"].as_u64().expect("a port");
-    let mut stream = TcpStream::connect(("127.0.0.1", port as u16)).expect("dotori is reachable");
-    send(&mut stream, &json!({ "token": door["token"] }));
+    let (port, token): (u16, String) = rusqlite::Connection::open(home.join("pc.sqlite3"))
+        .and_then(|store| {
+            store.query_row(
+                "SELECT port, token FROM doors WHERE name = 'daemon'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .expect("dotori is running");
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("dotori is reachable");
+    send(&mut stream, &json!({ "token": token }));
     let said = match what.as_str() {
         "say" => json!({ "kind": "say", "text": args.next().expect(usage) }),
         "allow" | "decline" => json!({

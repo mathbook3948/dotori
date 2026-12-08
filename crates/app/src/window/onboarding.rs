@@ -35,6 +35,7 @@ use super::switch;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 use crate::sandbox;
 use crate::settings::Settings;
 use crate::vault;
@@ -125,11 +126,8 @@ impl Failure {
 }
 
 fn model_ready(home: &Home) -> bool {
-    Settings::load(&home.settings()).is_ok_and(|settings| {
-        settings
-            .model(vault::lookup(&Vault::new(&home.root)))
-            .is_ok()
-    })
+    Settings::load(&home.settings())
+        .is_ok_and(|settings| settings.model(vault::lookup(&Vault::new(home))).is_ok())
 }
 
 impl SettingsView {
@@ -599,7 +597,7 @@ impl SettingsView {
         match &join.state {
             Joining::Typing(_) => {}
             Joining::Joined { ready: true, .. } => {
-                if let Err(error) = first_run::write(&self.home.first_run(), FirstRun::Done) {
+                if let Err(error) = first_run::write(&PcStore::new(&self.home), FirstRun::Done) {
                     self.note = Some(Note::Failed(SharedString::from(error)));
                     cx.notify();
                     return;

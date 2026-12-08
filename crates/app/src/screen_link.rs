@@ -13,8 +13,10 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time;
 
+use crate::door;
 use crate::door::Door;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(1);
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
@@ -70,7 +72,7 @@ async fn run(
     seen: &mpsc::UnboundedSender<Seen>,
     sent: &mut mpsc::UnboundedReceiver<Value>,
 ) -> Option<()> {
-    let Ok(door) = Door::read(&home.screen()) else {
+    let Ok(door) = Door::read(&PcStore::new(home), door::SCREEN) else {
         return Some(());
     };
     let Ok(Ok(stream)) =
