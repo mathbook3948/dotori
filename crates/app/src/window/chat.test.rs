@@ -1312,6 +1312,54 @@ fn a_fill_card_takes_its_note_as_a_kind_the_window_words(cx: &mut TestAppContext
     assert_eq!(note, Some(Note::Kept));
 }
 
+fn card_fields(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Vec<Entity<TextInput>> {
+    view.read_with(cx, |view, cx| match view.browser_ask(cx) {
+        Some(BrowserAsk::Card(CardShown::Fill { fields, .. })) => {
+            fields.into_iter().map(|(_, _, input)| input).collect()
+        }
+        _ => panic!("a fill card"),
+    })
+}
+
+#[gpui::test]
+fn a_card_takes_the_keyboard_when_the_composer_is_empty(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+
+    browser_state(&view, cx, &wired, fill_card());
+
+    let first = card_fields(&view, cx).remove(0);
+    assert!(cx.update(|window, cx| first.focus_handle(cx).is_focused(window)));
+}
+
+#[gpui::test]
+fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+    cx.simulate_input("내일 일정");
+
+    browser_state(&view, cx, &wired, fill_card());
+    cx.simulate_input("도 알려 줘");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("내일 일정도 알려 줘")
+        })
+    );
+    let typed: Vec<String> = card_fields(&view, cx)
+        .iter()
+        .map(|field| field.read_with(cx, |field, _| field.text().to_owned()))
+        .collect();
+    assert!(typed.iter().all(String::is_empty), "{typed:?}");
+}
+
 #[gpui::test]
 fn an_empty_conversation_gives_way_to_a_waiting_card(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);

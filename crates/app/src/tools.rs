@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use dotori_connectors::sub_session::cli::McpAddress;
 use dotori_connectors::sub_session::cli::McpServer;
+use dotori_connectors::tool::mcp::CALL_WAIT;
 use dotori_connectors::tool::mcp::McpTools;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
@@ -19,6 +20,8 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
+use dotori_mcp::browser::OWNER_TOOLS;
+use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
@@ -439,10 +442,12 @@ async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
         url: url.clone(),
         token: listening.token.clone(),
     };
-    let tools = McpTools::connect(url, listening.token).await?;
+    let tools = McpTools::connect(url, listening.token, CALL_WAIT).await?;
+    let owner_wait = OWNER_TOOLS.iter().map(|tool| owner_wait(tool)).max();
     let owner = McpTools::connect(
         format!("http://127.0.0.1:{}{PATH}", listening.owner_port),
         listening.owner_token,
+        CALL_WAIT + owner_wait.unwrap_or_default(),
     )
     .await?;
     Ok(Running {

@@ -19,7 +19,8 @@ use serde_json::json;
 const VERSION: &str = "2025-11-25";
 const SESSION: &str = "mcp-session-id";
 const PROTOCOL: &str = "mcp-protocol-version";
-const TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a call may take when nothing says it waits longer.
+pub const CALL_WAIT: Duration = Duration::from_secs(300);
 
 /// An MCP server's tools. The list is read once when connecting.
 #[derive(Debug)]
@@ -34,10 +35,15 @@ pub struct McpTools {
 }
 
 impl McpTools {
-    /// Starts a session with the server at `url` and reads its tools.
-    pub async fn connect(url: impl Into<String>, token: Secret<String>) -> Result<Self, String> {
+    /// Starts a session with the server at `url` and reads its tools. A request that takes longer
+    /// than `wait` fails.
+    pub async fn connect(
+        url: impl Into<String>,
+        token: Secret<String>,
+        wait: Duration,
+    ) -> Result<Self, String> {
         let client = Client::builder()
-            .timeout(TIMEOUT)
+            .timeout(wait)
             .no_proxy()
             .build()
             .map_err(|error| error.to_string())?;

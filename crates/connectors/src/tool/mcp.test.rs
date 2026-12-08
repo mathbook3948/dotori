@@ -52,9 +52,13 @@ fn call(input: &str) -> ToolCall {
 
 #[tokio::test]
 async fn the_servers_tools_become_specs_and_run() {
-    let tools = McpTools::connect(start().await, Secret::new(String::from("secret")))
-        .await
-        .expect("connected");
+    let tools = McpTools::connect(
+        start().await,
+        Secret::new(String::from("secret")),
+        CALL_WAIT,
+    )
+    .await
+    .expect("connected");
     let specs = tools.specs();
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].name, "echo");
@@ -75,7 +79,7 @@ async fn the_servers_tools_become_specs_and_run() {
 
 #[tokio::test]
 async fn a_wrong_token_fails_to_connect() {
-    let refused = McpTools::connect(start().await, Secret::new(String::from("wrong")))
+    let refused = McpTools::connect(start().await, Secret::new(String::from("wrong")), CALL_WAIT)
         .await
         .expect_err("refused");
     assert!(refused.contains("401"), "{refused}");

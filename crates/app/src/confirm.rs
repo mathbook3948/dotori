@@ -35,7 +35,6 @@ use dotori_core::tool::Toolbox;
 use dotori_core::tool::origin;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::OWNER_TOOLS;
-use dotori_mcp::browser::WAITS_FOR_OWNER;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -332,9 +331,9 @@ impl Toolbox for Asking {
 
 /// The main session's tools: the browser tools that reach the owner in the chat window, which
 /// only the main session has, and then the rest. The owner tools never wait for the owner's OK,
-/// since they already answer to the owner. A call that waits for the owner's answer runs on its
-/// own: it returns at once, and what came of it arrives on the decision channel like a decided
-/// call.
+/// since they already answer to the owner. Each waits for the owner in the chat window instead,
+/// on its own: it returns at once, and what came of it arrives on the decision channel like a
+/// decided call.
 pub(crate) struct Waits {
     pub(crate) asking: Arc<Asking>,
     pub(crate) owner: Arc<dyn Toolbox>,
@@ -349,19 +348,12 @@ impl Toolbox for Waits {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        if OWNER_TOOLS.contains(&call.name.as_str()) {
-            WAITS_FOR_OWNER.contains(&call.name.as_str())
-        } else {
-            self.asking.waits_for_owner(call)
-        }
+        OWNER_TOOLS.contains(&call.name.as_str()) || self.asking.waits_for_owner(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
         if !OWNER_TOOLS.contains(&call.name.as_str()) {
             return self.asking.run(call);
-        }
-        if !WAITS_FOR_OWNER.contains(&call.name.as_str()) {
-            return self.owner.run(call);
         }
         let id = self.asking.next_id();
         let ticket = self.asking.rooms.browser_asked(origin());

@@ -39,7 +39,7 @@ async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress)
         listener.local_addr().expect("address").port()
     );
     tokio::spawn(server.serve(listener));
-    let connected = McpTools::connect(url.clone(), Secret::from("secret"))
+    let connected = McpTools::connect(url.clone(), Secret::from("secret"), CALL_WAIT)
         .await
         .expect("connected");
     (

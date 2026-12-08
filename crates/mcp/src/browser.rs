@@ -81,11 +81,20 @@ pub const FILL_LOGIN: &str = "fill_login";
 /// Every browser tool, which run on the PC that holds the browser.
 pub const TOOLS: [&str; 5] = [RUN, READ, ASK, FILL, FILL_LOGIN];
 /// The browser tools only the main session has, since they reach the owner in the chat window.
+/// Each waits for the owner there: for a card's answer, or for the browser handed back.
 pub const OWNER_TOOLS: [&str; 3] = [ASK, FILL, FILL_LOGIN];
-/// The browser tools that may wait for the owner's answer in the chat window.
-pub const WAITS_FOR_OWNER: [&str; 2] = [FILL, FILL_LOGIN];
-/// How long a card waits for the owner before it closes.
-pub const CARD_WAIT: Duration = Duration::from_secs(240);
+/// How long a call to `tool` may wait for the owner in the chat window: for a card's answer, or
+/// for the browser handed back.
+pub fn owner_wait(tool: &str) -> Duration {
+    match tool {
+        ASK => ASK_WAIT,
+        FILL | FILL_LOGIN => CARD_WAIT,
+        _ => Duration::ZERO,
+    }
+}
+
+const CARD_WAIT: Duration = Duration::from_secs(240);
+const ASK_WAIT: Duration = Duration::from_secs(30 * 60);
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 const PRESS_PAUSE: Duration = Duration::from_millis(150);
 const SEAL_WAIT: Duration = Duration::from_secs(2);
@@ -106,7 +115,16 @@ const STILL_SEALED: &str = "dotori typed into this page, so no code of yours run
 const SEALED: &str = "dotori typed the owner's words into this page, so no code runs on it until it \
                       loads again; page.goto works, and read_page with its `url` loads it again";
 const CARD_WAITING: &str = "a card waits for the owner in the chat window, so no code runs in the \
-                            browser until they answer or it closes; read_page still works";
+                            browser until they answer or it closes; read_page still works. What \
+                            comes of the card arrives on the `decision` channel: run this again then \
+                            if it is still needed";
+const HANDED_BACK: &str = "The owner handed the browser back. Read the page to see what they did, \
+                           then go on with what you were doing.";
+const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
+                           when they hand the browser back.";
+const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
+                           ask_owner_in_browser, their handing it back arrives on the `decision` \
+                           channel: go on then";
 const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the browser, so the \
                          owner cannot see a card. Ask the owner to open the dotori window on their PC and to ask \
                          you again; while it is closed no card shows on Telegram, Slack or Discord either.";
@@ -207,6 +225,8 @@ pub struct Browser {
     logins: SharedChallenges,
     taking: AtomicBool,
     gave: watch::Sender<u64>,
+    handed: watch::Sender<u64>,
+    asked: watch::Sender<u64>,
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
@@ -399,6 +419,8 @@ impl Browser {
             logins: Arc::default(),
             taking: AtomicBool::new(false),
             gave: watch::Sender::new(0),
+            handed: watch::Sender::new(0),
+            asked: watch::Sender::new(0),
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
@@ -419,6 +441,7 @@ impl Browser {
                         self.gave.send_modify(|gave| *gave += 1);
                     }
                     if !on && self.owner.lock().await.take().is_some() {
+                        self.handed.send_modify(|handed| *handed += 1);
                         self.screen.update(json!({ "mode": "idle" }));
                     }
                     self.cast(on).await
@@ -438,7 +461,9 @@ impl Browser {
                 }
                 Ask::Give => {
                     self.gave.send_modify(|gave| *gave += 1);
-                    self.owner.lock().await.take();
+                    if self.owner.lock().await.take().is_some() {
+                        self.handed.send_modify(|handed| *handed += 1);
+                    }
                     self.screen.update(json!({ "mode": "idle", "error": null }));
                     Ok(())
                 }
@@ -663,15 +688,33 @@ impl Browser {
         Ok(!others.is_empty())
     }
 
+    async fn ask_owner(&self, reason: &str) -> String {
+        let mut asked = self.asked.subscribe();
+        self.asked.send_modify(|asked| *asked += 1);
+        let ask = *asked.borrow_and_update();
+        let mut handed = self.handed.subscribe();
+        let since = *handed.borrow_and_update();
+        self.screen.update(json!({ "asked": reason }));
+        tokio::select! {
+            back = time::timeout(ASK_WAIT, handed.wait_for(|now| *now != since)) => match back {
+                Ok(_) => String::from(HANDED_BACK),
+                Err(_) => format!(
+                    "The owner did not hand the browser back within {} minutes, so you will not \
+                     hear when they do. Ask them whether they are done before you use the browser.",
+                    ASK_WAIT.as_secs() / 60
+                ),
+            },
+            _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
+        }
+    }
+
     fn card_waits(&self) -> bool {
         self.card.lock().expect("unpoisoned").is_some()
     }
 
     async fn check_card(&self, id: u64, roles: &[(u64, Role)]) -> Result<Checked, String> {
         if self.owner.lock().await.is_some() {
-            return Err(String::from(
-                "the owner is using the browser now; wait until they hand it back",
-            ));
+            return Err(String::from(OWNER_HOLDS));
         }
         let _acting = self.acting.lock().await;
         let running = self.page().await?;
@@ -750,7 +793,7 @@ impl Browser {
     ) -> Result<Ran, String> {
         if self.owner.lock().await.is_some() {
             return Err(String::from(
-                "the owner is using the browser now, so dotori filled nothing; ask again once they hand it back",
+                "the owner is using the browser now, so dotori filled nothing. When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then",
             ));
         }
         let _acting = self.acting.lock().await;
@@ -2209,12 +2252,7 @@ impl BrowserTool {
                 .map(str::trim)
                 .filter(|reason| !reason.is_empty())
                 .ok_or("`reason` is required")?;
-            self.browser.screen.update(json!({ "asked": reason }));
-            return Ok(String::from(
-                "Asked the owner. A card in the chat window shows them the page, they open the \
-                 browser in its own window and hand it back when done. Do not wait for them: tell the owner what you need, and \
-                 read the page again later.",
-            ));
+            return Ok(self.browser.ask_owner(reason).await);
         }
         let start = match arguments.get("start_index") {
             None => 0,
@@ -2242,9 +2280,7 @@ impl BrowserTool {
             ),
         };
         if self.browser.owner.lock().await.is_some() {
-            return Err(String::from(
-                "the owner is using the browser now; wait until they hand it back",
-            ));
+            return Err(String::from(OWNER_HOLDS));
         }
         if script.is_some() && self.browser.card_waits() {
             return Err(String::from(CARD_WAITING));
@@ -2632,8 +2668,8 @@ impl Tool for BrowserTool {
                  something themselves. It is the last resort, for what no other tool can do, such as \
                  passing a picture check. To log in, use fill_login with an account the vault keeps, \
                  or ask_owner_to_fill to show the owner the page's login fields; when one refuses, do \
-                 what its reason says before you hand the browser over. Returns at once; the owner \
-                 hands the browser back when done."
+                 what its reason says before you hand the browser over. Returns at once; when the \
+                 owner hands the browser back, that arrives on the `decision` channel."
             }
             Action::Fill => {
                 "Shows the owner a card in the chat window to fill fields of the page open in your \
