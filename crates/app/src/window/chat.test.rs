@@ -2181,6 +2181,11 @@ fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing
     );
     assert!(cx.debug_bounds("side-routines-0").is_none());
     assert!(cx.debug_bounds("side-memory-0").is_none());
+    assert!(
+        cx.debug_bounds("side-routines-empty").is_some()
+            && cx.debug_bounds("side-memory-empty").is_some(),
+        "an empty part says it holds nothing yet"
+    );
 
     click(cx, "side-settings");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
@@ -2200,6 +2205,7 @@ fn the_side_panel_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("side-routines").is_some());
     assert!(cx.debug_bounds("side-routines-0").is_some());
     assert!(cx.debug_bounds("side-memory-0").is_none());
+    assert!(cx.debug_bounds("side-memory-empty").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
 

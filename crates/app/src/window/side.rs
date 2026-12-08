@@ -2,7 +2,7 @@
 //! lately and the way to the settings, on a card floating at the window's top right, in the
 //! margin the conversation leaves at the window's center. It shows only where that margin holds
 //! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
-//! its heading.
+//! its heading, with a line under it that says it holds nothing yet.
 
 use std::sync::Arc;
 
@@ -32,6 +32,7 @@ use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::TabStopExt;
 use crate::window::kept::Kept;
 use crate::window::memory;
+use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::SETTINGS_ICON;
@@ -199,6 +200,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             theme,
             ("side-routines", CLOCK_ICON, all.side_routines),
             Kept::Routines,
+            words().routines.empty,
             routines.collect(),
             cx,
         ),
@@ -206,6 +208,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             theme,
             ("side-memory", NOTEBOOK_ICON, all.side_remembered),
             Kept::Memory,
+            words().memory.empty,
             remembered.collect(),
             cx,
         ),
@@ -282,6 +285,7 @@ fn section(
     theme: &Theme,
     (id, icon, heading): (&'static str, &'static str, &'static str),
     page: Kept,
+    empty: &'static str,
     rows: Vec<Div>,
     cx: &mut Context<ChatView>,
 ) -> Div {
@@ -312,7 +316,24 @@ fn section(
                 .size(px(13.))
                 .text_color(theme.muted),
         )
-        .child(heading);
+        .child(div().flex_1().min_w_0().child(heading))
+        .child(
+            svg()
+                .path(CHEVRON_RIGHT_ICON)
+                .flex_none()
+                .size(px(12.))
+                .text_color(theme.muted),
+        );
+    let nothing = rows.is_empty().then(|| {
+        div()
+            .debug_selector(move || format!("{id}-empty"))
+            .px(px(PAD))
+            .py(px(4.))
+            .text_size(px(SMALL.0))
+            .line_height(px(SMALL.1))
+            .text_color(theme.muted)
+            .child(empty)
+    });
     let rows = rows.into_iter().enumerate().map(|(n, row)| {
         div()
             .id(SharedString::from(format!("{id}-{n}")))
@@ -328,7 +349,12 @@ fn section(
             .on_click(cx.listener(open))
             .child(row)
     });
-    div().flex().flex_col().child(title).children(rows)
+    div()
+        .flex()
+        .flex_col()
+        .child(title)
+        .children(nothing)
+        .children(rows)
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {
