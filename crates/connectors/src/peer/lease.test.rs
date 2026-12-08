@@ -92,6 +92,73 @@ fn a_released_job_is_free_at_once_and_old_news_cannot_bring_it_back() {
     assert_eq!(book.claim("main", later(start, TTL), false), Some(6));
 }
 
+fn keys(keys: &[&str]) -> BTreeSet<String> {
+    keys.iter().map(|key| (*key).to_owned()).collect()
+}
+
+#[test]
+fn a_pc_with_no_linked_pc_confirms_its_claim_at_once() {
+    let start = Moment::now();
+    let mut book = Book::new("a", start);
+    book.claim("main", start, true);
+
+    assert!(book.confirmed("main", &keys(&[])));
+    assert_eq!(
+        book.settled_holder("main", start, &keys(&[])).as_deref(),
+        Some("a")
+    );
+}
+
+#[test]
+fn of_two_linked_pcs_that_claim_before_hearing_each_other_only_the_winner_is_confirmed() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let mut b = Book::new("b", start);
+    let a_term = a.claim("main", start, true).expect("a claims");
+    let b_term = b.claim("main", start, true).expect("b claims");
+    assert!(!a.confirmed("main", &keys(&["b"])));
+    assert!(!b.confirmed("main", &keys(&["a"])));
+    assert_eq!(b.settled_holder("main", start, &keys(&["a"])), None);
+
+    a.heard("main", "b", b_term, start);
+    b.heard("main", "a", a_term, start);
+    assert!(!a.agrees("main", "b", b_term));
+    assert!(b.agrees("main", "a", a_term));
+    a.agreed("main", "b", a_term);
+
+    assert!(a.confirmed("main", &keys(&["b"])));
+    assert!(!b.confirmed("main", &keys(&["a"])));
+    assert_eq!(
+        b.settled_holder("main", start, &keys(&["a"])).as_deref(),
+        Some("a")
+    );
+}
+
+#[test]
+fn a_confirmed_claim_stays_confirmed_when_another_pc_links() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let term = a.claim("main", start, true).expect("claims");
+    a.agreed("main", "b", term);
+    assert!(a.confirmed("main", &keys(&["b"])));
+
+    a.renewed("main", later(start, RENEW));
+    assert!(a.confirmed("main", &keys(&["b", "c"])));
+}
+
+#[test]
+fn an_agreement_to_an_older_term_does_not_confirm_a_newer_claim() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let first = a.claim("main", start, true).expect("claims");
+    a.released("main", first);
+    a.claim("main", start, true).expect("claims again");
+
+    a.agreed("main", "b", first);
+
+    assert!(!a.confirmed("main", &keys(&["b"])));
+}
+
 mod linked {
     use std::path::PathBuf;
 
