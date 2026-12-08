@@ -27,6 +27,8 @@ use crate::record::form::Line;
 use crate::versioned;
 
 const VERSION: i64 = 5;
+const PRAGMAS: &str =
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const BEFORE_ARRIVALS: i64 = 2;
 const LEGACY_VERSION: i64 = 1;
 const SETTLE_TRIES: usize = 20;
@@ -689,7 +691,7 @@ impl Book {
 }
 
 fn open(path: &Path) -> Result<Connection, RecordError> {
-    let connection = versioned::upgrading(path, SCHEMA, VERSION, |connection, found| {
+    versioned::upgrading(path, PRAGMAS, SCHEMA, VERSION, |connection, found| {
         if found != 0 && found < BEFORE_ARRIVALS {
             return Err(versioned::refusal(format!(
                 "it is in an older format ({found})"
@@ -703,17 +705,7 @@ fn open(path: &Path) -> Result<Connection, RecordError> {
         }
         Ok(())
     })
-    .map_err(fail)?;
-    connection
-        .pragma_update(None, "journal_mode", "WAL")
-        .map_err(fail)?;
-    connection
-        .pragma_update(None, "synchronous", "FULL")
-        .map_err(fail)?;
-    connection
-        .pragma_update(None, "secure_delete", "ON")
-        .map_err(fail)?;
-    Ok(connection)
+    .map_err(fail)
 }
 
 fn years(folder: &Path) -> Result<Vec<i64>, RecordError> {

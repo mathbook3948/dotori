@@ -21,7 +21,7 @@ fn version(path: &Path) -> i64 {
 fn a_new_file_gets_its_tables_and_format() {
     let path = folder("new").join("notes.sqlite3");
 
-    let opened = open(&path, SCHEMA, 1).expect("opened");
+    let opened = open(&path, "", SCHEMA, 1).expect("opened");
     opened
         .execute("INSERT INTO notes (text) VALUES ('a')", [])
         .expect("inserted");
@@ -39,7 +39,7 @@ fn a_file_from_before_formats_were_marked_keeps_what_it_holds() {
         .expect("inserted");
     drop(old);
 
-    let opened = open(&path, SCHEMA, 1).expect("opened");
+    let opened = open(&path, "", SCHEMA, 1).expect("opened");
     let kept: String = opened
         .query_row("SELECT text FROM notes", [], |row| row.get(0))
         .expect("read");
@@ -51,9 +51,9 @@ fn a_file_from_before_formats_were_marked_keeps_what_it_holds() {
 #[test]
 fn a_file_a_newer_dotori_wrote_is_refused() {
     let path = folder("newer").join("notes.sqlite3");
-    open(&path, SCHEMA, 2).expect("opened");
+    open(&path, "", SCHEMA, 2).expect("opened");
 
-    let refused = open(&path, SCHEMA, 1).expect_err("refused");
+    let refused = open(&path, "", SCHEMA, 1).expect_err("refused");
 
     assert!(refused.contains("newer dotori (format 2)"), "{refused}");
 }
@@ -61,15 +61,15 @@ fn a_file_a_newer_dotori_wrote_is_refused() {
 #[test]
 fn an_older_file_is_upgraded_once_from_the_format_it_had() {
     let path = folder("upgrade").join("notes.sqlite3");
-    open(&path, SCHEMA, 1).expect("opened");
+    open(&path, "", SCHEMA, 1).expect("opened");
     let mut upgraded = Vec::new();
 
-    upgrading(&path, SCHEMA, 2, |_, found| {
+    upgrading(&path, "", SCHEMA, 2, |_, found| {
         upgraded.push(found);
         Ok(())
     })
     .expect("upgraded");
-    upgrading(&path, SCHEMA, 2, |_, found| {
+    upgrading(&path, "", SCHEMA, 2, |_, found| {
         upgraded.push(found);
         Ok(())
     })
@@ -82,9 +82,11 @@ fn an_older_file_is_upgraded_once_from_the_format_it_had() {
 #[test]
 fn a_failed_upgrade_leaves_the_file_in_its_format() {
     let path = folder("failed").join("notes.sqlite3");
-    open(&path, SCHEMA, 1).expect("opened");
+    open(&path, "", SCHEMA, 1).expect("opened");
 
-    let failed = upgrading(&path, SCHEMA, 2, |_, _| Err(rusqlite::Error::InvalidQuery));
+    let failed = upgrading(&path, "", SCHEMA, 2, |_, _| {
+        Err(rusqlite::Error::InvalidQuery)
+    });
 
     assert!(failed.is_err());
     assert_eq!(version(&path), 1);
@@ -96,21 +98,21 @@ const WITH_TAGS: &str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KE
 #[test]
 fn an_upgrade_that_leaves_out_a_new_column_is_undone() {
     let path = folder("no-column").join("notes.sqlite3");
-    open(&path, SCHEMA, 1).expect("opened");
+    open(&path, "", SCHEMA, 1).expect("opened");
 
-    let refused = upgrading(&path, WITH_TAGS, 2, |_, _| Ok(())).expect_err("refused");
+    let refused = upgrading(&path, "", WITH_TAGS, 2, |_, _| Ok(())).expect_err("refused");
 
-    assert!(refused.contains("column notes.tags"), "{refused}");
+    assert!(refused.contains("tags text not null"), "{refused}");
     assert_eq!(version(&path), 1);
 }
 
 #[test]
 fn an_upgrade_that_adds_the_new_column_opens_like_a_new_file() {
     let path = folder("column").join("notes.sqlite3");
-    open(&path, SCHEMA, 1).expect("opened");
+    open(&path, "", SCHEMA, 1).expect("opened");
 
-    let opened = upgrading(&path, WITH_TAGS, 2, |connection, _| {
-        connection.execute_batch("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+    let opened = upgrading(&path, "", WITH_TAGS, 2, |connection, _| {
+        connection.execute_batch("ALTER TABLE notes ADD COLUMN \"tags\"   text not null default ''")
     })
     .expect("upgraded");
     opened
@@ -121,17 +123,60 @@ fn an_upgrade_that_adds_the_new_column_opens_like_a_new_file() {
 }
 
 #[test]
-fn an_upgrade_that_keeps_an_old_trigger_body_is_undone() {
+fn an_upgrade_makes_triggers_again_from_the_schema() {
     let path = folder("trigger").join("notes.sqlite3");
     let old = format!(
         "{SCHEMA}; CREATE TRIGGER IF NOT EXISTS kept BEFORE DELETE ON notes \
          BEGIN SELECT RAISE(ABORT, 'old'); END;"
     );
     let new = old.replace("'old'", "'new'");
-    open(&path, &old, 1).expect("opened");
+    open(&path, "", &old, 1).expect("opened");
 
-    let refused = upgrading(&path, &new, 2, |_, _| Ok(())).expect_err("refused");
+    let opened = upgrading(&path, "", &new, 2, |_, _| Ok(())).expect("upgraded");
+    opened
+        .execute("INSERT INTO notes (text) VALUES ('a')", [])
+        .expect("inserted");
+    let refused = opened
+        .execute("DELETE FROM notes", [])
+        .expect_err("refused");
 
-    assert!(refused.contains("trigger kept"), "{refused}");
+    assert!(refused.to_string().contains("new"), "{refused}");
+}
+
+#[test]
+fn an_upgrade_that_leaves_out_a_new_check_is_undone() {
+    let path = folder("check").join("notes.sqlite3");
+    open(&path, "", SCHEMA, 1).expect("opened");
+    let checked = SCHEMA.replace(
+        "text TEXT NOT NULL",
+        "text TEXT NOT NULL CHECK (text != '')",
+    );
+
+    let refused = upgrading(&path, "", &checked, 2, |_, _| Ok(())).expect_err("refused");
+
+    assert!(refused.contains("check"), "{refused}");
     assert_eq!(version(&path), 1);
+}
+
+#[test]
+fn an_upgrade_runs_with_the_pragmas_already_set() {
+    let path = folder("pragmas").join("notes.sqlite3");
+    open(&path, "", SCHEMA, 1).expect("opened");
+    let mut secure = None;
+
+    upgrading(
+        &path,
+        "PRAGMA secure_delete = ON;",
+        SCHEMA,
+        2,
+        |connection, _| {
+            secure = Some(
+                connection.pragma_query_value(None, "secure_delete", |row| row.get::<_, i64>(0))?,
+            );
+            Ok(())
+        },
+    )
+    .expect("upgraded");
+
+    assert_eq!(secure, Some(1));
 }

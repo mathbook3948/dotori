@@ -228,6 +228,7 @@ impl Routines {
             let folder = self.folder.clone();
             *held = Some(versioned::upgrading(
                 &self.path,
+                "",
                 SCHEMA,
                 VERSION,
                 |connection, found| {
