@@ -275,7 +275,8 @@ impl Skills {
 
     /// Takes another PC's skills. For each, the one changed later wins: its files replace the
     /// folder as a whole, or its removal removes the folder. A skill whose name, paths or sizes
-    /// do not pass the checks is left out.
+    /// do not pass the checks, or that this PC cannot write, is left out and tried again at the next
+    /// copy.
     pub(crate) fn take(&self, copies: Vec<SkillCopy>, now_ms: i64) -> Result<Taken, String> {
         self.with(|connection| {
             self.look(connection, now_ms)?;
@@ -294,7 +295,10 @@ impl Skills {
                     continue;
                 }
                 let row = if copy.removed {
-                    remove(&self.folder.join(&copy.name))?;
+                    if let Err(error) = remove(&self.folder.join(&copy.name)) {
+                        taken.refused.push(format!("`{}`: {error}", copy.name));
+                        continue;
+                    }
                     Row {
                         hash: String::new(),
                         changed_ms: copy.changed_ms,
@@ -311,8 +315,9 @@ impl Skills {
                     };
                     let hash = skills::fingerprint(&skill.files);
                     let same = ours.is_some_and(|row| !row.removed && row.hash == hash);
-                    if !same {
-                        install(&self.folder, &skill)?;
+                    if !same && let Err(error) = install(&self.folder, &skill) {
+                        taken.refused.push(format!("`{name}`: {error}"));
+                        continue;
                     }
                     Row {
                         hash,
@@ -394,6 +399,28 @@ fn draft(folder: &Path, kind: &str) -> PathBuf {
     ))
 }
 
+fn aside(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!("{REPLACED}{name}"))
+}
+
+fn settle(folder: &Path, name: &str) {
+    let kept = aside(folder, name);
+    if std::fs::symlink_metadata(&kept).is_err() {
+        return;
+    }
+    let target = folder.join(name);
+    let missing = matches!(
+        std::fs::symlink_metadata(&target),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    );
+    if missing && skills::is_name(name) && std::fs::rename(&kept, &target).is_ok() {
+        return;
+    }
+    if !missing {
+        let _ = std::fs::remove_dir_all(&kept);
+    }
+}
+
 fn sweep(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
@@ -401,8 +428,14 @@ fn sweep(folder: &Path) {
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(INCOMING) || name.starts_with(REPLACED) {
+        if name.starts_with(INCOMING) {
             let _ = std::fs::remove_dir_all(entry.path());
+        } else if let Some(skill) = name.strip_prefix(REPLACED) {
+            if skills::is_name(skill) {
+                settle(folder, skill);
+            } else {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
         }
     }
 }
@@ -421,6 +454,7 @@ fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
         move |error: std::io::Error| format!("{shown}: {error}")
     };
     std::fs::create_dir_all(folder).map_err(fail(folder))?;
+    settle(folder, &skill.name);
     let incoming = draft(folder, INCOMING);
     let written = skill.files.iter().try_for_each(|entry| {
         let path = incoming.join(&entry.path);
@@ -430,7 +464,7 @@ fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
         std::fs::write(&path, &entry.text).map_err(fail(&path))
     });
     let target = folder.join(&skill.name);
-    let aside = draft(folder, REPLACED);
+    let aside = aside(folder, &skill.name);
     let swapped = written.and_then(|()| {
         let there = std::fs::symlink_metadata(&target).is_ok();
         if there {

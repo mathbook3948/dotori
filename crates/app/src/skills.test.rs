@@ -362,7 +362,7 @@ fn leftovers_of_a_swap_that_crashed_are_cleared_and_never_read_as_skills() {
     );
     write(
         &folder,
-        ".replaced-1-2",
+        ".replaced-pay",
         "SKILL.md",
         &text("pay", "Old.", ""),
     );
@@ -406,4 +406,104 @@ fn two_pcs_end_with_the_same_skills() {
     assert_eq!(read(&a_folder), read(&b_folder));
     assert_eq!(read(&a_folder).len(), 3);
     assert!(read(&a_folder).contains(&(String::from("pear"), String::from("From B, later."))));
+}
+
+#[test]
+fn a_swap_that_crashed_between_its_renames_brings_the_skill_back_and_spreads_no_removal() {
+    let (skills, folder) = pc();
+    keep(&folder, "pay", "Pays.");
+    skills.scan(1_000).expect("scanned");
+    std::fs::rename(folder.join("pay"), folder.join(".replaced-pay")).expect("moved aside");
+    let copies = skills.scan(2_000).expect("scanned");
+    let pay = find(&copies, "pay");
+    assert!(!pay.removed);
+    assert_eq!(pay.changed_ms, 1_000);
+    assert!(folder.join("pay").join("SKILL.md").is_file());
+    assert!(hidden_folders(&folder).is_empty());
+}
+
+#[test]
+fn a_backup_is_deleted_only_when_the_skill_it_backs_up_is_there() {
+    let (skills, folder) = pc();
+    keep(&folder, "pay", "New.");
+    write(
+        &folder,
+        ".replaced-pay",
+        "SKILL.md",
+        &text("pay", "Old.", ""),
+    );
+    skills.scan(1_000).expect("scanned");
+    assert!(hidden_folders(&folder).is_empty());
+    assert!(skills.index().expect("an index").contains("New."));
+}
+
+#[test]
+fn a_save_over_a_crashed_swap_starts_from_the_restored_skill() {
+    let (skills, folder) = pc();
+    write(
+        &folder,
+        ".replaced-pay",
+        "SKILL.md",
+        &text("pay", "Old.", ""),
+    );
+    let new = skills::parse(
+        "pay",
+        vec![Entry {
+            path: String::from("SKILL.md"),
+            text: text("pay", "New.", ""),
+        }],
+    )
+    .expect("a skill");
+    install(&folder, &new).expect("installed");
+    let read = skills::read(&folder, "pay").expect("a skill");
+    assert_eq!(read.description, "New.");
+    assert!(hidden_folders(&folder).is_empty());
+}
+
+#[test]
+fn a_skill_this_pc_cannot_write_is_refused_and_the_next_one_is_still_taken() {
+    let (skills, folder) = pc();
+    keep(&folder, "bad", "Old.");
+    skills.scan(1_000).expect("scanned");
+    std::fs::write(folder.join(".replaced-bad"), "in the way").expect("a file");
+    let copies = vec![
+        copy_of("bad", 2_000, "New."),
+        copy_of("good", 2_000, "Good."),
+    ];
+    let taken = skills.take(copies.clone(), 3_000).expect("taken");
+    assert_eq!(taken.refused.len(), 1);
+    assert!(taken.refused[0].contains("bad"));
+    assert!(taken.changed);
+    assert_eq!(
+        skills::read(&folder, "bad").expect("a skill").description,
+        "Old."
+    );
+    assert_eq!(
+        skills::read(&folder, "good").expect("a skill").description,
+        "Good."
+    );
+    std::fs::remove_file(folder.join(".replaced-bad")).expect("cleared");
+    let again = skills.take(copies, 4_000).expect("taken");
+    assert!(again.refused.is_empty());
+    assert_eq!(
+        skills::read(&folder, "bad").expect("a skill").description,
+        "New."
+    );
+}
+
+#[test]
+fn a_removal_this_pc_cannot_make_is_refused_and_the_next_one_is_still_taken() {
+    let (skills, folder) = pc();
+    keep(&folder, "gone", "Goes.");
+    skills.scan(1_000).expect("scanned");
+    std::fs::write(folder.join("stuck"), "a file").expect("a file");
+    let taken = skills
+        .take(vec![gone("stuck", 2_000), gone("gone", 2_000)], 3_000)
+        .expect("taken");
+    assert_eq!(taken.refused.len(), 1);
+    assert!(taken.refused[0].contains("stuck"));
+    assert!(!folder.join("gone").exists());
+    let copies = skills.scan(4_000).expect("scanned");
+    assert!(find(&copies, "gone").removed);
+    assert!(copies.iter().all(|copy| copy.name != "stuck"));
 }
