@@ -249,6 +249,9 @@ fn the_shown_icon_scales_or_is_the_largest_and_is_one_a_window_can_fetch() {
     );
 
     assert_eq!(shown_icon(&json!({ "name": "plain" })), None);
+
+    let huge = format!("data:image/png;base64,{}", "A".repeat(ICON_SRC_LONGEST));
+    assert_eq!(shown_icon(&json!({ "icons": [{ "src": huge }] })), None);
 }
 
 #[tokio::test]

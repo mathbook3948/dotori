@@ -3762,7 +3762,10 @@ impl SettingsView {
             return;
         }
         self.site_icons_stale = false;
-        let folder = self.home.site_icons();
+        let folder = match self.section {
+            Section::Connectors => self.home.connector_icons(),
+            _ => self.home.site_icons(),
+        };
         let read = self.read_site_icons;
         sources.sort();
         sources.dedup();

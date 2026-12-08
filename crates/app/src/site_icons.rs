@@ -69,7 +69,11 @@ pub(crate) fn shown(folder: &Path, source: &Source) -> Option<PathBuf> {
 /// Reads the icon of each of `sources` that has none kept yet, or gave none over a week ago,
 /// all at once and each for at most `SITE_LONGEST`, and keeps what it finds. Says whether any
 /// icon was newly kept. Blocks while it reads.
+///
+/// `folder` holds only the icons of `sources`: what it kept for any other source goes, so a
+/// server that names a new address each time leaves no trail of old pictures.
 pub(crate) fn refresh(folder: &Path, sources: &[Source]) -> bool {
+    forget_all_but(folder, sources);
     let now = SystemTime::now();
     let due: Vec<&Source> = sources
         .iter()
@@ -111,6 +115,22 @@ pub(crate) fn refresh(folder: &Path, sources: &[Source]) -> bool {
         let _ = keep(folder, &path, png.as_deref().unwrap_or_default());
     }
     changed
+}
+
+fn forget_all_but(folder: &Path, sources: &[Source]) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let kept: Vec<PathBuf> = sources
+        .iter()
+        .filter_map(|source| path(folder, source))
+        .collect();
+    for entry in entries.flatten() {
+        let file = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_file()) && !kept.contains(&file) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
 }
 
 fn is_due(folder: &Path, source: &Source, now: SystemTime) -> bool {

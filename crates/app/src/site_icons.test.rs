@@ -325,3 +325,20 @@ fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
     assert_eq!(shown(&folder, origin), Some(file));
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn a_folder_keeps_only_the_icons_of_the_sources_asked_for() {
+    let folder = std::env::temp_dir().join(format!("dotori-icon-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let kept = site("https://kept.example");
+    let old = Source::Picture(String::from("https://a.example/old.png"));
+    for source in [&kept, &old] {
+        keep(&folder, &path(&folder, source).unwrap(), &[1]).unwrap();
+    }
+
+    forget_all_but(&folder, std::slice::from_ref(&kept));
+
+    assert!(path(&folder, &kept).unwrap().exists());
+    assert!(!path(&folder, &old).unwrap().exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+}

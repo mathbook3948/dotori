@@ -4574,7 +4574,7 @@ fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a
             .map(|server| view.connector_mark(server))
             .collect::<Vec<_>>()
     });
-    let folder = root.join("cache/sites");
+    let folder = root.join("cache/connectors");
     assert_eq!(
         marks,
         [

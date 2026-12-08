@@ -465,14 +465,20 @@ async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection
     Ok((tools, skipped, icon))
 }
 
+const ICON_SRC_LONGEST: usize = 352 * 1024;
+
 /// The icon of `info`, a server's `serverInfo`, that a window can show: an `https` address or
-/// an inline `data:image`, preferring one that scales, then the largest.
+/// an inline `data:image` no longer than `ICON_SRC_LONGEST`, preferring one that scales, then
+/// the largest.
 pub fn shown_icon(info: &Value) -> Option<String> {
     let icons = info.get("icons")?.as_array()?;
     icons
         .iter()
         .filter_map(|icon| {
-            let src = icon.get("src")?.as_str()?;
+            let src = icon
+                .get("src")?
+                .as_str()
+                .filter(|src| src.len() <= ICON_SRC_LONGEST)?;
             let lower = src.to_ascii_lowercase();
             if !(lower.starts_with("https://") || lower.starts_with("data:image/")) {
                 return None;
