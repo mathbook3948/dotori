@@ -451,6 +451,7 @@ These parts are shared by every window. Build a screen from them before making a
 - Do turn something on and off with a switch, never with a button that names the action, such as pause or resume.
 - Do keep a remove button out of sight until the pointer rests on its row, in a place kept for it so nothing moves.
 - Don't show status with colored dots.
+- Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
 - Don't put borders around cards or buttons. In the dark look the `rim` along a card's top edge is the one line they carry.
 - Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
 - Don't fill large areas with `primary`, not even the owner's bubbles.

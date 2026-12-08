@@ -57,7 +57,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.log_in_to", (chat.log_in_to)("example.com")),
         ("chat.pressed", (chat.pressed)("Next")),
         ("chat.filled", (chat.filled)("Wi-Fi")),
-        ("chat.linked_site", (chat.linked_site)("example.com")),
+        ("chat.linked", (chat.linked)("example.com")),
         ("chat.lapsed", (chat.lapsed)("Wi-Fi")),
         (
             "chat.logged_in_with_kept",

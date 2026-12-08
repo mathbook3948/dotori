@@ -151,9 +151,9 @@ pub(crate) struct Chat {
     pub(crate) code_entered: &'static str,
     /// What an answered card says the owner filled in, given the card's title.
     pub(crate) filled: fn(&str) -> String,
-    /// The chip of a site whose account the owner kept in the vault, given the site.
-    pub(crate) linked_site: fn(&str) -> String,
-    pub(crate) linked: &'static str,
+    /// What an answered card says when the account it logged in with went into the vault, given
+    /// the site.
+    pub(crate) linked: fn(&str) -> String,
     pub(crate) unlink_in_vault: &'static str,
     pub(crate) chose_later: &'static str,
     /// What a card closed for lack of an answer says, given its title.
@@ -321,8 +321,7 @@ pub(crate) const KOREAN: Chat = Chat {
     pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
     code_entered: "인증번호를 넣었어요",
     filled: |title| format!("{title} 정보를 넣었어요"),
-    linked_site: |site| format!("{site} 연동"),
-    linked: "연동됨",
+    linked: |site| format!("{site} 계정을 연동했어요"),
     unlink_in_vault: "연동은 설정의 금고에서 언제든 끊을 수 있어요",
     chose_later: "나중에 하기로 했어요",
     lapsed: |title| format!("{title} 카드는 답이 없어서 닫았어요"),
@@ -494,8 +493,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     pressed: |label| format!("You selected {label}"),
     code_entered: "You entered the code",
     filled: |title| format!("You filled in {title}"),
-    linked_site: |site| format!("{site} account"),
-    linked: "Linked",
+    linked: |site| format!("I linked your {site} account"),
     unlink_in_vault: "It stays linked until you unlink it in Settings, under Vault",
     chose_later: "You chose to do this later",
     lapsed: |title| format!("I closed the {title} card because it got no answer"),

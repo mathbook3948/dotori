@@ -2375,46 +2375,29 @@ impl ChatView {
                 kept,
                 ..
             } => {
-                let said = if filled.is_empty() {
+                let said = if let Some(site) = &kept {
+                    (chat.linked)(site)
+                } else if filled.is_empty() {
                     (chat.pressed)(&label)
                 } else if codes {
                     String::from(chat.code_entered)
                 } else {
                     (chat.filled)(&title)
                 };
+                let unlink = kept.is_some().then(|| {
+                    div()
+                        .flex()
+                        .justify_center()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(chat.unlink_in_vault)
+                });
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
                     .child(chip(said))
-                    .children(kept.map(|site| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                chip((chat.linked_site)(&site)).child(
-                                    div()
-                                        .flex_none()
-                                        .px_2p5()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(theme.ok_soft)
-                                        .text_color(theme.ok)
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(chat.linked),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_center()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(chat.unlink_in_vault),
-                            )
-                    }))
+                    .children(unlink)
             }
             Shown::Closed { lapsed: false, .. } => aside(String::from(chat.chose_later)),
             Shown::Closed { title, .. } => aside((chat.lapsed)(&title)),
