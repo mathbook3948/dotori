@@ -2,7 +2,7 @@
 //! lately and the way to the settings, on a card floating at the window's top right, in the
 //! margin the conversation leaves at the window's center. It shows only where that margin holds
 //! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
-//! its heading.
+//! its heading, with a line under it that says it holds nothing yet.
 
 use std::sync::Arc;
 
@@ -32,6 +32,7 @@ use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::TabStopExt;
 use crate::window::kept::Kept;
 use crate::window::memory;
+use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::SETTINGS_ICON;
@@ -52,7 +53,6 @@ const GAP: f32 = 8.;
 const PAD: f32 = 8.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
-const BADGE: f32 = 44.;
 const FACT_CHARS: usize = 30;
 
 /// A routine as the panel lists it: its name and when it runs next.
@@ -145,11 +145,14 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
-        let (half, face) = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+        let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+        let half = |half: &'static str| {
+            (!half.is_empty()).then(|| div().text_xs().text_color(theme.muted).child(half))
+        };
         let day = (coming.at.date() != today).then(|| coming_day(coming.at.date(), today));
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap(px(10.))
             .child(
                 div()
@@ -167,18 +170,13 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .flex_none()
-                    .items_end()
-                    .w(px(BADGE))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .line_height(px(14.))
-                            .text_color(theme.muted)
-                            .child(half),
-                    )
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(face)),
+                    .items_baseline()
+                    .h(px(SMALL.1))
+                    .gap_1()
+                    .children(half(time.before))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(time.face))
+                    .children(half(time.after)),
             )
     });
     let remembered = held.remembered.iter().map(|learned| {
@@ -199,6 +197,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             theme,
             ("side-routines", CLOCK_ICON, all.side_routines),
             Kept::Routines,
+            words().routines.empty,
             routines.collect(),
             cx,
         ),
@@ -206,6 +205,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, cx: &mut Context<ChatView>) -> D
             theme,
             ("side-memory", NOTEBOOK_ICON, all.side_remembered),
             Kept::Memory,
+            words().memory.empty,
             remembered.collect(),
             cx,
         ),
@@ -282,6 +282,7 @@ fn section(
     theme: &Theme,
     (id, icon, heading): (&'static str, &'static str, &'static str),
     page: Kept,
+    empty: &'static str,
     rows: Vec<Div>,
     cx: &mut Context<ChatView>,
 ) -> Div {
@@ -312,7 +313,24 @@ fn section(
                 .size(px(13.))
                 .text_color(theme.muted),
         )
-        .child(heading);
+        .child(div().flex_1().min_w_0().child(heading))
+        .child(
+            svg()
+                .path(CHEVRON_RIGHT_ICON)
+                .flex_none()
+                .size(px(12.))
+                .text_color(theme.muted),
+        );
+    let nothing = rows.is_empty().then(|| {
+        div()
+            .debug_selector(move || format!("{id}-empty"))
+            .px(px(PAD))
+            .py(px(4.))
+            .text_size(px(SMALL.0))
+            .line_height(px(SMALL.1))
+            .text_color(theme.muted)
+            .child(empty)
+    });
     let rows = rows.into_iter().enumerate().map(|(n, row)| {
         div()
             .id(SharedString::from(format!("{id}-{n}")))
@@ -328,7 +346,12 @@ fn section(
             .on_click(cx.listener(open))
             .child(row)
     });
-    div().flex().flex_col().child(title).children(rows)
+    div()
+        .flex()
+        .flex_col()
+        .child(title)
+        .children(nothing)
+        .children(rows)
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {

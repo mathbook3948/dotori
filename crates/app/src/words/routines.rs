@@ -59,9 +59,9 @@ pub(crate) struct Routines {
     pub(crate) day_other_year: fn(Date) -> String,
     /// The time a message was said, from the hour from 0 to 23 and the minute.
     pub(crate) clock: fn(i8, i8) -> String,
-    /// The same time in its two parts, the half of the day and the hour with its minute, for a
-    /// place that sets them apart.
-    pub(crate) clock_apart: fn(i8, i8) -> (&'static str, String),
+    /// The same time with the half of the day set apart from the hour and its minute, in the
+    /// order the language reads them, for a place that draws the parts differently.
+    pub(crate) clock_apart: fn(i8, i8) -> ClockApart,
     /// Who says a routine's task when it comes due, as the conversation shows the sender.
     pub(crate) sender: &'static str,
     /// What dotori says when it paused a routine whose check failed so many times in a row.
@@ -71,15 +71,38 @@ pub(crate) struct Routines {
 const KOREAN_HALVES: [&str; 2] = ["오전", "오후"];
 const ENGLISH_HALVES: [&str; 2] = ["AM", "PM"];
 
-fn twelve(hour: i8, minute: i8, halves: [&'static str; 2]) -> (&'static str, String) {
+/// A time in three parts read in order: what comes before the hour, the hour with its minute,
+/// and what comes after it. One of `before` and `after` holds the half of the day and the other
+/// is empty.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ClockApart {
+    pub(crate) before: &'static str,
+    pub(crate) face: String,
+    pub(crate) after: &'static str,
+}
+
+impl ClockApart {
+    fn joined(self) -> String {
+        [self.before, &self.face, self.after]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+fn twelve(hour: i8, minute: i8, halves: [&'static str; 2], half_first: bool) -> ClockApart {
     let face = match hour % 12 {
         0 => 12,
         other => other,
     };
-    (
-        halves[usize::from(hour >= 12)],
-        format!("{face}:{minute:02}"),
-    )
+    let half = halves[usize::from(hour >= 12)];
+    let (before, after) = if half_first { (half, "") } else { ("", half) };
+    ClockApart {
+        before,
+        face: format!("{face}:{minute:02}"),
+        after,
+    }
 }
 
 fn korean_weekday(day: Weekday) -> &'static str {
@@ -216,11 +239,8 @@ pub(crate) const KOREAN: Routines = Routines {
             korean_weekday(day.weekday())
         )
     },
-    clock: |hour, minute| {
-        let (half, face) = twelve(hour, minute, KOREAN_HALVES);
-        format!("{half} {face}")
-    },
-    clock_apart: |hour, minute| twelve(hour, minute, KOREAN_HALVES),
+    clock: |hour, minute| twelve(hour, minute, KOREAN_HALVES, true).joined(),
+    clock_apart: |hour, minute| twelve(hour, minute, KOREAN_HALVES, true),
     sender: "예약",
     stopped: |name, times| {
         format!(
@@ -324,11 +344,8 @@ pub(crate) const ENGLISH: Routines = Routines {
             day.year()
         )
     },
-    clock: |hour, minute| {
-        let (half, face) = twelve(hour, minute, ENGLISH_HALVES);
-        format!("{face} {half}")
-    },
-    clock_apart: |hour, minute| twelve(hour, minute, ENGLISH_HALVES),
+    clock: |hour, minute| twelve(hour, minute, ENGLISH_HALVES, false).joined(),
+    clock_apart: |hour, minute| twelve(hour, minute, ENGLISH_HALVES, false),
     sender: "Schedule",
     stopped: |name, times| {
         format!(
