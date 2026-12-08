@@ -211,6 +211,43 @@ async fn memory_cannot_change_after_someone_else_or_a_tool_spoke_last() {
 }
 
 #[tokio::test]
+async fn a_vault_card_opens_only_right_after_the_owner_asked() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    let ask = json!({ "what": "secret", "name": "github", "hosts": ["api.github.com"] });
+
+    for conversation in [
+        vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
+        vec![heard(Role::Owner), said("x", Role::Other)],
+        Vec::new(),
+    ] {
+        tools.turn.heard(&conversation);
+        let refused = tools
+            .run(call(forms::ADD, ask.clone()))
+            .await
+            .expect_err("no card after a page or someone else");
+        assert!(
+            refused.detail.contains("only the owner"),
+            "{}",
+            refused.detail
+        );
+    }
+
+    tools.turn.heard(&[heard(Role::Owner)]);
+    let shown = tools
+        .run(call(forms::ADD, ask))
+        .await
+        .expect("the card opens");
+    assert_eq!(shown, format!("shared {}", forms::ADD));
+    assert!(asked(&[
+        heard(Role::Owner),
+        acted(forms::ADD, "f"),
+        returned("f")
+    ]));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
 async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
@@ -256,10 +293,10 @@ async fn the_reads_answer_and_other_tools_pass_on() {
     );
     assert_eq!(
         tools
-            .run(call(READ_SITES, json!({})))
+            .run(call(READ_VAULT, json!({})))
             .await
             .expect("listed"),
-        "No sites are linked."
+        "The vault cannot be read here."
     );
     assert_eq!(
         tools
@@ -285,7 +322,7 @@ fn the_tools_come_before_the_shared_ones() {
             ADD_MEMORY,
             EDIT_INSTRUCTION,
             READ_ROUTINES,
-            READ_SITES,
+            READ_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE
@@ -319,7 +356,7 @@ fn the_tools_come_before_the_shared_ones() {
             ADD_MEMORY,
             EDIT_INSTRUCTION,
             READ_ROUTINES,
-            READ_SITES,
+            READ_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE,
@@ -432,7 +469,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         owner.clone(),
         acted(READ_ROUTINES, "a"),
         returned("a"),
-        acted(READ_SITES, "b"),
+        acted(READ_VAULT, "b"),
         returned("b"),
     ]);
     tools

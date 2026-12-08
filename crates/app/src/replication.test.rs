@@ -361,6 +361,28 @@ async fn the_next_main_pc_takes_the_graph_over_and_writes_on() {
 }
 
 #[tokio::test]
+async fn a_pc_that_lets_the_main_session_go_writes_nothing_more_at_once() {
+    let (a, b) = pair("fence-a", "fence-b").await;
+    let (first, next) = main_of(&a, &b).await;
+    let said = record_on(first, "민지랑 내일 3시에 회의해").await;
+
+    first.linked.keeper.release_all();
+    assert!(
+        first
+            .memory
+            .add_fact(fact("민지와 회의는 내일 3시", &said))
+            .await
+            .is_err(),
+        "the write fails before the PC steps down"
+    );
+    eventually("the next PC writes the graph", || async {
+        next.memory.leads() && !first.memory.leads()
+    })
+    .await;
+    assert!(!finds(next, "회의", "민지와 회의는 내일 3시").await);
+}
+
+#[tokio::test]
 async fn two_main_pcs_cut_off_end_with_the_winners_graph_the_losers_facts_and_its_records_read_again()
  {
     let b = start("split-b", config("split-b", true)).await;

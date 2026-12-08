@@ -239,7 +239,7 @@ pub(crate) struct Settings {
     pub(crate) vault_title: &'static str,
     /// The caption under that section's title.
     pub(crate) vault_about: &'static str,
-    pub(crate) no_sites: &'static str,
+    pub(crate) vault_empty: &'static str,
     pub(crate) no_id: &'static str,
     /// The names of the vault table's columns: the site, and the account kept for it.
     pub(crate) vault_site: &'static str,
@@ -250,6 +250,12 @@ pub(crate) struct Settings {
     pub(crate) login_asks: &'static str,
     /// The tooltip of the button that unlinks a site's account.
     pub(crate) unlink: &'static str,
+    /// What a token the owner gave by name is, and the fact under it: it goes only to the
+    /// hosts its row names.
+    pub(crate) token: &'static str,
+    pub(crate) token_sent: &'static str,
+    /// The tooltip of the button that forgets such a token.
+    pub(crate) forget: &'static str,
 }
 
 pub(crate) const KOREAN: Settings = Settings {
@@ -472,14 +478,17 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_no_login: "이 서버는 로그인 없이 붙어요",
     connector_login_failed: |why| format!("로그인하지 못했어요. {why}"),
     vault_title: "금고",
-    vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
-    no_sites: "아직 연동한 사이트가 없어요",
+    vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요.",
+    vault_empty: "아직 금고에 맡긴 것이 없어요",
     no_id: "아이디 없음",
     vault_site: "사이트",
     vault_account: "계정",
     trusted: "묻지 않고 로그인",
     login_asks: "로그인할 때마다 물어봐요",
     unlink: "연동 해제",
+    token: "토큰",
+    token_sent: "적힌 주소에만 보내요",
+    forget: "지우기",
 };
 
 pub(crate) const ENGLISH: Settings = Settings {
@@ -696,14 +705,17 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_no_login: "This server connects without signing in.",
     connector_login_failed: |why| format!("Couldn't sign in: {why}"),
     vault_title: "Vault",
-    vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
-    no_sites: "No linked sites yet.",
+    vault_about: "Everything here is kept encrypted, and the AI model never sees a value.",
+    vault_empty: "Nothing in the vault yet.",
     no_id: "No username",
     vault_site: "Site",
     vault_account: "Account",
     trusted: "Logs in on its own",
     login_asks: "Asks each time",
     unlink: "Unlink",
+    token: "Token",
+    token_sent: "Sent only to these hosts",
+    forget: "Forget",
 };
 
 fn object(word: &str) -> &'static str {

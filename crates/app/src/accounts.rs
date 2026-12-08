@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
 
+use crate::secrets;
+use crate::secrets::Named;
 use crate::vault::MAX_NAME;
 use crate::vault::Vault;
 use crate::vault::now_ms;
@@ -179,13 +181,14 @@ pub(crate) fn forget(vault: &Vault, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What the main session is told about the linked sites, kept until the vault changes.
-pub(crate) struct LinkedSites {
+/// What the main session is told about the vault: the linked sites and the named secrets, kept
+/// until the vault changes.
+pub(crate) struct VaultListing {
     vault: Arc<Vault>,
     shown: Mutex<Option<(i64, Option<String>)>>,
 }
 
-impl LinkedSites {
+impl VaultListing {
     pub(crate) fn new(vault: Arc<Vault>) -> Self {
         Self {
             vault,
@@ -193,12 +196,16 @@ impl LinkedSites {
         }
     }
 
-    /// The sites the owner linked, by name and origin, with the id of each account.
+    /// The sites the owner linked, by name and origin, with the id of each account, and the
+    /// named secrets with their hosts.
     pub(crate) fn listed(&self) -> String {
         match self.told() {
             Ok(Some(text)) => text,
-            Ok(None) => String::from("No sites are linked."),
-            Err(error) => format!("The linked sites cannot be read: {error}"),
+            Ok(None) => String::from(
+                "The vault keeps no linked site and no named secret. The owner gives a secret on \
+                 a card from ask_owner_to_add.",
+            ),
+            Err(error) => format!("The vault cannot be read: {error}"),
         }
     }
 
@@ -213,13 +220,32 @@ impl LinkedSites {
         {
             return Ok(text.clone());
         }
-        let text = told(&sites(&self.vault)?);
+        let text = told(&sites(&self.vault)?, &secrets::named(&self.vault)?);
         *shown = Some((changes, text.clone()));
         Ok(text)
     }
 }
 
-fn told(sites: &[Site]) -> Option<String> {
+fn told(sites: &[Site], named: &[Named]) -> Option<String> {
+    let mut told = Vec::new();
+    if let Some(sites) = told_sites(sites) {
+        told.push(sites);
+    }
+    if !named.is_empty() {
+        let lines: Vec<String> = named
+            .iter()
+            .map(|named| format!("- {}: {}", one_line(&named.name), named.hosts.join(", ")))
+            .collect();
+        told.push(format!(
+            "Secrets the owner gave by name, with the hosts each may be sent to. Routine checks \
+             open one with `vault(name)`; you never see its value.\n{}",
+            lines.join("\n")
+        ));
+    }
+    (!told.is_empty()).then(|| told.join("\n\n"))
+}
+
+fn told_sites(sites: &[Site]) -> Option<String> {
     if sites.is_empty() {
         return None;
     }

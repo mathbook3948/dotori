@@ -162,6 +162,22 @@ pub(crate) struct Chat {
     pub(crate) logged_in_with_kept: fn(&str) -> String,
     /// What a declined login says, given the site.
     pub(crate) login_declined: fn(&str) -> String,
+    /// The title of a card that asks for a secret, given its name and whether it is an id and
+    /// password.
+    pub(crate) form_title: fn(&str, bool) -> String,
+    /// Where a secret on a card may be sent, given its hosts.
+    pub(crate) form_hosts: fn(&str) -> String,
+    /// That the card replaces what the vault keeps under the same name: with the same hosts, or
+    /// given the other hosts the old value went to.
+    pub(crate) form_replaces_same: &'static str,
+    pub(crate) form_replaces: fn(&str) -> String,
+    /// The field for a token's value.
+    pub(crate) form_value: &'static str,
+    pub(crate) form_keep: &'static str,
+    /// What a card says once the vault kept the secret, given its name and whether it is an id
+    /// and password.
+    pub(crate) form_kept: fn(&str, bool) -> String,
+    pub(crate) form_failed: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -327,6 +343,26 @@ pub(crate) const KOREAN: Chat = Chat {
     lapsed: |title| format!("{title} 카드는 답이 없어서 닫았어요"),
     logged_in_with_kept: |site| format!("금고의 {site} 계정으로 로그인했어요"),
     login_declined: |site| format!("{site} 로그인을 거절했어요"),
+    form_title: |name, login| {
+        if login {
+            format!("{name} 아이디와 비밀번호를 맡겨 주세요")
+        } else {
+            format!("{name} 토큰을 맡겨 주세요")
+        }
+    },
+    form_hosts: |hosts| format!("{hosts}에 보낼 때만 써요"),
+    form_replaces_same: "같은 이름의 값은 이 값으로 바뀌어요",
+    form_replaces: |hosts| format!("{hosts}에 보내던 같은 이름의 값은 이 값으로 바뀌어요"),
+    form_value: "토큰이나 키",
+    form_keep: "맡기기",
+    form_kept: |name, login| {
+        if login {
+            format!("{name} 계정을 금고에 맡겼어요")
+        } else {
+            format!("{name} 토큰을 금고에 맡겼어요")
+        }
+    },
+    form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -499,4 +535,26 @@ pub(crate) const ENGLISH: Chat = Chat {
     lapsed: |title| format!("I closed the {title} card because it got no answer"),
     logged_in_with_kept: |site| format!("I logged in with your {site} account from the vault"),
     login_declined: |site| format!("You declined the {site} login"),
+    form_title: |name, login| {
+        if login {
+            format!("Give me the ID and password for {name}")
+        } else {
+            format!("Give me the {name} token")
+        }
+    },
+    form_hosts: |hosts| format!("Only sent to {hosts}"),
+    form_replaces_same: "This replaces the one saved under the same name.",
+    form_replaces: |hosts| {
+        format!("This replaces the one saved under the same name, sent to {hosts}.")
+    },
+    form_value: "Token or key",
+    form_keep: "Save",
+    form_kept: |name, login| {
+        if login {
+            format!("Saved the {name} account in the vault")
+        } else {
+            format!("Saved the {name} token in the vault")
+        }
+    },
+    form_failed: "Couldn't save it in the vault. Try asking again.",
 };

@@ -230,7 +230,7 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
         .line_height(px(SMALL.1))
         .hover(|row| row.bg(theme.bubble))
         .in_tab_order(theme)
-        .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx)))
+        .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)))
         .child(
             svg()
                 .path(SETTINGS_ICON)
@@ -291,10 +291,11 @@ fn section(
     rows: Vec<Div>,
     cx: &mut Context<ChatView>,
 ) -> Div {
-    let open = move |view: &mut ChatView,
-                     _: &ClickEvent,
-                     _: &mut Window,
-                     cx: &mut Context<ChatView>| { view.open_kept(page, cx) };
+    let open =
+        move |view: &mut ChatView,
+              _: &ClickEvent,
+              window: &mut Window,
+              cx: &mut Context<ChatView>| { view.open_kept(page, window, cx) };
     let title = div()
         .id(id)
         .debug_selector(move || id.to_owned())

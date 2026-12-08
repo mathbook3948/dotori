@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -62,9 +63,20 @@ pub fn lsn_of(position: &[u8]) -> Option<u64> {
 }
 
 impl Memory {
-    /// Whether this PC writes the graph now.
+    /// Whether this PC plays the writer of the graph now. It writes only while it also holds
+    /// the right that [`Memory::write_only_while`] asks about.
     pub fn leads(&self) -> bool {
         self.leading.load(Ordering::SeqCst)
+    }
+
+    /// Lets this PC write the graph only while `holds_the_right` says it may, asked at every
+    /// write. A PC that lost the right while it still writes then fails at once, instead of
+    /// writing past the PC that took over.
+    pub fn write_only_while(&self, holds_the_right: impl Fn() -> bool + Send + Sync + 'static) {
+        *self
+            .holds_the_right
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(holds_the_right));
     }
 
     /// Makes this PC the writer of the graph under the name `writer`, from the changes it holds

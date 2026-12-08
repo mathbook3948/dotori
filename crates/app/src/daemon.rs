@@ -50,7 +50,7 @@ use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use serde_json::json;
 
-use crate::accounts::LinkedSites;
+use crate::accounts::VaultListing;
 use crate::browser_route::BROWSER_JOB;
 use crate::browser_route::BrowserRoute;
 use crate::browser_route::RunsJob;
@@ -76,6 +76,8 @@ use crate::fleet::Listed;
 use crate::fleet::Listing;
 use crate::forget::Forget;
 use crate::forget::Previewed;
+use crate::forms;
+use crate::forms::Forms;
 use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff;
@@ -443,6 +445,7 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
+    let forms = Arc::new(Forms::new(Arc::clone(&app), Arc::clone(&vault)));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         memory: Arc::clone(&memory),
@@ -450,11 +453,12 @@ pub(crate) async fn serve(
         settings: home.settings(),
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
-        sites: Some(Arc::new(LinkedSites::new(Arc::clone(&vault)))),
+        sites: Some(Arc::new(VaultListing::new(Arc::clone(&vault)))),
         shared: Arc::new(Previewed {
             inner: Arc::new(Waits {
                 asking: Arc::clone(&asking),
                 owner: browser.owner_route(),
+                forms: Arc::clone(&forms),
                 outcomes: outcomes.clone(),
             }),
             store: records.clone(),
@@ -470,6 +474,16 @@ pub(crate) async fn serve(
         token,
     };
     let (records, linked, heard) = link(peers, records, &app);
+    {
+        let mut typed = app.fills();
+        let forms = Arc::clone(&forms);
+        let linked = linked.clone();
+        tokio::spawn(async move {
+            while let Some(filled) = typed.recv().await {
+                forms::filled(&forms, linked.as_ref(), filled);
+            }
+        });
+    }
     {
         let linked = linked.clone();
         let memory = Arc::clone(&memory);
@@ -608,6 +622,7 @@ pub(crate) async fn serve(
         let fleet = Arc::clone(&fleet);
         let sub_sessions = Arc::clone(&sub_sessions);
         let store = store.clone();
+        let forms = Arc::clone(&forms);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
@@ -616,6 +631,12 @@ pub(crate) async fn serve(
                 }
                 if let Some(decision) = confirm::heard(&heard) {
                     let _ = decide_tx.send((decision, true));
+                    continue;
+                }
+                if let Some(filled) = forms::heard(&heard) {
+                    if linked.runs_main() {
+                        forms.fill(filled);
+                    }
                     continue;
                 }
                 if let Some((spec, outcome)) = handoff::heard(&heard.message) {

@@ -7,6 +7,7 @@ use std::time::Instant;
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
+use dotori_connectors::channel::form;
 use dotori_core::llm::Failure;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
@@ -137,6 +138,7 @@ use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
+use form_card::FormCard;
 
 const TURN_FROM: f32 = 0.6;
 const BOTTOM_SLACK: f32 = 8.;
@@ -180,6 +182,8 @@ pub(crate) struct ChatView {
     turned: Option<usize>,
     decided: HashMap<u64, Option<bool>>,
     ran: HashMap<u64, String>,
+    forms: HashMap<u64, FormCard>,
+    came: HashSet<u64>,
     selection: Selection,
     clicked: HashSet<u64>,
     whole: HashSet<u64>,
@@ -206,7 +210,7 @@ pub(crate) struct ChatView {
     title: Title,
     _pump: Task<()>,
     home: Option<Home>,
-    settings: Option<Entity<SettingsView>>,
+    pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
     showing: Showing,
 }
@@ -252,21 +256,22 @@ impl ChatView {
         screen: ScreenLink,
         home: Option<Home>,
         settings_first: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
         view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
         view.home = home;
         if settings_first {
-            view.open_settings(None, cx);
+            view.open_settings(None, window, cx);
         }
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_MEMORY").is_some() {
-            view.open_kept(Kept::Memory, cx);
+            view.open_kept(Kept::Memory, window, cx);
         }
         #[cfg(debug_assertions)]
         if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
-            view.open_kept(Kept::Routines, cx);
+            view.open_kept(Kept::Routines, window, cx);
         }
         view
     }
@@ -297,7 +302,12 @@ impl ChatView {
     }
 
     /// Shows the settings in this window, at `part` when one is named.
-    pub(crate) fn open_settings(&mut self, part: Option<Part>, cx: &mut Context<Self>) {
+    pub(crate) fn open_settings(
+        &mut self,
+        part: Option<Part>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.showing != Showing::Settings {
             self.settings = None;
         }
@@ -312,7 +322,7 @@ impl ChatView {
                     return;
                 }
             };
-            let view = cx.new(|cx| SettingsView::new(home, settings, cx));
+            let view = cx.new(|cx| SettingsView::new(home, settings, window, cx));
             cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
                 .detach();
             self.settings = Some(view);
@@ -324,7 +334,7 @@ impl ChatView {
     }
 
     /// Shows the memory or the routines in this window.
-    pub(crate) fn open_kept(&mut self, page: Kept, cx: &mut Context<Self>) {
+    pub(crate) fn open_kept(&mut self, page: Kept, window: &mut Window, cx: &mut Context<Self>) {
         match &self.kept {
             Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
             None => {
@@ -335,9 +345,13 @@ impl ChatView {
                 let view = cx.new(|cx| KeptView::new(home, say, page, cx));
                 cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
                     .detach();
-                cx.subscribe(&view, |chat, _, event: &OpenSettings, cx| {
-                    chat.open_settings(Some(event.0), cx)
-                })
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    |chat, _, event: &OpenSettings, window, cx| {
+                        chat.open_settings(Some(event.0), window, cx)
+                    },
+                )
                 .detach();
                 self.kept = Some(view);
             }
@@ -404,23 +418,25 @@ impl ChatView {
                     .child(
                         button("routines", CLOCK_ICON, words().routines.title, theme)
                             .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Routines, cx)),
-                            ),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_kept(Kept::Routines, window, cx)
+                            })),
                     )
                     .child(
                         button("memory", NOTEBOOK_ICON, words().memory.title, theme)
                             .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.open_kept(Kept::Memory, cx)),
-                            ),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_kept(Kept::Memory, window, cx)
+                            })),
                     )
             })
             .when(self.showing == Showing::Chat, |strip| {
                 strip.child(
                     button("settings", SETTINGS_ICON, words().common.settings, theme)
                         .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx))),
+                        .on_click(
+                            cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)),
+                        ),
                 )
             })
     }
@@ -460,7 +476,7 @@ impl ChatView {
                     return;
                 }
                 let applied = view.update(cx, |view, cx| {
-                    view.apply(update);
+                    view.apply(update, cx);
                     cx.notify();
                 });
                 if applied.is_err() {
@@ -486,6 +502,8 @@ impl ChatView {
             turned: None,
             decided: HashMap::new(),
             ran: HashMap::new(),
+            forms: HashMap::new(),
+            came: HashSet::new(),
             selection: Selection::default(),
             clicked: HashSet::new(),
             whole: HashSet::new(),
@@ -518,10 +536,12 @@ impl ChatView {
         }
     }
 
-    fn apply(&mut self, update: Update) {
+    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
+                self.forms.clear();
+                self.came.clear();
                 self.copied = None;
                 self.hovered = None;
                 self.leaving.clear();
@@ -557,6 +577,15 @@ impl ChatView {
             ToWindow::Ran { id, text } => {
                 self.ran.insert(id, text);
             }
+            ToWindow::FormClosed { id, closed } => {
+                if let Some(card) = self.forms.get_mut(&id) {
+                    card.close(closed);
+                }
+            }
+            ToWindow::Form { id, ref form, .. } => {
+                self.forms.insert(id, FormCard::new(form.clone(), cx));
+                self.show(event);
+            }
             ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
             ToWindow::Live => {
                 self.live = true;
@@ -576,6 +605,18 @@ impl ChatView {
             && self.ran.values().any(|ran| ran.trim() == text.trim())
         {
             return;
+        }
+        if let ToWindow::Traffic {
+            channel,
+            place,
+            text,
+            ..
+        } = &event
+            && channel == DECISION
+            && place == crate::forms::ADD
+            && let Some((came, _)) = form::Came::read(text)
+        {
+            self.came.insert(came.id);
         }
         if !self.live {
             self.lines.push(event);
@@ -644,12 +685,13 @@ impl ChatView {
     }
 
     fn waits_on_the_owner(&self) -> bool {
-        self.lines.iter().any(|line| match line {
-            ToWindow::Ask { id, .. } => {
-                !self.decided.contains_key(id) && !self.clicked.contains(id)
-            }
-            _ => false,
-        })
+        self.forms.values().any(FormCard::waits)
+            || self.lines.iter().any(|line| match line {
+                ToWindow::Ask { id, .. } => {
+                    !self.decided.contains_key(id) && !self.clicked.contains(id)
+                }
+                _ => false,
+            })
     }
 
     fn copy_selection(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
@@ -729,12 +771,18 @@ impl ChatView {
                     cx.notify();
                 }
             }))
-            .child(self.conversation(theme, card.is_some(), cx))
+            .child(self.conversation(theme, card.is_some(), window, cx))
             .children(card)
             .into_any_element()
     }
 
-    fn conversation(&self, theme: &Theme, asking: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn conversation(
+        &self,
+        theme: &Theme,
+        asking: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.lines.is_empty() && self.link == LinkState::Connected && !self.busy && !asking {
             return empty(theme).into_any_element();
         }
@@ -744,7 +792,7 @@ impl ChatView {
             if let Some(day) = &mark.day {
                 rows.push(day_line(theme, day).into_any_element());
             }
-            let Some(row) = self.line(theme, n, event, mark, cx) else {
+            let Some(row) = self.line(theme, n, event, mark, window, cx) else {
                 continue;
             };
             let row = match self.entered.get(&n) {
@@ -883,6 +931,7 @@ impl ChatView {
         n: usize,
         event: &ToWindow,
         mark: &Mark,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pen = self.selection.pen(n);
@@ -893,9 +942,11 @@ impl ChatView {
             | ToWindow::Decided { .. }
             | ToWindow::Lapsed { .. }
             | ToWindow::Ran { .. }
-            | ToWindow::Retried => {
+            | ToWindow::Retried
+            | ToWindow::FormClosed { .. } => {
                 return None;
             }
+            ToWindow::Form { id, .. } => return self.form_card(theme, *id, window, cx),
             ToWindow::ModelFailed {
                 failure, detail, ..
             } => {
@@ -968,6 +1019,19 @@ impl ChatView {
                 ..
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
+            }
+            ToWindow::Traffic {
+                channel,
+                place,
+                text,
+                ..
+            } if channel == DECISION && place == crate::forms::ADD => {
+                let (came, _) = form::Came::read(text)?;
+                div().flex().mb(px(TURN_SPACE)).child(form_card::came_chip(
+                    theme,
+                    &came.form,
+                    &came.closed,
+                ))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -1537,12 +1601,12 @@ impl ChatView {
                 })
                 .child(label)
                 .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                     match remedy {
                         Remedy::Retry => {
                             let _ = view.say.send(FromWindow::Retry);
                         }
-                        Remedy::Settings => view.open_settings(Some(Part::Model), cx),
+                        Remedy::Settings => view.open_settings(Some(Part::Model), window, cx),
                     }
                     cx.notify();
                 }))
@@ -3394,6 +3458,9 @@ fn room_name(place: &str) -> Option<String> {
         room.to_owned()
     })
 }
+
+#[path = "form_card.rs"]
+mod form_card;
 
 #[cfg(test)]
 #[path = "chat.test.rs"]
