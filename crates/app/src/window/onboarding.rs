@@ -42,6 +42,8 @@ use crate::vault;
 use crate::vault::Vault;
 use crate::window::chrome::Frame;
 use crate::window::focus::TabStopExt;
+use crate::window::hug::Edge;
+use crate::window::hug::hug;
 use crate::window::input::TextInput;
 use crate::window::motion::GREET;
 use crate::window::motion::MESSAGE_ENTER;
@@ -379,13 +381,18 @@ impl SettingsView {
                     ("greet-ask", n),
                     at,
                     div().flex().justify_end().child(
-                        div()
-                            .max_w(relative(0.8))
-                            .px_3p5()
-                            .py_2()
-                            .rounded_2xl()
-                            .bg(theme.bubble)
-                            .child(prose(ask.trim_matches('"'))),
+                        hug(
+                            ("greet-ask-bubble", n),
+                            ask,
+                            Edge::End,
+                            div()
+                                .px_3p5()
+                                .py_2()
+                                .rounded_2xl()
+                                .bg(theme.bubble)
+                                .child(prose(ask.trim_matches('"'))),
+                        )
+                        .max_w(relative(0.8)),
                     ),
                 )
                 .into_any_element(),
@@ -438,13 +445,17 @@ impl SettingsView {
                             .child(arriving(
                                 ("greet-reply", n),
                                 answers,
-                                div()
-                                    .max_w(relative(0.85))
-                                    .px_3p5()
-                                    .py_2()
-                                    .rounded_2xl()
-                                    .bg(theme.canvas)
-                                    .child(prose(reply)),
+                                div().max_w(relative(0.85)).child(hug(
+                                    ("greet-reply-bubble", n),
+                                    reply,
+                                    Edge::Start,
+                                    div()
+                                        .px_3p5()
+                                        .py_2()
+                                        .rounded_2xl()
+                                        .bg(theme.canvas)
+                                        .child(prose(reply)),
+                                )),
                             ))
                             .child(mark),
                     )

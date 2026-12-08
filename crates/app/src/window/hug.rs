@@ -1,0 +1,319 @@
+use std::cell::RefCell;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
+
+use gpui::AnyElement;
+use gpui::App;
+use gpui::AvailableSpace;
+use gpui::Bounds;
+use gpui::Element;
+use gpui::ElementId;
+use gpui::GlobalElementId;
+use gpui::InspectorElementId;
+use gpui::IntoElement;
+use gpui::LayoutId;
+use gpui::Pixels;
+use gpui::Refineable;
+use gpui::Style;
+use gpui::StyleRefinement;
+use gpui::Styled;
+use gpui::Window;
+use gpui::point;
+use gpui::px;
+use gpui::size;
+
+/// Which edge of its room a [`hug`] keeps to when it is narrower than the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Start,
+    End,
+}
+
+/// `child` drawn only as wide as its longest line, so a bubble whose words wrap ends where its
+/// widest line ends and not at the edge of its room. Wrap each word of `child` in [`placed`].
+/// Style the room it may take, such as `max_w`, on the hug and every other style, such as its
+/// padding and fill, on `child`. `content` is what `child` shows: the width is found again when
+/// it, the room or the text scale changes.
+pub(crate) fn hug(
+    id: impl Into<ElementId>,
+    content: impl Hash,
+    edge: Edge,
+    child: impl IntoElement,
+) -> Hug {
+    let mut hasher = DefaultHasher::new();
+    content.hash(&mut hasher);
+    Hug {
+        id: id.into(),
+        content: hasher.finish(),
+        edge,
+        style: StyleRefinement::default(),
+        child: child.into_any_element(),
+    }
+}
+
+/// See [`hug`].
+pub(crate) struct Hug {
+    id: ElementId,
+    content: u64,
+    edge: Edge,
+    style: StyleRefinement,
+    child: AnyElement,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Fitted {
+    content: u64,
+    room: Pixels,
+    rem: Pixels,
+    scale: f32,
+    width: Pixels,
+}
+
+impl Styled for Hug {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl IntoElement for Hug {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Hug {
+    type RequestLayoutState = Vec<LayoutId>;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        PLACED.with_borrow_mut(|placed| placed.push(Vec::new()));
+        let child = self.child.request_layout(window, cx);
+        let placed = PLACED
+            .with_borrow_mut(Vec::pop)
+            .expect("a hug's list is open while its child asks for layout");
+        let mut style = Style::default();
+        style.refine(&self.style);
+        (window.request_layout(style, [child], cx), placed)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        placed: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let room = bounds.size.width;
+        let content = self.content;
+        let rem = window.rem_size();
+        let scale = window.scale_factor();
+        let child = &mut self.child;
+        let mut layout_at = |width: f32, window: &mut Window, cx: &mut App| {
+            let space = size(
+                AvailableSpace::Definite(px(width)),
+                AvailableSpace::MaxContent,
+            );
+            child.layout_as_root(space, window, cx);
+            let origin = bounds.origin;
+            placed
+                .iter()
+                .map(|id| {
+                    let at = window.layout_bounds(*id);
+                    let from = at.origin - origin;
+                    [from.x, from.y, at.size.width, at.size.height].map(f32::from)
+                })
+                .collect::<Vec<_>>()
+        };
+        let id = id.expect("a hug has an id");
+        let width = window.with_element_state(id, |fitted: Option<Fitted>, window| {
+            let width = match fitted {
+                Some(fitted)
+                    if (fitted.content, fitted.room, fitted.rem, fitted.scale)
+                        == (content, room, rem, scale) =>
+                {
+                    fitted.width
+                }
+                _ => {
+                    let wide = layout_at(f32::from(room), window, cx);
+                    let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
+                    px(narrowest(f32::from(room), reach, |width| {
+                        same(&layout_at(width, window, cx), &wide)
+                    }))
+                }
+            };
+            let fitted = Fitted {
+                content,
+                room,
+                rem,
+                scale,
+                width,
+            };
+            (width, fitted)
+        });
+        layout_at(f32::from(width), window, cx);
+        let shift = match self.edge {
+            Edge::Start => px(0.),
+            Edge::End => room - width,
+        };
+        window.with_element_offset(point(shift, px(0.)), |window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+/// `element` as one of the pieces a [`hug`] around it keeps on their lines: the hug is as narrow
+/// as it can be while no placed piece moves. Place each word of wrapped text.
+pub(crate) fn placed(element: impl IntoElement) -> Placed {
+    Placed {
+        child: element.into_any_element(),
+    }
+}
+
+/// See [`placed`].
+pub(crate) struct Placed {
+    child: AnyElement,
+}
+
+impl IntoElement for Placed {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Placed {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let id = self.child.request_layout(window, cx);
+        PLACED.with_borrow_mut(|placed| {
+            if let Some(open) = placed.last_mut() {
+                open.push(id);
+            }
+        });
+        (id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+thread_local! {
+    static PLACED: RefCell<Vec<Vec<LayoutId>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn same(these: &[[f32; 4]], those: &[[f32; 4]]) -> bool {
+    these.len() == those.len()
+        && these
+            .iter()
+            .flatten()
+            .zip(those.iter().flatten())
+            .all(|(this, that)| (this - that).abs() <= FLOAT_SLACK)
+}
+
+/// The narrowest width, at most `room`, at which something that wraps is laid out as it is at
+/// `room`, which `same_at` tells: the width of its longest line. Laid out any narrower, that line
+/// breaks. `reach` is where its rightmost piece ends at `room`, so it breaks at any width short
+/// of it. Whole widths are tried up from there, in growing steps, since the answer is `reach`
+/// and the padding after it.
+pub(crate) fn narrowest(room: f32, reach: f32, mut same_at: impl FnMut(f32) -> bool) -> f32 {
+    let widest = room.ceil() - 1.;
+    let mut low = (reach.ceil() - 1.).max(0.);
+    let mut step = 1.;
+    let mut high = loop {
+        let tried = (low + step).min(widest);
+        if tried <= low {
+            return room;
+        }
+        if same_at(tried) {
+            break tried;
+        }
+        low = tried;
+        step *= 2.;
+    };
+    while high - low > 1. {
+        let middle = ((low + high) / 2.).floor();
+        if same_at(middle) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    high
+}
+
+const FLOAT_SLACK: f32 = 0.01;
+
+#[cfg(test)]
+#[path = "hug.test.rs"]
+mod tests;

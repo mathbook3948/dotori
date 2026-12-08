@@ -7,6 +7,7 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::window::hug::placed;
 use crate::window::parts::MONO;
 use crate::window::parts::SPACE;
 use crate::window::parts::prose_in;
@@ -215,10 +216,11 @@ fn line(words: &[Word], theme: &Theme, pen: &Pen) -> Div {
     div()
         .flex()
         .flex_wrap()
+        .gap_x(px(SPACE))
         .children(words.iter().enumerate().map(|(n, word)| {
             let first = if n == 0 { Joint::Newline } else { Joint::Space };
             let spaced = n < last;
-            match word.as_slice() {
+            placed(match word.as_slice() {
                 [] => div().w(px(0.)),
                 [run] => drawn(run, theme, pen, first, spaced),
                 runs => div()
@@ -230,23 +232,19 @@ fn line(words: &[Word], theme: &Theme, pen: &Pen) -> Div {
                         let drawn = drawn(run, theme, pen, joint, spaced && k + 1 == runs.len());
                         if run.code { drawn } else { drawn.flex_none() }
                     })),
-            }
+            })
         }))
 }
 
 fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div {
     if run.code {
-        let code = pen
+        return pen
             .word(run.text.clone(), joint, false)
             .px(px(3.))
             .rounded_sm()
             .bg(theme.surface)
             .font_family(MONO)
             .text_size(px(12.5));
-        return div()
-            .min_w_0()
-            .when(spaced, |gap| gap.pr(px(SPACE)))
-            .child(code);
     }
     let drawn = pen.word(run.text.clone(), joint, spaced);
     if run.bold {

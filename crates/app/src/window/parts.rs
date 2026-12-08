@@ -29,6 +29,7 @@ use image::ImageFormat;
 use image::imageops::FilterType;
 
 use crate::window::focus::TabStopExt;
+use crate::window::hug::placed;
 use crate::window::identity;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
@@ -691,13 +692,15 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
             div()
                 .flex()
                 .flex_wrap()
-                .when(pen.is_none(), |row| row.gap_x(px(SPACE)))
-                .children(words.into_iter().enumerate().map(|(n, word)| match pen {
-                    Some(pen) => {
-                        let joint = if n == 0 { Joint::Newline } else { Joint::Space };
-                        pen.word(word, joint, n < last)
-                    }
-                    None => div().min_w_0().child(SharedString::from(word)),
+                .gap_x(px(SPACE))
+                .children(words.into_iter().enumerate().map(|(n, word)| {
+                    placed(match pen {
+                        Some(pen) => {
+                            let joint = if n == 0 { Joint::Newline } else { Joint::Space };
+                            pen.word(word, joint, n < last)
+                        }
+                        None => div().min_w_0().child(SharedString::from(word)),
+                    })
                 }))
         }))
 }
