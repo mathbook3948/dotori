@@ -63,7 +63,8 @@ pub fn lsn_of(position: &[u8]) -> Option<u64> {
 }
 
 impl Memory {
-    /// Whether this PC writes the graph now.
+    /// Whether this PC plays the writer of the graph now. It writes only while it also holds
+    /// the right that [`Memory::write_only_while`] asks about.
     pub fn leads(&self) -> bool {
         self.leading.load(Ordering::SeqCst)
     }

@@ -320,8 +320,10 @@ impl Memory {
             state.graph = Graph::open_read_only(&self.config.graph)?;
             return Ok(());
         }
-        let graph = Graph::open(&self.config.graph, state.part == Part::Follows)?;
-        if let Err(error) = graph.take(&state.part) {
+        let writes = self.writes(&state.part);
+        let graph = Graph::open(&self.config.graph, !writes)?;
+        let takes_its_part = writes || state.part == Part::Follows;
+        if takes_its_part && let Err(error) = graph.take(&state.part) {
             state.part = Part::Follows;
             self.leading.store(false, Ordering::SeqCst);
             return Err(error);
@@ -420,8 +422,8 @@ impl Memory {
 
     /// Erases from the graph every record the raw record has forgotten since the last time,
     /// with the facts that rest on them alone, without waiting for the next search.
-    /// On a PC that only follows another's graph it does nothing, since the erasures arrive
-    /// with that graph.
+    /// On a PC that only follows another's graph, or that lost the right to write it, it does
+    /// nothing, since the erasures arrive with the writer's graph.
     pub fn drop_forgotten(&self) -> Result<(), String> {
         if self.config.read_only {
             return Ok(());
@@ -430,6 +432,9 @@ impl Memory {
         let Part::Writes(writer) = state.part.clone() else {
             return Ok(());
         };
+        if !self.writes(&state.part) {
+            return Ok(());
+        }
         let graph = self.writable(&mut state)?;
         if drop_forgotten(graph, &self.config.record, &writer)? {
             self.compacted(&mut state)?;

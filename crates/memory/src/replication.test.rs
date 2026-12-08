@@ -468,6 +468,9 @@ async fn a_writer_that_lost_the_right_to_write_writes_nothing_until_it_holds_it_
     assert!(writer.leads(), "the PC has not stepped down yet");
     assert!(writer.add_fact(fact("점심은 국수", "r1")).await.is_err());
     writer
+        .drop_forgotten()
+        .expect("nothing to drop where it may not write");
+    writer
         .search(String::from("메뉴"), 10)
         .await
         .expect("searched");
