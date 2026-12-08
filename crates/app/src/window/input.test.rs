@@ -71,7 +71,7 @@ fn undo_takes_back_what_was_typed_a_word_at_a_time_and_redo_puts_it_back(cx: &mu
     cx.simulate_keystrokes("secondary-z");
     assert_eq!(text(&input, cx), "");
 
-    cx.simulate_keystrokes("secondary-y");
+    cx.simulate_keystrokes("secondary-shift-z");
     assert_eq!(text(&input, cx), "hello");
     cx.simulate_keystrokes("secondary-shift-z");
     assert_eq!(text(&input, cx), "hello big");
@@ -91,7 +91,7 @@ fn deleting_in_a_row_is_taken_back_at_once_and_a_new_edit_drops_what_was_undone(
 
     cx.simulate_keystrokes("secondary-z");
     cx.simulate_input("x");
-    cx.simulate_keystrokes("secondary-y");
+    cx.simulate_keystrokes("secondary-shift-z");
     assert_eq!(
         text(&input, cx),
         "x",
