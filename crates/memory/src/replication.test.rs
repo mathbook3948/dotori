@@ -448,3 +448,36 @@ async fn an_owed_fact_whose_records_were_forgotten_is_dropped() {
     assert!(memory.redo_owed(10).expect("owed").is_empty());
     assert!(ids(&memory, "MATCH (f:Fact) RETURN f.text").is_empty());
 }
+
+#[tokio::test]
+async fn a_writer_that_lost_the_right_to_write_writes_nothing_until_it_holds_it_again() {
+    let writes = config();
+    said_as(&writes, "r1", "내일 미팅은 3시");
+    let writer = memory(writes.clone());
+    writer.lead("a").expect("leads");
+    let holds = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let asked = Arc::clone(&holds);
+    writer.write_only_while(move || asked.load(Ordering::SeqCst));
+    writer
+        .add_fact(fact("미팅은 3시", "r1"))
+        .await
+        .expect("written while it holds the right");
+
+    holds.store(false, Ordering::SeqCst);
+    said_as(&writes, "r2", "점심 메뉴 추천해줘");
+    assert!(writer.leads(), "the PC has not stepped down yet");
+    assert!(writer.add_fact(fact("점심은 국수", "r1")).await.is_err());
+    writer
+        .search(String::from("메뉴"), 10)
+        .await
+        .expect("searched");
+    assert_eq!(ids(&writer, "MATCH (r:Record) RETURN r.id"), ["r1"]);
+    assert_eq!(ids(&writer, "MATCH (f:Fact) RETURN f.text"), ["미팅은 3시"]);
+
+    holds.store(true, Ordering::SeqCst);
+    writer
+        .add_fact(fact("점심은 국수", "r2"))
+        .await
+        .expect("written once it holds the right again");
+    assert_eq!(ids(&writer, "MATCH (r:Record) RETURN r.id"), ["r1", "r2"]);
+}

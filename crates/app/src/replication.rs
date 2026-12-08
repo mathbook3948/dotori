@@ -107,6 +107,8 @@ impl Replication {
     /// Starts following who runs the main session. `graph` is the graph file, and the copies in
     /// transit lie beside it.
     pub(crate) fn start(linked: Linked, memory: Arc<Memory>, graph: PathBuf) -> Arc<Self> {
+        let holder = linked.clone();
+        memory.write_only_while(move || holder.runs_main());
         let replication = Arc::new(Self {
             linked,
             memory,

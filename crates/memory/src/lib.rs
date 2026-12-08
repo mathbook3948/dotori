@@ -93,6 +93,7 @@ pub struct Memory {
     embedder: RwLock<Current>,
     meaning_ready: AtomicBool,
     leading: AtomicBool,
+    holds_the_right: RwLock<Option<HoldsTheRight>>,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
     state: Mutex<State>,
@@ -127,6 +128,8 @@ struct State {
     dictionary_failed: bool,
     part: Part,
 }
+
+type HoldsTheRight = Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Part {
@@ -184,6 +187,7 @@ impl Memory {
         };
         Arc::new(Self {
             leading: AtomicBool::new(!config.follows && !config.read_only),
+            holds_the_right: RwLock::new(None),
             config,
             embedder: RwLock::new(Current::of(embedding)),
             meaning_ready: AtomicBool::new(false),
@@ -258,7 +262,7 @@ impl Memory {
 
     fn caught_up<'a>(&self, state: &'a mut State) -> Result<Option<&'a Graph>, String> {
         self.open(state)?;
-        let writes = !self.config.read_only && matches!(state.part, Part::Writes(_));
+        let writes = self.writes(&state.part);
         if writes {
             self.load_words(state);
         }
@@ -326,11 +330,22 @@ impl Memory {
         Ok(())
     }
 
+    fn writes(&self, part: &Part) -> bool {
+        !self.config.read_only
+            && matches!(part, Part::Writes(_))
+            && self
+                .holds_the_right
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+                .is_none_or(|holds| holds())
+    }
+
     fn writer<'a>(&self, state: &'a mut State) -> Result<(&'a Graph, &'a Analyzer), String> {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
-        if state.part == Part::Follows {
+        if !self.writes(&state.part) {
             return Err(String::from(NOT_WRITER));
         }
         self.worded(state)?
@@ -344,7 +359,7 @@ impl Memory {
         let wanted = model.clone();
         let (records, facts, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let follows = state.part == Part::Follows;
+            let follows = !memory.writes(&state.part);
             if let Err(error) = memory.redo(&mut state) {
                 eprintln!("dotori: memory waits to write what another graph lost: {error}");
             }
@@ -383,7 +398,7 @@ impl Memory {
         tokio::task::spawn_blocking(move || {
             let state = memory.lock();
             if !memory.embedder().is_some_and(|now| now.name() == model)
-                || state.part == Part::Follows
+                || !memory.writes(&state.part)
             {
                 return Ok(());
             }
@@ -426,7 +441,7 @@ impl Memory {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
         }
-        if state.part == Part::Follows {
+        if !self.writes(&state.part) {
             return Err(String::from(NOT_WRITER));
         }
         self.open(state)?;
