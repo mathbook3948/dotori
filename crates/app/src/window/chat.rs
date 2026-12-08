@@ -77,6 +77,8 @@ use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::hug::Edge;
+use crate::window::hug::hug;
 use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -918,14 +920,19 @@ impl ChatView {
                 .flex_col()
                 .items_end()
                 .child(
-                    div()
-                        .max_w(relative(0.8))
-                        .px_3p5()
-                        .py_2()
-                        .rounded_2xl()
-                        .bg(theme.bubble)
-                        .text_color(theme.text)
-                        .child(prose_in(text, Some(&pen))),
+                    hug(
+                        ("owner", n),
+                        text,
+                        Edge::End,
+                        div()
+                            .px_3p5()
+                            .py_2()
+                            .rounded_2xl()
+                            .bg(theme.bubble)
+                            .text_color(theme.text)
+                            .child(prose_in(text, Some(&pen))),
+                    )
+                    .max_w(relative(0.8)),
                 )
                 .child(self.under(theme, n, Some(text), mark, cx).justify_end()),
             ToWindow::Reply { text, .. } => div()
@@ -933,13 +940,18 @@ impl ChatView {
                 .flex_col()
                 .items_start()
                 .child(
-                    div()
-                        .max_w(relative(0.85))
-                        .px_4()
-                        .py_2p5()
-                        .rounded_2xl()
-                        .raised(theme)
-                        .child(rich(text, theme, &pen)),
+                    hug(
+                        ("reply", n),
+                        text,
+                        Edge::Start,
+                        div()
+                            .px_4()
+                            .py_2p5()
+                            .rounded_2xl()
+                            .raised(theme)
+                            .child(rich(text, theme, &pen)),
+                    )
+                    .max_w(relative(0.85)),
                 )
                 .child(self.under(theme, n, Some(text), mark, cx)),
             ToWindow::Traffic {
@@ -1041,26 +1053,35 @@ impl ChatView {
                 }));
         }
         let bubble = if mine {
-            div()
-                .max_w(relative(0.8))
-                .px_3p5()
-                .py_2()
-                .rounded_2xl()
-                .bg(theme.bubble)
-                .text_color(theme.text)
-                .child(prose_in(text, Some(pen)))
+            hug(
+                ("traffic", n),
+                text,
+                Edge::End,
+                div()
+                    .px_3p5()
+                    .py_2()
+                    .rounded_2xl()
+                    .bg(theme.bubble)
+                    .text_color(theme.text)
+                    .child(prose_in(text, Some(pen))),
+            )
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .max_w(relative(0.8))
-                .px_3p5()
-                .py_2()
-                .rounded_xl()
-                .card(theme)
-                .child(prose_in(text, Some(pen)))
-        };
+            hug(
+                ("traffic", n),
+                text,
+                Edge::Start,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .px_3p5()
+                    .py_2()
+                    .rounded_xl()
+                    .card(theme)
+                    .child(prose_in(text, Some(pen))),
+            )
+        }
+        .max_w(relative(0.8));
         let under = self.under(theme, n, Some(text), mark, cx);
         div()
             .flex()

@@ -21,6 +21,7 @@ use gpui::TextLayout;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
+use gpui::relative;
 
 use crate::window::parts::SPACE;
 
@@ -360,9 +361,9 @@ pub(crate) struct Pen {
 }
 
 impl Pen {
-    /// A piece of text that `joint` separates from the piece before it, followed by the gap
-    /// between words when `spaced`. A piece selected through to the next one is marked with
-    /// its gap, so a selection reads as one band and not as words apart.
+    /// A piece of text that `joint` separates from the piece before it. When `spaced`, the row
+    /// puts the gap between words after it, and a piece selected through to the next one is
+    /// marked over that gap too, so a selection reads as one band and not as words apart.
     pub(crate) fn word(&self, text: impl Into<SharedString>, joint: Joint, spaced: bool) -> Div {
         let text = text.into();
         let key = Key {
@@ -394,14 +395,20 @@ impl Pen {
             joint,
             layout: styled.layout().clone(),
         });
-        div()
-            .min_w_0()
-            .cursor_text()
-            .when(spaced, |word| word.pr(px(SPACE)))
-            .when_some(state.marked.filter(|_| through), |word, color| {
-                word.bg(color)
-            })
-            .child(styled)
+        div().min_w_0().cursor_text().child(styled).when_some(
+            state.marked.filter(|_| through),
+            |word, color| {
+                word.relative().bg(color).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(relative(1.))
+                        .w(px(SPACE))
+                        .bg(color),
+                )
+            },
+        )
     }
 }
 

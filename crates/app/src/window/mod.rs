@@ -5,6 +5,7 @@ mod chrome;
 mod event_loop;
 mod focus;
 mod front;
+mod hug;
 pub(crate) mod identity;
 mod input;
 mod kept;
