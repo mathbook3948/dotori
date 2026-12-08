@@ -1738,6 +1738,8 @@ async fn watch(
                     let cdp = Arc::clone(&cdp);
                     let screen = Arc::clone(&screen);
                     let shown = Arc::clone(&shown);
+                    let marks = Arc::clone(&marks);
+                    let current = navigated.borrow().clone();
                     tokio::spawn(async move {
                         if opened_here {
                             if let Err(error) =
@@ -1747,7 +1749,11 @@ async fn watch(
                             }
                         } else if frame {
                             if let Err(error) = guard_documents(&cdp, &attached).await {
+                                if let Some(current) = current {
+                                    marks.lock().expect("unpoisoned").touched.insert(current);
+                                }
                                 screen.update(json!({ "error": error }));
+                                return;
                             }
                             let _ = cdp
                                 .send(
