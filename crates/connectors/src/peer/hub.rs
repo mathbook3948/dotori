@@ -89,7 +89,7 @@ pub trait Keep: Send + Sync + std::fmt::Debug {
     /// Which PCs were linked when the hub last said.
     fn seen(&self) -> Seen;
 
-    /// Keeps `seen` in place of what was there.
+    /// Keeps `seen` in place of what was there. Only the hub writes it, so it is replaced whole.
     fn keep_seen(&self, seen: &Seen) -> Result<(), String>;
 }
 

@@ -221,3 +221,32 @@ fn accounts_are_found_by_kind_newest_first() {
     assert!(store.has_account("3").expect("read"));
     assert!(!store.has_account("4").expect("read"));
 }
+
+#[test]
+fn the_store_is_made_private_again_and_runs_in_wal() {
+    let scratch = Scratch::new();
+    std::fs::create_dir_all(&scratch.home.root).expect("a home");
+    std::fs::write(scratch.home.pc(), b"").expect("an empty file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(scratch.home.pc(), std::fs::Permissions::from_mode(0o644))
+            .expect("opened up");
+    }
+    let store = scratch.store();
+    store.device().expect("chosen");
+
+    let mode: String = store
+        .with(|connection| connection.query_row("PRAGMA journal_mode", [], |row| row.get(0)))
+        .expect("read");
+    assert_eq!(mode, "wal");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(scratch.home.pc())
+            .expect("made")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}

@@ -35,6 +35,8 @@ use crate::versioned::immediate;
 
 const VERSION: i64 = 1;
 
+const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);
 CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -139,7 +141,11 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::open(&self.path, SCHEMA, VERSION)?);
+            let opened = versioned::open(&self.path, SCHEMA, VERSION)?;
+            opened
+                .execute_batch(PRAGMAS)
+                .map_err(|error| format!("{}: {error}", self.path.display()))?;
+            *connection = Some(opened);
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
@@ -649,10 +655,17 @@ fn only_the_user(path: &Path) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options
+    let file = options
         .open(path)
-        .map(drop)
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    drop(file);
+    Ok(())
 }
 
 #[cfg(test)]
