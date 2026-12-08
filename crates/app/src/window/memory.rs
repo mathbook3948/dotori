@@ -93,8 +93,6 @@ pub(crate) struct MemoryView {
     _refresh: Task<()>,
 }
 
-// ast-grep-ignore
-// rhizodb lets a process open a database file only once, so the windows keep one read handle per graph.
 #[derive(Default)]
 struct Shared(HashMap<PathBuf, Arc<Memory>>);
 
