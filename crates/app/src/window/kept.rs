@@ -28,7 +28,7 @@ use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
-use crate::window::pages::back_to_chat;
+use crate::window::pages::back_arrow;
 use crate::window::pages::page_head;
 use crate::window::parts::link_line;
 use crate::window::parts::typeface;
@@ -165,6 +165,9 @@ impl KeptView {
     }
 
     fn head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let back = back_arrow(theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
         match self.page {
             Kept::Memory => {
                 let about = self
@@ -172,7 +175,7 @@ impl KeptView {
                     .as_ref()
                     .is_some_and(|memory| !memory.read(cx).remembers_nothing())
                     .then(|| about_line(theme, &(words().memory.about)()));
-                page_head(words().memory.title, about, None::<gpui::Div>)
+                page_head(words().memory.title, Some(back), about, None::<gpui::Div>)
             }
             Kept::Routines => {
                 let said = &words().routines;
@@ -186,6 +189,7 @@ impl KeptView {
                 .line_height(px(18.));
                 page_head(
                     said.title,
+                    Some(back),
                     Some(about_line(theme, &(said.caption)()).child(zone)),
                     None::<gpui::Div>,
                 )
@@ -225,13 +229,6 @@ impl Render for KeptView {
             .text_color(theme.text)
             .text_sm()
             .line_height(px(21.))
-            .child(
-                div().flex_none().px_3().pt_1().pb_2().child(
-                    back_to_chat(&theme)
-                        .in_tab_order(&theme)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat))),
-                ),
-            )
             .child(
                 div()
                     .flex_1()

@@ -10,33 +10,32 @@ use gpui::Pixels;
 use gpui::Point;
 use gpui::ResizeEdge;
 use gpui::Size;
-use gpui::Stateful;
 use gpui::Tiling;
 use gpui::Window;
 use gpui::WindowControlArea;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use gpui::svg;
 
 use crate::window::focus::TabStopExt;
 use crate::window::parts::CLOSE_ICON;
+use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::MAXIMIZE_ICON;
 use crate::window::parts::MINIMIZE_ICON;
 use crate::window::parts::RESTORE_ICON;
-use crate::window::surface::SurfaceExt;
+use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
+use crate::words::words;
 
 const RESIZE_MARGIN: f32 = 6.;
 const MAC: bool = cfg!(target_os = "macos");
-const ROUND_BUTTON_SIDE: f32 = 36.;
 const BUTTON_INSET: f32 = 8.;
 const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
 const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
 /// The height of the strip at the top of a window, with its buttons as far from the window's top
 /// as from its side.
 pub(crate) const TOP_HEIGHT: f32 =
-    STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + ROUND_BUTTON_SIDE;
+    STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + ICON_BUTTON_SIDE;
 const MAC_SYSTEM_BUTTON_HEIGHT: f32 = 14.;
 /// Where macOS draws its close, minimize and zoom buttons: on the center line of the strip's
 /// buttons.
@@ -168,35 +167,31 @@ impl Frame {
     }
 }
 
-/// A round button of the top strip, raised a little off the canvas.
-pub(crate) fn round_button(id: &'static str, theme: &Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(ROUND_BUTTON_SIDE))
-        .rounded_full()
-        .card(theme)
-        .cursor_pointer()
-        .hover(|button| button.bg(theme.bubble))
-}
-
 fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement> {
+    let said = &words().common;
     let buttons = [
-        ("minimize", MINIMIZE_ICON, WindowControlArea::Min),
         (
-            "maximize",
-            if maximized {
-                RESTORE_ICON
-            } else {
-                MAXIMIZE_ICON
-            },
-            WindowControlArea::Max,
+            "minimize",
+            MINIMIZE_ICON,
+            said.minimize,
+            WindowControlArea::Min,
         ),
-        ("close", CLOSE_ICON, WindowControlArea::Close),
+        if maximized {
+            (
+                "maximize",
+                RESTORE_ICON,
+                said.restore,
+                WindowControlArea::Max,
+            )
+        } else {
+            (
+                "maximize",
+                MAXIMIZE_ICON,
+                said.maximize,
+                WindowControlArea::Max,
+            )
+        },
+        ("close", CLOSE_ICON, said.close, WindowControlArea::Close),
     ]
     .into_iter();
     let native = cfg!(target_os = "windows");
@@ -204,9 +199,8 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
         return Vec::new();
     }
     buttons
-        .map(|(id, icon, area)| {
-            let button = round_button(id, theme)
-                .child(svg().path(icon).size(px(16.)).text_color(theme.muted));
+        .map(|(id, icon, name, area)| {
+            let button = icon_button(id, icon, name, theme);
             if native {
                 return button.window_control_area(area).into_any_element();
             }

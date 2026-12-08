@@ -75,7 +75,6 @@ use crate::window::browser;
 use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
-use crate::window::chrome::round_button;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::identity;
@@ -106,6 +105,7 @@ use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_mark;
+use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
@@ -382,26 +382,25 @@ impl ChatView {
     }
 
     fn strip_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let button = |id: &'static str, icon: &'static str, theme: &Theme| {
-            round_button(id, theme)
+        let button = |id: &'static str, icon: &'static str, name: &'static str, theme: &Theme| {
+            icon_button(id, icon, name, theme)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon).size(px(18.)).text_color(theme.muted))
         };
         let kept = self.home.is_some() && self.showing == Showing::Chat && !self.link.splash();
         div()
             .flex()
-            .gap_2()
+            .gap_1()
             .when(kept, |strip| {
                 strip
                     .child(
-                        button("routines", CLOCK_ICON, theme)
+                        button("routines", CLOCK_ICON, words().routines.title, theme)
                             .in_tab_order(theme)
                             .on_click(
                                 cx.listener(|view, _, _, cx| view.open_kept(Kept::Routines, cx)),
                             ),
                     )
                     .child(
-                        button("memory", NOTEBOOK_ICON, theme)
+                        button("memory", NOTEBOOK_ICON, words().memory.title, theme)
                             .in_tab_order(theme)
                             .on_click(
                                 cx.listener(|view, _, _, cx| view.open_kept(Kept::Memory, cx)),
@@ -410,7 +409,7 @@ impl ChatView {
             })
             .when(self.showing == Showing::Chat, |strip| {
                 strip.child(
-                    button("settings", SETTINGS_ICON, theme)
+                    button("settings", SETTINGS_ICON, words().common.settings, theme)
                         .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.open_settings(None, cx))),
                 )

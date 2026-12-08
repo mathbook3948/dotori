@@ -64,6 +64,29 @@ fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn the_way_back_is_an_arrow_in_the_margin_beside_the_name_on_both_pages(cx: &mut TestAppContext) {
+    for (name, page) in [
+        ("arrow-memory", Kept::Memory),
+        ("arrow-routines", Kept::Routines),
+    ] {
+        let (home, root) = a_home(name);
+        let (_view, cx, _said) = opened(cx, home, page);
+
+        let head = cx.debug_bounds("section-title").expect("the head is drawn");
+        let back = cx.debug_bounds("back-to-chat").expect("the arrow is drawn");
+        assert!(
+            back.size.width < px(PANE_EDGE),
+            "{name}: the arrow is no wider than the margin"
+        );
+        assert!(
+            back.left() >= head.left() && back.right() <= head.left() + px(PANE_EDGE),
+            "{name}: the arrow sits in the margin, so the name lines up with the page"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[gpui::test]
 fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
     let (home, root) = a_home("memory-modal");
     let (view, cx, mut said) = opened(cx, home, Kept::Memory);

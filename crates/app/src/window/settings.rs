@@ -1641,7 +1641,7 @@ impl SettingsView {
             ),
             _ => (None, None),
         };
-        page_head(self.section.label(), about, action)
+        page_head(self.section.label(), None, about, action)
     }
 
     fn shown_parts(&self) -> Vec<Part> {
