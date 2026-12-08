@@ -68,15 +68,11 @@ function (command, arg, ...els) {
     const form = sent.length ? formOf(sent[0].el) : null;
     if (form) {
       let action = prop(form, 'action');
-      let method = prop(form, 'method');
       for (const { el, role } of sent) {
         if (role !== 'submit' || !['button', 'input'].includes(el.tagName.toLowerCase())) continue;
         if (has(el, 'formaction')) action = prop(el, 'formAction');
-        if (has(el, 'formmethod')) method = prop(el, 'formMethod');
       }
       if (originOf(action) !== location.origin) return { error: 'the form sends what is typed to another site than this page' };
-      const secret = sent.some(({ role }) => role === 'secret' || role === 'code');
-      if (secret && String(method).toLowerCase() !== 'post') return { error: 'the form would put the password or code in the address, so dotori fills nothing on it' };
     }
     return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, checks };
   }

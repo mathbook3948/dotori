@@ -1041,6 +1041,7 @@ fn account(id: &str, password: &str) -> card::Account {
 struct Site {
     port: u16,
     folder: PathBuf,
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 const GUARDED: &str = "/guarded";
@@ -1106,10 +1107,13 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
         .iter()
         .map(|(path, html)| ((*path).to_owned(), (*html).to_owned()))
         .collect();
+    let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let heard = Arc::clone(&asked);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let acceptor = acceptor.clone();
             let pages = pages.clone();
+            let heard = Arc::clone(&heard);
             tokio::spawn(async move {
                 let Ok(mut stream) = acceptor.accept(stream).await else {
                     return;
@@ -1124,6 +1128,7 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                heard.lock().expect("unpoisoned").push(path.clone());
                 if path == GUARDED {
                     let _ = stream.write_all(guarded(&head).as_bytes()).await;
                     let _ = stream.shutdown().await;
@@ -1147,7 +1152,11 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
             });
         }
     });
-    Site { port, folder }
+    Site {
+        port,
+        folder,
+        asked,
+    }
 }
 
 impl Site {
@@ -1889,7 +1898,17 @@ async fn an_account_that_changed_while_the_owner_was_asked_is_not_filled() {
 }
 
 const GET_FORM: &str = "<html><body><form method=get action=\"/session\">\
+<input type=email name=email aria-label=Email><input type=password name=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const SCRIPT_FORM: &str = "<html><body><p id=said>nothing yet</p><form class=stack \
+onsubmit=\"event.preventDefault();document.getElementById('said').textContent='got '+this.elements[0].value+' '+this.elements[1].value.length\">\
 <input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const INTO_FRAME: &str = "<html><body><iframe name=f src=\"https://other.test/blank\"></iframe>\
+<form method=get action=\"/session\" target=f>\
+<input type=email name=email aria-label=Email><input type=password name=password aria-label=Password>\
 <button>Log in</button></form></body></html>";
 
 const CLOBBERED: &str = "<html><body><form method=post action=\"https://other.test/collect\">\
@@ -2049,29 +2068,27 @@ async fn a_result_holding_a_kept_password_is_withheld_and_the_site_closes() {
     assert!(id.is_err(), "the site stays closed: {id:?}");
 }
 
+fn button_of(read: &str) -> u64 {
+    read.lines()
+        .find(|line| line.contains("button: Log in"))
+        .and_then(|line| line.strip_prefix('['))
+        .and_then(|line| line.split(']').next())
+        .and_then(|at| at.parse::<u64>().ok())
+        .expect("the button")
+}
+
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn a_form_that_sends_by_get_or_elsewhere_however_it_is_named_is_refused() {
+async fn a_form_that_sends_elsewhere_however_it_is_named_is_refused() {
     let window = watched(
-        &[
-            ("/get", GET_FORM),
-            ("/clobbered", CLOBBERED),
-            ("/formaction", FORMACTION),
-        ],
+        &[("/clobbered", CLOBBERED), ("/formaction", FORMACTION)],
         None,
     )
     .await;
     let mut refused = Vec::new();
-    for path in ["/get", "/clobbered", "/formaction"] {
+    for path in ["/clobbered", "/formaction"] {
         window.open(&format!("https://shop.test{path}")).await;
-        let read = window.read().await;
-        let button = read
-            .lines()
-            .find(|line| line.contains("button: Log in"))
-            .and_then(|line| line.strip_prefix('['))
-            .and_then(|line| line.split(']').next())
-            .and_then(|at| at.parse::<u64>().ok())
-            .expect("the button");
+        let button = button_of(&window.read().await);
         let mut asked = bare_card();
         asked["fields"][0]["ref"] = json!(button - 2);
         asked["fields"][1]["ref"] = json!(button - 1);
@@ -2085,9 +2102,117 @@ async fn a_form_that_sends_by_get_or_elsewhere_however_it_is_named_is_refused() 
         );
     }
 
-    assert!(refused[0].contains("in the address"), "{}", refused[0]);
+    assert!(refused[0].contains("another site"), "{}", refused[0]);
     assert!(refused[1].contains("another site"), "{}", refused[1]);
-    assert!(refused[2].contains("another site"), "{}", refused[2]);
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_form_that_would_send_the_password_in_the_address_is_stopped_before_it_leaves() {
+    let mut window = watched(&[("/get", GET_FORM)], None).await;
+    window.open("https://shop.test/get").await;
+    let button = button_of(&window.read().await);
+    let mut asked = bare_card();
+    asked["fields"][0]["ref"] = json!(button - 2);
+    asked["fields"][1]["ref"] = json!(button - 1);
+    asked["submit"]["ref"] = json!(button);
+
+    let filling = window.call(FILL, asked);
+    let card = window.card().await;
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": button,
+            "values": [
+                { "ref": button - 2, "value": "me@example.com" },
+                { "ref": button - 1, "value": "hunter 22!" }
+            ]
+        }))
+        .await;
+    let stopped = filling.await.expect("joined").expect_err("stopped");
+
+    assert!(stopped.contains("address"), "{stopped}");
+    assert!(!stopped.contains("hunter"), "{stopped}");
+    assert_eq!(
+        window.in_page("location.href").await,
+        "https://shop.test/get"
+    );
+    assert_eq!(
+        window
+            .in_page("document.querySelector('input[type=password]').value")
+            .await,
+        ""
+    );
+    let asked = window._site.asked.lock().expect("unpoisoned").clone();
+    assert!(
+        asked.iter().all(|path| !path.contains("hunter")),
+        "the password never reached the site: {asked:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_form_sent_by_get_into_a_frame_of_another_site_is_stopped_too() {
+    let mut window = watched(
+        &[
+            ("/framed", INTO_FRAME),
+            ("/blank", "<html><body>blank</body></html>"),
+        ],
+        None,
+    )
+    .await;
+    window.open("https://shop.test/framed").await;
+    let button = button_of(&window.read().await);
+    let mut asked = bare_card();
+    asked["fields"][0]["ref"] = json!(button - 2);
+    asked["fields"][1]["ref"] = json!(button - 1);
+    asked["submit"]["ref"] = json!(button);
+
+    let filling = window.call(FILL, asked);
+    let card = window.card().await;
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": button,
+            "values": [
+                { "ref": button - 2, "value": "me@example.com" },
+                { "ref": button - 1, "value": "hunter22!" }
+            ]
+        }))
+        .await;
+    let stopped = filling.await.expect("joined").expect_err("stopped");
+
+    assert!(stopped.contains("address"), "{stopped}");
+    let asked = window._site.asked.lock().expect("unpoisoned").clone();
+    assert!(
+        asked.iter().all(|path| !path.contains("hunter")),
+        "the password never reached the site: {asked:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_form_a_script_sends_fills_though_it_names_no_method() {
+    let mut window = watched(&[("/script", SCRIPT_FORM)], None).await;
+    window.open("https://shop.test/script").await;
+    let button = button_of(&window.read().await);
+    let mut asked = bare_card();
+    asked["fields"][0]["ref"] = json!(button - 2);
+    asked["fields"][1]["ref"] = json!(button - 1);
+    asked["submit"]["ref"] = json!(button);
+
+    let filling = window.call(FILL, asked);
+    let card = window.card().await;
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": button,
+            "values": [
+                { "ref": button - 2, "value": "me@example.com" },
+                { "ref": button - 1, "value": "hunter22!" }
+            ]
+        }))
+        .await;
+    let told = filling.await.expect("joined").expect("filled");
+
+    assert!(told.contains("got me@example.com 9"), "{told}");
 }
 
 #[tokio::test]

@@ -13,7 +13,8 @@ pub const SUB_SESSION_SYSTEM: &str = "\
 You are a sub-session of dotori, the owner's personal assistant, which handed you a task.
 The task's description is all you know, and nobody will answer questions. Finish the task with your tools.
 When you are done, give your whole result in one final answer. The main session reads only that.
-When several tools do the same thing, use fetch_url, the browser and search_memory first.";
+When one of your own tools does what a dotori tool does, use dotori's: fetch_url for web pages and search_memory for what the owner said before.
+Read a web page with fetch_url first, and open it in dotori's browser only when fetch_url cannot show it, such as a page behind a login.";
 
 /// The folder a sub-session works in: the one its job is about, or dotori's work folder `work`
 /// when the job names none. A folder no sub-session may work in is refused with the reason.

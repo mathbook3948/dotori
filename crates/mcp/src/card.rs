@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use dotori_secret::Secret;
+use reqwest::Url;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -800,6 +801,23 @@ impl Hidden {
         for kept in &self.values {
             if found(text, kept.value.expose()) && !origins.contains(&kept.origin) {
                 origins.push(kept.origin.clone());
+            }
+        }
+        origins
+    }
+
+    /// The sites whose password or code the address `url` holds, read as typed, as escaped, and
+    /// as a form puts it in a query.
+    pub(crate) fn found_in_address(&self, url: &str) -> Vec<String> {
+        let mut origins = self.found_in(url);
+        let Ok(parsed) = Url::parse(url) else {
+            return origins;
+        };
+        for (key, value) in parsed.query_pairs() {
+            for origin in self.found_in(&key).into_iter().chain(self.found_in(&value)) {
+                if !origins.contains(&origin) {
+                    origins.push(origin);
+                }
             }
         }
         origins

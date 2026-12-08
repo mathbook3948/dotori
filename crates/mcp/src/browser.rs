@@ -96,6 +96,11 @@ const CHANGED: &str = "the page changed since the card was shown, so dotori stop
                        and show the owner a new card";
 const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
                             dotori typed nothing; read the page and show the owner the card again";
+const IN_ADDRESS: &str = "the page tried to open an address holding the password or code, so dotori \
+                          stopped it in the browser before it was sent and cleared what it typed. \
+                          This site's form cannot be filled by a card or fill_login; tell the owner \
+                          that it would send the password in the address, so dotori does not log \
+                          in there.";
 const STILL_SEALED: &str = "dotori typed into this page, so no code of yours runs on it until it \
                             loads again; read_page with its `url` loads it again.";
 const SEALED: &str = "dotori typed the owner's words into this page, so no code runs on it until it \
@@ -205,7 +210,7 @@ pub struct Browser {
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
-    hidden: std::sync::Mutex<Hidden>,
+    hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
 }
 
@@ -306,11 +311,13 @@ struct Marks {
     touched: HashSet<String>,
     sealed: HashSet<String>,
     typed: HashMap<String, Vec<i64>>,
+    stopped: HashSet<String>,
 }
 
 struct Marked {
     touched: bool,
     sealed: bool,
+    stopped: bool,
 }
 
 impl Drop for Running {
@@ -395,7 +402,7 @@ impl Browser {
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
-            hidden: std::sync::Mutex::new(Hidden::default()),
+            hidden: Arc::default(),
             carried: std::sync::Mutex::new(None),
         });
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -769,8 +776,12 @@ impl Browser {
                 .await
                 .is_ok_and(|(_, loader)| loader == card.loader);
         let stored = self.stored_secrets(&page).await;
+        let stopped = page.marked(&card.loader).stopped;
         drop(running);
         self.screen.update(json!({ "mode": "idle" }));
+        if stopped {
+            return Err(String::from(IN_ADDRESS));
+        }
         done?;
         let shown = self.released(&shown?, &stored)?;
         let shown = fetch::window(&shown, 0, SHOWN);
@@ -1468,7 +1479,12 @@ impl Browser {
             Arc::clone(&self.screen),
             Arc::clone(&self.shown),
             Arc::clone(&self.logins),
-            (target.clone(), session.clone(), Arc::clone(&marks)),
+            (
+                target.clone(),
+                session.clone(),
+                Arc::clone(&marks),
+                Arc::clone(&self.hidden),
+            ),
             navigated,
         ));
         let page = |method: &'static str, params: Value| {
@@ -1477,14 +1493,7 @@ impl Browser {
             async move { cdp.send(method, params, Some(&session)).await }
         };
         page("Page.enable", json!({})).await?;
-        page(
-            "Fetch.enable",
-            json!({
-                "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
-                "handleAuthRequests": true,
-            }),
-        )
-        .await?;
+        guard_documents(&cdp, &session).await?;
         if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
             && agent.contains("HeadlessChrome")
         {
@@ -1687,7 +1696,12 @@ async fn watch(
     screen: Arc<Screen>,
     shown: Arc<std::sync::Mutex<Option<Shown>>>,
     logins: SharedChallenges,
-    (main_target, main_session, marks): (String, String, Arc<std::sync::Mutex<Marks>>),
+    (main_target, main_session, marks, hidden): (
+        String,
+        String,
+        Arc<std::sync::Mutex<Marks>>,
+        Arc<std::sync::Mutex<Hidden>>,
+    ),
     navigated: watch::Sender<Option<String>>,
 ) {
     while let Some(event) = events.recv().await {
@@ -1712,6 +1726,7 @@ async fn watch(
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 let opened_here = info.get("type").and_then(Value::as_str) == Some("page");
+                let frame = info.get("type").and_then(Value::as_str) == Some("iframe");
                 let ours = target.as_deref() == Some(main_target.as_str());
                 if opened_here
                     && !ours
@@ -1723,6 +1738,8 @@ async fn watch(
                     let cdp = Arc::clone(&cdp);
                     let screen = Arc::clone(&screen);
                     let shown = Arc::clone(&shown);
+                    let marks = Arc::clone(&marks);
+                    let current = navigated.borrow().clone();
                     tokio::spawn(async move {
                         if opened_here {
                             if let Err(error) =
@@ -1730,6 +1747,21 @@ async fn watch(
                             {
                                 screen.update(json!({ "error": error }));
                             }
+                        } else if frame {
+                            if let Err(error) = guard_documents(&cdp, &attached).await {
+                                if let Some(current) = current {
+                                    marks.lock().expect("unpoisoned").touched.insert(current);
+                                }
+                                screen.update(json!({ "error": error }));
+                                return;
+                            }
+                            let _ = cdp
+                                .send(
+                                    "Runtime.runIfWaitingForDebugger",
+                                    json!({}),
+                                    Some(&attached),
+                                )
+                                .await;
                         } else {
                             let _ = cdp
                                 .send(
@@ -1855,7 +1887,19 @@ async fn watch(
                     .pointer("/request/url")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
+                let secret = !hidden
+                    .lock()
+                    .expect("unpoisoned")
+                    .found_in_address(url)
+                    .is_empty();
+                if secret && let Some(current) = navigated.borrow().clone() {
+                    marks.lock().expect("unpoisoned").stopped.insert(current);
+                }
                 Some(match document_allowed(url) {
+                    Ok(()) if secret => (
+                        "Fetch.fulfillRequest",
+                        json!({ "requestId": id, "responseCode": 204 }),
+                    ),
                     Ok(()) => ("Fetch.continueRequest", json!({ "requestId": id })),
                     Err(_) => (
                         "Fetch.failRequest",
@@ -2471,6 +2515,7 @@ impl Page<'_> {
         Marked {
             touched: marks.touched.contains(loader),
             sealed: marks.sealed.contains(loader),
+            stopped: marks.stopped.contains(loader),
         }
     }
 
@@ -2578,14 +2623,17 @@ impl Tool for BrowserTool {
             }
             Action::Read => {
                 "Returns the page now open in your browser, with interactive elements as [n]. With \
-                 `url`, opens that address first. Use it for a page that needs a login or clicks; \
-                 for a public page, fetch_url is quicker."
+                 `url`, opens that address first. Read a page with fetch_url first; open it here only \
+                 when fetch_url cannot show it, such as a page behind a login or one that needs \
+                 clicks or scripts."
             }
             Action::Ask => {
                 "Asks the owner, through a card in the chat window, to take the browser over and do \
-                 something themselves, such as passing a check you cannot. To log in, use fill_login \
-                 with an account the vault keeps, or ask_owner_to_fill to show the owner the page's \
-                 login fields. Returns at once; the owner hands the browser back when done."
+                 something themselves. It is the last resort, for what no other tool can do, such as \
+                 passing a picture check. To log in, use fill_login with an account the vault keeps, \
+                 or ask_owner_to_fill to show the owner the page's login fields; when one refuses, do \
+                 what its reason says before you hand the browser over. Returns at once; the owner \
+                 hands the browser back when done."
             }
             Action::Fill => {
                 "Shows the owner a card in the chat window to fill fields of the page open in your \
@@ -2732,6 +2780,25 @@ async fn in_world(cdp: &Cdp, session: &str, expression: &str) -> Result<Value, S
         .unwrap_or(Value::Null))
 }
 
+async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "Fetch.enable",
+        json!({
+            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
+            "handleAuthRequests": true,
+        }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "Target.setAutoAttach",
+        json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
@@ -2744,14 +2811,7 @@ async fn follow_popup(
         let session = session.clone();
         async move { cdp.send(method, params, Some(&session)).await }
     };
-    page(
-        "Fetch.enable",
-        json!({
-            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
-            "handleAuthRequests": true,
-        }),
-    )
-    .await?;
+    guard_documents(cdp, &session).await?;
     page("Runtime.runIfWaitingForDebugger", json!({})).await?;
     let version = cdp.send("Browser.getVersion", json!({}), None).await?;
     if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
