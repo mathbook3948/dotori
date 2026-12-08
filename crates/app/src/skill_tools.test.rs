@@ -962,3 +962,15 @@ async fn a_call_that_did_not_come_through_the_card_saves_nothing() {
     assert!(!stack.folder.join("expense-report").exists());
     assert!(stack.root.exists());
 }
+
+#[tokio::test]
+async fn add_skill_refuses_a_name_that_belongs_to_site_skills() {
+    let mut stack = stack();
+    let address = "https://example.com/site-shop/SKILL.md";
+    stack
+        .web
+        .put(address, &text("site-shop", "A shop.", "", "Body."));
+    let detail = stack.refused(ADD, json!({ "url": address })).await;
+    assert!(detail.contains("site skills"), "{detail}");
+    assert!(!stack.folder.join("site-shop").exists());
+}

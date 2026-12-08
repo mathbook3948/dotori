@@ -291,6 +291,12 @@ impl Shelf {
             .find(|entry| entry.path == MAIN)
             .ok_or_else(|| format!("there is no {MAIN}"))?;
         let name = skills::name_in(&main.text)?;
+        if name.starts_with(SITE_PREFIX) {
+            return Err(format!(
+                "names that start with `{SITE_PREFIX}` are the site skills dotori writes itself \
+                 from your browser work, so a skill from the internet cannot take one"
+            ));
+        }
         if skills::parse(&name, vec![main.clone()])?.origin.is_some() {
             return Err(format!(
                 "that skill says it belongs to a site (`{}`). Only the site's own browsing makes \
