@@ -2504,3 +2504,36 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
     assert!(cx.debug_bounds("allow-8").is_some());
     assert!(cx.debug_bounds("skill-body-8").is_none());
 }
+
+#[gpui::test]
+fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 7,
+            tool: String::from("write_skill"),
+            input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (code, particle) = view.read_with(cx, |view, _| {
+        (
+            view.selection
+                .bounds_of("YYYY-MM-DD")
+                .expect("the code is drawn"),
+            view.selection
+                .bounds_of("로")
+                .expect("the particle is drawn"),
+        )
+    });
+
+    assert!(code.size.width > particle.size.width * 3.);
+    assert_eq!(code.origin.y, particle.origin.y);
+    assert!(code.origin.x + code.size.width <= particle.origin.x);
+}

@@ -229,8 +229,7 @@ fn line(words: &[Word], theme: &Theme, pen: &Pen) -> Div {
                     .min_w_0()
                     .children(runs.iter().enumerate().map(|(k, run)| {
                         let joint = if k == 0 { first } else { Joint::Joined };
-                        let drawn = drawn(run, theme, pen, joint, spaced && k + 1 == runs.len());
-                        if run.code { drawn } else { drawn.flex_none() }
+                        drawn(run, theme, pen, joint, spaced && k + 1 == runs.len()).flex_none()
                     })),
             })
         }))
