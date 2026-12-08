@@ -80,7 +80,6 @@ use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
 use crate::settings::ProviderSettings;
-use crate::settings::RelayPart;
 use crate::settings::RelaySettings;
 use crate::settings::RunnerKind;
 use crate::settings::SLACK_APP_KEY;
@@ -119,6 +118,7 @@ use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
+use crate::window::parts::Copied;
 use crate::window::parts::LOCK_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PERSON_ICON;
@@ -131,15 +131,18 @@ use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::SLIDERS_ICON;
 use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
+use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::typeface;
+use crate::window::parts::value_field;
 use crate::window::pcs::Joiner;
 use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
+use crate::window::sign_in_page;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -157,7 +160,6 @@ use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
-use crate::words::connectors::Via;
 use crate::words::words;
 
 /// The settings window. It changes the settings, which the daemon follows while it runs.
@@ -206,6 +208,7 @@ pub(crate) struct SettingsView {
     connector_states: BTreeMap<String, State>,
     connector_login: Option<ConnectorLogin>,
     connector_said: Option<ConnectorSaid>,
+    copied: Copied,
     vault: Vault,
     site_icons: HashMap<String, PathBuf>,
     site_icons_task: Option<Task<()>>,
@@ -269,8 +272,44 @@ struct ConnectorLogin {
     name: String,
     asks_client: Option<ClientFields>,
     url: Option<String>,
-    _stop: Option<oneshot::Sender<()>>,
+    _run: Option<SignInRun>,
+}
+
+struct SignInAsk {
+    urls: Vec<String>,
+    earlier: Option<Credential>,
+    client: Option<oauth::OwnClient>,
+    scope: Option<String>,
+}
+
+struct SignInRun {
+    _stop: oneshot::Sender<()>,
     _tasks: Vec<Task<()>>,
+}
+
+struct Draft {
+    server: RelaySettings,
+    token: Option<Secret<String>>,
+    client_secret: Option<Secret<String>>,
+}
+
+impl Draft {
+    fn signs_in(&self) -> bool {
+        self.token.is_none() && !self.server.addresses().is_empty()
+    }
+
+    fn client(&self) -> Option<oauth::OwnClient> {
+        Some(oauth::OwnClient {
+            id: self.server.client_id.clone()?,
+            secret: self.client_secret.clone(),
+        })
+    }
+}
+
+struct FormSignIn {
+    draft: Draft,
+    url: Option<String>,
+    _run: Option<SignInRun>,
 }
 
 struct ConnectorSaid {
@@ -290,6 +329,8 @@ struct ConnectorForm {
     client_secret: Entity<TextInput>,
     by_program: bool,
     ask: bool,
+    asks_client: bool,
+    signing: Option<FormSignIn>,
 }
 
 impl ConnectorForm {
@@ -307,13 +348,9 @@ impl ConnectorForm {
 
     fn page(&self) -> Option<&'static str> {
         match self.sign_in()? {
-            SignIn::Token { page } | SignIn::OwnClient { page, .. } => Some(page),
+            SignIn::Token { page } => Some(page),
             SignIn::Registers => None,
         }
-    }
-
-    fn has_address(&self) -> bool {
-        !matches!(self.preset().map(|preset| &preset.via), Some(Via::Parts(_)))
     }
 }
 
@@ -822,6 +859,7 @@ impl SettingsView {
             connector_bad: None,
             connector_states,
             connector_login: None,
+            copied: Copied::default(),
             connector_said: None,
             vault,
             site_icons: HashMap::new(),
@@ -2637,51 +2675,22 @@ impl SettingsView {
                     ),
             );
         if let Some(url) = &form.seen.url {
-            let copy = url.clone();
-            let open = url.clone();
-            panel = panel.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .rounded_md()
-                            .bg(theme.bubble)
-                            .px_2()
-                            .py_1()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .child(line(short_url(url))),
-                            ),
-                    )
-                    .child(
-                        text_button(theme, "provider-url-copy", words.account_copy)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    copy.clone(),
-                                ));
-                            })),
-                    )
-                    .child(
-                        text_button(theme, "provider-url-open", words.account_open)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open))),
-                    ),
-            );
+            panel = panel.child(value_field(
+                theme,
+                Value {
+                    id: "provider-url",
+                    text: url,
+                    shown: Some(&short_url(url)),
+                    opens: true,
+                    mono: false,
+                },
+                (&self.copied, |view: &mut Self| &mut view.copied),
+                cx,
+            ));
         }
         if form.kind == RunnerKind::Codex
             && let Some(code) = &form.seen.code
         {
-            let copy = code.clone();
             panel = panel.child(
                 div()
                     .flex()
@@ -2693,24 +2702,18 @@ impl SettingsView {
                             .text_color(theme.muted)
                             .child(words.account_code_enter),
                     )
-                    .child(
-                        div()
-                            .rounded_md()
-                            .bg(theme.bubble)
-                            .px_2()
-                            .py_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(code.clone()),
-                    )
-                    .child(
-                        text_button(theme, "provider-code-copy", words.account_copy)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    copy.clone(),
-                                ));
-                            })),
-                    ),
+                    .child(div().flex_1().min_w_0().child(value_field(
+                        theme,
+                        Value {
+                            id: "provider-code",
+                            text: code,
+                            shown: None,
+                            opens: false,
+                            mono: true,
+                        },
+                        (&self.copied, |view: &mut Self| &mut view.copied),
+                        cx,
+                    ))),
             );
         }
         if form.kind == RunnerKind::ClaudeCode
@@ -3634,7 +3637,7 @@ impl SettingsView {
         for secret in &typed {
             self.vault
                 .set(&secret.name, secret.value.expose(), now_ms())
-                .map_err(|error| vault_failed(true, &error))?;
+                .map_err(|error| vault_failed(true, &error.to_string()))?;
         }
         if self.walk.is_none() {
             for secret in typed {
@@ -4522,10 +4525,7 @@ impl SettingsView {
                 input
             })
         };
-        let address = preset.and_then(|preset| match preset.via {
-            Via::Address(address) => Some(address),
-            Via::Parts(_) => None,
-        });
+        let address = preset.map(|preset| preset.address);
         let masked = |cx: &mut Context<Self>| {
             let input = cx.new(|cx| TextInput::masked("", cx));
             cx.observe(&input, |_, _, cx| cx.notify()).detach();
@@ -4544,6 +4544,8 @@ impl SettingsView {
             client_secret,
             by_program: false,
             ask: preset.is_some_and(|preset| preset.asks),
+            asks_client: false,
+            signing: None,
         });
         self.connector_note = None;
         self.connector_bad = None;
@@ -4572,7 +4574,11 @@ impl SettingsView {
 
     fn add_connector(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
-        let Some(form) = &self.connector_form else {
+        let Some(form) = self
+            .connector_form
+            .as_ref()
+            .filter(|form| form.signing.is_none())
+        else {
             return;
         };
         let read = |input: &Entity<TextInput>| input.read(cx).text().trim().to_owned();
@@ -4585,24 +4591,9 @@ impl SettingsView {
         let client_secret = read(&form.client_secret);
         let by_program = form.by_program;
         let ask = form.ask;
+        let asks_client = form.asks_client;
         let sign_in = form.sign_in();
-        let own_scope = match sign_in {
-            Some(SignIn::OwnClient { scope, .. }) => Some(*scope),
-            _ => None,
-        };
         let needs_token = matches!(sign_in, Some(SignIn::Token { .. }));
-        let logs_in = matches!(sign_in, Some(SignIn::Registers | SignIn::OwnClient { .. }));
-        let reaches_parts = form.preset().map(|preset| &preset.via);
-        let parts: Vec<RelayPart> = match reaches_parts {
-            Some(Via::Parts(parts)) => parts
-                .iter()
-                .map(|(name, url)| RelayPart {
-                    name: (*name).to_owned(),
-                    url: (*url).to_owned(),
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
         if name.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
@@ -4617,7 +4608,7 @@ impl SettingsView {
                 cx,
             );
         }
-        let mut fresh = match Settings::load(&self.home.settings()) {
+        let fresh = match Settings::load(&self.home.settings()) {
             Ok(fresh) => fresh,
             Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
         };
@@ -4635,7 +4626,7 @@ impl SettingsView {
                 cx,
             );
         }
-        if !by_program && parts.is_empty() && !connector_address_fits(&address) {
+        if !by_program && !connector_address_fits(&address) {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_bad_address),
@@ -4649,62 +4640,161 @@ impl SettingsView {
                 cx,
             );
         }
-        if own_scope.is_some() && (client_id.is_empty() || client_secret.is_empty()) {
+        if asks_client && client_id.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Client),
-                SharedString::from(said.connector_needs_own_client),
+                SharedString::from(said.connector_add_needs_client_id),
                 cx,
             );
         }
-        let mut kept = Vec::new();
-        for (text, bad) in [
-            (&token, ConnectorBad::Token),
-            (&client_secret, ConnectorBad::Client),
-        ] {
-            let stored = if text.is_empty() {
-                Ok(None)
-            } else {
-                connector_token_name(&name).and_then(|stored| {
-                    self.vault.set(&stored, text, now_ms())?;
-                    Ok(Some(stored))
-                })
-            };
-            match stored {
-                Ok(stored) => kept.push(stored),
-                Err(error) => {
-                    for stored in kept.iter().flatten() {
-                        let _ = self.vault.remove(stored, now_ms());
-                    }
-                    return self.refuse_connector(
-                        Some(bad),
-                        SharedString::from(vault_failed(true, &error)),
-                        cx,
-                    );
-                }
-            }
-        }
-        let secret_name = kept.pop().flatten();
-        let token_name = kept.pop().flatten();
-        fresh.mcp.push(RelaySettings {
-            name: name.clone(),
-            url: (!by_program && parts.is_empty()).then_some(address),
-            command: by_program.then_some(program),
-            parts,
-            args: if by_program {
-                args.split_whitespace().map(str::to_owned).collect()
-            } else {
-                Vec::new()
+        let draft = Draft {
+            server: RelaySettings {
+                name,
+                url: (!by_program).then_some(address),
+                command: by_program.then_some(program),
+                args: if by_program {
+                    args.split_whitespace().map(str::to_owned).collect()
+                } else {
+                    Vec::new()
+                },
+                ask,
+                client_id: (!client_id.is_empty()).then_some(client_id),
+                ..RelaySettings::default()
             },
-            ask,
-            token_name: token_name.clone(),
-            client_id: (!client_id.is_empty()).then_some(client_id),
-            client_secret_name: secret_name.clone(),
-            scope: own_scope.map(str::to_owned),
-            ..RelaySettings::default()
+            token: (!token.is_empty()).then(|| Secret::new(token)),
+            client_secret: (!client_secret.is_empty()).then(|| Secret::new(client_secret)),
+        };
+        self.connector_note = None;
+        self.connector_bad = None;
+        if draft.signs_in() {
+            self.sign_in_draft(draft, cx);
+        } else {
+            self.keep_connector(draft, None, cx);
+        }
+    }
+
+    fn sign_in_draft(&mut self, draft: Draft, cx: &mut Context<Self>) {
+        let run = (!cfg!(test)).then(|| {
+            self.spawn_sign_in(
+                SignInAsk {
+                    urls: draft
+                        .server
+                        .addresses()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    earlier: None,
+                    client: draft.client(),
+                    scope: draft.server.scope.clone(),
+                },
+                cx,
+                |view, url, cx| {
+                    if let Some(signing) = view
+                        .connector_form
+                        .as_mut()
+                        .and_then(|form| form.signing.as_mut())
+                    {
+                        cx.open_url(&url);
+                        signing.url = Some(url);
+                    }
+                },
+                |view, done, cx| view.draft_signed_in(done, cx),
+            )
         });
-        if let Err(error) = self.save_connectors(&fresh.mcp) {
-            for stored in [&token_name, &secret_name].into_iter().flatten() {
-                let _ = self.vault.remove(stored, now_ms());
+        if let Some(form) = &mut self.connector_form {
+            form.signing = Some(FormSignIn {
+                draft,
+                url: None,
+                _run: run,
+            });
+        }
+        cx.notify();
+    }
+
+    fn cancel_draft_sign_in(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = &mut self.connector_form {
+            form.signing = None;
+        }
+        cx.notify();
+    }
+
+    fn draft_signed_in(&mut self, done: Result<Credential, NotStarted>, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let Some(signing) = self
+            .connector_form
+            .as_mut()
+            .and_then(|form| form.signing.take())
+        else {
+            return;
+        };
+        match done {
+            Ok(credential) => self.keep_connector(signing.draft, Some(credential), cx),
+            Err(NotStarted::NotNeeded) => self.keep_connector(signing.draft, None, cx),
+            Err(NotStarted::NeedsClientId) => {
+                if let Some(form) = &mut self.connector_form {
+                    form.asks_client = true;
+                }
+                self.refuse_connector(
+                    Some(ConnectorBad::Client),
+                    SharedString::from(said.connector_add_needs_client_id),
+                    cx,
+                );
+            }
+            Err(NotStarted::Failed(why)) => self.refuse_connector(
+                None,
+                SharedString::from((said.connector_not_added)(&why)),
+                cx,
+            ),
+        }
+    }
+
+    fn keep_connector(&mut self, draft: Draft, login: Option<Credential>, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let Draft {
+            mut server,
+            token,
+            client_secret,
+        } = draft;
+        let mut fresh = match Settings::load(&self.home.settings()) {
+            Ok(fresh) => fresh,
+            Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
+        };
+        if fresh.mcp.iter().any(|kept| kept.name == server.name) {
+            return self.refuse_connector(
+                Some(ConnectorBad::Name),
+                SharedString::from((said.connector_name_taken)(&server.name)),
+                cx,
+            );
+        }
+        let mut stored: Vec<String> = Vec::new();
+        let mut keep = |text: Option<Secret<String>>| -> Result<Option<String>, String> {
+            let Some(text) = text else {
+                return Ok(None);
+            };
+            let name = connector_token_name(&server.name)?;
+            self.vault
+                .set(&name, text.expose(), now_ms())
+                .map_err(|error| vault_failed(true, &error))?;
+            stored.push(name.clone());
+            Ok(Some(name))
+        };
+        let kept = keep(token).and_then(|token_name| {
+            Ok((
+                token_name,
+                keep(client_secret)?,
+                keep(login.map(|login| Secret::new(login.text())))?,
+            ))
+        });
+        let saved = kept.and_then(|(token_name, client_secret_name, login)| {
+            server.token_name = token_name;
+            server.client_secret_name = client_secret_name;
+            server.login = login;
+            fresh.mcp.push(server);
+            self.save_connectors(&fresh.mcp)
+        });
+        if let Err(error) = saved {
+            for name in &stored {
+                let _ = self.vault.remove(name, now_ms());
             }
             self.kept = self.vault.names().unwrap_or_default();
             return self.refuse_connector(None, SharedString::from(error), cx);
@@ -4715,9 +4805,6 @@ impl SettingsView {
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
         self.kept = self.vault.names().unwrap_or_default();
-        if logs_in {
-            self.login_connector(&name, cx);
-        }
         cx.notify();
     }
 
@@ -4801,78 +4888,104 @@ impl SettingsView {
                 name: name.to_owned(),
                 asks_client: None,
                 url: None,
-                _stop: None,
-                _tasks: Vec::new(),
+                _run: None,
             });
             cx.notify();
             return;
         }
-        let (opened, open) = oneshot::channel::<String>();
+        let opening = name.to_owned();
+        let signer = name.to_owned();
+        let run = self.spawn_sign_in(
+            SignInAsk {
+                urls,
+                earlier,
+                client: own,
+                scope,
+            },
+            cx,
+            move |view, url, cx| {
+                if let Some(login) = &mut view.connector_login
+                    && login.name == opening
+                {
+                    cx.open_url(&url);
+                    login.url = Some(url);
+                }
+            },
+            move |view, done, cx| view.signed_in(&signer, typed, done, cx),
+        );
+        self.connector_login = Some(ConnectorLogin {
+            name: name.to_owned(),
+            asks_client: None,
+            url: None,
+            _run: Some(run),
+        });
+        cx.notify();
+    }
+
+    fn spawn_sign_in(
+        &self,
+        asked: SignInAsk,
+        cx: &mut Context<Self>,
+        opened: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+        finished: impl FnOnce(&mut Self, Result<Credential, NotStarted>, &mut Context<Self>) + 'static,
+    ) -> SignInRun {
+        let (open_url, open) = oneshot::channel::<String>();
         let (stop, stopped) = oneshot::channel::<()>();
-        let (finished, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
+        let (done, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
+        let pages = sign_in_page::pages();
         let signing_in = async move {
             let started = oauth::start(
-                &urls,
+                &asked.urls,
                 oauth::Wanted {
-                    earlier: earlier.as_ref(),
-                    client: own.as_ref(),
-                    scope: scope.as_deref(),
+                    earlier: asked.earlier.as_ref(),
+                    client: asked.client.as_ref(),
+                    scope: asked.scope.as_deref(),
+                    pages: Some(&pages),
                 },
             )
             .await?;
-            let _ = opened.send(started.authorize_url.clone());
+            let _ = open_url.send(started.authorize_url.clone());
             started
                 .finish(CONNECTOR_LOGIN_WAIT, oauth::now_ms())
                 .await
                 .map_err(NotStarted::Failed)
         };
         thread::spawn(move || {
-            let done = match tokio::runtime::Builder::new_current_thread()
+            let result = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
             {
                 Ok(runtime) => runtime.block_on(async move {
                     tokio::select! {
-                        done = signing_in => Some(done),
+                        result = signing_in => Some(result),
                         _ = stopped => None,
                     }
                 }),
                 Err(error) => Some(Err(NotStarted::Failed(error.to_string()))),
             };
-            if let Some(done) = done {
-                let _ = finished.send(done);
+            if let Some(result) = result {
+                let _ = done.send(result);
             }
         });
-        let opening = name.to_owned();
         let opener = cx.spawn(async move |view, cx| {
             let Ok(url) = open.await else {
                 return;
             };
             let _ = view.update(cx, |view, cx| {
-                if let Some(login) = &mut view.connector_login
-                    && login.name == opening
-                {
-                    cx.open_url(&url);
-                    login.url = Some(url);
-                    cx.notify();
-                }
+                opened(view, url, cx);
+                cx.notify();
             });
         });
-        let signer = name.to_owned();
-        let task = cx.spawn(async move |view, cx| {
-            let Ok(done) = signing.await else {
+        let waiter = cx.spawn(async move |view, cx| {
+            let Ok(result) = signing.await else {
                 return;
             };
-            let _ = view.update(cx, |view, cx| view.signed_in(&signer, typed, done, cx));
+            let _ = view.update(cx, |view, cx| finished(view, result, cx));
         });
-        self.connector_login = Some(ConnectorLogin {
-            name: name.to_owned(),
-            asks_client: None,
-            url: None,
-            _stop: Some(stop),
-            _tasks: vec![opener, task],
-        });
-        cx.notify();
+        SignInRun {
+            _stop: stop,
+            _tasks: vec![opener, waiter],
+        }
     }
 
     fn cancel_connector_login(&mut self, cx: &mut Context<Self>) {
@@ -4904,8 +5017,7 @@ impl SettingsView {
                     name: name.to_owned(),
                     asks_client: Some(ClientFields { id, secret }),
                     url: None,
-                    _stop: None,
-                    _tasks: Vec::new(),
+                    _run: None,
                 });
                 self.connector_said = Some(ConnectorSaid {
                     name: name.to_owned(),
@@ -4998,6 +5110,21 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn login_url_box(&self, theme: &Theme, key: &str, url: &str, cx: &mut Context<Self>) -> Div {
+        value_field(
+            theme,
+            Value {
+                id: &format!("connector-url{key}"),
+                text: url,
+                shown: Some(&short_url(url)),
+                opens: true,
+                mono: false,
+            },
+            (&self.copied, |view: &mut Self| &mut view.copied),
+            cx,
+        )
+    }
+
     fn forget_states(&mut self, server: &RelaySettings) {
         for (name, _) in server.servers() {
             self.connector_states.remove(&name);
@@ -5080,7 +5207,7 @@ impl SettingsView {
                             div()
                                 .text_xs()
                                 .text_color(theme.danger)
-                                .child((said.connector_failed)(why)),
+                                .child((said.connector_failed)(*why)),
                         ),
                         _ => None,
                     }
@@ -5126,50 +5253,9 @@ impl SettingsView {
                             .children(button),
                     )
                 });
-                if let Some(url) = login.and_then(|login| login.url.clone()) {
+                if let Some(url) = login.and_then(|login| login.url.as_deref()) {
                     has_below = true;
-                    let copy = url.clone();
-                    let open = url.clone();
-                    below = below.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .rounded_md()
-                                    .bg(theme.bubble)
-                                    .px_2()
-                                    .py_1()
-                                    .child(div().text_xs().child(line(short_url(&url)))),
-                            )
-                            .child(
-                                text_button(
-                                    theme,
-                                    format!("connector-url-copy-{name}"),
-                                    said.account_copy,
-                                )
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(
-                                    move |_, _, _, cx| {
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            copy.clone(),
-                                        ));
-                                    },
-                                )),
-                            )
-                            .child(
-                                text_button(
-                                    theme,
-                                    format!("connector-url-open-{name}"),
-                                    said.account_open,
-                                )
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open))),
-                            ),
-                    );
+                    below = below.child(self.login_url_box(theme, &format!("-{name}"), url, cx));
                 }
                 if let Some(fields) = login.and_then(|login| login.asks_client.as_ref()) {
                     has_below = true;
@@ -5413,7 +5499,7 @@ impl SettingsView {
                         )
                         .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program]))
                 }))
-                .children(form.has_address().then_some(where_))
+                .child(where_)
                 .children(self.connector_credentials(theme, window, cx, form))
                 .children(
                     self.connector_note
@@ -5449,8 +5535,42 @@ impl SettingsView {
                             })),
                         ),
                 )
-                .child(
-                    div().flex().justify_end().pt_1().child(
+                .children(
+                    form.signing
+                        .as_ref()
+                        .and_then(|signing| signing.url.as_deref())
+                        .map(|url| self.login_url_box(theme, "", url, cx)),
+                )
+                .child(match &form.signing {
+                    Some(signing) => div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .debug_selector(|| String::from("connector-signing"))
+                                .child(spinner(theme, SharedString::from("connector-spin")))
+                                .child(div().text_xs().text_color(theme.muted).child(
+                                    if signing.url.is_some() {
+                                        said.connector_logging_in
+                                    } else {
+                                        said.connector_checking
+                                    },
+                                )),
+                        )
+                        .child(
+                            text_button(theme, "connector-signing-cancel", said.connector_cancel)
+                                .in_tab_order(theme)
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| view.cancel_draft_sign_in(cx)),
+                                ),
+                        ),
+                    None => div().flex().justify_end().pt_1().child(
                         div()
                             .id("connector-add")
                             .debug_selector(|| String::from("connector-add"))
@@ -5465,7 +5585,7 @@ impl SettingsView {
                             .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
                     ),
-                )
+                })
         });
         if let Some(form) = form {
             return form;
@@ -5500,13 +5620,17 @@ impl SettingsView {
                 self.connector_bad == Some(ConnectorBad::Token),
             ));
         }
-        if matches!(form.sign_in(), Some(SignIn::OwnClient { .. })) {
+        if form.asks_client {
             let bad = self.connector_bad == Some(ConnectorBad::Client);
-            for (label, input) in [
-                (said.connector_client_id, &form.client_id),
-                (said.connector_client_secret, &form.client_secret),
+            for (label, hint, input) in [
+                (said.connector_client_id, "", &form.client_id),
+                (
+                    said.connector_client_secret,
+                    said.connector_client_secret_optional,
+                    &form.client_secret,
+                ),
             ] {
-                fields.push(field_ringed(theme, window, cx, label, "", input, bad));
+                fields.push(field_ringed(theme, window, cx, label, hint, input, bad));
             }
         }
         let page = form.page().map(|page| {

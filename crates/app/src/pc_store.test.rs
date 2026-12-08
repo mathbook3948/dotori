@@ -250,3 +250,38 @@ fn the_store_is_made_private_again_and_runs_in_wal() {
         assert_eq!(mode & 0o777, 0o600);
     }
 }
+
+#[test]
+fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE connector_states (
+             relay TEXT NOT NULL,
+             name TEXT NOT NULL,
+             state TEXT NOT NULL,
+             tools INTEGER,
+             why TEXT,
+             PRIMARY KEY (relay, name)
+         );
+         INSERT INTO connector_states VALUES ('daemon', 'notes', 'failed', NULL, 'answered 403');
+         PRAGMA user_version = 1;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    assert!(store.connector_states().expect("read").is_empty());
+    store
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(String::from("notes"), State::Failed(Trouble::Refused(403)))],
+        )
+        .expect("kept");
+    assert_eq!(
+        store.connector_states().expect("read")["notes"],
+        State::Failed(Trouble::Refused(403))
+    );
+}

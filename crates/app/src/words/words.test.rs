@@ -1,6 +1,7 @@
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
+use dotori_mcp::relay::Trouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -236,11 +237,23 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         (
             "settings.connector_failed",
-            (settings.connector_failed)("the program ended"),
+            [
+                Trouble::Unreached,
+                Trouble::Refused(403),
+                Trouble::Late,
+                Trouble::Unspoken,
+                Trouble::Other,
+            ]
+            .map(settings.connector_failed)
+            .join(" "),
         ),
         (
             "settings.connector_login_failed",
             (settings.connector_login_failed)("the browser did not come back"),
+        ),
+        (
+            "settings.connector_not_added",
+            (settings.connector_not_added)("the browser did not come back"),
         ),
         (
             "onboarding.sandbox_failure",

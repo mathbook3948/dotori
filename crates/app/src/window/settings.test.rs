@@ -7,6 +7,7 @@ use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Keep;
 use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
+use dotori_mcp::relay::Trouble;
 use dotori_memory::LocalModel;
 use gpui::Modifiers;
 use gpui::TestAppContext;
@@ -3132,6 +3133,9 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
         .set("NOTES_TOKEN", "left from before", 1)
         .expect("kept");
     fill_connector(&view, cx, "notes", "");
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(Err(NotStarted::NotNeeded), cx);
+    });
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp[0].name, "notes");
     assert_eq!(saved.mcp[0].token_name, None);
@@ -3214,7 +3218,7 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         })
     };
 
-    for name in ["google", "kakao", "notion", "github"] {
+    for name in ["kakao", "notion", "github"] {
         assert!(
             asks(&view, cx, Some(preset_named(name))),
             "{name} asks first"
@@ -4205,10 +4209,7 @@ fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestApp
         Relayer::Daemon,
         &[
             (String::from("notes"), State::Connected { tools: 3 }),
-            (
-                String::from("files"),
-                State::Failed(String::from("the program ended")),
-            ),
+            (String::from("files"), State::Failed(Trouble::Unreached)),
         ],
     );
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -4307,84 +4308,183 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn signing(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |view, _| {
+        view.connector_form
+            .as_ref()
+            .is_some_and(|form| form.signing.is_some())
+    })
+}
+
 #[gpui::test]
-fn the_google_form_saves_its_parts_scope_client_and_secret_and_starts_the_sign_in(
-    cx: &mut TestAppContext,
-) {
-    let (home, root) = onboarding_home("connector-google", json!({}));
+fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-signs-first", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    click(cx, "preset-google");
-    let typed =
-        |view: &Entity<SettingsView>, cx: &mut VisualTestContext, id: &str, secret: &str| {
-            view.update(cx, |view, cx| {
-                let form = view.connector_form.as_mut().expect("the fields");
-                form.client_id
-                    .update(cx, |input, cx| input.set_text(id, cx));
-                form.client_secret
-                    .update(cx, |input, cx| input.set_text(secret, cx));
-            });
-        };
-    assert!(
-        cx.debug_bounds("connector-token-page").is_some(),
-        "the form links to the page where the client is made"
-    );
-    assert!(
-        cx.debug_bounds("connector-kind-address").is_none(),
-        "a sign-in made in the browser has no token to choose how to reach"
-    );
-
-    typed(&view, cx, "mine.apps.googleusercontent.com", "");
-    view.update(cx, |view, cx| view.add_connector(cx));
-    assert!(
+    let nothing_kept = |cx: &mut VisualTestContext| {
         Settings::load(&home.settings())
             .expect("loaded")
             .mcp
-            .is_empty(),
-        "Google takes the secret too"
-    );
+            .is_empty()
+            && view.read_with(cx, |view, _| {
+                view.vault
+                    .names()
+                    .unwrap_or_default()
+                    .iter()
+                    .all(|name| !name.starts_with("connector:"))
+            })
+    };
+
+    fill_connector(&view, cx, "ownwork", "");
+    cx.run_until_parked();
+    assert!(signing(&view, cx), "adding asks the server first");
+    assert!(nothing_kept(cx), "nothing is kept while it signs in");
+    assert!(cx.debug_bounds("connector-signing").is_some());
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert!(signing(&view, cx), "a second press waits for the first");
+
+    click(cx, "connector-signing-cancel");
+    assert!(!signing(&view, cx));
     assert!(
-        view.read_with(cx, |view, _| view.connector_bad
-            == Some(ConnectorBad::Client)),
-        "the client fields are marked"
+        view.read_with(cx, |view, _| view.connector_form.is_some()),
+        "cancelling keeps what was typed"
+    );
+    assert!(nothing_kept(cx), "a cancelled sign-in adds nothing");
+
+    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(
+            Err(NotStarted::Failed(String::from(
+                "the browser never came back",
+            ))),
+            cx,
+        );
+    });
+    assert!(nothing_kept(cx), "a failed sign-in adds nothing");
+    assert!(
+        view.read_with(cx, |view, _| view
+            .connector_note
+            .as_ref()
+            .is_some_and(|note| note.contains("the browser never came back"))),
+        "the form says why"
+    );
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(Ok(signed_in_credential("late")), cx);
+    });
+    assert!(
+        nothing_kept(cx),
+        "an answer with no sign-in running is dropped"
     );
 
-    typed(&view, cx, "mine.apps.googleusercontent.com", "shh");
+    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(Ok(signed_in_credential("ownwork")), cx);
+    });
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp.len(), 1);
+    let ownwork = &saved.mcp[0];
+    assert_eq!(ownwork.url.as_deref(), Some("https://notes.example/mcp"));
+    assert_eq!(ownwork.token_name, None);
+    let login = ownwork.login.clone().expect("the login is kept with it");
+    assert!(login.starts_with("connector:ownwork#"), "{login}");
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(&login)
+            .expect("read")
+            .and_then(|text| Credential::read(text.expose()))
+            .map(|credential| credential.access_token.expose().to_owned()),
+        Some(String::from("ownwork"))
+    );
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-add-client-id", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    fill_connector(&view, cx, "notes", "");
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(Err(NotStarted::NeedsClientId), cx);
+    });
+    assert!(
+        view.read_with(cx, |view, _| view
+            .connector_form
+            .as_ref()
+            .is_some_and(|form| form.asks_client)
+            && view.connector_bad == Some(ConnectorBad::Client)),
+        "the form shows and marks the client fields"
+    );
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert!(
+        !signing(&view, cx),
+        "no sign-in starts without the client id"
+    );
+
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the fields");
+        form.client_id
+            .update(cx, |input, cx| input.set_text("registered", cx));
+    });
+    view.update(cx, |view, cx| view.add_connector(cx));
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .connector_form
+            .as_ref()
+            .and_then(|form| form.signing.as_ref())
+            .and_then(|signing| signing.draft.client())),
+        Some(oauth::OwnClient {
+            id: String::from("registered"),
+            secret: None,
+        })
+    );
+    view.update(cx, |view, cx| {
+        view.draft_signed_in(Ok(signed_in_credential("notes")), cx);
+    });
+    let saved = Settings::load(&home.settings()).expect("loaded");
+    assert_eq!(saved.mcp[0].client_id.as_deref(), Some("registered"));
+    assert_eq!(saved.mcp[0].client_secret_name, None);
+    assert!(saved.mcp[0].login.is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-no-sign-in", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+
+    fill_connector(&view, cx, "notes", "secret");
+    view.update(cx, |view, cx| {
+        view.begin_connector(None, cx);
+        let form = view.connector_form.as_mut().expect("the fields");
+        form.by_program = true;
+        form.name
+            .update(cx, |input, cx| input.set_text("files", cx));
+        form.program
+            .update(cx, |input, cx| input.set_text("files-mcp", cx));
+    });
     view.update(cx, |view, cx| view.add_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
-    let google = &saved.mcp[0];
-    assert_eq!(google.name, "google");
-    assert_eq!(google.url, None);
-    assert_eq!(google.parts.len(), 8);
     assert_eq!(
-        google.client_id.as_deref(),
-        Some("mine.apps.googleusercontent.com")
+        saved
+            .mcp
+            .iter()
+            .map(|server| server.name.as_str())
+            .collect::<Vec<_>>(),
+        ["notes", "files"]
     );
-    assert!(
-        google.scope.as_deref().is_some_and(
-            |scope| scope.contains("auth/gmail.modify") && scope.contains("auth/tasks")
-        )
-    );
-    assert!(google.ask, "Google starts asking");
-    assert_eq!(google.token_name, None);
-    let secret = google.client_secret_name.clone().expect("a secret name");
-    assert_eq!(
-        Vault::without_keychain(&root)
-            .get(&secret)
-            .expect("read")
-            .shown(),
-        Some("shh")
-    );
-    assert!(
-        view.read_with(cx, |view, _| view
-            .connector_login
-            .as_ref()
-            .is_some_and(|login| login.name == "google")),
-        "adding it starts the sign-in"
-    );
+    assert!(saved.mcp.iter().all(|server| server.login.is_none()));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -4409,10 +4509,7 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         &[
             (String::from("google_gmail"), State::Connected { tools: 3 }),
             (String::from("google_calendar"), State::NeedsLogin),
-            (
-                String::from("google_drive"),
-                State::Failed(String::from("down")),
-            ),
+            (String::from("google_drive"), State::Failed(Trouble::Late)),
         ],
     );
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -4436,10 +4533,7 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
                 String::from("google_calendar"),
                 State::Connected { tools: 2 },
             ),
-            (
-                String::from("google_drive"),
-                State::Failed(String::from("down")),
-            ),
+            (String::from("google_drive"), State::Failed(Trouble::Late)),
         ],
     );
     view.update(cx, |view, cx| {
@@ -4492,6 +4586,51 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
     assert!(
         view.read_with(cx, |view, _| view.connector_login.is_none()),
         "the next answer for the row replaces the ask"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_while(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("connector-copy", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(home.clone(), settings, cx));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    fill_connector(&view, cx, "ownwork", "");
+    view.update(cx, |view, cx| {
+        if let Some(signing) = view
+            .connector_form
+            .as_mut()
+            .and_then(|form| form.signing.as_mut())
+        {
+            signing.url = Some(String::from("https://auth.example/authorize?x=1"));
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    click(cx, "connector-url-copy");
+    assert_eq!(
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some("https://auth.example/authorize?x=1")
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.copied.of("connector-url-copy")),
+        (true, true),
+        "the button shows its check"
+    );
+    cx.executor()
+        .advance_clock(crate::window::parts::COPIED_FOR);
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.copied.of("connector-url-copy")),
+        (false, true),
+        "the check turns back into the copy mark"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

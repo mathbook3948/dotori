@@ -55,12 +55,13 @@ use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::FOLDER_ICON;
 use crate::window::parts::GLOBE_ICON;
 use crate::window::parts::LOCK_ICON;
-use crate::window::parts::MONO;
 use crate::window::parts::PENCIL_ICON;
+use crate::window::parts::Value;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::parts::value_field;
 use crate::window::pcs::Unjoinable;
 use crate::window::pcs::copied_code;
 use crate::window::pcs::join_target;
@@ -1220,9 +1221,9 @@ impl SettingsView {
         let Some(setup) = self.sandbox.clone() else {
             return div();
         };
-        let (state, admin, copied) = {
+        let (state, admin) = {
             let setup = setup.read(cx);
-            (setup.state, setup.admin, setup.copied)
+            (setup.state, setup.admin)
         };
         let row = |icon: &'static str, what: &'static str, how: &'static str| {
             div()
@@ -1318,50 +1319,18 @@ impl SettingsView {
                                 words.sandbox_by_hand
                             ),
                         )))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .pl_3()
-                                .pr_1()
-                                .py_1()
-                                .rounded(px(FIELD))
-                                .bg(theme.surface)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .font_family(MONO)
-                                        .text_size(px(12.5))
-                                        .line_height(px(19.))
-                                        .child(SharedString::from(sandbox::by_hand())),
-                                )
-                                .child(
-                                    div()
-                                        .id("sandbox-copy")
-                                        .debug_selector(|| "sandbox-copy".to_owned())
-                                        .flex_none()
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_md()
-                                        .cursor_pointer()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .bg(theme.bubble)
-                                        .hover(|copy| copy.bg(theme.selection))
-                                        .in_tab_order(theme)
-                                        .child(if copied {
-                                            words.sandbox_copied
-                                        } else {
-                                            words.sandbox_copy
-                                        })
-                                        .on_click(cx.listener(move |_, _, _, cx| {
-                                            setup.update(cx, |setup, cx| setup.copy(cx));
-                                        })),
-                                ),
-                        ),
+                        .child(value_field(
+                            theme,
+                            Value {
+                                id: "sandbox",
+                                text: &sandbox::by_hand(),
+                                shown: None,
+                                opens: false,
+                                mono: true,
+                            },
+                            (&self.copied, |view: &mut Self| &mut view.copied),
+                            cx,
+                        )),
                 ),
             ),
         };

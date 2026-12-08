@@ -2,6 +2,7 @@
 //! registers itself there, the owner signs in in their browser, and the browser comes back to a
 //! port on this PC with a code dotori trades for tokens.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -280,6 +281,27 @@ struct Back {
     state: String,
     issuer: String,
     iss_required: bool,
+    pages: Arc<Pages>,
+}
+
+/// What the browser is shown when it comes back from a sign-in. The app that asks for the
+/// sign-in draws them, so they look like the app.
+#[derive(Clone, Debug, Default)]
+pub struct Pages {
+    /// The page for a sign-in that came back with its code.
+    pub came_back: String,
+    /// The page for a sign-in that came back without one.
+    pub went_wrong: String,
+    /// Other files the pages load, each at its path, such as `/font.ttf`, with its content type.
+    pub files: Vec<PageFile>,
+}
+
+/// A file a sign-in page loads from the address the browser comes back to.
+#[derive(Clone, Debug)]
+pub struct PageFile {
+    pub path: &'static str,
+    pub content_type: &'static str,
+    pub bytes: std::borrow::Cow<'static, [u8]>,
 }
 
 /// Why a login could not start.
@@ -342,18 +364,8 @@ pub struct Wanted<'a> {
     pub client: Option<&'a OwnClient>,
     /// The scope to ask for, when the owner's connector names it.
     pub scope: Option<&'a str>,
-}
-
-const ISSUER_PARAMETERS: &[(&str, &[(&str, &str)])] = &[(
-    "https://accounts.google.com",
-    &[("access_type", "offline"), ("prompt", "consent")],
-)];
-
-fn issuer_parameters(issuer: &str) -> &'static [(&'static str, &'static str)] {
-    ISSUER_PARAMETERS
-        .iter()
-        .find(|(known, _)| canonical(issuer).is_ok_and(|issuer| issuer == *known))
-        .map_or(&[], |(_, parameters)| parameters)
+    /// What the browser is shown when it comes back; blank pages when none are given.
+    pub pages: Option<&'a Arc<Pages>>,
 }
 
 struct Found {
@@ -578,9 +590,6 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         if let Some(scope) = &scope {
             query.append_pair("scope", scope);
         }
-        for (key, value) in issuer_parameters(&issuer) {
-            query.append_pair(key, value);
-        }
     }
     Ok(Started {
         authorize_url: authorize.to_string(),
@@ -589,6 +598,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
             state,
             issuer,
             iss_required,
+            pages: wanted.pages.cloned().unwrap_or_default(),
         },
         verifier,
         redirect_uri,
@@ -645,14 +655,6 @@ async fn register(
         .map(|secret| Secret::new(secret.to_owned()));
     Ok((client_id.to_owned(), secret))
 }
-
-const CAME_BACK: &str = "<!doctype html><meta charset=utf-8><title>dotori</title>\
-<body style=\"font:16px system-ui;margin:4em auto;max-width:28em\">\
-<p>dotori is signed in. You can close this tab.</p><p>dotori에 로그인했어요. 이 탭은 닫아도 돼요.</p>";
-const WENT_WRONG: &str = "<!doctype html><meta charset=utf-8><title>dotori</title>\
-<body style=\"font:16px system-ui;margin:4em auto;max-width:28em\">\
-<p>The sign-in did not finish. Go back to dotori and try again.</p>\
-<p>로그인을 마치지 못했어요. dotori로 돌아가 다시 해 보세요.</p>";
 
 impl Started {
     /// Waits up to `wait` for the browser to come back, then trades the code for tokens.
@@ -715,6 +717,20 @@ impl Started {
     }
 }
 
+async fn respond(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await?;
+    stream.write_all(body).await
+}
+
 impl Back {
     async fn visit(self, mut stream: TcpStream) -> Option<Result<String, String>> {
         let mut read = Vec::new();
@@ -733,28 +749,26 @@ impl Back {
             .and_then(|rest| rest.split(' ').next())?;
         let url = Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
         if url.path() != "/callback" {
-            let _ = stream
-                .write_all(
-                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                )
-                .await;
+            let file = self.pages.files.iter().find(|file| file.path == url.path());
+            let _ = match file {
+                Some(file) => respond(&mut stream, "200 OK", file.content_type, &file.bytes).await,
+                None => respond(&mut stream, "404 Not Found", "text/plain", b"").await,
+            };
             return None;
         }
         let answer = self.answer(&url);
         let page = if answer.is_ok() {
-            CAME_BACK
+            &self.pages.came_back
         } else {
-            WENT_WRONG
+            &self.pages.went_wrong
         };
-        let _ = stream
-            .write_all(
-                format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
-                    page.len()
-                )
-                .as_bytes(),
-            )
-            .await;
+        let _ = respond(
+            &mut stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            page.as_bytes(),
+        )
+        .await;
         match answer {
             Ok(code) => Some(Ok(code)),
             Err(None) => None,
