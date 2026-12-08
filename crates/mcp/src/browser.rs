@@ -53,6 +53,9 @@ use crate::screen::Screen;
 use crate::script;
 use crate::script::value::Native;
 use crate::skills;
+use crate::trail;
+use crate::trail::Footprint;
+use crate::trail::Trail;
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const LOAD_WAIT: Duration = Duration::from_secs(20);
@@ -193,6 +196,8 @@ pub struct BrowserConfig {
     pub accounts: Option<Arc<dyn Accounts>>,
     /// The skills folder, whose site skill is named in front of what a page shows.
     pub skills: Option<PathBuf>,
+    /// Where each call, and the owner's taking over the browser, leaves a footprint.
+    pub trail: Option<Arc<dyn Trail>>,
 }
 
 /// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
@@ -452,8 +457,7 @@ impl Browser {
                     if !on {
                         self.gave.send_modify(|gave| *gave += 1);
                     }
-                    if !on && self.owner.lock().await.take().is_some() {
-                        self.hand_back(Back::Closed);
+                    if !on && self.give_back(Back::Closed).await {
                         self.screen.update(json!({ "mode": "idle" }));
                     }
                     self.cast(on).await
@@ -473,9 +477,7 @@ impl Browser {
                 }
                 Ask::Give => {
                     self.gave.send_modify(|gave| *gave += 1);
-                    if self.owner.lock().await.take().is_some() {
-                        self.hand_back(Back::Given);
-                    }
+                    self.give_back(Back::Given).await;
                     self.screen.update(json!({ "mode": "idle", "error": null }));
                     Ok(())
                 }
@@ -541,6 +543,7 @@ impl Browser {
         }
         *owner = Some(held);
         drop(owner);
+        self.leave_owner_footprint(trail::TAKEOVER).await;
         self.screen
             .update(json!({ "mode": "owner", "asked": null, "error": null }));
         Ok(())
@@ -724,6 +727,39 @@ impl Browser {
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
+        }
+    }
+
+    async fn give_back(&self, back: Back) -> bool {
+        let Some(held) = self.owner.lock().await.take() else {
+            return false;
+        };
+        self.leave_owner_footprint(trail::RETURN).await;
+        drop(held);
+        self.hand_back(back);
+        true
+    }
+
+    async fn leave_owner_footprint(&self, tool: &str) {
+        if self.config.trail.is_none() {
+            return;
+        }
+        let origin = async {
+            let running = self.running.lock().await;
+            let running = running.as_ref().filter(|running| running.cdp.open())?;
+            let origin = Page { running }.evaluate("location.origin").await.ok()?;
+            skills::origin_of(origin.as_str()?)
+        };
+        if let Ok(Some(origin)) = time::timeout(CLOSE_WAIT, origin).await {
+            self.leave(&Footprint::owner(&origin, tool));
+        }
+    }
+
+    fn leave(&self, footprint: &Footprint) {
+        if let Some(trail) = &self.config.trail
+            && let Err(error) = trail.step(footprint)
+        {
+            eprintln!("dotori: a footprint of the browser was not kept: {error}");
         }
     }
 
@@ -2353,13 +2389,13 @@ impl BrowserTool {
         };
         stored.extend(self.browser.stored_secrets(&page).await);
         let locked = self.browser.locked_here(&page).await;
-        let site = match &self.browser.config.skills {
-            Some(_) => page
+        let site = match (&self.browser.config.skills, &self.browser.config.trail) {
+            (None, None) => None,
+            _ => page
                 .evaluate("location.origin")
                 .await
                 .ok()
-                .and_then(|origin| origin.as_str().map(str::to_owned)),
-            None => None,
+                .and_then(|origin| origin.as_str().and_then(skills::origin_of)),
         };
         let broken = !running.cdp.open();
         drop(running);
@@ -2369,11 +2405,31 @@ impl BrowserTool {
         {
             self.browser.forget().await;
         }
-        locked?;
+        let header = match (&self.browser.config.skills, &site) {
+            (Some(folder), Some(site)) => skills::header(folder, site),
+            _ => None,
+        };
+        let step = Footing {
+            browser: &self.browser,
+            origin: site.as_deref(),
+            tool: self.name(),
+            input: script
+                .map(str::to_owned)
+                .or_else(|| open.as_ref().map(Url::to_string)),
+            stored: &stored,
+            skilled: header.is_some(),
+        };
+        if let Err(error) = locked {
+            step.leave(false, None);
+            return Err(error);
+        }
         let whole = [&said, &shown]
             .map(|part| part.as_ref().map_or_else(String::as_str, String::as_str))
             .concat();
-        self.browser.released(&whole, &stored)?;
+        if let Err(error) = self.browser.released(&whole, &stored) {
+            step.leave(false, None);
+            return Err(error);
+        }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
         let told = match (said, shown) {
             (Ok(said), Ok(shown)) => Ok(format!("{said}{shown}")),
@@ -2381,11 +2437,52 @@ impl BrowserTool {
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
         };
-        let Some(folder) = &self.browser.config.skills else {
-            return told;
+        step.leave(
+            told.is_ok(),
+            Some(match &told {
+                Ok(text) | Err(text) => text.as_str(),
+            }),
+        );
+        let head = |text: String| match &header {
+            Some(header) => format!("{header}\n\n{text}"),
+            None => text,
         };
-        let head = |text: String| skills::with_header(folder, site.as_deref(), text);
         told.map(head).map_err(head)
+    }
+}
+
+struct Footing<'a> {
+    browser: &'a Browser,
+    origin: Option<&'a str>,
+    tool: &'a str,
+    input: Option<String>,
+    stored: &'a [Kept],
+    skilled: bool,
+}
+
+impl Footing<'_> {
+    fn leave(self, ok: bool, result: Option<&str>) {
+        let Some(origin) = self.origin else {
+            return;
+        };
+        let hidden = self
+            .browser
+            .hidden
+            .lock()
+            .expect("unpoisoned")
+            .with(self.stored);
+        let input = self.input.filter(|input| {
+            hidden.found_in(input).is_empty() && hidden.found_in_address(input).is_empty()
+        });
+        self.browser.leave(&Footprint {
+            origin: origin.to_owned(),
+            at_ms: trail::now_ms(),
+            tool: self.tool.to_owned(),
+            input,
+            ok,
+            result: result.map(trail::clipped),
+            skilled: self.skilled,
+        });
     }
 }
 

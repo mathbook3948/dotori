@@ -2387,6 +2387,9 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
     let body: Vec<String> = (0..120)
         .map(|n| format!("{}. Open the page and press the button {n}.", n + 1))
         .collect();
+    let script: String = (0..80)
+        .map(|n| format!("await page.getByRole('button', {{ name: 'Step {n}' }}).click();\n"))
+        .collect();
     wired
         .updates
         .send(Update::Event(ToWindow::Ask {
@@ -2394,7 +2397,7 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
             tool: String::from("write_skill"),
             input: skill_input(
                 &body.join("\n"),
-                &[("references/login.md", "x"), ("scripts/run.js", "y")],
+                &[("references/login.md", "x"), ("scripts/run.js", &script)],
             ),
             at: 0,
         }))
@@ -2415,6 +2418,18 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
     assert!(cx.debug_bounds("skill-file-4-0").is_some());
     assert!(cx.debug_bounds("skill-file-4-1").is_some());
     assert!(cx.debug_bounds("skill-file-4-2").is_none());
+    let short = cx
+        .debug_bounds("skill-file-text-4-0")
+        .expect("a file's text");
+    let long = cx
+        .debug_bounds("skill-file-text-4-1")
+        .expect("a script's text");
+    assert!(
+        f32::from(long.size.height) <= 180.5 && f32::from(long.size.height) > 100.,
+        "a long script stays in its own area: {:?}",
+        long.size
+    );
+    assert!(f32::from(short.size.height) < f32::from(long.size.height));
     assert!(
         cx.debug_bounds("whole-4").is_none(),
         "the body is whole in its area, never cut by characters"

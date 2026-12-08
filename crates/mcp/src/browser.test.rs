@@ -14,6 +14,7 @@ fn config() -> BrowserConfig {
         logins: None,
         accounts: None,
         skills: None,
+        trail: None,
         executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
@@ -46,6 +47,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
         logins: None,
         accounts: None,
         skills: None,
+        trail: None,
         executable,
         downloads: base.join("chrome"),
         profiles: base.join("browser"),
@@ -835,6 +837,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             logins: Some(logins),
             accounts: None,
             skills: None,
+            trail: None,
         })
     };
     let a_logins = Arc::new(HeldLogins::default());
@@ -1031,6 +1034,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             logins: None,
             accounts: None,
             skills: None,
+            trail: None,
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
@@ -1295,6 +1299,15 @@ async fn watched_with(
     accounts: Option<Arc<dyn Accounts>>,
     skills: Option<PathBuf>,
 ) -> Watched {
+    watched_trailing(pages, accounts, skills, None).await
+}
+
+async fn watched_trailing(
+    pages: &[(&'static str, &'static str)],
+    accounts: Option<Arc<dyn Accounts>>,
+    skills: Option<PathBuf>,
+    trail: Option<Arc<dyn Trail>>,
+) -> Watched {
     use tokio::io::AsyncWriteExt;
     let site = site(pages).await;
     let base = site.folder.clone();
@@ -1304,6 +1317,7 @@ async fn watched_with(
             logins: None,
             accounts,
             skills,
+            trail,
             hidden_env: Vec::new(),
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),
@@ -3025,4 +3039,200 @@ async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() 
         .expect("joined")
         .expect("read");
     assert!(!elsewhere.contains("site-shop-test"), "{elsewhere}");
+}
+
+#[derive(Debug, Default)]
+struct Left(std::sync::Mutex<Vec<Footprint>>);
+
+impl Trail for Left {
+    fn step(&self, footprint: &Footprint) -> Result<(), String> {
+        self.0.lock().expect("unpoisoned").push(footprint.clone());
+        Ok(())
+    }
+}
+
+impl Left {
+    fn all(&self) -> Vec<Footprint> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn both_page_tools_leave_a_footprint_on_the_site_the_page_ended_on() {
+    let skills = std::env::temp_dir().join(format!("dotori-trail-skills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&skills);
+    std::fs::create_dir_all(skills.join("site-shop-test")).expect("a folder");
+    std::fs::write(
+        skills.join("site-shop-test/SKILL.md"),
+        "---\nname: site-shop-test\ndescription: Log in to the shop.\nmetadata:\n  dotori-origin: https://shop.test\n---\nSteps.\n",
+    )
+    .expect("written");
+    let left = Arc::new(Left::default());
+    let window = watched_trailing(
+        &[
+            ("/login", LOGIN),
+            ("/blank", "<html><body>blank</body></html>"),
+        ],
+        None,
+        Some(skills),
+        Some(Arc::clone(&left) as Arc<dyn Trail>),
+    )
+    .await;
+    window
+        .call(READ, json!({ "url": "https://shop.test/login" }))
+        .await
+        .expect("joined")
+        .expect("read");
+    window
+        .call(RUN, json!({ "code": "return 7" }))
+        .await
+        .expect("joined")
+        .expect("ran");
+    window
+        .call(RUN, json!({ "code": "throw new Error('no such button')" }))
+        .await
+        .expect("joined")
+        .expect_err("failed");
+    window
+        .call(READ, json!({ "url": "https://other.test/blank" }))
+        .await
+        .expect("joined")
+        .expect("read");
+
+    let steps = left.all();
+    let seen: Vec<(&str, &str, bool, bool)> = steps
+        .iter()
+        .map(|step| {
+            (
+                step.origin.as_str(),
+                step.tool.as_str(),
+                step.ok,
+                step.skilled,
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("https://shop.test", "read_page", true, true),
+            ("https://shop.test", "run_in_browser", true, true),
+            ("https://shop.test", "run_in_browser", false, true),
+            ("https://other.test", "read_page", true, false),
+        ]
+    );
+    assert_eq!(steps[0].input.as_deref(), Some("https://shop.test/login"));
+    assert_eq!(steps[1].input.as_deref(), Some("return 7"));
+    assert!(
+        steps[1]
+            .result
+            .as_deref()
+            .is_some_and(|text| text.contains("Returned: 7")),
+        "{:?}",
+        steps[1].result
+    );
+    assert!(
+        steps[2]
+            .result
+            .as_deref()
+            .is_some_and(|text| text.contains("no such button")),
+        "{:?}",
+        steps[2].result
+    );
+    assert!(
+        !steps[1]
+            .result
+            .as_deref()
+            .unwrap_or_default()
+            .contains("dotori has a skill"),
+        "the line that names the skill is not part of the result"
+    );
+    assert!(steps.iter().all(|step| step.at_ms > 0));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_withheld_result_and_a_code_with_a_secret_leave_no_text() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&account("me@example.com", "first-pass"))
+        .expect("kept");
+    let left = Arc::new(Left::default());
+    let window = watched_trailing(
+        &[("/login", LOGIN)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+        None,
+        Some(Arc::clone(&left) as Arc<dyn Trail>),
+    )
+    .await;
+    window.open("https://shop.test/login").await;
+    window
+        .call(RUN, json!({ "code": "return 'first-pass'.length" }))
+        .await
+        .expect("joined")
+        .expect("ran");
+    window
+        .call(RUN, json!({ "code": "return 'first' + '-pass';" }))
+        .await
+        .expect("joined")
+        .expect_err("withheld");
+
+    let steps = left.all();
+    assert_eq!(steps.len(), 2);
+    assert!(steps[0].ok, "the call itself worked");
+    assert_eq!(
+        steps[0].input, None,
+        "a code holding a hidden value is dropped"
+    );
+    assert!(steps[0].result.is_some());
+    assert!(!steps[1].ok);
+    assert_eq!(steps[1].result, None, "a withheld result leaves no text");
+    assert_eq!(steps[1].input.as_deref(), Some("return 'first' + '-pass';"));
+    assert!(
+        steps
+            .iter()
+            .all(|step| !format!("{step:?}").contains("first-pass")),
+        "{steps:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_owner_taking_the_browser_over_and_giving_it_back_leave_footprints() {
+    let left = Arc::new(Left::default());
+    let mut window = watched_trailing(
+        &[("/login", LOGIN)],
+        None,
+        None,
+        Some(Arc::clone(&left) as Arc<dyn Trail>),
+    )
+    .await;
+    window.open("https://shop.test/login").await;
+    window.answer(json!({ "kind": "take" })).await;
+    for _ in 0..100 {
+        if !left.all().is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    window.answer(json!({ "kind": "give" })).await;
+    for _ in 0..100 {
+        if left.all().len() == 2 {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let steps = left.all();
+    let seen: Vec<(&str, &str)> = steps
+        .iter()
+        .map(|step| (step.origin.as_str(), step.tool.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("https://shop.test", "owner_takeover"),
+            ("https://shop.test", "owner_return")
+        ]
+    );
 }

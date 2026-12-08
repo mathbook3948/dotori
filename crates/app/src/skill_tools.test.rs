@@ -853,8 +853,16 @@ async fn add_skill_over_an_existing_skill_shows_only_the_changed_files_and_repla
     assert_eq!(
         card.files,
         [
-            (String::from("references/b.md"), Some(Shown::Added)),
-            (String::from("references/gone.md"), Some(Shown::Removed)),
+            asked::SkillFile {
+                path: String::from("references/b.md"),
+                shown: Some(Shown::Added),
+                text: Some(String::from("a new file")),
+            },
+            asked::SkillFile {
+                path: String::from("references/gone.md"),
+                shown: Some(Shown::Removed),
+                text: None,
+            },
         ],
         "only what changes, and the unchanged a.md is not listed"
     );

@@ -120,6 +120,8 @@ use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
+use crate::site_skills;
+use crate::site_skills::SiteSkills;
 use crate::skill_tools;
 use crate::skill_tools::Drafted;
 use crate::skill_tools::Shelf;
@@ -276,6 +278,7 @@ pub(crate) async fn serve(
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),
     });
+    let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
         Arc::clone(&memory),
         Arc::clone(&live_model) as Arc<dyn Model>,
@@ -496,6 +499,23 @@ pub(crate) async fn serve(
             activity,
             move || linked.as_ref().is_none_or(Linked::runs_main) && memory.leads(),
             Timing::DEFAULT,
+        ));
+    }
+    {
+        let linked = linked.clone();
+        tokio::spawn(site_skills::follow(
+            SiteSkills::new(
+                store.clone(),
+                Arc::clone(&skills),
+                Arc::clone(&vault),
+                site_model,
+            ),
+            move || {
+                linked
+                    .as_ref()
+                    .is_none_or(|linked| linked.keeper.holds(BROWSER_JOB))
+            },
+            site_skills::Timing::DEFAULT,
         ));
     }
     if let Some(linked) = &linked {

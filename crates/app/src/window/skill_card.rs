@@ -9,6 +9,7 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::asked::SkillCard;
+use crate::asked::SkillFile;
 use crate::asked::shown_word;
 use crate::skill_tools::Shown;
 use crate::window::line::line;
@@ -21,6 +22,7 @@ use crate::words::words;
 
 const BODY_HEIGHT: f32 = 260.;
 const PART_HEIGHT: f32 = 150.;
+const FILE_HEIGHT: f32 = 180.;
 
 fn labelled(theme: &Theme, label: &str, shown: impl IntoElement) -> Div {
     div()
@@ -134,11 +136,11 @@ pub(crate) fn skill_view(theme: &Theme, id: u64, card: &SkillCard, pen: &Pen) ->
         view = view.child(labelled(
             theme,
             chat.skill_files_field,
-            div().flex().flex_col().gap_0p5().children(
+            div().flex().flex_col().gap_2().children(
                 card.files
                     .iter()
                     .enumerate()
-                    .map(|(n, (path, shown))| file_row(theme, id, n, path, *shown)),
+                    .map(|(n, file)| file_view(theme, id, n, file, pen)),
             ),
         ));
     }
@@ -153,6 +155,23 @@ pub(crate) fn skill_view(theme: &Theme, id: u64, card: &SkillCard, pen: &Pen) ->
         ));
     }
     view
+}
+
+fn file_view(theme: &Theme, id: u64, n: usize, file: &SkillFile, pen: &Pen) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(file_row(theme, id, n, &file.path, file.shown))
+        .children(file.text.as_ref().map(|text| {
+            bounded(
+                format!("skill-file-text-{id}-{n}"),
+                theme,
+                theme.canvas,
+                FILE_HEIGHT,
+            )
+            .child(code(text, pen))
+        }))
 }
 
 fn file_row(theme: &Theme, id: u64, n: usize, path: &str, shown: Option<Shown>) -> Div {

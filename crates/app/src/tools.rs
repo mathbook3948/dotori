@@ -106,6 +106,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
                 vault: Arc::clone(&vault),
             })),
             skills: Some(home.skill_files()),
+            trail: Some(Arc::new(store.clone())),
         },
         Arc::clone(&screen),
         asks,

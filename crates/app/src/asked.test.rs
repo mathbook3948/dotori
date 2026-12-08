@@ -162,7 +162,14 @@ fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
     let card = skill_card("write_skill", &input).expect("a card");
 
     assert_eq!(card.body.as_deref(), Some("# Pay\n\nOpen the portal."));
-    assert_eq!(card.files, [(String::from("references/login.md"), None)]);
+    assert_eq!(
+        card.files,
+        [SkillFile {
+            path: String::from("references/login.md"),
+            shown: None,
+            text: Some(String::from("Use the vault.")),
+        }]
+    );
     assert!(skill_card("run_shell", &input).is_none());
     assert!(
         skill_card(
@@ -207,6 +214,7 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
                 String::from("# Pay\n\nOpen the portal.")
             ),
             (String::from("Other files"), String::from("scripts/run.js")),
+            (String::from("scripts/run.js"), String::from("x")),
             (String::from("Not imported"), String::from("README.md")),
         ]
     );
@@ -273,4 +281,30 @@ fn a_long_skill_body_is_cut_for_a_chat_room_and_whole_in_the_window() {
     };
     assert!(body(&cut).chars().count() < 700);
     assert_eq!(body(&whole).trim(), "word ".repeat(400).trim());
+}
+
+#[test]
+fn a_script_of_a_skill_is_shown_under_its_path_and_cut_only_for_a_chat_room() {
+    speak(Language::English);
+    let script = "await page.click('x');\n".repeat(60);
+    let input = serde_json::to_string(&draft(&[
+        ("SKILL.md", MAIN_TEXT),
+        ("scripts/run.js", &script),
+    ]))
+    .expect("json");
+
+    let (cut, was_cut) = asked_fields("add_skill", &input, false);
+    let (whole, _) = asked_fields("add_skill", &input, true);
+
+    assert!(was_cut);
+    let shown = |fields: &[(String, String)]| {
+        fields
+            .iter()
+            .find(|(key, _)| key == "scripts/run.js")
+            .map(|(_, value)| value.clone())
+            .expect("the script under its path")
+    };
+    assert!(shown(&cut).len() < script.len());
+    assert!(shown(&cut).starts_with("await page.click('x');"));
+    assert_eq!(shown(&whole), script.trim_end());
 }

@@ -35,6 +35,16 @@ pub(crate) fn is_skill_tool(tool: &str) -> bool {
     skill_tools::TOOLS.contains(&tool)
 }
 
+/// One file of a skill besides `SKILL.md`, as a card shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SkillFile {
+    pub(crate) path: String,
+    /// How the file changes in a skill that is replaced.
+    pub(crate) shown: Option<Shown>,
+    /// What the file says once saved, whole. A file that goes has none.
+    pub(crate) text: Option<String>,
+}
+
 /// A skill call as its card shows it: what would be saved, as the owner reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SkillCard {
@@ -42,8 +52,9 @@ pub(crate) struct SkillCard {
     pub(crate) description: String,
     /// The skill's instructions, whole, when the call saves them.
     pub(crate) body: Option<String>,
-    /// The other files of the skill, and for a skill that is replaced how each changes.
-    pub(crate) files: Vec<(String, Option<Shown>)>,
+    /// The other files of the skill, whole, and for a skill that is replaced only those that
+    /// change.
+    pub(crate) files: Vec<SkillFile>,
     pub(crate) source: Option<String>,
     pub(crate) site: Option<String>,
     pub(crate) edit: Option<Edit>,
@@ -72,17 +83,28 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         .map(|skill| skill.body.clone());
     let files = match &skill {
         Some(_) if draft.edit.is_some() => Vec::new(),
-        Some(_) if replacing => draft
+        Some(skill) if replacing => draft
             .changes
             .iter()
             .filter(|change| change.path != MAIN)
-            .map(|change| (change.path.clone(), Some(change.shown)))
+            .map(|change| SkillFile {
+                path: change.path.clone(),
+                shown: Some(change.shown),
+                text: skill
+                    .file(&change.path)
+                    .filter(|_| change.shown != Shown::Removed)
+                    .map(str::to_owned),
+            })
             .collect(),
         Some(skill) => skill
             .files
             .iter()
             .filter(|entry| entry.path != MAIN)
-            .map(|entry| (entry.path.clone(), None))
+            .map(|entry| SkillFile {
+                path: entry.path.clone(),
+                shown: None,
+                text: Some(entry.text.clone()),
+            })
             .collect(),
         None => Vec::new(),
     };
@@ -133,12 +155,17 @@ fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
         let lines: Vec<String> = card
             .files
             .iter()
-            .map(|(path, shown)| match shown {
-                Some(shown) => format!("{path} ({})", shown_word(*shown)),
-                None => path.clone(),
+            .map(|file| match file.shown {
+                Some(shown) => format!("{} ({})", file.path, shown_word(shown)),
+                None => file.path.clone(),
             })
             .collect();
         fields.push((String::from(SKILL_FILES), lines.join("\n")));
+        fields.extend(
+            card.files
+                .iter()
+                .filter_map(|file| Some((file.path.clone(), file.text.clone()?))),
+        );
     }
     if !card.skipped.is_empty() {
         fields.push((String::from(SKILL_SKIPPED), card.skipped.join(", ")));
