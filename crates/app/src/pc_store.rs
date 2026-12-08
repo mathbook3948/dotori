@@ -30,8 +30,8 @@ use rusqlite::params;
 use crate::door;
 use crate::door::Door;
 use crate::home::Home;
-use crate::versioned;
-use crate::versioned::immediate;
+use dotori_connectors::versioned;
+use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 1;
 
@@ -141,11 +141,7 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            let opened = versioned::open(&self.path, SCHEMA, VERSION)?;
-            opened
-                .execute_batch(PRAGMAS)
-                .map_err(|error| format!("{}: {error}", self.path.display()))?;
-            *connection = Some(opened);
+            *connection = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
