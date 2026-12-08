@@ -28,7 +28,7 @@ serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time", "io-std", "io-util", "net", "process"] }
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 unicode-segmentation = "1"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "ico"] }
 base64 = "0.22.1"
 jiff = "1.0.2"
 sys-locale = "0.3.2"

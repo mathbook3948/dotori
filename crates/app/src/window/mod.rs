@@ -26,6 +26,7 @@ mod side;
 mod skeleton;
 mod skill_card;
 mod surface;
+mod table;
 mod theme;
 mod themes;
 mod tokens;

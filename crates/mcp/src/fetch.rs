@@ -48,24 +48,8 @@ pub struct WebFetch {
 
 impl WebFetch {
     pub fn new() -> Result<Self, String> {
-        let mut builder = Client::builder().timeout(TIMEOUT).user_agent(AGENT);
-        if !proxied() {
-            builder = builder.dns_resolver(PublicOnly);
-        }
-        let client = builder
-            .redirect(redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if let Err(error) = allowed(attempt.url()) {
-                    attempt.error(error)
-                } else {
-                    attempt.follow()
-                }
-            }))
-            .build()
-            .map_err(|error| error.to_string())?;
         Ok(Self {
-            client,
+            client: public_client(TIMEOUT)?,
             skills: None,
         })
     }
@@ -113,17 +97,7 @@ impl WebFetch {
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| format!("could not read: {}", chain(&error)))?
-        {
-            if body.len() + chunk.len() > MAX_DOWNLOAD {
-                return Err(format!("the page is larger than {MAX_DOWNLOAD} bytes"));
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = body(&mut response, MAX_DOWNLOAD).await?;
         let text = tokio::task::spawn_blocking(move || read(&kind, &body, raw))
             .await
             .map_err(|error| error.to_string())??;
@@ -172,17 +146,7 @@ impl WebFetch {
                 ))
             })
             .collect();
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| format!("could not read: {}", chain(&error)))?
-        {
-            if body.len() + chunk.len() > MAX_DOWNLOAD {
-                return Err(format!("the answer is larger than {MAX_DOWNLOAD} bytes"));
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = body(&mut response, MAX_DOWNLOAD).await?;
         Ok(WebAnswer {
             status,
             headers,
@@ -238,6 +202,90 @@ impl Tool for WebFetch {
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(self.fetch(arguments))
     }
+}
+
+/// Reads small files, such as a site's icon, from public addresses only, the way [`WebFetch`]
+/// reaches them.
+#[derive(Debug)]
+pub struct PublicGet {
+    client: Client,
+}
+
+/// A file [`PublicGet`] read: the address it came from after redirects, its content type in
+/// lowercase, and its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Got {
+    pub url: String,
+    pub kind: String,
+    pub body: Vec<u8>,
+}
+
+impl PublicGet {
+    pub fn new(timeout: Duration) -> Result<Self, String> {
+        Ok(Self {
+            client: public_client(timeout)?,
+        })
+    }
+
+    /// Reads `url` when the server answers with success and the file is at most `longest`
+    /// bytes.
+    pub async fn get(&self, url: &str, longest: usize) -> Result<Got, String> {
+        let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
+        allowed(&url)?;
+        let mut response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("the server answered {status}"));
+        }
+        let url = response.url().to_string();
+        let kind = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let body = body(&mut response, longest).await?;
+        Ok(Got { url, kind, body })
+    }
+}
+
+fn public_client(timeout: Duration) -> Result<Client, String> {
+    let mut builder = Client::builder().timeout(timeout).user_agent(AGENT);
+    if !proxied() {
+        builder = builder.dns_resolver(PublicOnly);
+    }
+    builder
+        .redirect(redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if let Err(error) = allowed(attempt.url()) {
+                attempt.error(error)
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("could not read: {}", chain(&error)))?
+    {
+        if body.len() + chunk.len() > longest {
+            return Err(format!("the answer is larger than {longest} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// Only http and https to a host that is not written as a private address.

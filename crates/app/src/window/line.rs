@@ -21,8 +21,10 @@ const ELLIPSIS: &str = "…";
 /// The text on one line, with its line breaks read as spaces, in the text style around it.
 /// It ends in "…" when it is wider than the width it is laid out at. The line is cut when it is
 /// painted, at its final width, so it never shows a glyph cut in half however often the layout
-/// measured it before. Give it a width from its row, such as `flex_1` with `min_w_0`: laid out
-/// at its smallest it shows only the "…".
+/// measured it before. It asks for its width rounded up to whole device pixels, because the
+/// layout rounds each box's edges to them and would otherwise make the box a fraction of a pixel
+/// narrower than the text, cutting its last letters. Give it a width from its row, such as
+/// `flex_1` with `min_w_0`: laid out at its smallest it shows only the "…".
 pub(crate) fn line(text: impl Into<SharedString>) -> Line {
     let text = text.into();
     let text = if text.contains(['\n', '\r']) {
@@ -71,7 +73,10 @@ impl Element for Line {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let layout =
             window.request_measured_layout(Style::default(), move |known, available, window, _| {
-                let whole = shape(text.clone(), &style, font_size, window).width;
+                let whole = whole_pixels(
+                    shape(text.clone(), &style, font_size, window).width,
+                    window.scale_factor(),
+                );
                 let width = known.width.unwrap_or(match available.width {
                     AvailableSpace::Definite(room) => whole.min(room),
                     AvailableSpace::MinContent => px(0.),
@@ -129,6 +134,10 @@ impl Element for Line {
             shown.paint(bounds.origin, height, window, cx).ok();
         }
     }
+}
+
+fn whole_pixels(width: Pixels, scale: f32) -> Pixels {
+    px((f32::from(width) * scale).ceil() / scale)
 }
 
 fn shape(text: SharedString, style: &TextStyle, font_size: Pixels, window: &Window) -> ShapedLine {

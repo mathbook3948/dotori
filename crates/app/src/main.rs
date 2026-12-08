@@ -42,6 +42,7 @@ mod screen_link;
 mod search_eval;
 mod settings;
 mod settings_copies;
+mod site_icons;
 mod site_skills;
 mod skill_import;
 mod skill_secrets;

@@ -178,10 +178,14 @@ pub(crate) struct Settings {
     /// The section of the connectors made elsewhere.
     pub(crate) connectors_title: &'static str,
     pub(crate) connectors_about: &'static str,
-    /// The group of ready-made connectors and the group the owner added.
+    /// The column of the ready-made connectors the owner picks from.
     pub(crate) connectors_known: &'static str,
-    pub(crate) connectors_mine: &'static str,
     pub(crate) add_connector: &'static str,
+    /// What the search field over the ready-made connectors shows before anything is typed.
+    pub(crate) connector_search: &'static str,
+    /// The last row of the ready-made connectors, which opens an empty form, and its caption.
+    pub(crate) connector_own: &'static str,
+    pub(crate) connector_own_about: &'static str,
     /// The title of the form that adds the connector `name`.
     pub(crate) connector_add_named: fn(&str) -> String,
     pub(crate) connector_kind: &'static str,
@@ -201,6 +205,17 @@ pub(crate) struct Settings {
     pub(crate) connector_name_taken: fn(&str) -> String,
     /// What a connector that wants its owner to sign in says under its address.
     pub(crate) connector_needs_login: &'static str,
+    /// The names of the connectors table's columns: the connector, and the address or program
+    /// it runs at.
+    pub(crate) connector_column: &'static str,
+    /// The names of the sub-session runners table's columns, and the tooltip of its remove
+    /// button.
+    pub(crate) provider_column: &'static str,
+    pub(crate) provider_account_column: &'static str,
+    pub(crate) provider_remove: &'static str,
+    pub(crate) connector_where_column: &'static str,
+    /// The tooltip of the button that removes a connector.
+    pub(crate) connector_remove: &'static str,
     /// What a connector that could not connect says under its address, with why.
     pub(crate) connector_failed: fn(&str) -> String,
     pub(crate) connector_login: &'static str,
@@ -226,8 +241,15 @@ pub(crate) struct Settings {
     pub(crate) vault_about: &'static str,
     pub(crate) no_sites: &'static str,
     pub(crate) no_id: &'static str,
-    /// What a linked account that logs in without asking adds after its id, in the caption.
+    /// The names of the vault table's columns: the site, and the account kept for it.
+    pub(crate) vault_site: &'static str,
+    pub(crate) vault_account: &'static str,
+    /// How dotori logs in to a site the owner let it log in to without asking, under its id.
     pub(crate) trusted: &'static str,
+    /// How dotori logs in to any other site.
+    pub(crate) login_asks: &'static str,
+    /// The tooltip of the button that unlinks a site's account.
+    pub(crate) unlink: &'static str,
 }
 
 pub(crate) const KOREAN: Settings = Settings {
@@ -412,8 +434,10 @@ pub(crate) const KOREAN: Settings = Settings {
     connectors_title: "커넥터",
     connectors_about: "다른 앱의 기능을 도구로 더해요.",
     connectors_known: "추천",
-    connectors_mine: "내 커넥터",
     add_connector: "커넥터 추가",
+    connector_search: "커넥터 찾기",
+    connector_own: "직접 추가",
+    connector_own_about: "주소나 프로그램으로 붙여요.",
     connector_add_named: |name| format!("{name} 추가"),
     connector_kind: "연결 방식",
     connector_address: "주소",
@@ -430,6 +454,12 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_add: "추가",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
     connector_needs_login: "로그인해야 도구를 쓸 수 있어요",
+    connector_column: "커넥터",
+    provider_column: "실행기",
+    provider_account_column: "계정",
+    provider_remove: "실행기 삭제",
+    connector_where_column: "연결",
+    connector_remove: "커넥터 삭제",
     connector_failed: |why| format!("연결하지 못했어요. {why}"),
     connector_login: "로그인",
     connector_logging_in: "브라우저에서 로그인을 마쳐 주세요",
@@ -445,7 +475,11 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_about: "연동한 사이트의 계정은 암호화되어 보관돼요. 대화하는 AI는 사이트와 아이디까지만 알고, 비밀번호는 보지 못해요.",
     no_sites: "아직 연동한 사이트가 없어요",
     no_id: "아이디 없음",
+    vault_site: "사이트",
+    vault_account: "계정",
     trusted: "묻지 않고 로그인",
+    login_asks: "로그인할 때마다 물어봐요",
+    unlink: "연동 해제",
 };
 
 pub(crate) const ENGLISH: Settings = Settings {
@@ -624,8 +658,10 @@ pub(crate) const ENGLISH: Settings = Settings {
     connectors_title: "Connectors",
     connectors_about: "Add another app's features as tools.",
     connectors_known: "Suggested",
-    connectors_mine: "My connectors",
     add_connector: "Add connector",
+    connector_search: "Find a connector",
+    connector_own: "Add your own",
+    connector_own_about: "Connect one by its address or program.",
     connector_add_named: |name| format!("Add {name}"),
     connector_kind: "Connection",
     connector_address: "Address",
@@ -642,6 +678,12 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_add: "Add",
     connector_name_taken: |name| format!("`{name}` is already used."),
     connector_needs_login: "Sign in to use its tools.",
+    connector_column: "Connector",
+    provider_column: "Runner",
+    provider_account_column: "Account",
+    provider_remove: "Remove runner",
+    connector_where_column: "Runs at",
+    connector_remove: "Remove connector",
     connector_failed: |why| format!("Couldn't connect: {why}"),
     connector_login: "Sign in",
     connector_logging_in: "Finish signing in in your browser.",
@@ -657,7 +699,11 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_about: "Linked site accounts are kept encrypted. The AI model knows only the site and the username, never the password.",
     no_sites: "No linked sites yet.",
     no_id: "No username",
-    trusted: "logs in without asking",
+    vault_site: "Site",
+    vault_account: "Account",
+    trusted: "Logs in on its own",
+    login_asks: "Asks each time",
+    unlink: "Unlink",
 };
 
 fn object(word: &str) -> &'static str {

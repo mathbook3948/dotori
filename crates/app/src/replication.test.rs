@@ -167,14 +167,26 @@ where
 }
 
 async fn main_of<'a>(a: &'a Pc, b: &'a Pc) -> (&'a Pc, &'a Pc) {
+    let agreed_and_alone_writing = || {
+        let main = a.linked.main_pc()?;
+        if b.linked.main_pc().as_deref() != Some(main.as_str()) {
+            return None;
+        }
+        let (holder, other) = if main == a.linked.own {
+            (a, b)
+        } else if main == b.linked.own {
+            (b, a)
+        } else {
+            return None;
+        };
+        (holder.memory.leads() && !other.memory.leads()).then_some((holder, other))
+    };
     eventually(
-        "one PC runs the main session and writes the graph",
-        || async {
-            a.memory.leads() != b.memory.leads() && a.linked.main_pc() == b.linked.main_pc()
-        },
+        "both PCs agree on the main PC, and it alone writes the graph",
+        || async { agreed_and_alone_writing().is_some() },
     )
     .await;
-    if a.memory.leads() { (a, b) } else { (b, a) }
+    agreed_and_alone_writing().expect("settled")
 }
 
 fn said(text: &str) -> Record {
@@ -346,6 +358,28 @@ async fn the_next_main_pc_takes_the_graph_over_and_writes_on() {
     .await;
     assert!(finds(first, "회의", "민지와 회의는 내일 3시").await);
     assert!(finds(next, "회의", "민지와 회의는 내일 3시").await);
+}
+
+#[tokio::test]
+async fn a_pc_that_lets_the_main_session_go_writes_nothing_more_at_once() {
+    let (a, b) = pair("fence-a", "fence-b").await;
+    let (first, next) = main_of(&a, &b).await;
+    let said = record_on(first, "민지랑 내일 3시에 회의해").await;
+
+    first.linked.keeper.release_all();
+    assert!(
+        first
+            .memory
+            .add_fact(fact("민지와 회의는 내일 3시", &said))
+            .await
+            .is_err(),
+        "the write fails before the PC steps down"
+    );
+    eventually("the next PC writes the graph", || async {
+        next.memory.leads() && !first.memory.leads()
+    })
+    .await;
+    assert!(!finds(next, "회의", "민지와 회의는 내일 3시").await);
 }
 
 #[tokio::test]

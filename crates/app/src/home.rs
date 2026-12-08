@@ -138,6 +138,11 @@ impl Home {
         self.cache().join("dictionaries")
     }
 
+    /// The icons of the linked sites, read from each site when the vault first shows it.
+    pub(crate) fn site_icons(&self) -> PathBuf {
+        self.cache().join("sites")
+    }
+
     /// dotori's own Chrome for Testing, downloaded on first use.
     pub(crate) fn chrome(&self) -> PathBuf {
         self.cache().join("chrome")

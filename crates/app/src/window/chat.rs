@@ -2734,13 +2734,13 @@ impl Render for ChatView {
                                 linear_color_stop(canvas.opacity(0.), 1.),
                             )),
                     )
+                    .children(self.kept_card())
+                    .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
                         self.glancing
                             .is_some()
-                            .then(|| side::panel(&self.held, &theme, cx)),
-                    )
-                    .children(self.kept_card())
-                    .child(div().absolute().top_0().left_0().right_0().child(strip)),
+                            .then(|| side::panel(&self.held, &theme, frame, cx)),
+                    ),
             ),
         };
         let root = div()
