@@ -79,7 +79,7 @@ impl Frame {
     }
 
     /// Lets the window be resized from its edges when dotori draws the frame. The edges lie over
-    /// everything already in `root`, so nothing drawn over the window, such as a scrim, takes a
+    /// everything already in `root`, with the corners last, so nothing drawn over the window, such as a scrim, takes a
     /// press on them first. Call it once `root` holds all it shows.
     pub(crate) fn resizable(self, root: Div) -> Div {
         let tiling = self.tiling;
@@ -120,6 +120,26 @@ impl Frame {
                 div().top_0().bottom_0().right_0().w(margin),
                 !tiling.right,
                 CursorStyle::ResizeLeftRight,
+            ))
+            .children(edge(
+                div().top_0().left_0().size(margin),
+                !tiling.top && !tiling.left,
+                CursorStyle::ResizeUpLeftDownRight,
+            ))
+            .children(edge(
+                div().bottom_0().right_0().size(margin),
+                !tiling.bottom && !tiling.right,
+                CursorStyle::ResizeUpLeftDownRight,
+            ))
+            .children(edge(
+                div().top_0().right_0().size(margin),
+                !tiling.top && !tiling.right,
+                CursorStyle::ResizeUpRightDownLeft,
+            ))
+            .children(edge(
+                div().bottom_0().left_0().size(margin),
+                !tiling.bottom && !tiling.left,
+                CursorStyle::ResizeUpRightDownLeft,
             ))
     }
 
