@@ -43,6 +43,7 @@ mod search_eval;
 mod secrets;
 mod settings;
 mod settings_copies;
+mod site_icons;
 mod tools;
 mod tray;
 mod vault;

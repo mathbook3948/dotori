@@ -13,6 +13,16 @@ fn a_line_that_fits_is_shown_whole() {
 }
 
 #[test]
+fn a_line_asks_for_whole_device_pixels_so_rounding_never_narrows_it() {
+    assert_eq!(whole_pixels(px(33.12), 1.), px(34.));
+    assert_eq!(whole_pixels(px(33.), 1.), px(33.));
+    assert_eq!(whole_pixels(px(33.12), 2.), px(33.5));
+    let at_150 = whole_pixels(px(33.12), 1.5);
+    assert!(at_150 >= px(33.12));
+    assert_eq!((f32::from(at_150) * 1.5).fract(), 0.);
+}
+
+#[test]
 fn a_wider_line_keeps_what_fits_beside_the_ellipsis() {
     assert_eq!(
         kept("abcdefghij", px(100.), px(60.), px(10.), ten_wide),

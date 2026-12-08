@@ -326,6 +326,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
 - The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one.
 - Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
+- A row that stands for a site, such as a linked account, opens with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
 
 ## Typography
 
@@ -345,7 +346,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, and each onboarding step in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
-- A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge and below the top strip, so it never meets the window's buttons. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
+- A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top as well. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
 - The way to the settings is the last row of the chat window's side panel, and each of the panel's headings opens its own card. Where the panel is not drawn, buttons in the top strip lead to the same cards and the settings.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a wide `surface` card over the conversation, on a `scrim`, with no list of sections. Its name and its close button sit the same distance from the card's left and right edges, and the close button, a press outside the card or Escape closes it. The settings hold only what the owner sets, under group names in `caption` `muted` in their list of sections.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
@@ -354,6 +355,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
 - The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
+- A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
 ## Elevation & Depth
@@ -364,7 +366,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A card that carries a meaning keeps its color and takes the same soft shadow.
 - Cards and fields are set apart by fill and shadow, not by borders around them.
 - A small round mark, such as a theme color or the badge on the picture, never has a line around it. A mark whose fill can match what it sits on takes a soft shade all around it instead.
-- Lines are used only to divide large areas, and inside a card to set the records it folds out apart from what it asks.
+- Lines are used only to divide large areas, inside a card to set the records it folds out apart from what it asks, and between the rows of a table.
 - The composer floats lowest and carries the deepest shadow, so it reads as the place to type.
 
 ## Shapes

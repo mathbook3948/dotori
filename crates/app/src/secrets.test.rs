@@ -34,10 +34,10 @@ fn a_name_is_short_and_free_of_the_marks_the_vault_names_use() {
 #[test]
 fn hosts_are_bare_lowercase_names_given_once() {
     assert_eq!(
-        hosts(&["API.Todoist.com", "*.todoist.com", "api.todoist.com"]),
+        hosts(&["API.Todoist.com", "todoist.com", "api.todoist.com"]),
         Ok(vec![
             String::from("api.todoist.com"),
-            String::from("*.todoist.com")
+            String::from("todoist.com")
         ])
     );
     for bad in [
@@ -46,6 +46,11 @@ fn hosts_are_bare_lowercase_names_given_once() {
         "api.todoist.com/v1",
         "localhost",
         "*.com",
+        "*.todoist.com",
+        "*.co.uk",
+        "127.0.0.1",
+        "10.0.0.8",
+        "[::1]",
         "-a.com",
         "",
     ] {
@@ -59,22 +64,25 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
     let folder = folder();
     let vault = Vault::without_keychain(&folder);
     let api = hosts(&["api.todoist.com"]).expect("hosts");
-    assert!(!has(&vault, "todoist", false).expect("read"));
+    assert_eq!(replaced(&vault, "todoist", false), Ok(None));
 
     keep(&vault, "todoist", "tok-1", &api).expect("kept");
     keep(
         &vault,
         "todoist",
         "tok-2",
-        &hosts(&["*.todoist.com"]).expect("hosts"),
+        &hosts(&["todoist.com"]).expect("hosts"),
     )
     .expect("kept");
-    assert!(has(&vault, "todoist", false).expect("read"));
+    assert_eq!(
+        replaced(&vault, "todoist", false),
+        Ok(Some(vec![String::from("todoist.com")]))
+    );
     assert_eq!(
         named(&vault).expect("listed"),
         vec![Named {
             name: String::from("todoist"),
-            hosts: vec![String::from("*.todoist.com")],
+            hosts: vec![String::from("todoist.com")],
         }]
     );
     assert!(keep(&vault, "empty", "  ", &api).is_err());
@@ -88,11 +96,13 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
 fn an_id_and_password_become_a_linked_account_of_the_one_site() {
     let folder = folder();
     let vault = Arc::new(Vault::without_keychain(&folder));
-    assert!(keep_login(&vault, "shop", "*.shop.com", "me", "pw").is_err());
     assert!(keep_login(&vault, "shop", "www.shop.com", "me", " ").is_err());
 
     keep_login(&vault, "shop", "www.shop.com", "me", "pw").expect("kept");
-    assert!(has(&vault, "shop", true).expect("read"));
+    assert_eq!(
+        replaced(&vault, "shop", true),
+        Ok(Some(vec![String::from("www.shop.com")]))
+    );
     let sites = crate::accounts::sites(&vault).expect("sites");
     assert_eq!(sites.len(), 1);
     assert_eq!(sites[0].origin, "https://www.shop.com");

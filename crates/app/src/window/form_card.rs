@@ -228,34 +228,30 @@ impl ChatView {
                                 .gap_0p5()
                                 .child(
                                     div()
-                                        .text_base()
-                                        .line_height(px(24.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(SharedString::from(title)),
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(lock(theme, 14.))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_base()
+                                                .line_height(px(24.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(SharedString::from(title)),
+                                        ),
                                 )
                                 .child(div().text_xs().text_color(theme.muted).child(
                                     SharedString::from((chat.form_hosts)(&hosts.join(", "))),
                                 ))
-                                .when(*replaces, |head| {
-                                    head.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .child(chat.form_replaces),
-                                    )
+                                .when_some(replaces.as_ref(), |head, old| {
+                                    head.child(div().text_xs().text_color(theme.muted).child(
+                                        SharedString::from((chat.form_replaces)(&old.join(", "))),
+                                    ))
                                 }),
                         )
                         .children(rows)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(lock(theme, 12.))
-                                .child(div().flex_1().min_w_0().child(chat.form_note)),
-                        )
                         .child(
                             div()
                                 .flex()

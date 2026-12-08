@@ -35,6 +35,7 @@ use crate::accounts::VaultListing;
 use crate::confirm;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
+use crate::forms;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
@@ -55,6 +56,7 @@ const OWN_TOOLS: [&str; 7] = [
     routines::EDIT,
     routines::REMOVE,
 ];
+const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
 pub(crate) const MAX_LENGTH: usize = 500;
 pub(crate) const MAX_NAME: usize = 100;
 pub(crate) const MAX_ABOUT: usize = 5;
@@ -99,9 +101,9 @@ impl OwnerTurn {
             .clone()
             .ok_or_else(|| {
                 String::from(
-                    "only the owner can change memory, instructions and routines, right after \
-                     they ask and before any tool or sub-session result; ask the owner to say it \
-                     again",
+                    "only the owner can change memory, instructions and routines, or ask for a \
+                     vault card, right after they ask and before any tool or sub-session result; \
+                     ask the owner to say it again",
                 )
             })
     }
@@ -131,7 +133,9 @@ fn owner_asked(conversation: &[Entry]) -> Option<&Message> {
         .flatten()
         .filter_map(|action| match action {
             Action::UseTool(call)
-                if OWN_TOOLS.contains(&call.name.as_str()) && !brings_the_web(call) =>
+                if (OWN_TOOLS.contains(&call.name.as_str())
+                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()))
+                    && !brings_the_web(call) =>
             {
                 Some(call.id.as_str())
             }
@@ -432,6 +436,12 @@ impl Toolbox for MainTools {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
+            if let Err(detail) = self.turn.spoke() {
+                return Box::pin(async { Err(ToolError { detail }) });
+            }
+            return self.shared.run(call);
+        }
         if !OWN_TOOLS.contains(&call.name.as_str()) {
             return self.shared.run(call);
         }

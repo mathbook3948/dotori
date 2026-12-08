@@ -167,10 +167,11 @@ pub(crate) struct Chat {
     pub(crate) form_title: fn(&str, bool) -> String,
     /// Where a secret on a card may be sent, given its hosts.
     pub(crate) form_hosts: fn(&str) -> String,
-    pub(crate) form_replaces: &'static str,
+    /// That the card replaces what the vault keeps under the same name, given the hosts the old
+    /// value went to.
+    pub(crate) form_replaces: fn(&str) -> String,
     /// The field for a token's value.
     pub(crate) form_value: &'static str,
-    pub(crate) form_note: &'static str,
     pub(crate) form_keep: &'static str,
     /// What a card says once the vault kept the secret, given its name and whether it is an id
     /// and password.
@@ -349,9 +350,8 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("{hosts}에 보낼 때만 써요"),
-    form_replaces: "같은 이름으로 맡긴 값은 이 값으로 바뀌어요",
+    form_replaces: |hosts| format!("{hosts}에 보내던 같은 이름의 값은 이 값으로 바뀌어요"),
     form_value: "토큰이나 키",
-    form_note: "금고에 안전하게 보관하고, 대화하는 AI에게는 보내지 않아요.",
     form_keep: "맡기기",
     form_kept: |name, login| {
         if login {
@@ -541,9 +541,10 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("Only sent to {hosts}"),
-    form_replaces: "This replaces the one saved under the same name.",
+    form_replaces: |hosts| {
+        format!("This replaces the one saved under the same name, sent to {hosts}.")
+    },
     form_value: "Token or key",
-    form_note: "Kept safe in the vault and never sent to the AI you chat with.",
     form_keep: "Save",
     form_kept: |name, login| {
         if login {

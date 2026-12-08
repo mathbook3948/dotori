@@ -256,7 +256,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
                     name: String::from("todoist"),
                     hosts: vec![String::from("api.todoist.com")],
                     login,
-                    replaces: false,
+                    replaces: None,
                 },
                 at: 0,
             }))
@@ -2326,6 +2326,52 @@ fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing
 
     click(cx, "side-settings");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_side_panel_rises_to_the_top_where_no_window_buttons_sit_at_the_right(
+    cx: &mut TestAppContext,
+) {
+    let root = std::env::temp_dir().join(format!("dotori-chat-side-top-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    let AtHome { cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+
+    let side = cx.debug_bounds("side").expect("the panel is drawn");
+    let buttons =
+        cx.update(|window, _| crate::window::chrome::Frame::of(window).buttons_at_top_right());
+    let top = if buttons {
+        crate::window::chrome::TOP_HEIGHT + TOP_GAP
+    } else {
+        EDGE
+    };
+    assert_eq!(side.top(), px(top));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_press_on_the_top_of_the_first_heading_opens_it_and_not_the_strip(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("side-heading-top");
+    a_morning_routine(&home);
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    wide(cx);
+
+    let heading = cx
+        .debug_bounds("side-routines")
+        .expect("the heading is drawn");
+    cx.simulate_click(
+        point(heading.center().x, heading.top() + px(3.)),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(
+        view.read_with(cx, |view, _| view.showing == Showing::Kept),
+        "the panel lies over the strip, so its heading takes the press"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

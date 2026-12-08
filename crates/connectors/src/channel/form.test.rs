@@ -6,13 +6,13 @@ fn a_token_takes_one_hidden_value_and_a_login_an_id_then_a_hidden_password() {
         name: String::from("todoist"),
         hosts: vec![String::from("api.todoist.com")],
         login: false,
-        replaces: false,
+        replaces: None,
     };
     let login = Form::Secret {
         name: String::from("shop"),
         hosts: vec![String::from("www.shop.com")],
         login: true,
-        replaces: false,
+        replaces: None,
     };
     assert_eq!(token.fields(), &[(VALUE, Entry::Hidden)]);
     assert_eq!(
@@ -27,7 +27,7 @@ fn a_form_and_how_it_closed_read_back_as_they_were_written() {
         name: String::from("todoist"),
         hosts: vec![String::from("api.todoist.com")],
         login: false,
-        replaces: true,
+        replaces: Some(vec![String::from("api.todoist.com")]),
     };
     let text = serde_json::to_string(&form).expect("written");
     assert_eq!(serde_json::from_str::<Form>(&text).expect("read"), form);
@@ -46,7 +46,7 @@ fn what_came_of_a_card_heads_the_models_text_and_reads_back() {
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
             login: false,
-            replaces: false,
+            replaces: None,
         },
         closed: Closed::Kept,
     };

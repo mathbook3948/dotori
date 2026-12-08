@@ -19,7 +19,6 @@ const PREFIX: &str = "secret:";
 const LONGEST_NAME: usize = 40;
 const MOST_HOSTS: usize = 8;
 const LONGEST_HOST: usize = 253;
-const ANY_UNDER: &str = "*.";
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -48,8 +47,9 @@ pub(crate) fn name_of(text: &str) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-/// The hosts a secret may be sent to, lowercased, as the model gave them. `*.example.com` takes
-/// every host under `example.com`.
+/// The hosts a secret may be sent to, lowercased, as the model gave them. Each is one exact
+/// name the card shows the owner, so no pattern can stretch to a host the owner did not read,
+/// and none is an IP address, which names no one the owner could recognize.
 pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
     if given.is_empty() || given.len() > MOST_HOSTS {
         return Err(format!(
@@ -59,10 +59,8 @@ pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
     let mut hosts: Vec<String> = Vec::new();
     for host in given {
         let host = host.trim().to_ascii_lowercase();
-        let bare = host.strip_prefix(ANY_UNDER).unwrap_or(&host);
-        let labels: Vec<&str> = bare.split('.').collect();
-        let fits = !host.is_empty()
-            && host.len() <= LONGEST_HOST
+        let labels: Vec<&str> = host.split('.').collect();
+        let fits = host.len() <= LONGEST_HOST
             && labels.len() >= 2
             && labels.iter().all(|label| {
                 !label.is_empty()
@@ -71,10 +69,13 @@ pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
                     && label
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            });
+            })
+            && labels
+                .last()
+                .is_some_and(|top| !top.bytes().all(|byte| byte.is_ascii_digit()));
         if !fits {
             return Err(format!(
-                "`{host}` is not a host: give a name such as `api.todoist.com` or `*.todoist.com`, without `https://`, a port or a path"
+                "`{host}` is not a host: give one exact name such as `api.todoist.com`, without `https://`, `*.`, a port, a path or an IP address"
             ));
         }
         if !hosts.contains(&host) {
@@ -84,14 +85,34 @@ pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
-/// Whether the vault keeps a secret or a linked account the owner knows by `name`.
-pub(crate) fn has(vault: &Vault, name: &str, login: bool) -> Result<bool, String> {
+/// The hosts the vault sends what it keeps under `name` to, if it keeps one: a named secret's
+/// hosts, or the host of every linked account of the site the owner knows by that name.
+pub(crate) fn replaced(
+    vault: &Vault,
+    name: &str,
+    login: bool,
+) -> Result<Option<Vec<String>>, String> {
     if login {
-        return Ok(crate::accounts::sites(vault)?
+        let hosts: Vec<String> = crate::accounts::sites(vault)?
             .iter()
-            .any(|site| site.site == name));
+            .filter(|site| site.site == name)
+            .map(|site| crate::accounts::host(&site.origin))
+            .fold(Vec::new(), |mut hosts, host| {
+                if !hosts.contains(&host) {
+                    hosts.push(host);
+                }
+                hosts
+            });
+        return Ok((!hosts.is_empty()).then_some(hosts));
     }
-    Ok(vault.get(&format!("{PREFIX}{name}"))?.is_some())
+    let Some(text) = vault.get(&format!("{PREFIX}{name}"))? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        serde_json::from_str::<Stored>(text.expose())
+            .map(|stored| stored.hosts)
+            .unwrap_or_default(),
+    ))
 }
 
 /// Keeps `value` under `name`, sent only to `hosts`, in place of a secret of that name.
@@ -119,11 +140,6 @@ pub(crate) fn keep_login(
     id: &str,
     password: &str,
 ) -> Result<(), String> {
-    if host.starts_with(ANY_UNDER) {
-        return Err(String::from(
-            "an id and password go to one site, so give its one host without `*.`",
-        ));
-    }
     let (id, password) = (id.trim(), password.trim());
     if id.is_empty() || password.is_empty() {
         return Err(String::from(

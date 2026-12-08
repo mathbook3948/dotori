@@ -27,6 +27,9 @@ use crate::main_session::Linked;
 use crate::secrets;
 use crate::vault::Vault;
 
+const ALREADY_SHOWN_TO_THE_OWNER: &str =
+    "The card already says so to the owner: do not say it again.";
+
 /// The tool that shows the owner a form card.
 pub(crate) const ADD: &str = "ask_owner_to_add";
 const WAIT: Duration = Duration::from_secs(10 * 60);
@@ -59,10 +62,11 @@ impl Forms {
                  checks send with `vault(name)`: an API token, or an id and password with `login`. \
                  The owner types it on the card and it goes to the vault: you never see it. Name \
                  it as the owner knows the service, such as `todoist`, and give the hosts it may \
-                 be sent to, such as `api.todoist.com`; `*.todoist.com` takes the hosts under \
-                 it. An id and password go to the one host of the site, and the browser can log \
-                 in with them too. A secret of the same name is replaced. Call it only when the \
-                 owner asked to give one, or a routine they asked for needs one.",
+                 be sent to, each one exact name such as `api.todoist.com`. An id and password \
+                 go to the one host of the site, and the browser can log in with them too. A \
+                 secret of the same name is replaced, and the card shows the owner the hosts it \
+                 went to. Call it only right after the owner asked to give one, or asked for a \
+                 routine that needs one.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -96,7 +100,7 @@ impl Forms {
     pub(crate) async fn run(&self, id: u64, asked: Asked) -> Result<String, String> {
         let vault = Arc::clone(&self.vault);
         let (name, login) = (asked.name.clone(), asked.login);
-        let replaces = tokio::task::spawn_blocking(move || secrets::has(&vault, &name, login))
+        let replaces = tokio::task::spawn_blocking(move || secrets::replaced(&vault, &name, login))
             .await
             .map_err(|error| error.to_string())??;
         let (typed, answer) = oneshot::channel();
@@ -125,7 +129,10 @@ impl Forms {
                     .map_err(|error| error.to_string())
                     .and_then(|kept| kept);
                 match kept {
-                    Ok(()) => (Closed::Kept, asked.kept()),
+                    Ok(()) => (
+                        Closed::Kept,
+                        format!("{} {ALREADY_SHOWN_TO_THE_OWNER}", asked.kept()),
+                    ),
                     Err(why) => (
                         Closed::Failed { why: why.clone() },
                         format!(
@@ -136,7 +143,9 @@ impl Forms {
             }
             Ok(Ok(None)) => (
                 Closed::Later,
-                String::from("The owner put the card off, so nothing was kept."),
+                format!(
+                    "The owner put the card off, so nothing was kept. {ALREADY_SHOWN_TO_THE_OWNER}"
+                ),
             ),
             Ok(Err(_)) | Err(_) => (
                 Closed::Lapsed,

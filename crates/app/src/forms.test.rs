@@ -69,7 +69,7 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
             login: false,
-            replaces: false,
+            replaces: None,
         }
     );
     forms.fill((8, typed(&[(form::VALUE, "wrong card")])));

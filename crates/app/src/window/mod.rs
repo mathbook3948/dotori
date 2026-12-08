@@ -25,6 +25,7 @@ mod settings;
 mod side;
 mod skeleton;
 mod surface;
+mod table;
 mod theme;
 mod themes;
 mod tokens;

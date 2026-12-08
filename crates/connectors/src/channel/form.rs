@@ -16,12 +16,13 @@ pub const PASSWORD: &str = "password";
 #[serde(tag = "form", rename_all = "snake_case")]
 pub enum Form {
     /// A secret kept under `name` and sent only to `hosts`: a token, or an id and password when
-    /// `login` is set. `replaces` says the vault already keeps one under that name.
+    /// `login` is set. `replaces` holds the hosts the value the vault already keeps under that
+    /// name goes to, when it keeps one, so the owner sees where the old one went.
     Secret {
         name: String,
         hosts: Vec<String>,
         login: bool,
-        replaces: bool,
+        replaces: Option<Vec<String>>,
     },
 }
 
