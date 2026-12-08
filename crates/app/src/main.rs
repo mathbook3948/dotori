@@ -44,7 +44,6 @@ mod settings_copies;
 mod tools;
 mod tray;
 mod vault;
-mod versioned;
 mod window;
 mod words;
 

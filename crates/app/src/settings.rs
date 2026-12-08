@@ -46,12 +46,13 @@ use serde_json::Value;
 
 use crate::instructions;
 use crate::language::Language;
-use crate::versioned;
-use crate::versioned::bump;
-use crate::versioned::immediate;
 use crate::words::words;
+use dotori_connectors::versioned;
+use dotori_connectors::versioned::bump;
+use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 4;
+const PRAGMAS: &str = "PRAGMA journal_mode = WAL;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -1279,11 +1280,7 @@ fn with<T>(
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    let connection = versioned::upgrading(path, SCHEMA, VERSION, upgrade)?;
-    connection
-        .pragma_update(None, "journal_mode", "WAL")
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(connection)
+    versioned::upgrading(path, PRAGMAS, SCHEMA, VERSION, upgrade)
 }
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
