@@ -25,8 +25,8 @@ fn the_panel_needs_room_for_itself_and_a_whole_conversation_column() {
     assert!(!fits(px(880.)));
 }
 
-#[test]
-fn the_routines_come_soonest_first_and_at_most_three() {
+#[gpui::test]
+fn the_routines_come_soonest_first_and_at_most_three(cx: &mut gpui::TestAppContext) {
     let (home, root) = home("routines");
     for (name, at) in [
         ("A", "01:00"),
@@ -36,7 +36,7 @@ fn the_routines_come_soonest_first_and_at_most_three() {
     ] {
         add(&home, name, at);
     }
-    let held = Keeper::of(&home).read();
+    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
 
     assert_eq!(held.routines.len(), 3);
     let routines = Routines::of(&home);
@@ -61,15 +61,20 @@ fn the_routines_come_soonest_first_and_at_most_three() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_paused_routine_is_not_listed() {
+#[gpui::test]
+fn a_paused_routine_is_not_listed(cx: &mut gpui::TestAppContext) {
     let (home, root) = home("paused");
     add(&home, "Morning", "08:00");
     Routines::of(&home)
         .set_enabled("morning", false, 1)
         .expect("paused");
 
-    assert!(Keeper::of(&home).read().routines.is_empty());
+    assert!(
+        cx.update(|cx| Keeper::of(&home, cx))
+            .read()
+            .routines
+            .is_empty()
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -92,12 +97,12 @@ fn a_coming_run_is_named_by_its_day_from_today() {
     );
 }
 
-#[test]
-fn the_routines_are_read_with_the_day_they_are_read_on() {
+#[gpui::test]
+fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppContext) {
     let (home, root) = home("days");
     add(&home, "Soon", "08:00");
     let zone = Routines::of(&home).zone();
-    let held = Keeper::of(&home).read();
+    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
 
     assert_eq!(held.today, Timestamp::now().to_zoned_datetime(zone).date());
     let coming = &held.routines[0];
