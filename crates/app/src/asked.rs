@@ -6,15 +6,172 @@ use crate::forget::CARRIERS_SHOWN;
 use crate::forget::FACTS_SHOWN;
 use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
+use crate::skill_tools;
+use crate::skill_tools::Draft;
+use crate::skill_tools::Edit;
+use crate::skill_tools::Shown;
 use crate::words::words;
+use dotori_mcp::skills;
+use dotori_mcp::skills::MAIN;
 
 pub(crate) const SHOWN_VALUE: usize = 600;
+const SKILL_NAME: &str = "skill_name";
+const SKILL_DESCRIPTION: &str = "skill_description";
+const SKILL_SOURCE: &str = "skill_source";
+const SKILL_BODY: &str = "skill_body";
+const SKILL_FILES: &str = "skill_files";
+const SKILL_FILE: &str = "skill_file";
+const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 
 /// Whether `tool` is one of dotori's own, whose card says what it does without naming the tool.
 pub(crate) fn is_own(tool: &str) -> bool {
-    matches!(tool, "run_shell" | "write_file" | "edit_file" | FORGET)
+    matches!(tool, "run_shell" | "write_file" | "edit_file" | FORGET) || is_skill_tool(tool)
+}
+
+/// Whether `tool` is one that saves, changes or removes a skill.
+pub(crate) fn is_skill_tool(tool: &str) -> bool {
+    skill_tools::TOOLS.contains(&tool)
+}
+
+/// One file of a skill besides `SKILL.md`, as a card shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SkillFile {
+    pub(crate) path: String,
+    /// How the file changes in a skill that is replaced.
+    pub(crate) shown: Option<Shown>,
+    /// What the file says once saved, whole. A file that goes has none.
+    pub(crate) text: Option<String>,
+}
+
+/// A skill call as its card shows it: what would be saved, as the owner reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SkillCard {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// The skill's instructions, whole, when the call saves them.
+    pub(crate) body: Option<String>,
+    /// The other files of the skill, whole, and for a skill that is replaced only those that
+    /// change.
+    pub(crate) files: Vec<SkillFile>,
+    pub(crate) source: Option<String>,
+    /// The origin the skill is bound to, if it is bound to one.
+    pub(crate) origin: Option<String>,
+    pub(crate) edit: Option<Edit>,
+    /// What the source holds that a skill has no place for.
+    pub(crate) skipped: Vec<String>,
+}
+
+/// The card of a call to a skill tool, once `Drafted` worked out what it saves. A call as the
+/// model made it, as an earlier conversation shows it, has no such card.
+pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
+    if !is_skill_tool(tool) {
+        return None;
+    }
+    let draft: Draft = serde_json::from_str(input).ok()?;
+    let removes = tool == skill_tools::REMOVE;
+    let skill = if removes {
+        None
+    } else {
+        Some(skills::parse(&draft.name, draft.files.clone()).ok()?)
+    };
+    let replacing = !draft.changes.is_empty();
+    let main_changed = draft.changes.iter().any(|change| change.path == MAIN);
+    let body = skill
+        .as_ref()
+        .filter(|_| draft.edit.is_none() && (!replacing || main_changed))
+        .map(|skill| skill.body.clone());
+    let files = match &skill {
+        Some(_) if draft.edit.is_some() => Vec::new(),
+        Some(skill) if replacing => draft
+            .changes
+            .iter()
+            .filter(|change| change.path != MAIN)
+            .map(|change| SkillFile {
+                path: change.path.clone(),
+                shown: Some(change.shown),
+                text: skill
+                    .file(&change.path)
+                    .filter(|_| change.shown != Shown::Removed)
+                    .map(str::to_owned),
+            })
+            .collect(),
+        Some(skill) => skill
+            .files
+            .iter()
+            .filter(|entry| entry.path != MAIN)
+            .map(|entry| SkillFile {
+                path: entry.path.clone(),
+                shown: None,
+                text: Some(entry.text.clone()),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    Some(SkillCard {
+        name: draft.name,
+        description: draft.description,
+        body,
+        files,
+        source: draft.source,
+        origin: draft.origin,
+        edit: draft.edit,
+        skipped: draft.skipped,
+    })
+}
+
+/// How a file of a skill that is replaced changes, in the owner's words.
+pub(crate) fn shown_word(shown: Shown) -> &'static str {
+    let chat = &words().chat;
+    match shown {
+        Shown::Added => chat.skill_added,
+        Shown::Changed => chat.skill_changed,
+        Shown::Removed => chat.skill_removed,
+    }
+}
+
+fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
+    let mut described = card.description.clone();
+    if let Some(origin) = &card.origin {
+        described.push('\n');
+        described.push_str(&(words().chat.skill_origin_note)(origin));
+    }
+    let mut fields = vec![
+        (String::from(SKILL_NAME), card.name.clone()),
+        (String::from(SKILL_DESCRIPTION), described),
+    ];
+    if let Some(source) = &card.source {
+        fields.push((String::from(SKILL_SOURCE), source.clone()));
+    }
+    if let Some(body) = &card.body {
+        fields.push((String::from(SKILL_BODY), body.clone()));
+    }
+    if let Some(edit) = &card.edit {
+        fields.push((String::from(SKILL_FILE), edit.file.clone()));
+        fields.push((String::from("old"), edit.old.clone()));
+        fields.push((String::from("new"), edit.new.clone()));
+    }
+    if !card.files.is_empty() {
+        let lines: Vec<String> = card
+            .files
+            .iter()
+            .map(|file| match file.shown {
+                Some(shown) => format!("{} ({})", file.path, shown_word(shown)),
+                None => file.path.clone(),
+            })
+            .collect();
+        fields.push((String::from(SKILL_FILES), lines.join("\n")));
+        fields.extend(
+            card.files
+                .iter()
+                .filter_map(|file| Some((file.path.clone(), file.text.clone()?))),
+        );
+    }
+    if !card.skipped.is_empty() {
+        fields.push((String::from(SKILL_SKIPPED), card.skipped.join(", ")));
+    }
+    fields
 }
 
 /// The label a field of a waiting call shows under, in the owner's words where dotori knows the
@@ -30,6 +187,13 @@ pub(crate) fn field_label(key: &str) -> &str {
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
+        SKILL_NAME => chat.skill_name_field,
+        SKILL_DESCRIPTION => chat.skill_description_field,
+        SKILL_SOURCE => chat.skill_source_field,
+        SKILL_BODY => chat.skill_body_field,
+        SKILL_FILES => chat.skill_files_field,
+        SKILL_FILE => chat.skill_file_field,
+        SKILL_SKIPPED => chat.skill_skipped_field,
         FACTS_SHOWN => chat.facts_shown_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
@@ -46,7 +210,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         "run_shell" => &SHELL_HIDDEN,
         _ => &[],
     };
+    let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
     let fields: Vec<(String, String)> = match serde_json::from_str::<serde_json::Value>(input) {
+        _ if skilled.is_some() => skilled.unwrap_or_default(),
         Ok(serde_json::Value::Object(fields)) if !fields.is_empty() => fields
             .into_iter()
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
@@ -94,10 +260,14 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 /// The title of a card for a call to `tool` that waits, where `subject` names the assistant with
 /// its particle, such as "Dotori가". A card that asks to erase memories says so.
 pub(crate) fn title(tool: &str, subject: &str) -> String {
-    if tool == FORGET {
-        (words().chat.asking_to_erase)(subject)
-    } else {
-        (words().chat.asking)(subject)
+    let chat = &words().chat;
+    match tool {
+        FORGET => (chat.asking_to_erase)(subject),
+        skill_tools::WRITE => (chat.asking_to_write_skill)(subject),
+        skill_tools::EDIT => (chat.asking_to_edit_skill)(subject),
+        skill_tools::REMOVE => (chat.asking_to_remove_skill)(subject),
+        skill_tools::ADD => (chat.asking_to_add_skill)(subject),
+        _ => (chat.asking)(subject),
     }
 }
 

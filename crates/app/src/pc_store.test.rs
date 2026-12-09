@@ -251,6 +251,193 @@ fn the_store_is_made_private_again_and_runs_in_wal() {
     }
 }
 
+fn footprint(origin: &str, at_ms: i64, tool: &str) -> Footprint {
+    Footprint {
+        origin: origin.to_owned(),
+        at_ms,
+        tool: tool.to_owned(),
+        input: Some(String::from("return 1")),
+        ok: true,
+        result: Some(String::from("Returned: 1")),
+        skilled: false,
+    }
+}
+
+#[test]
+fn footprints_come_back_as_left_and_only_those_after_the_read_mark() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let first = footprint("https://a.example", 1000, "run_in_browser");
+    let other = footprint("https://b.example", 2000, "read_page");
+    let second = Footprint {
+        ok: false,
+        skilled: true,
+        input: None,
+        result: None,
+        ..footprint("https://a.example", 3000, "run_in_browser")
+    };
+    for each in [&first, &other, &second] {
+        store.step(each).expect("kept");
+    }
+
+    let unread = store.unread().expect("read");
+    assert_eq!(
+        unread
+            .iter()
+            .map(|site| (site.origin.as_str(), site.newest_ms))
+            .collect::<Vec<_>>(),
+        [("https://a.example", 3000), ("https://b.example", 2000)]
+    );
+    let stored = store.footprints("https://a.example").expect("read");
+    assert_eq!(
+        stored
+            .iter()
+            .map(|each| each.footprint.clone())
+            .collect::<Vec<_>>(),
+        [first, second]
+    );
+
+    store
+        .mark_read("https://a.example", stored[0].seq)
+        .expect("marked");
+    let left = store.footprints("https://a.example").expect("read");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].footprint.at_ms, 3000);
+    store
+        .mark_read("https://a.example", left[0].seq)
+        .expect("marked");
+    store.mark_read("https://a.example", 0).expect("marked");
+    assert!(
+        store
+            .footprints("https://a.example")
+            .expect("read")
+            .is_empty()
+    );
+    assert_eq!(store.unread().expect("read").len(), 1);
+}
+
+#[test]
+fn the_read_mark_survives_a_new_store_and_never_goes_back() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    store
+        .step(&footprint("https://a.example", 1000, "read_page"))
+        .expect("kept");
+    let seq = store.footprints("https://a.example").expect("read")[0].seq;
+    store.mark_read("https://a.example", seq).expect("marked");
+    store.mark_read("https://a.example", 0).expect("marked");
+
+    let later = scratch.store();
+    assert!(later.unread().expect("read").is_empty());
+    later
+        .step(&footprint("https://a.example", 2000, "read_page"))
+        .expect("kept");
+    let unread = later.footprints("https://a.example").expect("read");
+    assert_eq!(unread.len(), 1);
+    assert_eq!(unread[0].footprint.at_ms, 2000);
+}
+
+#[test]
+fn footprints_older_than_the_retention_go_when_a_new_one_is_written() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let old = 1_000_000;
+    store
+        .step(&footprint("https://a.example", old, "read_page"))
+        .expect("kept");
+    store
+        .step(&footprint(
+            "https://b.example",
+            old + KEPT_FOR_MS - 1,
+            "read_page",
+        ))
+        .expect("kept");
+    assert_eq!(store.unread().expect("read").len(), 2);
+
+    store
+        .step(&footprint(
+            "https://c.example",
+            old + KEPT_FOR_MS + 1,
+            "read_page",
+        ))
+        .expect("kept");
+
+    let origins: Vec<String> = store
+        .unread()
+        .expect("read")
+        .into_iter()
+        .map(|site| site.origin)
+        .collect();
+    assert_eq!(origins, ["https://b.example", "https://c.example"]);
+}
+
+#[test]
+fn a_site_whose_footprints_all_aged_out_starts_fresh_when_it_is_visited_again() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    store
+        .step(&footprint("https://a.example", 1000, "read_page"))
+        .expect("kept");
+    let seq = store.footprints("https://a.example").expect("read")[0].seq;
+    store.mark_read("https://a.example", seq).expect("marked");
+    store
+        .step(&footprint(
+            "https://b.example",
+            1000 + KEPT_FOR_MS + 5,
+            "read_page",
+        ))
+        .expect("kept");
+    assert!(
+        store
+            .footprints("https://a.example")
+            .expect("read")
+            .is_empty()
+    );
+
+    store
+        .step(&footprint(
+            "https://a.example",
+            1000 + KEPT_FOR_MS + 9,
+            "read_page",
+        ))
+        .expect("kept");
+    assert_eq!(
+        store.footprints("https://a.example").expect("read").len(),
+        1
+    );
+}
+
+#[test]
+fn a_store_from_before_footprints_gains_them_and_keeps_its_rows() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
+         INSERT INTO jobs VALUES ('browser', 1);
+         PRAGMA user_version = 2;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    store
+        .step(&footprint("https://a.example", 1000, "read_page"))
+        .expect("kept");
+    assert_eq!(
+        store.footprints("https://a.example").expect("read").len(),
+        1
+    );
+    let held: i64 = Connection::open(&path)
+        .expect("opened")
+        .query_row("SELECT held FROM jobs WHERE name = 'browser'", [], |row| {
+            row.get(0)
+        })
+        .expect("kept");
+    assert_eq!(held, 1);
+}
+
 #[test]
 fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
     let scratch = Scratch::new();

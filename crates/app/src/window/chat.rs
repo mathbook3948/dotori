@@ -123,6 +123,7 @@ use crate::window::settings::SettingsView;
 use crate::window::side;
 use crate::window::side::Held;
 use crate::window::side::Keeper;
+use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -1215,7 +1216,8 @@ impl ChatView {
         let own = is_own(tool);
         let erase = tool == crate::forget::FORGET;
         let all = self.whole.contains(&id);
-        let (fields, cut) = asked_fields(tool, input, erase || all);
+        let skill = asked::skill_card(tool, input);
+        let (fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
         let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
             key == dotori_connectors::tool::basic::PURPOSE || key == crate::forget::FACTS_SHOWN
         });
@@ -1383,7 +1385,9 @@ impl ChatView {
                             ),
                     )
                 })
-                .child({
+                .child(if let Some(card) = &skill {
+                    skill_view(theme, id, card, pen)
+                } else {
                     let field = |(key, value): &(String, String)| {
                         let code = matches!(key.as_str(), "command" | "content" | "old" | "new");
                         div()

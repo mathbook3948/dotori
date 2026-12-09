@@ -2491,3 +2491,187 @@ fn the_time_zone_link_on_the_routines_opens_it_in_the_settings(cx: &mut TestAppC
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn skill_input(body: &str, extra: &[(&str, &str)]) -> String {
+    let mut files = vec![serde_json::json!({
+        "path": "SKILL.md",
+        "text": format!("---\nname: pay\ndescription: Pays bills.\n---\n{body}"),
+    })];
+    files.extend(
+        extra
+            .iter()
+            .map(|(path, text)| serde_json::json!({ "path": path, "text": text })),
+    );
+    serde_json::json!({
+        "name": "pay",
+        "description": "Pays bills: use when the owner sends an invoice.",
+        "base": null,
+        "files": files,
+        "source": null,
+        "changes": [],
+        "skipped": [],
+        "edit": null,
+        "origin": null,
+    })
+    .to_string()
+}
+
+#[gpui::test]
+fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_files(
+    cx: &mut TestAppContext,
+) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let body: Vec<String> = (0..120)
+        .map(|n| format!("{}. Open the page and press the button {n}.", n + 1))
+        .collect();
+    let script: String = (0..80)
+        .map(|n| format!("await page.getByRole('button', {{ name: 'Step {n}' }}).click();\n"))
+        .collect();
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 4,
+            tool: String::from("write_skill"),
+            input: skill_input(
+                &body.join("\n"),
+                &[("references/login.md", "x"), ("scripts/run.js", &script)],
+            ),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let area = cx.debug_bounds("skill-body-4").expect("the body area");
+    assert!(
+        f32::from(area.size.height) <= 260.5,
+        "a long body stays in its area: {:?}",
+        area.size
+    );
+    assert!(
+        f32::from(area.size.height) > 100.,
+        "the area shows a good part of it at once: {:?}",
+        area.size
+    );
+    assert!(cx.debug_bounds("skill-file-4-0").is_some());
+    assert!(cx.debug_bounds("skill-file-4-1").is_some());
+    assert!(cx.debug_bounds("skill-file-4-2").is_none());
+    let short = cx
+        .debug_bounds("skill-file-text-4-0")
+        .expect("a file's text");
+    let long = cx
+        .debug_bounds("skill-file-text-4-1")
+        .expect("a script's text");
+    assert!(
+        f32::from(long.size.height) <= 180.5 && f32::from(long.size.height) > 100.,
+        "a long script stays in its own area: {:?}",
+        long.size
+    );
+    assert!(f32::from(short.size.height) < f32::from(long.size.height));
+    assert!(
+        cx.debug_bounds("whole-4").is_none(),
+        "the body is whole in its area, never cut by characters"
+    );
+    assert!(cx.debug_bounds("allow-4").is_some());
+    assert!(cx.debug_bounds("decline-4").is_some());
+}
+
+#[gpui::test]
+fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
+    cx: &mut TestAppContext,
+) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let mut edited: serde_json::Value =
+        serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
+    edited["edit"] = serde_json::json!({
+        "file": "SKILL.md",
+        "old": "Open the portal.",
+        "new": "Open the new portal.",
+    });
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 5,
+            tool: String::from("edit_skill"),
+            input: edited.to_string(),
+            at: 0,
+        }))
+        .expect("sent");
+    let mut removed: serde_json::Value =
+        serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
+    removed["files"] = serde_json::json!([]);
+    removed["base"] = serde_json::json!("abc");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 6,
+            tool: String::from("remove_skill"),
+            input: removed.to_string(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("skill-old-5").is_some());
+    assert!(cx.debug_bounds("skill-new-5").is_some());
+    assert!(
+        cx.debug_bounds("skill-body-5").is_none(),
+        "an edit shows what changes, not the whole skill"
+    );
+    assert!(cx.debug_bounds("skill-old-6").is_none());
+    assert!(cx.debug_bounds("skill-body-6").is_none());
+    assert!(cx.debug_bounds("allow-6").is_some());
+}
+
+#[gpui::test]
+fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 8,
+            tool: String::from("write_skill"),
+            input: String::from(r#"{"name":"pay","description":"d","body":"b"}"#),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("allow-8").is_some());
+    assert!(cx.debug_bounds("skill-body-8").is_none());
+}
+
+#[gpui::test]
+fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 7,
+            tool: String::from("write_skill"),
+            input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (code, particle) = view.read_with(cx, |view, _| {
+        (
+            view.selection
+                .bounds_of("YYYY-MM-DD")
+                .expect("the code is drawn"),
+            view.selection
+                .bounds_of("로")
+                .expect("the particle is drawn"),
+        )
+    });
+
+    assert!(code.size.width > particle.size.width * 3.);
+    assert_eq!(code.origin.y, particle.origin.y);
+    assert!(code.origin.x + code.size.width <= particle.origin.x);
+}

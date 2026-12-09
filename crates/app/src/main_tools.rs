@@ -41,6 +41,7 @@ use crate::instructions::Attach;
 use crate::recall::Recall;
 use crate::routines;
 use crate::routines::Routines;
+use crate::skills::Skills;
 use dotori_mcp::routine::Web;
 
 const ADD_MEMORY: &str = "add_memory";
@@ -162,6 +163,13 @@ fn brings_the_web(call: &ToolCall) -> bool {
         })
 }
 
+fn joined(instructions: Option<String>, skills: Option<String>) -> Option<String> {
+    match (instructions, skills) {
+        (Some(instructions), Some(skills)) => Some(format!("{instructions}\n\n{skills}")),
+        (instructions, skills) => instructions.or(skills),
+    }
+}
+
 fn ms(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH)
         .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
@@ -175,6 +183,7 @@ pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) instructions: Arc<Attach>,
+    pub(crate) skills: Arc<Skills>,
     pub(crate) recall: Arc<Recall>,
     pub(crate) routines: Arc<Routines>,
     pub(crate) activity: Arc<Activity>,
@@ -185,7 +194,7 @@ impl Model for MainModel {
     fn complete(&self, mut request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.activity.moved();
         self.turn.heard(&request.conversation);
-        request.context = self.instructions.context();
+        request.context = joined(self.instructions.context(), self.skills.index());
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
         Box::pin(async move {

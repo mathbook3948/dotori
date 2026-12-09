@@ -25,6 +25,7 @@ mod settings;
 mod side;
 mod sign_in_page;
 mod skeleton;
+mod skill_card;
 mod surface;
 mod table;
 mod theme;

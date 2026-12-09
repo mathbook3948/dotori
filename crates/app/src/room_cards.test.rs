@@ -974,3 +974,35 @@ async fn only_the_newest_failure_card_keeps_its_button() {
     let (_, second) = desk.posted().await;
     assert_eq!(labels(&second), ["다시 시도"]);
 }
+
+#[tokio::test]
+async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_name() {
+    let mut desk = Desk::new();
+    let input = json!({
+        "name": "pay",
+        "description": "Pays bills.",
+        "base": null,
+        "files": [{ "path": "SKILL.md", "text": "---\nname: pay\ndescription: Pays bills.\n---\nOpen the portal." }],
+        "source": null,
+        "changes": [],
+        "skipped": [],
+        "edit": null,
+        "origin": null,
+    })
+    .to_string();
+
+    desk.cards.ask(from("slack"), 7, "write_skill", &input);
+
+    let (_, card) = desk.posted().await;
+    assert_eq!(card.title, "Dotori가 이 스킬을 만들어도 될지 물어요");
+    assert_eq!(
+        card.rows,
+        [
+            (String::from("이름"), String::from("pay")),
+            (String::from("설명"), String::from("Pays bills.")),
+            (String::from("지침"), String::from("Open the portal.")),
+        ],
+        "no row names the tool"
+    );
+    assert_eq!(labels(&card), ["거절", "허락"]);
+}
