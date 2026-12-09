@@ -133,6 +133,12 @@ impl Home {
         self.cache().join("models")
     }
 
+    /// The Markdown of the documents read before, by a hash of each file, so reading one again
+    /// parses no page twice.
+    pub(crate) fn documents(&self) -> PathBuf {
+        self.cache().join("documents.sqlite3")
+    }
+
     /// Dictionaries for splitting words, fetched on first use.
     pub(crate) fn dictionaries(&self) -> PathBuf {
         self.cache().join("dictionaries")
