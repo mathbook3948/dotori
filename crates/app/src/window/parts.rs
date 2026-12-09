@@ -41,6 +41,7 @@ use crate::window::hug::placed;
 use crate::window::identity;
 use crate::window::input::TextInput;
 use crate::window::line::line;
+use crate::window::modal;
 use crate::window::motion::CROSS_FADE;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
@@ -1001,8 +1002,17 @@ pub(crate) struct Tip {
     lines: Vec<SharedString>,
 }
 
+impl Tip {
+    fn shown(&self) -> &[SharedString] {
+        if modal::is_open() { &[] } else { &self.lines }
+    }
+}
+
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.shown().is_empty() {
+            return div();
+        }
         let theme = Theme::of(window);
         div()
             .debug_selector(|| String::from("tooltip"))

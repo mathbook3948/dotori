@@ -13,7 +13,9 @@ use dotori_mcp::skills;
 use dotori_mcp::skills::Broken;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Listing;
+use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
 use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
@@ -71,10 +73,12 @@ const DETAIL_LABEL: f32 = 72.;
 
 type ReadIcons = fn(&Path, &[Source]) -> bool;
 
-/// Asks the page's card to offer the skill `name` for removing in a modal.
+/// Asks the page's card to offer the skill `name` for removing in a modal. `base` is the
+/// fingerprint of the skill as the owner was looking at it, which the removal must still find.
 #[derive(Clone)]
 pub(crate) struct ForgetSkill {
     pub(crate) name: String,
+    pub(crate) base: String,
 }
 
 struct Edit {
@@ -202,6 +206,12 @@ impl SkillsView {
     }
 
     /// The name of the skill whose page is open.
+    /// The fingerprint of the open skill as it was when it was opened, which a save or a removal
+    /// must still find in the folder.
+    pub(crate) fn open_base(&self) -> Option<&str> {
+        self.open.as_ref().map(|detail| detail.base.as_str())
+    }
+
     pub(crate) fn open_name(&self) -> Option<&str> {
         self.open.as_ref().map(|detail| detail.skill.name.as_str())
     }
@@ -347,7 +357,7 @@ impl SkillsView {
                 .background_spawn(async move {
                     let kept =
                         save_body(&store, &vault, &name, &base, &description, files, &typed)?;
-                    Ok::<_, String>((kept, Shelf::read(&folder, &icons)))
+                    Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons)))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| view.saved(saved, cx));
@@ -355,7 +365,7 @@ impl SkillsView {
         .detach();
     }
 
-    fn saved(&mut self, saved: Result<(Skill, Shelf), String>, cx: &mut Context<Self>) {
+    fn saved(&mut self, saved: Result<(Skill, Shelf), Refusal>, cx: &mut Context<Self>) {
         match (saved, &mut self.open) {
             (Ok((skill, shelf)), Some(detail)) => {
                 detail.base = skills::fingerprint(&skill.files);
@@ -363,9 +373,10 @@ impl SkillsView {
                 detail.edit = None;
                 self.show(shelf, cx);
             }
-            (Err(reason), Some(detail)) => {
+            (Err(refusal), Some(detail)) => {
+                eprintln!("dotori: a skill was not saved: {refusal}");
                 if let Some(edit) = &mut detail.edit {
-                    edit.refused = Some((words().skills.save_failed)(&reason));
+                    edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
                 }
             }
             _ => {}
@@ -373,24 +384,17 @@ impl SkillsView {
         cx.notify();
     }
 
-    /// Removes the skill `name` as the owner allowed, if it is still the one the list showed.
-    pub(crate) fn remove(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(base) = self
-            .shelf
-            .as_ref()
-            .and_then(|shelf| shelf.named(name))
-            .map(|skill| skills::fingerprint(&skill.files))
-        else {
-            return;
-        };
-        let name = name.to_owned();
+    /// Removes the skill `name` as the owner allowed, if it is still the one `base` is the
+    /// fingerprint of, the one the owner was looking at when they were asked.
+    pub(crate) fn remove(&mut self, name: &str, base: &str, cx: &mut Context<Self>) {
+        let (name, base) = (name.to_owned(), base.to_owned());
         let store = self.store.clone();
         let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
         cx.spawn(async move |view, cx| {
             let removed = cx
                 .background_spawn(async move {
                     store.drop_skill(&name, &base, now_ms())?;
-                    Ok::<_, String>(Shelf::read(&folder, &icons))
+                    Ok::<_, Refusal>(Shelf::read(&folder, &icons))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| view.removed(removed, cx));
@@ -398,14 +402,17 @@ impl SkillsView {
         .detach();
     }
 
-    fn removed(&mut self, removed: Result<Shelf, String>, cx: &mut Context<Self>) {
+    fn removed(&mut self, removed: Result<Shelf, Refusal>, cx: &mut Context<Self>) {
         match removed {
             Ok(shelf) => {
                 self.open = None;
                 self.failed = None;
                 self.show(shelf, cx);
             }
-            Err(reason) => self.failed = Some((words().skills.remove_failed)(&reason)),
+            Err(refusal) => {
+                eprintln!("dotori: a skill was not removed: {refusal}");
+                self.failed = Some((words().skills.remove_failed)(refusal.trouble).to_owned());
+            }
         }
         cx.notify();
     }
@@ -426,7 +433,13 @@ impl SkillsView {
         .in_tab_order(theme)
         .on_click(cx.listener({
             let name = name.clone();
-            move |_, _, _, cx| cx.emit(ForgetSkill { name: name.clone() })
+            let base = skills::fingerprint(&skill.files);
+            move |_, _, _, cx| {
+                cx.emit(ForgetSkill {
+                    name: name.clone(),
+                    base: base.clone(),
+                })
+            }
         }));
         Row::new(format!("skill-{name}"), cells)
             .removed_by(remove)
@@ -732,12 +745,13 @@ fn save_body(
     description: &str,
     mut files: Vec<Entry>,
     body: &str,
-) -> Result<Skill, String> {
+) -> Result<Skill, Refusal> {
+    let format = |why: String| Refusal::new(Trouble::Format, why);
     let main = files
         .iter_mut()
         .find(|entry| entry.path == skills::MAIN)
-        .ok_or_else(|| format!("there is no {}", skills::MAIN))?;
-    main.text = skills::rewritten(&main.text, description, body)?;
+        .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
+    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
     let skill = skills::parse(name, files)?;
     skill_secrets::check(vault, &skill.files)?;
     store.keep(&skill, Some(base), now_ms())?;

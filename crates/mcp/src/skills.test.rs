@@ -31,7 +31,7 @@ fn entry(path: &str, text: &str) -> Entry {
     }
 }
 
-fn skill(name: &str, extra: &str) -> Result<Skill, String> {
+fn skill(name: &str, extra: &str) -> Result<Skill, Refusal> {
     parse(name, vec![entry(MAIN, &main(name, extra))])
 }
 
@@ -119,7 +119,8 @@ fn front_matter_that_breaks_the_format_is_not_a_skill() {
         ("no SKILL.md", parse("a", Vec::new()).map(|_| ())),
     ];
     for (what, result) in cases {
-        assert!(result.is_err(), "{what} was taken as a skill");
+        let refused = result.expect_err(&format!("{what} was taken as a skill"));
+        assert_eq!(refused.trouble, Trouble::Format, "{what}");
     }
 }
 
@@ -189,7 +190,12 @@ fn caps_on_files_sizes_and_duplicates_hold() {
     let many: Vec<Entry> = std::iter::once(entry(MAIN, &main("a", "")))
         .chain((0..MAX_FILES).map(|n| entry(&format!("references/{n}.md"), "x")))
         .collect();
-    assert!(parse("a", many).expect_err("too many").contains("files"));
+    assert!(
+        parse("a", many)
+            .expect_err("too many")
+            .why
+            .contains("files")
+    );
     let big_main = entry(
         MAIN,
         &format!("{}{}", main("a", ""), "x".repeat(MAX_SKILL_MD)),
@@ -203,13 +209,18 @@ fn caps_on_files_sizes_and_duplicates_hold() {
     let whole: Vec<Entry> = std::iter::once(entry(MAIN, &main("a", "")))
         .chain((0..5).map(|n| entry(&format!("assets/{n}.txt"), &"x".repeat(MAX_FILE))))
         .collect();
-    assert!(parse("a", whole).expect_err("too large").contains("larger"));
+    assert!(
+        parse("a", whole)
+            .expect_err("too large")
+            .why
+            .contains("larger")
+    );
     let twice = vec![
         entry(MAIN, &main("a", "")),
         entry("assets/x", "1"),
         entry("assets/x", "2"),
     ];
-    assert!(parse("a", twice).expect_err("twice").contains("twice"));
+    assert!(parse("a", twice).expect_err("twice").why.contains("twice"));
 }
 
 #[test]
@@ -600,7 +611,7 @@ fn two_paths_that_differ_only_by_case_are_refused() {
         entry("scripts/A.md", "1"),
         entry("scripts/a.md", "2"),
     ];
-    assert!(parse("a", files).expect_err("case").contains("case"));
+    assert!(parse("a", files).expect_err("case").why.contains("case"));
 }
 
 #[test]
@@ -610,7 +621,9 @@ fn text_the_owner_cannot_see_is_refused_with_its_place() {
         '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}', '\u{ad}',
     ] {
         let text = main("a", "").replace("Steps here.", &format!("Steps\n{hidden}here."));
-        let error = parse("a", vec![entry(MAIN, &text)]).expect_err("hidden");
+        let error = parse("a", vec![entry(MAIN, &text)])
+            .expect_err("hidden")
+            .why;
         assert!(
             error.contains("SKILL.md") && error.contains("line 7"),
             "{error}"
@@ -619,7 +632,7 @@ fn text_the_owner_cannot_see_is_refused_with_its_place() {
             entry(MAIN, &main("a", "")),
             entry("scripts/x.js", &format!("a{hidden}")),
         ];
-        let error = parse("a", other).expect_err("hidden in a script");
+        let error = parse("a", other).expect_err("hidden in a script").why;
         assert!(
             error.contains("scripts/x.js") && error.contains("line 1"),
             "{error}"
@@ -668,7 +681,7 @@ fn a_fence_carries_only_a_short_language_word() {
         "```é",
     ] {
         let text = main("a", "").replace("Steps here.", &format!("{bad}\ncode\n```"));
-        let error = parse("a", vec![entry(MAIN, &text)]).expect_err(bad);
+        let error = parse("a", vec![entry(MAIN, &text)]).expect_err(bad).why;
         assert!(
             error.contains("SKILL.md") && error.contains("line 6"),
             "{error}"

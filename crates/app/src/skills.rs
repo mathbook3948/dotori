@@ -23,7 +23,9 @@ use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
+use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
 use jiff::Timestamp;
 use rusqlite::Connection;
 use rusqlite::params;
@@ -101,7 +103,10 @@ impl Skills {
         Self::new(home.skills(), home.skill_files())
     }
 
-    fn with<T>(&self, work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    fn with<T, E: From<String>>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
         let mut held = self
             .connection
             .lock()
@@ -109,7 +114,9 @@ impl Skills {
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
         }
-        let opened = held.as_ref().ok_or("no connection")?;
+        let opened = held
+            .as_ref()
+            .ok_or_else(|| E::from(String::from("no connection")))?;
         let done = work(opened);
         if done.is_err() {
             *held = None;
@@ -168,11 +175,11 @@ impl Skills {
         skill: &Skill,
         base: Option<&str>,
         now_ms: i64,
-    ) -> Result<(), String> {
-        self.with(|connection| {
+    ) -> Result<(), Refusal> {
+        self.with(|connection| -> Result<(), Refusal> {
             self.stands(&skill.name, base)?;
             install(&self.folder, skill)?;
-            self.look(connection, now_ms).map(drop)
+            Ok(self.look(connection, now_ms).map(drop)?)
         })?;
         self.changed.notify_one();
         Ok(())
@@ -180,22 +187,23 @@ impl Skills {
 
     /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
     /// fingerprint of, and says so to the other PCs at once.
-    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), String> {
-        self.with(|connection| {
+    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
+        self.with(|connection| -> Result<(), Refusal> {
             self.stands(name, Some(base))?;
             remove(&self.folder.join(name))?;
-            self.look(connection, now_ms).map(drop)
+            Ok(self.look(connection, now_ms).map(drop)?)
         })?;
         self.changed.notify_one();
         Ok(())
     }
 
-    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), String> {
+    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), Refusal> {
         let now = match skills::read(&self.folder, name) {
             Ok(skill) => Some(skills::fingerprint(&skill.files)),
             Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
-                return Err(format!(
-                    "the folder of `{name}` is there but is not a skill that can be read"
+                return Err(Refusal::new(
+                    Trouble::Format,
+                    format!("the folder of `{name}` is there but is not a skill that can be read"),
                 ));
             }
             Err(_) => None,
@@ -203,17 +211,20 @@ impl Skills {
         if now.as_deref() == base {
             return Ok(());
         }
-        Err(match (base, now) {
-            (None, Some(_)) => format!(
-                "there is already a skill named `{name}`, made since the owner was asked, so \
-                 nothing was saved"
-            ),
-            (Some(_), Some(_)) => format!(
-                "the skill `{name}` is not as it was when the owner was shown it, so nothing was \
-                 saved. Look at it again and ask again."
-            ),
-            (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
-        })
+        Err(Refusal::new(
+            Trouble::Changed,
+            match (base, now) {
+                (None, Some(_)) => format!(
+                    "there is already a skill named `{name}`, made since the owner was asked, so \
+                     nothing was saved"
+                ),
+                (Some(_), Some(_)) => format!(
+                    "the skill `{name}` is not as it was when the owner was shown it, so nothing \
+                     was saved. Look at it again and ask again."
+                ),
+                (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
+            },
+        ))
     }
 
     /// Looks at the folder, keeps what changed in it, and gives every skill for the other PCs.

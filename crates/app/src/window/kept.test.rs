@@ -359,3 +359,55 @@ fn the_body_editor_keeps_the_focus_inside_the_card(cx: &mut TestAppContext) {
     assert_eq!(text.as_deref(), Some("영수증을 붙여요. 끝"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-remove-stale");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let text = |body: &str| {
+        format!("---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n{body}\n")
+    };
+    std::fs::write(folder.join("SKILL.md"), text("영수증을 붙여요.")).expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+
+    click(cx, "skill-expense-report");
+    std::fs::write(folder.join("SKILL.md"), text("다른 PC에서 고쳤어요.")).expect("changed");
+    click(cx, "skill-remove");
+    click(cx, "modal-allow");
+
+    assert!(folder.exists(), "the changed version is not removed unseen");
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(cx.debug_bounds("skills-failed").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAppContext) {
+    let (home, root) = a_home("tooltips-under-modal");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+    assert!(!crate::window::modal::is_open());
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-remove");
+    assert!(crate::window::modal::is_open());
+
+    click(cx, "modal-decline");
+    assert!(!crate::window::modal::is_open());
+
+    view.update(cx, |view, cx| {
+        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
+    });
+    assert!(
+        crate::window::modal::is_open(),
+        "the memory's erase modal silences them too"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

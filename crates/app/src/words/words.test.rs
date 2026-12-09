@@ -3,6 +3,7 @@ use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
+use dotori_mcp::skills::Trouble as SkillTrouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -325,8 +326,20 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
     ];
     said.push(("skills.files", (skills.files)(3)));
-    said.push(("skills.save_failed", (skills.save_failed)("a reason")));
-    said.push(("skills.remove_failed", (skills.remove_failed)("a reason")));
+    let kinds = [
+        SkillTrouble::Changed,
+        SkillTrouble::Secret,
+        SkillTrouble::Format,
+        SkillTrouble::Other,
+    ];
+    said.push((
+        "skills.save_failed",
+        kinds.map(skills.save_failed).join(" "),
+    ));
+    said.push((
+        "skills.remove_failed",
+        kinds.map(skills.remove_failed).join(" "),
+    ));
     said.push(("every string", format!("{words:?}")));
     said
 }

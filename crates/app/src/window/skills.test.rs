@@ -92,6 +92,27 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+fn refused_text(view: &Entity<SkillsView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .and_then(|edit| edit.refused.clone())
+            .expect("a refusal is shown")
+    })
+}
+
+fn type_into_editor(view: &Entity<SkillsView>, cx: &mut VisualTestContext, text: String) {
+    let field = view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .map(|edit| edit.field.clone())
+            .expect("an editor")
+    });
+    field.update(cx, |field, cx| field.set_text(&text, cx));
+}
+
 #[gpui::test]
 fn the_list_is_one_table_of_every_skill_and_the_broken_folder(cx: &mut TestAppContext) {
     let (home, root) = seeded("one-table");
@@ -235,6 +256,10 @@ fn a_body_with_a_vault_secret_is_refused_and_nothing_is_written(cx: &mut TestApp
 
     assert!(view.read_with(cx, |view, _| view.is_editing()));
     assert!(cx.debug_bounds("skill-refused").is_some());
+    assert_eq!(
+        refused_text(&view, cx),
+        (words().skills.save_failed)(Trouble::Secret)
+    );
     let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
     assert!(!kept.body.contains("sk-test"));
     let _ = std::fs::remove_dir_all(&root);
@@ -269,8 +294,85 @@ fn a_skill_that_changed_since_it_was_shown_is_not_overwritten(cx: &mut TestAppCo
     click(cx, "skill-save");
 
     assert!(cx.debug_bounds("skill-refused").is_some());
+    assert_eq!(
+        refused_text(&view, cx),
+        (words().skills.save_failed)(Trouble::Changed)
+    );
     let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
     assert_eq!(kept.body, "다른 PC에서 고쳤어요.");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_body_that_breaks_the_skill_format_says_so_in_one_sentence_without_the_reason(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = seeded("format");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    type_into_editor(&view, cx, "가".repeat(skills::MAX_SKILL_MD));
+    click(cx, "skill-save");
+
+    let shown = refused_text(&view, cx);
+    assert_eq!(shown, (words().skills.save_failed)(Trouble::Format));
+    assert!(
+        !shown.contains("bytes") && !shown.contains("SKILL.md"),
+        "{shown}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_save_that_fails_for_another_reason_says_so_without_the_reason(cx: &mut TestAppContext) {
+    let (home, root) = seeded("other");
+    let (view, cx) = opened(cx, &home);
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    let _ = std::fs::remove_file(home.skills());
+    std::fs::create_dir_all(home.skills()).expect("a folder where the file belongs");
+    type_into_editor(&view, cx, String::from("새 본문이에요."));
+    click(cx, "skill-save");
+
+    let shown = refused_text(&view, cx);
+    assert_eq!(shown, (words().skills.save_failed)(Trouble::Other));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_a_skill_that_changed_since_the_owner_saw_it_is_refused(cx: &mut TestAppContext) {
+    let (home, root) = seeded("remove-changed");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-meeting-notes");
+    let base = view
+        .read_with(cx, |view, _| view.open_base().map(str::to_owned))
+        .expect("a base");
+    write(
+        &home,
+        "meeting-notes",
+        "SKILL.md",
+        &skill_text(
+            "meeting-notes",
+            "회의록을 정리해요.",
+            None,
+            "다른 PC에서 고쳤어요.",
+        ),
+    );
+    view.update(cx, |view, cx| view.remove("meeting-notes", &base, cx));
+    cx.run_until_parked();
+
+    assert!(
+        home.skill_files().join("meeting-notes").exists(),
+        "a version nobody saw is never removed"
+    );
+    let failed = view.read_with(cx, |view, _| view.failed.clone());
+    assert_eq!(
+        failed.as_deref(),
+        Some((words().skills.remove_failed)(Trouble::Changed))
+    );
+    assert!(cx.debug_bounds("skills-failed").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -280,7 +382,10 @@ fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppConte
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-meeting-notes");
-    view.update(cx, |view, cx| view.remove("meeting-notes", cx));
+    let base = view
+        .read_with(cx, |view, _| view.open_base().map(str::to_owned))
+        .expect("a base");
+    view.update(cx, |view, cx| view.remove("meeting-notes", &base, cx));
     cx.run_until_parked();
 
     assert!(!home.skill_files().join("meeting-notes").exists());

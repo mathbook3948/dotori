@@ -1,3 +1,5 @@
+use dotori_mcp::skills::Trouble;
+
 /// Strings of the skills page: the skills dotori kept, one skill's text and files, and the
 /// modal that asks before one is removed.
 #[derive(Debug)]
@@ -28,9 +30,10 @@ pub(crate) struct Skills {
     /// The title of the modal that asks before a skill is removed, and its button.
     pub(crate) remove_title: &'static str,
     pub(crate) remove_ask: &'static str,
-    /// Why a text was not saved, and why a skill was not removed, from the reason.
-    pub(crate) save_failed: fn(&str) -> String,
-    pub(crate) remove_failed: fn(&str) -> String,
+    /// Why a text was not saved, and why a skill was not removed, by the kind of trouble. The
+    /// reason in full goes to the log, never to the window.
+    pub(crate) save_failed: fn(Trouble) -> &'static str,
+    pub(crate) remove_failed: fn(Trouble) -> &'static str,
 }
 
 pub(crate) const KOREAN: Skills = Skills {
@@ -50,8 +53,20 @@ pub(crate) const KOREAN: Skills = Skills {
     back: "스킬 목록",
     remove_title: "이 스킬을 지울까요?",
     remove_ask: "지우기",
-    save_failed: |reason| format!("저장하지 못했어요. {reason}"),
-    remove_failed: |reason| format!("지우지 못했어요. {reason}"),
+    save_failed: |trouble| match trouble {
+        Trouble::Changed => "다른 곳에서 이 스킬이 바뀌었어요. 스킬 목록에서 다시 열어 보세요.",
+        Trouble::Secret => {
+            "금고에 있는 비밀번호나 키가 들어 있어요. 그 값을 빼고 다시 저장해 보세요."
+        }
+        Trouble::Format => "스킬 형식에 맞지 않아요. 본문을 고쳐서 다시 저장해 보세요.",
+        Trouble::Other => "저장하지 못했어요. 잠시 뒤에 다시 해 보세요.",
+    },
+    remove_failed: |trouble| match trouble {
+        Trouble::Changed => "다른 곳에서 이 스킬이 바뀌었어요. 스킬 목록에서 다시 열어 보세요.",
+        Trouble::Secret | Trouble::Format | Trouble::Other => {
+            "지우지 못했어요. 잠시 뒤에 다시 해 보세요."
+        }
+    },
 };
 
 pub(crate) const ENGLISH: Skills = Skills {
@@ -77,6 +92,18 @@ pub(crate) const ENGLISH: Skills = Skills {
     back: "Skills",
     remove_title: "Remove this skill?",
     remove_ask: "Remove",
-    save_failed: |reason| format!("Could not save. {reason}"),
-    remove_failed: |reason| format!("Could not remove. {reason}"),
+    save_failed: |trouble| match trouble {
+        Trouble::Changed => "This skill was changed elsewhere. Open it again from the skills list.",
+        Trouble::Secret => {
+            "The text holds a password or key from the vault. Take the value out and save again."
+        }
+        Trouble::Format => "The text doesn't fit the skill format. Fix the body and save again.",
+        Trouble::Other => "I couldn't save it. Try again in a moment.",
+    },
+    remove_failed: |trouble| match trouble {
+        Trouble::Changed => "This skill was changed elsewhere. Open it again from the skills list.",
+        Trouble::Secret | Trouble::Format | Trouble::Other => {
+            "I couldn't remove it. Try again in a moment."
+        }
+    },
 };

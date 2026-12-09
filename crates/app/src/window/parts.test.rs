@@ -48,3 +48,26 @@ fn indentation_and_runs_of_spaces_stay_with_the_words() {
     assert_eq!(words_keeping_spaces("a  b   c "), vec!["a", " b", "  c"]);
     assert_eq!(words_keeping_spaces("one two"), vec!["one", "two"]);
 }
+
+#[gpui::test]
+fn a_tooltip_shows_nothing_while_a_modal_waits(cx: &mut gpui::TestAppContext) {
+    let tip = Tip {
+        lines: vec![SharedString::from("스킬 지우기")],
+    };
+    assert_eq!(tip.shown(), ["스킬 지우기"]);
+
+    let modal = cx.update(|cx| {
+        modal::Modal::new(
+            SharedString::from("지울까요?"),
+            (
+                SharedString::from("지우기"),
+                std::rc::Rc::new(|_: &gpui::ClickEvent, _, _| {}),
+            ),
+            cx,
+        )
+    });
+    assert!(tip.shown().is_empty());
+
+    drop(modal);
+    assert_eq!(tip.shown(), ["스킬 지우기"]);
+}

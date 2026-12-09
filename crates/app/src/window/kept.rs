@@ -131,7 +131,7 @@ impl KeptView {
                 let skills = cx.new(|cx| SkillsView::new(&self.home, cx));
                 cx.observe(&skills, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&skills, |view, _, event: &ForgetSkill, cx| {
-                    view.ask_remove(event.name.clone(), cx);
+                    view.ask_remove(event.name.clone(), event.base.clone(), cx);
                 })
                 .detach();
                 self.skills = Some(skills);
@@ -179,7 +179,7 @@ impl KeptView {
         cx.notify();
     }
 
-    fn ask_remove(&mut self, name: String, cx: &mut Context<Self>) {
+    fn ask_remove(&mut self, name: String, base: String, cx: &mut Context<Self>) {
         let said = &words().skills;
         let ask = Modal::new(
             SharedString::from(said.remove_title),
@@ -187,7 +187,7 @@ impl KeptView {
                 SharedString::from(said.remove_ask),
                 Rc::new(cx.listener({
                     let name = name.clone();
-                    move |view, _, _, cx| view.remove_asked(name.clone(), cx)
+                    move |view, _, _, cx| view.remove_asked(name.clone(), base.clone(), cx)
                 })),
             ),
             cx,
@@ -201,10 +201,10 @@ impl KeptView {
         cx.notify();
     }
 
-    fn remove_asked(&mut self, name: String, cx: &mut Context<Self>) {
+    fn remove_asked(&mut self, name: String, base: String, cx: &mut Context<Self>) {
         self.ask = None;
         if let Some(skills) = &self.skills {
-            skills.update(cx, |skills, cx| skills.remove(&name, cx));
+            skills.update(cx, |skills, cx| skills.remove(&name, &base, cx));
         }
         cx.notify();
     }
@@ -276,12 +276,15 @@ impl KeptView {
         let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {
-                let name = view
-                    .skills
-                    .as_ref()
-                    .and_then(|skills| skills.read(cx).open_name().map(str::to_owned));
-                if let Some(name) = name {
-                    view.ask_remove(name, cx);
+                let open = view.skills.as_ref().and_then(|skills| {
+                    let skills = skills.read(cx);
+                    Some((
+                        skills.open_name()?.to_owned(),
+                        skills.open_base()?.to_owned(),
+                    ))
+                });
+                if let Some((name, base)) = open {
+                    view.ask_remove(name, base, cx);
                 }
             }));
         back_head(

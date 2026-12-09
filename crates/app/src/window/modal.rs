@@ -2,6 +2,7 @@
 //! the owner allows or turns down. What opens one holds the answers, so this part draws the ask
 //! and the ways to answer it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::AnimationExt;
@@ -33,6 +34,31 @@ mod tests;
 /// What the owner's answer does, as a listener of the view that opened the modal.
 pub(crate) type Answer = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+thread_local! {
+    static OPEN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Whether a modal is waiting for the owner. A tooltip that gets occluded after it was asked for
+/// is never taken back by GPUI, so the tooltips read this and draw nothing meanwhile.
+pub(crate) fn is_open() -> bool {
+    OPEN.with(|open| open.get() > 0)
+}
+
+struct Waiting;
+
+impl Waiting {
+    fn begin() -> Self {
+        OPEN.with(|open| open.set(open.get() + 1));
+        Self
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        OPEN.with(|open| open.set(open.get() - 1));
+    }
+}
+
 /// A modal: one card over a scrim, in the owner's way until they answer.
 pub(crate) struct Modal {
     title: SharedString,
@@ -40,6 +66,7 @@ pub(crate) struct Modal {
     decline: Option<(SharedString, Answer)>,
     allow: (SharedString, Answer),
     focus: FocusHandle,
+    _waiting: Waiting,
 }
 
 impl Modal {
@@ -52,6 +79,7 @@ impl Modal {
             decline: None,
             allow,
             focus: cx.focus_handle(),
+            _waiting: Waiting::begin(),
         }
     }
 
