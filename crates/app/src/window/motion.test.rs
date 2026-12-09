@@ -32,6 +32,7 @@ fn the_motion_tokens_match_design_md() {
     for (name, motion) in [
         ("hover", HOVER),
         ("message-enter", MESSAGE_ENTER),
+        ("expand", EXPAND),
         ("follow", FOLLOW),
         ("cross-fade", CROSS_FADE),
         ("working", WORKING),
@@ -89,4 +90,51 @@ fn a_breath_runs_into_the_next_without_a_jump() {
     assert_eq!(breath(1.0), 1.0);
     assert!((breath(0.5) - 0.45).abs() < 1e-6);
     assert!((breath(0.25) - breath(0.75)).abs() < 1e-6);
+}
+
+#[test]
+fn a_fold_turning_back_partway_starts_from_where_it_is() {
+    let start = Instant::now();
+    let mut fold = Fold {
+        from: 0.0,
+        to: 1.0,
+        since: start,
+    };
+    let halfway = start + EXPAND.duration / 2;
+    let there = fold.shown_at(halfway);
+    assert!(there > 0.0 && there < 1.0, "{there}");
+
+    fold.from = fold.shown_at(halfway);
+    fold.to = 0.0;
+    fold.since = halfway;
+    assert!((fold.shown_at(halfway) - there).abs() < 1e-6);
+    assert!(fold.shown_at(halfway + EXPAND.duration / 4) < there);
+    assert_eq!(fold.shown_at(halfway + EXPAND.duration), 0.0);
+}
+
+#[test]
+fn a_fold_closes_as_evenly_as_it_opens() {
+    let start = Instant::now();
+    let opening = Fold {
+        from: 0.0,
+        to: 1.0,
+        since: start,
+    };
+    let closing = Fold {
+        from: 1.0,
+        to: 0.0,
+        since: start,
+    };
+    let steps = 18;
+    for step in 0..=steps {
+        let at = start + EXPAND.duration * step / steps;
+        let open = opening.shown_at(at);
+        let shut = closing.shown_at(at);
+        assert!((open + shut - 1.0).abs() < 1e-5, "{step}: {open} {shut}");
+        let gone = 1.0 - shut;
+        assert!(
+            gone <= 0.5 || step * 2 >= steps,
+            "half of it is gone only halfway through: {step} {gone}"
+        );
+    }
 }
