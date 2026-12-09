@@ -3,9 +3,11 @@ use std::fmt;
 
 pub mod anthropic;
 pub mod openai;
+pub mod openai_compatible;
 
 pub(crate) mod failure;
 mod http;
+mod listing;
 #[cfg(test)]
 pub(crate) mod mock;
 mod reply;

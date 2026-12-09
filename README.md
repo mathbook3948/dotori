@@ -30,7 +30,7 @@ dotori is in early development. There is no release yet, and the formats of the 
 * Relays MCP servers that you add, and lets you choose which of their tools need your confirmation.
 * Joins several PCs into one assistant. One PC answers at a time, the raw record is copied to every PC, and the link between PCs is encrypted.
 * Asks you first before it acts toward other people, runs a shell command, or writes a file.
-* Talks to the Anthropic API or to any OpenAI-compatible API.
+* Talks to the Anthropic API, the OpenAI API, or any OpenAI-compatible API.
 
 ## Install and quick start
 
@@ -54,7 +54,7 @@ To start dotori:
 	dotori
 	```
 
-2. On the first run the onboarding window opens. Paste your Anthropic API key, then continue through the steps. dotori starts when the key is saved.
+2. On the first run the onboarding window opens. Paste your Anthropic or OpenAI API key, then continue through the steps. dotori starts when the key is saved.
 3. Open the chat window from the tray menu, or run `dotori window`.
 4. To change the model or the language, or to connect Slack, Telegram, or Discord, open the settings window from the tray menu, or run `dotori settings`. The windows speak Korean or English and follow your system language until you choose one.
 

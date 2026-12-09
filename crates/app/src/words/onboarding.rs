@@ -27,6 +27,8 @@ pub(crate) struct Onboarding {
     pub(crate) connect_title: &'static str,
     /// What the assistant does with the key, before the link that makes one.
     pub(crate) key_use: fn() -> String,
+    /// The same for an OpenAI key.
+    pub(crate) openai_key_use: fn() -> String,
     pub(crate) make_key: &'static str,
     pub(crate) server_hint: &'static str,
     pub(crate) compatible: &'static str,
@@ -37,6 +39,7 @@ pub(crate) struct Onboarding {
     pub(crate) key_safe: &'static str,
     pub(crate) key_refused: &'static str,
     pub(crate) no_anthropic: &'static str,
+    pub(crate) no_openai: &'static str,
     pub(crate) no_server: &'static str,
     pub(crate) look_title: &'static str,
     pub(crate) look_hint: &'static str,
@@ -129,6 +132,12 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
             called(Particle::Subject)
         )
     },
+    openai_key_use: || {
+        format!(
+            "{} OpenAI 모델로 생각할 때 이 키를 써요.",
+            called(Particle::Subject)
+        )
+    },
     make_key: "키 만들기 ↗",
     server_hint: "Ollama, LM Studio 같은 서버를 연결해 보세요.",
     compatible: "OpenAI 호환",
@@ -139,6 +148,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     key_safe: "키는 PC에 암호화되어 보관돼요.",
     key_refused: "키가 맞지 않아요. 다시 확인해 보세요.",
     no_anthropic: "Anthropic에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
+    no_openai: "OpenAI에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
     no_server: "서버에 연결하지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
     look_title: "뭐라고 부를까요?",
     look_hint: "대화창과 다른 앱에서 이 이름으로 답해요.",
@@ -244,6 +254,7 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     ],
     connect_title: "Connect a chat model",
     key_use: || String::from("I use this key to think with Claude models."),
+    openai_key_use: || String::from("I use this key to think with OpenAI models."),
     make_key: "Create a key ↗",
     server_hint: "Works with Ollama, LM Studio and more.",
     compatible: "OpenAI compatible",
@@ -254,6 +265,7 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     key_safe: "Your key stays encrypted on your PC.",
     key_refused: "That key didn't work. Check it and try again.",
     no_anthropic: "I couldn't reach Anthropic. Check your internet connection.",
+    no_openai: "I couldn't reach OpenAI. Check your internet connection.",
     no_server: "I couldn't reach the server. Check the address and that it's running.",
     look_title: "What should you call me?",
     look_hint: "I'll answer by this name in chat and other apps.",
