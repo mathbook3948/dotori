@@ -237,6 +237,31 @@ pub(crate) fn hosts_for(vault: &Vault, name: &str) -> Result<Option<Vec<String>>
     Ok((!hosts.is_empty()).then_some(hosts))
 }
 
+/// Sends the secret named `name` only to `hosts` from now on, and keeps `value` in place of its
+/// value unless the owner left it empty.
+pub(crate) fn change(
+    vault: &Vault,
+    name: &str,
+    value: &str,
+    hosts: &[String],
+) -> Result<(), String> {
+    let kept = format!("{PREFIX}{name}");
+    let Some(stored) = read(vault, &kept) else {
+        return Err(format!("the vault keeps no secret named `{name}`"));
+    };
+    let value = value.trim();
+    let stored = Stored {
+        value: if value.is_empty() {
+            stored.value
+        } else {
+            Secret::new(value.to_owned())
+        },
+        hosts: hosts_of(hosts)?,
+    };
+    let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
+    vault.set(&kept, &text, now_ms())
+}
+
 /// Removes the secret named `name`, here and on the linked PCs.
 pub(crate) fn forget(vault: &Vault, name: &str) -> Result<(), String> {
     vault.remove(&format!("{PREFIX}{name}"), now_ms())

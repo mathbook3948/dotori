@@ -442,7 +442,9 @@ impl ConnectorAsked {
         connector_add::keep(settings, vault, draft, login)
             .map(drop)
             .map_err(|refused| match refused {
-                Refused::Taken => format!("a connector named `{}` was added meanwhile", self.name),
+                Refused::Taken | Refused::Gone => {
+                    format!("a connector named `{}` was added meanwhile", self.name)
+                }
                 Refused::Vault(why) | Refused::Settings(why) => why,
             })
     }

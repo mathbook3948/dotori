@@ -84,6 +84,7 @@ pub(crate) struct Row {
     open: Option<Box<Opens>>,
     leaves: bool,
     below: Option<AnyElement>,
+    folded_out: Option<bool>,
 }
 
 impl Row {
@@ -95,6 +96,7 @@ impl Row {
             open: None,
             leaves: false,
             below: None,
+            folded_out: None,
         }
     }
 
@@ -120,6 +122,13 @@ impl Row {
     ) -> Self {
         self.leaves = true;
         self.opens(open)
+    }
+
+    /// Marks the row as folded out, or not, whatever `below` holds: for a row that shows lines
+    /// under its cells, such as its state, while it is shut.
+    pub(crate) fn folded_out(mut self, out: bool) -> Self {
+        self.folded_out = Some(out);
+        self
     }
 
     /// Shows `below` across the row's whole width, under its cells.
@@ -156,7 +165,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .group_hover(group.clone(), |button| button.opacity(1.))
                 .into_any_element()
         });
-        let folded_out = row.below.is_some();
+        let folded_out = row.folded_out.unwrap_or(row.below.is_some());
         let fold = row.open.is_some().then(|| {
             svg()
                 .path(if row.leaves {

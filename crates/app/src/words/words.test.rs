@@ -275,6 +275,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.connector_name_taken)("mail"),
         ),
         (
+            "settings.vault_id_taken",
+            (settings.vault_id_taken)("minji@mail.com"),
+        ),
+        (
             "settings.connector_failed",
             [
                 Trouble::Unreached,

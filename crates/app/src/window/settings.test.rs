@@ -2792,7 +2792,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
             .update(cx, |input, cx| input.set_text("notes-secret", cx));
         form.ask = true;
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp.len(), 1);
@@ -2860,7 +2860,7 @@ fn fill_connector(
         });
         form.token.update(cx, |input, cx| input.set_text(token, cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 }
 
 #[gpui::test]
@@ -3199,7 +3199,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(
         Settings::load(&home.settings())
             .expect("loaded")
@@ -3447,7 +3447,7 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
     assert!(
@@ -4492,7 +4492,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     assert!(signing(&view, cx), "adding asks the server first");
     assert!(nothing_kept(cx), "nothing is kept while it signs in");
     assert!(cx.debug_bounds("connector-signing").is_some());
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(signing(&view, cx), "a second press waits for the first");
 
     click(cx, "connector-signing-cancel");
@@ -4503,7 +4503,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     );
     assert!(nothing_kept(cx), "a cancelled sign-in adds nothing");
 
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(
             Err(NotStarted::Failed(dotori_mcp::oauth::Unsigned {
@@ -4528,7 +4528,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
         "an answer with no sign-in running is dropped"
     );
 
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(Ok(signed_in_credential("ownwork")), cx);
     });
@@ -4574,7 +4574,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
             && view.connector_bad == Some(ConnectorBad::Client)),
         "the form shows and marks the client fields"
     );
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(
         !signing(&view, cx),
         "no sign-in starts without the client id"
@@ -4585,7 +4585,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
         form.client_id
             .update(cx, |input, cx| input.set_text("registered", cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert_eq!(
         view.read_with(cx, |view, _| view
             .connector_form
@@ -4625,7 +4625,7 @@ fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut Test
         form.program
             .update(cx, |input, cx| input.set_text("files-mcp", cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(
@@ -4871,6 +4871,273 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
         view.read_with(cx, |view, _| view.copied.of("connector-url-copy")),
         (false, true),
         "the check turns back into the copy mark"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-edit", json!({}));
+    let vault = Vault::without_keychain(&root);
+    vault
+        .set("connector:notes#00", "notes-secret", 1)
+        .expect("kept");
+    let kept = RelaySettings {
+        name: String::from("notes"),
+        url: Some(String::from("https://notes.example/mcp")),
+        token_name: Some(String::from("connector:notes#00")),
+        ..RelaySettings::default()
+    };
+    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-notes");
+    let shown = view.read_with(cx, |view, cx| {
+        let form = view.connector_form.as_ref().expect("the form");
+        (
+            form.editing.clone(),
+            form.name.read(cx).text().to_owned(),
+            form.address.read(cx).text().to_owned(),
+            form.token.read(cx).text().to_owned(),
+        )
+    });
+    assert_eq!(
+        shown,
+        (
+            Some(kept.clone()),
+            String::from("notes"),
+            String::from("https://notes.example/mcp"),
+            String::new()
+        ),
+        "the kept token never comes back into the field"
+    );
+    assert!(cx.debug_bounds("connector-save").is_some());
+
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.name.update(cx, |input, cx| input.set_text("memo", cx));
+        form.ask = true;
+    });
+    click(cx, "connector-save");
+
+    let saved = Settings::load(&home.settings()).expect("loaded").mcp;
+    assert_eq!(saved.len(), 1, "the connector is changed, not added");
+    assert_eq!(saved[0].name, "memo");
+    assert!(saved[0].ask);
+    assert_eq!(
+        saved[0].token_name, kept.token_name,
+        "an empty token field keeps the token"
+    );
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+
+    click(cx, "connector-memo");
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.token
+            .update(cx, |input, cx| input.set_text("memo-secret", cx));
+    });
+    click(cx, "connector-save");
+
+    let saved = Settings::load(&home.settings()).expect("loaded").mcp;
+    let token = saved[0].token_name.clone().expect("a token");
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(&token)
+            .expect("read")
+            .shown(),
+        Some("memo-secret")
+    );
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get("connector:notes#00")
+            .expect("read"),
+        None,
+        "the replaced token leaves the vault"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-edit-taken", json!({}));
+    let kept = ["notes", "memo"].map(|name| RelaySettings {
+        name: String::from(name),
+        url: Some(format!("https://{name}.example/mcp")),
+        ..RelaySettings::default()
+    });
+    connector_add::save(&home.settings(), &kept).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-notes");
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.name.update(cx, |input, cx| input.set_text("memo", cx));
+    });
+    click(cx, "connector-save");
+
+    assert_eq!(Settings::load(&home.settings()).expect("loaded").mcp, kept);
+    assert!(view.read_with(cx, |view, _| view.connector_bad == Some(ConnectorBad::Name)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_keep(
+    cx: &mut TestAppContext,
+) {
+    use dotori_mcp::card::Account;
+    use dotori_mcp::card::Accounts;
+
+    let (home, root) = onboarding_home("vault-edit", json!({}));
+    let vault = Arc::new(Vault::without_keychain(&root));
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let kept = accounts::VaultAccounts {
+        vault: Arc::clone(&vault),
+    };
+    kept.keep(&Account {
+        site: String::from("쿠팡"),
+        origin: String::from("https://www.coupang.com"),
+        id_label: Some(String::from("아이디")),
+        id: Some(String::from("minji.example@mail.com")),
+        password_label: String::from("비밀번호"),
+        password: Secret::from("hunter22!"),
+        trusted: false,
+        page: Some(String::from("/login")),
+        kept_ms: 0,
+    })
+    .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-vault");
+    click(cx, "secret-todoist");
+    let fields = view.read_with(cx, |view, cx| {
+        match &view.vault_form.as_ref().expect("a form").edit {
+            VaultEdit::Secret { hosts, value, .. } => (
+                hosts.read(cx).text().to_owned(),
+                value.read(cx).text().to_owned(),
+            ),
+            VaultEdit::Site { .. } => panic!("the secret's form"),
+        }
+    });
+    assert_eq!(fields, (String::from("api.todoist.com"), String::new()));
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| {
+                input.set_text("api.todoist.com, todoist.com", cx);
+            });
+        }
+    });
+    click(cx, "vault-save");
+    let opened = secrets::open(&vault, "todoist", None).expect("opened");
+    assert_eq!(
+        opened.value.expose(),
+        "tok-1",
+        "an empty value field keeps the value"
+    );
+    assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
+    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+
+    let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
+    view.update(cx, |view, cx| view.edit_site(&site, cx));
+    let id = view.read_with(cx, |view, cx| {
+        match &view.vault_form.as_ref().expect("a form").edit {
+            VaultEdit::Site { id, password, .. } => {
+                assert_eq!(password.read(cx).text(), "", "the password never shows");
+                id.read(cx).text().to_owned()
+            }
+            VaultEdit::Secret { .. } => panic!("the account's form"),
+        }
+    });
+    assert_eq!(id, "minji.example@mail.com");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit:
+                VaultEdit::Site {
+                    id,
+                    password,
+                    trusted,
+                    ..
+                },
+            ..
+        }) = view.vault_form.as_mut()
+        {
+            id.update(cx, |input, cx| input.set_text("minji@mail.com", cx));
+            password.update(cx, |input, cx| input.set_text("new-pass", cx));
+            *trusted = true;
+        }
+    });
+    click(cx, "vault-save");
+
+    let found = kept.find("https://www.coupang.com").expect("read");
+    assert_eq!(found.len(), 1, "the account is changed, not added");
+    assert_eq!(found[0].id.as_deref(), Some("minji@mail.com"));
+    assert_eq!(found[0].password.expose(), "new-pass");
+    assert!(found[0].trusted);
+    let shown = view.read_with(cx, |view, _| view.sites.clone());
+    assert_eq!(shown[0].id.as_deref(), Some("minji@mail.com"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("vault-edit-hosts", json!({}));
+    let vault = Vault::without_keychain(&root);
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-vault");
+    click(cx, "secret-todoist");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| input.set_text("https://*.todoist.com", cx));
+        }
+    });
+    click(cx, "vault-save");
+
+    let form = view.read_with(cx, |view, _| {
+        view.vault_form
+            .as_ref()
+            .map(|form| (form.bad, form.note.is_some()))
+    });
+    assert_eq!(form, Some((true, true)));
+    assert_eq!(
+        secrets::open(&vault, "todoist", None)
+            .expect("opened")
+            .hosts,
+        ["api.todoist.com"]
     );
     let _ = std::fs::remove_dir_all(&root);
 }
