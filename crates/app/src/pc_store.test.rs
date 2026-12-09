@@ -524,6 +524,37 @@ fn a_store_at_format_three_without_icons_gets_them() {
 }
 
 #[test]
+fn a_store_at_format_three_without_footprints_gets_them() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE connector_states (
+             relay TEXT NOT NULL,
+             name TEXT NOT NULL,
+             state TEXT NOT NULL,
+             tools INTEGER,
+             status INTEGER,
+             icon TEXT,
+             PRIMARY KEY (relay, name)
+         );
+         PRAGMA user_version = 3;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    store
+        .step(&footprint("https://a.example", 1000, "read_page"))
+        .expect("kept");
+    assert_eq!(
+        store.footprints("https://a.example").expect("read").len(),
+        1
+    );
+}
+
+#[test]
 fn a_connector_icon_reads_back_as_kept() {
     let scratch = Scratch::new();
     let store = scratch.store();
