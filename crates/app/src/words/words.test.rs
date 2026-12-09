@@ -230,9 +230,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 })
                 .join(" "),
         ),
-        ("screen.agent", (screen.agent)()),
-        ("screen.owner", (screen.owner)()),
-        ("screen.idle", (screen.idle)()),
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
