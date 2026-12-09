@@ -472,3 +472,21 @@ fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
         State::Failed(Trouble::Refused(403))
     );
 }
+
+#[test]
+fn a_connector_icon_reads_back_as_kept() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let connected = State::Connected {
+        tools: 2,
+        icon: Some(String::from("https://docs.example/icon.png")),
+    };
+    store
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(String::from("docs"), connected.clone())],
+        )
+        .expect("kept");
+
+    assert_eq!(store.connector_states().expect("read")["docs"], connected);
+}

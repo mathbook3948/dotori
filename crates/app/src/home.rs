@@ -143,6 +143,12 @@ impl Home {
         self.cache().join("sites")
     }
 
+    /// Where the icons of the connectors are kept, apart from the sites', so each folder holds
+    /// only what its own page shows.
+    pub(crate) fn connector_icons(&self) -> PathBuf {
+        self.cache().join("connectors")
+    }
+
     /// dotori's own Chrome for Testing, downloaded on first use.
     pub(crate) fn chrome(&self) -> PathBuf {
         self.cache().join("chrome")

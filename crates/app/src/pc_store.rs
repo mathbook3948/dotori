@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS connector_states (
     state TEXT NOT NULL,
     tools INTEGER,
     status INTEGER,
+    icon TEXT,
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
@@ -96,7 +97,7 @@ CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq IN
 const DEVICE: &str = "device";
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
-    if found < 2 {
+    if found < 3 {
         connection.execute_batch(
             "DROP TABLE connector_states;
              CREATE TABLE connector_states (
@@ -105,6 +106,7 @@ fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
                  state TEXT NOT NULL,
                  tools INTEGER,
                  status INTEGER,
+                 icon TEXT,
                  PRIMARY KEY (relay, name)
              );",
         )?;
@@ -336,14 +338,18 @@ impl PcStore {
                     [relayer.code()],
                 )?;
                 let mut insert = connection.prepare(
-                    "INSERT INTO connector_states (relay, name, state, tools, status) \
-                     VALUES (?1, ?2, ?3, ?4, ?5) \
+                    "INSERT INTO connector_states (relay, name, state, tools, status, icon) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
                      ON CONFLICT (relay, name) DO UPDATE SET state = excluded.state, \
-                     tools = excluded.tools, status = excluded.status",
+                     tools = excluded.tools, status = excluded.status, icon = excluded.icon",
                 )?;
                 for (name, state) in states {
+                    let icon = match state {
+                        State::Connected { icon, .. } => icon.as_deref(),
+                        _ => None,
+                    };
                     let (code, tools, status) = match state {
-                        State::Connected { tools } => (
+                        State::Connected { tools, .. } => (
                             "connected",
                             Some(i64::try_from(*tools).unwrap_or(i64::MAX)),
                             None,
@@ -357,7 +363,7 @@ impl PcStore {
                         State::Failed(Trouble::Unspoken) => ("unspoken", None, None),
                         State::Failed(Trouble::Other) => ("failed", None, None),
                     };
-                    insert.execute(params![relayer.code(), name, code, tools, status])?;
+                    insert.execute(params![relayer.code(), name, code, tools, status, icon])?;
                 }
                 Ok(())
             })
@@ -368,23 +374,25 @@ impl PcStore {
     /// kept it.
     pub(crate) fn connector_states(&self) -> Result<BTreeMap<String, State>, String> {
         self.with(|connection| {
-            let mut select =
-                connection.prepare("SELECT name, state, tools, status FROM connector_states")?;
+            let mut select = connection
+                .prepare("SELECT name, state, tools, status, icon FROM connector_states")?;
             let rows = select.query_map([], |row| {
                 let name: String = row.get(0)?;
                 let code: String = row.get(1)?;
                 let tools: Option<i64> = row.get(2)?;
                 let status: Option<i64> = row.get(3)?;
-                Ok((name, code, tools, status))
+                let icon: Option<String> = row.get(4)?;
+                Ok((name, code, tools, status, icon))
             })?;
             let mut states = BTreeMap::new();
             for row in rows {
-                let (name, code, tools, status) = row?;
+                let (name, code, tools, status, icon) = row?;
                 let state = match code.as_str() {
                     "connected" => State::Connected {
                         tools: tools
                             .and_then(|tools| usize::try_from(tools).ok())
                             .unwrap_or(0),
+                        icon,
                     },
                     "needs_login" => State::NeedsLogin,
                     "unreached" => State::Failed(Trouble::Unreached),

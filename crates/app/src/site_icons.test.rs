@@ -251,12 +251,52 @@ fn an_empty_or_clear_icon_is_none() {
 fn each_site_has_a_file_named_for_its_host() {
     let folder = Path::new("/cache/sites");
     assert_eq!(
-        path(folder, "https://Login.Example.com:8443"),
+        path(folder, &site("https://Login.Example.com:8443")),
         Some(folder.join("login.example.com_8443.png"))
     );
-    assert_eq!(path(folder, "https://../../etc"), None);
-    assert_eq!(path(folder, "https://example.com/a"), None);
-    assert_eq!(path(folder, "example.com"), None);
+    assert_eq!(path(folder, &site("https://../../etc")), None);
+    assert_eq!(path(folder, &site("https://example.com/a")), None);
+    assert_eq!(path(folder, &site("example.com")), None);
+    let picture = |address: &str| path(folder, &Source::Picture(address.to_owned()));
+    let first = picture("https://a.example/icon.png").unwrap();
+    assert!(first.starts_with(folder));
+    assert!(
+        first
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("picture-")
+    );
+    assert_eq!(picture("https://a.example/icon.png"), Some(first.clone()));
+    assert_ne!(picture("https://a.example/other.png"), Some(first));
+}
+
+fn site(origin: &str) -> Source {
+    Source::Site(origin.to_owned())
+}
+
+#[test]
+fn a_named_picture_is_read_only_from_https_or_inline() {
+    let web = Web::new(&[(
+        "https://a.example/icon.png",
+        "image/png",
+        png(32, [9, 9, 9, 255]),
+    )]);
+    let read = |address: &str| {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(picture(&web, address))
+    };
+    assert!(read("https://a.example/icon.png").is_some());
+    assert_eq!(read("http://a.example/icon.png"), None);
+    assert_eq!(read("file:///etc/hosts"), None);
+    assert_eq!(read("data:text/html,<b>hi</b>"), None);
+    let inline = format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png(16, [1, 2, 3, 255]))
+    );
+    assert!(read(&inline).is_some());
 }
 
 #[test]
@@ -264,7 +304,7 @@ fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
     let folder = std::env::temp_dir().join(format!("dotori-site-icons-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let now = SystemTime::now();
-    let origin = "https://example.com";
+    let origin = &site("https://example.com");
     assert!(is_due(&folder, origin, now), "never asked");
     let file = path(&folder, origin).unwrap();
     keep(&folder, &file, &[]).unwrap();
@@ -283,5 +323,37 @@ fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
         "an icon is kept"
     );
     assert_eq!(shown(&folder, origin), Some(file));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn an_icon_goes_only_after_a_week_that_no_source_named_it() {
+    let folder = std::env::temp_dir().join(format!("dotori-icon-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let now = SystemTime::now();
+    let used = site("https://used.example");
+    let left = Source::Picture(String::from("https://a.example/old.png"));
+    for source in [&used, &left] {
+        keep(&folder, &path(&folder, source).unwrap(), &[1]).unwrap();
+    }
+
+    forget_unused(&folder, &[], now);
+    assert!(
+        path(&folder, &left).unwrap().exists(),
+        "an empty list loses nothing"
+    );
+
+    let later = now + ASK_AGAIN + Duration::from_secs(60);
+    forget_unused(
+        &folder,
+        std::slice::from_ref(&used),
+        now + Duration::from_secs(60),
+    );
+    forget_unused(&folder, std::slice::from_ref(&used), later);
+    assert!(path(&folder, &used).unwrap().exists(), "named, so used");
+    assert!(
+        !path(&folder, &left).unwrap().exists(),
+        "unnamed for a week"
+    );
     std::fs::remove_dir_all(&folder).unwrap();
 }

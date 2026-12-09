@@ -97,6 +97,7 @@ use crate::settings::WindowSettings;
 use crate::settings::new_provider_id;
 use crate::settings::optional_key;
 use crate::site_icons;
+use crate::site_icons::Source;
 use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
@@ -214,10 +215,10 @@ pub(crate) struct SettingsView {
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
     vault: Vault,
-    site_icons: HashMap<String, PathBuf>,
+    site_icons: HashMap<Source, PathBuf>,
     site_icons_task: Option<Task<()>>,
     site_icons_stale: bool,
-    read_site_icons: fn(&Path, &[String]) -> bool,
+    read_site_icons: fn(&Path, &[Source]) -> bool,
     kept: Vec<String>,
     sites: Vec<Site>,
     named: Vec<Named>,
@@ -779,6 +780,7 @@ impl SettingsView {
                     let shown = view.update(cx, |view, cx| {
                         if view.connector_states != states {
                             view.connector_states = states;
+                            view.look_up_site_icons(cx);
                             cx.notify();
                         }
                     });
@@ -3742,8 +3744,12 @@ impl SettingsView {
         });
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
-            let mark =
-                Mark::picture_or_letter(self.site_icons.get(&site.origin).cloned(), &site.site);
+            let mark = Mark::picture_or_letter(
+                self.site_icons
+                    .get(&Source::Site(site.origin.clone()))
+                    .cloned(),
+                &site.site,
+            );
             let id = site.id.as_deref().unwrap_or(said.no_id);
             let login = if site.trusted {
                 said.trusted
@@ -3773,31 +3779,70 @@ impl SettingsView {
         table(theme, &columns, rows)
     }
 
-    fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
-        if self.section != Section::Vault {
-            return;
+    fn connector_icon_sources(&self, server: &RelaySettings) -> Vec<Source> {
+        if PRESETS.iter().any(|preset| preset.name == server.name) {
+            return Vec::new();
         }
+        let named = server.servers().into_iter().find_map(|(part, _)| {
+            match self.connector_states.get(&part) {
+                Some(State::Connected {
+                    icon: Some(icon), ..
+                }) => Some(Source::Picture(icon.clone())),
+                _ => None,
+            }
+        });
+        let site = server.url.as_deref().and_then(origin_of).map(Source::Site);
+        named.into_iter().chain(site).collect()
+    }
+
+    fn connector_mark(&self, server: &RelaySettings) -> Mark {
+        if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
+            return Mark::Icon(preset.icon);
+        }
+        let shown = self
+            .connector_icon_sources(server)
+            .iter()
+            .find_map(|source| self.site_icons.get(source).cloned());
+        Mark::picture_or_letter(shown, &server.name)
+    }
+
+    fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
+        let mut sources: Vec<Source> = match self.section {
+            Section::Vault => self
+                .sites
+                .iter()
+                .map(|site| Source::Site(site.origin.clone()))
+                .collect(),
+            Section::Connectors => self
+                .connectors
+                .iter()
+                .flat_map(|server| self.connector_icon_sources(server))
+                .collect(),
+            _ => return,
+        };
         if self.site_icons_task.is_some() {
             self.site_icons_stale = true;
             return;
         }
         self.site_icons_stale = false;
-        let folder = self.home.site_icons();
+        let folder = match self.section {
+            Section::Connectors => self.home.connector_icons(),
+            _ => self.home.site_icons(),
+        };
         let read = self.read_site_icons;
-        let mut origins: Vec<String> = self.sites.iter().map(|site| site.origin.clone()).collect();
-        origins.sort();
-        origins.dedup();
+        sources.sort();
+        sources.dedup();
         self.site_icons_task = Some(cx.spawn(async move |view, cx| {
             let shown = cx
                 .background_spawn(async move {
-                    read(&folder, &origins);
-                    origins
+                    read(&folder, &sources);
+                    sources
                         .into_iter()
-                        .filter_map(|origin| {
-                            let path = site_icons::shown(&folder, &origin)?;
-                            Some((origin, path))
+                        .filter_map(|source| {
+                            let path = site_icons::shown(&folder, &source)?;
+                            Some((source, path))
                         })
-                        .collect::<HashMap<String, PathBuf>>()
+                        .collect::<HashMap<Source, PathBuf>>()
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -5227,10 +5272,7 @@ impl SettingsView {
                         .collect::<Vec<_>>()
                         .join(", "),
                 };
-                let mark = PRESETS
-                    .iter()
-                    .find(|preset| preset.name == server.name)
-                    .map_or(PLUG_ICON, |preset| preset.icon);
+                let mark = self.connector_mark(server);
                 let login = self
                     .connector_login
                     .as_ref()
@@ -5421,7 +5463,7 @@ impl SettingsView {
                 Row::new(
                     name,
                     vec![
-                        table::named(theme, &Mark::Icon(mark), &server.name, ""),
+                        table::named(theme, &mark, &server.name, ""),
                         table::said(under, theme.muted),
                     ],
                 )
@@ -5787,6 +5829,15 @@ impl SettingsView {
                 )
             })
     }
+}
+
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http") {
+        return None;
+    }
+    let host = rest.split(['/', '?', '#']).next()?;
+    (!host.is_empty() && !host.contains('@')).then(|| format!("{scheme}://{host}"))
 }
 
 fn presets_left(connectors: &[RelaySettings], query: &str) -> Vec<usize> {

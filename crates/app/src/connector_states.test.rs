@@ -18,7 +18,13 @@ fn what_each_relayer_keeps_is_read_back_together() {
         &store,
         Relayer::McpServer,
         &[
-            (String::from("docs"), State::Connected { tools: 2 }),
+            (
+                String::from("docs"),
+                State::Connected {
+                    tools: 2,
+                    icon: None,
+                },
+            ),
             (String::from("notion"), State::NeedsLogin),
         ],
     );
@@ -30,7 +36,13 @@ fn what_each_relayer_keeps_is_read_back_together() {
 
     let read_now = read(&store);
 
-    assert_eq!(read_now["docs"], State::Connected { tools: 2 });
+    assert_eq!(
+        read_now["docs"],
+        State::Connected {
+            tools: 2,
+            icon: None
+        }
+    );
     assert_eq!(read_now["notion"], State::NeedsLogin);
     assert_eq!(read_now["github"], State::Failed(Trouble::Refused(403)));
     write(&store, Relayer::McpServer, &[]);
