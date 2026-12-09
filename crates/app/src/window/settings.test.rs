@@ -25,7 +25,6 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::window::sandbox::Work;
-use crate::window::tokens::LABEL;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -3625,7 +3624,7 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
     assert!(view.read_with(cx, |view, _| view.picks_connector()));
-    click_at_end(&view, cx, "connector-pick-cancel");
+    click(cx, "connector-back");
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
     click_at_end(&view, cx, "preset-github");
@@ -3983,7 +3982,9 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAppContext) {
+fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
+    cx: &mut TestAppContext,
+) {
     let (home, root) = onboarding_home("form-wide", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
@@ -3993,24 +3994,25 @@ fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAp
     click_at_end(&view, cx, "connector-own");
     let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
     let part = bounds("part-connectors");
-    let add = bounds("connector-add");
+    assert_eq!(part.size.width, px(PAGE), "the section grows to size.page");
+    let pane = (px(SIDEBAR) + px(1600.)) / 2.;
     assert!(
-        add.right() - part.left() <= px(COLUMN),
-        "the form ends {:?} past its start",
-        add.right() - part.left()
+        (part.center().x - pane).abs() < px(1.),
+        "the section {part:?} sits centered in its pane"
     );
     let switch = bounds("connector-ask");
     let kind = bounds("connector-kind-address");
+    let program = bounds("connector-kind-program");
     assert_eq!(switch.size.width, px(40.), "the switch keeps its size");
     assert!(
-        switch.left() - part.left() > px(LABEL),
-        "the switch sits right of the labels"
+        (switch.right() - program.right()).abs() < px(4.),
+        "the switch {switch:?} and the track ending at {:?} end in one column",
+        program.right()
     );
     assert!(
-        (switch.left() - kind.left()).abs() < px(4.),
-        "the switch {switch:?} and the choice {kind:?} start in one column"
+        kind.left() - part.left() > px(PAGE) / 2.,
+        "the track keeps its size at the row's end"
     );
-    let program = bounds("connector-kind-program");
     assert_eq!(
         kind.size.width, program.size.width,
         "the choices are as wide as each other"
@@ -4021,16 +4023,12 @@ fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAp
     );
     cx.simulate_resize(gpui::size(px(720.), px(640.)));
     cx.run_until_parked();
-    let field = cx.debug_bounds("connector-add").expect("add");
+    let part = cx.debug_bounds("part-connectors").expect("part");
     let program = cx.debug_bounds("connector-kind-program").expect("program");
     assert!(
-        program.right() <= field.right(),
-        "the track {program:?} stays inside the form, which ends at {:?}",
-        field.right()
-    );
-    assert!(
-        program.right() - kind.left() < px(COLUMN - LABEL) / 2.,
-        "the choice track hugs its choices"
+        program.right() <= part.right(),
+        "the track {program:?} stays inside the section, which ends at {:?}",
+        part.right()
     );
     let _ = std::fs::remove_dir_all(&root);
 }

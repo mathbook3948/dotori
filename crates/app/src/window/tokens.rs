@@ -13,12 +13,16 @@ pub(crate) const WINDOW: (f32, f32) = (880., 640.);
 pub(crate) const WINDOW_MIN: (f32, f32) = (720., 480.);
 /// `size.column`: the widest the conversation and the composer grow in the chat window.
 pub(crate) const COLUMN: f32 = 720.;
+/// `size.page`: the widest a settings section grows, centered in its pane.
+pub(crate) const PAGE: f32 = 760.;
 /// `size.walk`: the widest an onboarding step grows, and the greeting's column.
 pub(crate) const WALK: f32 = 560.;
 /// `size.form`: the widest a card that asks the owner to fill something in grows.
 pub(crate) const FORM: f32 = 420.;
 /// `size.choice`: the least width of one choice in a choice track that has the room.
 pub(crate) const CHOICE: f32 = 136.;
+/// `size.picker`: a picker that keeps its own size at the end of a settings row.
+pub(crate) const PICKER: f32 = 280.;
 /// `size.label`: the column of a settings form's labels.
 pub(crate) const LABEL: f32 = 160.;
 /// `size.greet-text`: the column of the greeting on the left of the first screen.
@@ -41,6 +45,10 @@ pub(crate) const FIELD_TALL: f32 = 96.;
 pub(crate) const COMPOSER_RADIUS: f32 = 18.;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
+/// `rounded.lg`: the corners of a group card in the settings.
+pub(crate) const GROUP_RADIUS: f32 = 12.;
+/// `spacing.xl`: how far a group card's rows sit in from its edges.
+pub(crate) const GROUP_INSET: f32 = 20.;
 /// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
 pub(crate) const RING_RADIUS: f32 = 8.;
 

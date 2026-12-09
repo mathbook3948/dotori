@@ -24,6 +24,7 @@ use crate::instructions::MAX_LENGTH;
 use crate::instructions::Refused;
 use crate::settings;
 use crate::settings::Settings;
+use crate::window::form;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
@@ -167,28 +168,10 @@ impl SettingsView {
                 .field
                 .update(cx, |field, cx| field.line_break(window, cx));
         }));
-        div()
+        let control = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(said.instructions_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(prose(&(said.instructions_about)())),
-                    ),
-            )
+            .gap_1p5()
             .child(
                 div()
                     .debug_selector(|| String::from("instruction-field"))
@@ -200,5 +183,12 @@ impl SettingsView {
                     .text_color(theme.danger)
                     .child(prose(refused))
             }))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted)
+                    .child(prose(&(said.instructions_about)())),
+            );
+        form::row(said.instructions_title, control)
     }
 }
