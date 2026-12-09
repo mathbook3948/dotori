@@ -60,6 +60,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
         web: Arc::new(crate::routines::NoWeb),
         sites: None,
+        leave: None,
         shared,
     }
 }
@@ -608,6 +609,11 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                 })
             })
         }
+
+        fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+            *self.0.lock().expect("unpoisoned") = request.branch.map(|branch| branch.request);
+            Box::pin(async { Ok(String::from("earlier things")) })
+        }
     }
     let folder = folder();
     std::fs::create_dir_all(&folder).expect("a folder");
@@ -698,5 +704,234 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     );
     model.complete(ask()).await.expect("answered");
     assert_eq!(told().as_deref(), Some(with_skills.as_str()));
+    let replied = seen.0.lock().expect("unpoisoned").clone().expect("asked");
+
+    model
+        .summarize(SummaryRequest {
+            previous: None,
+            conversation: Vec::new(),
+            time_zone: None,
+            branch: Some(Branch {
+                request: ask(),
+                kept: MessageRef {
+                    channel: ChannelId::parse("app").expect("valid"),
+                    id: ExternalMessageId::new("m"),
+                },
+            }),
+        })
+        .await
+        .expect("summarized");
+    let branched = seen
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .clone()
+        .expect("a branch");
+    assert_eq!(branched.context, replied.context);
+    assert_eq!(branched.attached, replied.attached);
+    assert_eq!(branched.time_zone, replied.time_zone);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+struct Granting {
+    tools: MainTools,
+    vault: Arc<crate::vault::Vault>,
+    forms: Arc<crate::forms::Forms>,
+    lines: tokio::sync::broadcast::Receiver<dotori_connectors::channel::app::Published>,
+    outcomes: tokio::sync::mpsc::UnboundedReceiver<confirm::Outcome>,
+}
+
+fn granting(folder: &Path) -> Granting {
+    use dotori_connectors::channel::app::AppChannel;
+    use dotori_secret::Secret;
+
+    let (app, _) = AppChannel::bind(Secret::from("token")).expect("bound");
+    let app = Arc::new(app);
+    let vault = Arc::new(crate::vault::Vault::without_keychain(&folder.join("vault")));
+    let forms = Arc::new(crate::forms::Forms::new(
+        Arc::clone(&app),
+        Arc::clone(&vault),
+        folder.join("settings.sqlite3"),
+    ));
+    let asking = Arc::new(confirm::Asking::new(
+        crate::settings::Asked::default(),
+        Arc::new(Nothing),
+        Arc::clone(&app),
+        crate::room_cards::RoomCards::new(Arc::clone(&app)).0,
+    ));
+    let (outcomes_to, outcomes) = tokio::sync::mpsc::unbounded_channel();
+    let mut tools = tools(folder, Arc::new(Nothing));
+    tools.leave = Some(Arc::new(Leave {
+        vault: Arc::clone(&vault),
+        forms: Arc::clone(&forms),
+        asking,
+        outcomes: outcomes_to,
+    }));
+    Granting {
+        tools,
+        vault,
+        forms,
+        lines: app.published(),
+        outcomes,
+    }
+}
+
+impl Granting {
+    async fn card(&mut self) -> (u64, dotori_connectors::channel::form::Form) {
+        loop {
+            let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
+                .await
+                .expect("in time")
+                .expect("published");
+            if let Ok(dotori_connectors::channel::app::ToWindow::Form { id, form, .. }) =
+                serde_json::from_str(&published.line)
+            {
+                return (id, form);
+            }
+        }
+    }
+
+    async fn outcome(&mut self) -> confirm::Outcome {
+        tokio::time::timeout(Duration::from_secs(5), self.outcomes.recv())
+            .await
+            .expect("in time")
+            .expect("an outcome")
+    }
+}
+
+const QUOTES: &str = "async function check({ fetch, vault }) { vault('quotes'); return 1; }";
+
+#[tokio::test]
+async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_once_allowed() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    crate::secrets::keep(
+        &granting.vault,
+        "quotes",
+        "q-123456",
+        &[String::from("api.quotes.example")],
+    )
+    .expect("kept");
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    let wish = json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 5 },
+        "task": "가격을 알려줘",
+        "secrets": ["quotes"],
+        "check": QUOTES,
+    });
+
+    let said = granting
+        .tools
+        .run(call(routines::ADD, wish.clone()))
+        .await
+        .expect("saved");
+    assert!(said.contains("owner sees a card"), "{said}");
+    let (id, form) = granting.card().await;
+    assert_eq!(
+        form,
+        dotori_connectors::channel::form::Form::Grant {
+            routine: String::from("가격"),
+            secrets: vec![dotori_connectors::channel::form::Lent {
+                name: String::from("quotes"),
+                hosts: vec![String::from("api.quotes.example")],
+            }],
+        }
+    );
+    granting
+        .forms
+        .fill((id, Some(std::collections::BTreeMap::new())));
+    let outcome = granting.outcome().await;
+    assert_eq!(outcome.id, id);
+    assert!(outcome.text.contains("let the routine"), "{}", outcome.text);
+    assert!(outcome.text.contains("Tried the check"), "{}", outcome.text);
+    let routine = granting.tools.routines.find("가격").expect("saved");
+    let source = granting
+        .tools
+        .routines
+        .source(&routine.stem)
+        .expect("source");
+    assert_eq!(
+        grants::granted(&granting.vault, &routine.meta.vault_names, &source),
+        Ok(true)
+    );
+
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    let again = granting
+        .tools
+        .run(call(
+            routines::EDIT,
+            json!({ "name": "가격", "task": "가격만" }),
+        ))
+        .await
+        .expect("edited");
+    assert!(
+        again.contains("Tried the check"),
+        "the same check keeps its leave: {again}"
+    );
+
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting
+        .tools
+        .run(call(routines::REMOVE, json!({ "name": "가격" })))
+        .await
+        .expect("removed");
+    assert_eq!(
+        grants::granted(&granting.vault, &routine.meta.vault_names, &source),
+        Ok(false),
+        "a removed routine's leave goes with it"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_nothing() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    let wish = json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 5 },
+        "task": "가격을 알려줘",
+        "secrets": ["quotes"],
+        "check": QUOTES,
+    });
+    let lacking = granting
+        .tools
+        .run(call(routines::ADD, wish.clone()))
+        .await
+        .expect_err("not in the vault");
+    assert!(
+        lacking.detail.contains("ask_owner_to_add"),
+        "{}",
+        lacking.detail
+    );
+    assert!(granting.tools.routines.find("가격").is_err());
+
+    crate::secrets::keep(
+        &granting.vault,
+        "quotes",
+        "q-123456",
+        &[String::from("api.quotes.example")],
+    )
+    .expect("kept");
+    granting
+        .tools
+        .run(call(routines::ADD, wish))
+        .await
+        .expect("saved");
+    let (id, _) = granting.card().await;
+    granting.forms.fill((id, None));
+    let outcome = granting.outcome().await;
+    assert!(outcome.text.contains("paused"), "{}", outcome.text);
+    assert!(
+        !granting
+            .tools
+            .routines
+            .find("가격")
+            .expect("kept")
+            .meta
+            .enabled
+    );
     let _ = std::fs::remove_dir_all(folder);
 }

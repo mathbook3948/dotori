@@ -326,6 +326,133 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
     });
 }
 
+#[gpui::test]
+fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
+    cx: &mut TestAppContext,
+) {
+    use dotori_connectors::channel::form::Form;
+    use dotori_mcp::oauth::NotStarted;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for id in [5, 6] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Form {
+                id,
+                form: Form::Connector {
+                    name: String::from("example"),
+                    address: String::from("https://mcp.example.com/mcp"),
+                    token: false,
+                },
+                at: 0,
+            }))
+            .expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert!(view.forms[&5].inputs.is_empty()));
+
+    click(cx, "form-keep-5");
+    assert!(
+        wired.said.try_recv().is_err(),
+        "nothing is sent while it signs in"
+    );
+    click(cx, "form-signing-cancel-5");
+    click(cx, "form-keep-5");
+    view.update(cx, |view, cx| {
+        view.form_signed_in(5, Err(NotStarted::NotNeeded), cx);
+    });
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 5,
+            values: Some(BTreeMap::new()),
+        })
+    );
+
+    click(cx, "form-keep-6");
+    view.update(cx, |view, cx| {
+        view.form_signed_in(6, Err(NotStarted::NeedsClientId), cx);
+    });
+    assert!(
+        wired.said.try_recv().is_err(),
+        "a sign-in that cannot start sends nothing"
+    );
+    view.read_with(cx, |view, _| {
+        assert!(view.forms[&6].waits());
+        assert_eq!(
+            view.forms[&6].note.as_ref().map(|note| note.to_string()),
+            Some(String::from(words().chat.connector_needs_client_id))
+        );
+    });
+    click(cx, "form-later-6");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 6,
+            values: None,
+        })
+    );
+}
+
+#[gpui::test]
+fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Closed;
+    use dotori_connectors::channel::form::Form;
+    use dotori_connectors::channel::form::Lent;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let form = Form::Grant {
+        routine: String::from("할 일 알림"),
+        secrets: vec![Lent {
+            name: String::from("todoist"),
+            hosts: vec![String::from("api.todoist.com")],
+        }],
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Form {
+            id: 8,
+            form: form.clone(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.waits_on_the_owner());
+        assert!(view.forms[&8].inputs.is_empty());
+    });
+
+    click(cx, "form-keep-8");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 8,
+            values: Some(BTreeMap::new()),
+        })
+    );
+    let came = dotori_connectors::channel::form::Came {
+        id: 8,
+        form,
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::routines::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner let the routine open todoist."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.came.contains(&8), "the result takes the card's place");
+    });
+}
+
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
         text: text.to_owned(),

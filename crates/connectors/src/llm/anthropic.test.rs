@@ -2,10 +2,12 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Branch;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -17,6 +19,7 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
+use crate::llm::BRANCH_SUMMARY;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello"}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
@@ -445,15 +448,15 @@ fn summary_request() -> SummaryRequest {
         previous: Some(String::from("before")),
         conversation: vec![heard("hi")],
         time_zone: Some(String::from("UTC")),
+        branch: None,
     }
 }
 
 #[test]
 fn the_summary_request_has_the_prompt_the_input_and_nothing_else() {
-    let body: Value = serde_json::from_str(&summary_body(
-        &AnthropicConfig::new("key"),
-        &summary_request(),
-    ))
+    let body: Value = serde_json::from_str(
+        &summary_body(&AnthropicConfig::new("key"), &summary_request()).expect("body"),
+    )
     .expect("json");
 
     assert_eq!(body["model"], "claude-sonnet-5-5");
@@ -633,4 +636,121 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         Anthropic::new(config).expect("client").room(),
         Room::for_window(400_000, 20_000)
     );
+}
+
+fn said_back(answered: usize) -> Entry {
+    Entry::Acted {
+        actions: vec![Action::Say {
+            thread: ThreadRef::new(0),
+            text: String::from("noted"),
+            privately: false,
+        }],
+        answered,
+        trace: None,
+    }
+}
+
+fn last_asked() -> Vec<Entry> {
+    vec![heard("one"), said_back(1), heard("two")]
+}
+
+fn branched(kept: &str) -> SummaryRequest {
+    let mut conversation = last_asked();
+    conversation.push(said_back(3));
+    SummaryRequest {
+        previous: None,
+        conversation: vec![heard("one")],
+        time_zone: None,
+        branch: Some(Branch {
+            request: request(conversation),
+            kept: MessageRef {
+                channel: ChannelId::parse("app").expect("valid"),
+                id: ExternalMessageId::new(kept),
+            },
+        }),
+    }
+}
+
+fn unmarked(messages: &Value) -> Vec<Value> {
+    let mut messages = messages.as_array().expect("messages").clone();
+    for message in &mut messages {
+        for block in message["content"].as_array_mut().into_iter().flatten() {
+            if let Some(block) = block.as_object_mut() {
+                block.remove("cache_control");
+            }
+        }
+    }
+    messages
+}
+
+#[test]
+fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
+    let config = AnthropicConfig::new("key");
+    let main = sent(&config, &request(last_asked()));
+
+    let branch: Value =
+        serde_json::from_str(&summary_body(&config, &branched("two")).expect("body"))
+            .expect("json");
+
+    for field in [
+        "model",
+        "max_tokens",
+        "system",
+        "tools",
+        "tool_choice",
+        "thinking",
+        "fallbacks",
+    ] {
+        assert_eq!(branch[field], main[field], "{field}");
+    }
+    let (main, branch) = (unmarked(&main["messages"]), unmarked(&branch["messages"]));
+    assert_eq!(branch[..main.len()], main[..]);
+    let ask = branch.last().expect("a turn")["content"]
+        .as_array()
+        .expect("blocks")
+        .last()
+        .expect("a block")["text"]
+        .as_str()
+        .expect("text")
+        .to_owned();
+    assert!(ask.starts_with(BRANCH_SUMMARY));
+    assert!(ask.ends_with(">\ntwo\n</message>"));
+}
+
+#[test]
+fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
+    let body: Value = serde_json::from_str(
+        &summary_body(&AnthropicConfig::new("key"), &branched("gone")).expect("body"),
+    )
+    .expect("json");
+
+    assert_eq!(body["system"][0]["text"], SUMMARY_SYSTEM);
+    assert!(body.get("tools").is_none());
+}
+
+#[test]
+fn a_summary_that_calls_a_tool_is_a_failure() {
+    let error = parse_summary(TOOL_REPLY).expect_err("a tool call");
+
+    assert_eq!(error.failure, Failure::Unfinished);
+    assert!(error.detail.contains("called a tool"));
+}
+
+#[test]
+fn the_cache_the_provider_read_is_told_from_its_usage() {
+    let line = cache_line(
+        r#"{"content":[],"usage":{"input_tokens":50,"cache_read_input_tokens":900,"cache_creation_input_tokens":50,"output_tokens":5}}"#,
+    );
+
+    assert_eq!(
+        line.as_deref(),
+        Some("anthropic summary read 900 of 1000 input tokens from the cache")
+    );
+}
+
+#[test]
+fn claude_keeps_a_request_cached_for_five_minutes() {
+    let model = Anthropic::new(AnthropicConfig::new("key")).expect("client");
+
+    assert_eq!(model.cache(), Some(Duration::from_secs(300)));
 }

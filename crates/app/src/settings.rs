@@ -24,6 +24,8 @@ use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
+use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
+use dotori_connectors::llm::openai_compatible::OpenAiCompatibleConfig;
 use dotori_core::llm::Model;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
@@ -83,6 +85,8 @@ pub(crate) enum Changed {
 
 /// The name the Anthropic API key is kept under in the vault.
 pub(crate) const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
+/// The name the OpenAI API key is kept under in the vault.
+pub(crate) const OPENAI_KEY: &str = "OPENAI_API_KEY";
 /// The name the Slack app token is kept under in the vault.
 pub(crate) const SLACK_APP_KEY: &str = "SLACK_APP_TOKEN";
 /// The name the Telegram bot token is kept under in the vault.
@@ -482,6 +486,15 @@ pub(crate) enum ModelSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
     },
+    Openai {
+        model: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_tokens: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context_window: Option<u32>,
+    },
     OpenaiCompatible {
         base_url: String,
         model: String,
@@ -490,6 +503,67 @@ pub(crate) enum ModelSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
     },
+}
+
+impl ModelSettings {
+    pub(crate) fn provider(&self) -> Provider {
+        match self {
+            Self::Anthropic { .. } => Provider::Anthropic,
+            Self::Openai { .. } => Provider::Openai,
+            Self::OpenaiCompatible { .. } => Provider::OpenaiCompatible,
+        }
+    }
+}
+
+/// Who serves the main session's model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Provider {
+    #[default]
+    Anthropic,
+    Openai,
+    OpenaiCompatible,
+}
+
+impl Provider {
+    /// Every provider, in the order the settings window offers them.
+    pub(crate) const ALL: [Self; 3] = [Self::Anthropic, Self::Openai, Self::OpenaiCompatible];
+
+    /// Where this provider sits in [`Self::ALL`].
+    pub(crate) fn place(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|provider| *provider == self)
+            .unwrap_or_default()
+    }
+
+    /// The name its API key is kept under in the vault.
+    pub(crate) fn key_name(self) -> &'static str {
+        match self {
+            Self::Anthropic => ANTHROPIC_KEY,
+            Self::Openai => OPENAI_KEY,
+            Self::OpenaiCompatible => MODEL_KEY,
+        }
+    }
+
+    /// Whether the user names the address, which the other providers know.
+    pub(crate) fn needs_address(self) -> bool {
+        self == Self::OpenaiCompatible
+    }
+
+    /// Whether its models can be listed only with a key.
+    pub(crate) fn needs_key(self) -> bool {
+        self != Self::OpenaiCompatible
+    }
+
+    /// Whether dotori knows its models and picks one when the settings name none.
+    pub(crate) fn knows_models(self) -> bool {
+        self == Self::Anthropic
+    }
+
+    /// Whether the settings name how hard its model thinks.
+    pub(crate) fn has_effort(self) -> bool {
+        self == Self::Anthropic
+    }
 }
 
 impl Default for ModelSettings {
@@ -628,7 +702,7 @@ fn discord_id(id: &str) -> bool {
 /// What the settings window holds, each field already trimmed. A blank field means the default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Form {
-    pub(crate) openai_compatible: bool,
+    pub(crate) provider: Provider,
     pub(crate) model: Option<String>,
     pub(crate) base_url: Option<String>,
     pub(crate) max_tokens: Option<u32>,
@@ -646,12 +720,25 @@ impl Form {
                 context_window,
                 effort,
             } => Self {
-                openai_compatible: false,
+                provider: Provider::Anthropic,
                 model,
                 base_url,
                 max_tokens,
                 context_window,
                 effort,
+            },
+            ModelSettings::Openai {
+                model,
+                base_url,
+                max_tokens,
+                context_window,
+            } => Self {
+                provider: Provider::Openai,
+                model: Some(model),
+                base_url,
+                max_tokens,
+                context_window,
+                effort: None,
             },
             ModelSettings::OpenaiCompatible {
                 base_url,
@@ -659,7 +746,7 @@ impl Form {
                 max_tokens,
                 context_window,
             } => Self {
-                openai_compatible: true,
+                provider: Provider::OpenaiCompatible,
                 model: Some(model),
                 base_url: Some(base_url),
                 max_tokens,
@@ -674,15 +761,15 @@ impl Form {
     pub(crate) fn reply_exceeds_window(&self) -> bool {
         let reply = self
             .max_tokens
-            .or((!self.openai_compatible).then_some(DEFAULT_MAX_TOKENS));
+            .or((self.provider == Provider::Anthropic).then_some(DEFAULT_MAX_TOKENS));
         matches!((reply, self.context_window), (Some(reply), Some(window)) if reply > window)
     }
 
     /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
     /// is not kept.
     pub(crate) fn settings(self) -> Result<ModelSettings, String> {
-        if !self.openai_compatible {
-            return Ok(ModelSettings::Anthropic {
+        match self.provider {
+            Provider::Anthropic => Ok(ModelSettings::Anthropic {
                 model: self.model,
                 base_url: self.base_url,
                 max_tokens: self
@@ -690,16 +777,25 @@ impl Form {
                     .filter(|tokens| *tokens != DEFAULT_MAX_TOKENS),
                 context_window: self.context_window,
                 effort: self.effort,
-            });
-        }
-        match (self.base_url, self.model) {
-            (Some(base_url), Some(model)) => Ok(ModelSettings::OpenaiCompatible {
-                base_url,
-                model,
-                max_tokens: self.max_tokens,
-                context_window: self.context_window,
             }),
-            _ => Err(String::from(words().settings.openai_needs_address)),
+            Provider::Openai => match self.model {
+                Some(model) => Ok(ModelSettings::Openai {
+                    model,
+                    base_url: self.base_url,
+                    max_tokens: self.max_tokens,
+                    context_window: self.context_window,
+                }),
+                None => Err(String::from(words().settings.openai_needs_model)),
+            },
+            Provider::OpenaiCompatible => match (self.base_url, self.model) {
+                (Some(base_url), Some(model)) => Ok(ModelSettings::OpenaiCompatible {
+                    base_url,
+                    model,
+                    max_tokens: self.max_tokens,
+                    context_window: self.context_window,
+                }),
+                _ => Err(String::from(words().settings.openai_needs_address)),
+            },
         }
     }
 }
@@ -882,14 +978,20 @@ impl Settings {
                     Anthropic::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
             }
-            ModelSettings::OpenaiCompatible {
-                base_url,
+            ModelSettings::Openai {
                 model,
+                base_url,
                 max_tokens,
                 context_window,
             } => {
-                let mut config = OpenAiConfig::new(base_url.clone(), model.clone());
-                config.api_key = key(MODEL_KEY);
+                let api_key = key(OPENAI_KEY).ok_or_else(|| ModelError::MissingKey {
+                    name: OPENAI_KEY.to_owned(),
+                    what: "OpenAI API key",
+                })?;
+                let mut config = OpenAiConfig::new(api_key, model.clone());
+                if let Some(base_url) = base_url {
+                    config.base_url.clone_from(base_url);
+                }
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
                 if let Some(system) = system {
@@ -897,6 +999,24 @@ impl Settings {
                 }
                 Ok(Arc::new(
                     OpenAi::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
+                ))
+            }
+            ModelSettings::OpenaiCompatible {
+                base_url,
+                model,
+                max_tokens,
+                context_window,
+            } => {
+                let mut config = OpenAiCompatibleConfig::new(base_url.clone(), model.clone());
+                config.api_key = key(MODEL_KEY);
+                config.max_tokens = *max_tokens;
+                config.context_window = *context_window;
+                if let Some(system) = system {
+                    config.system = system;
+                }
+                Ok(Arc::new(
+                    OpenAiCompatible::new(config)
+                        .map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
             }
         }
@@ -953,6 +1073,7 @@ impl Settings {
             MODEL_KEY,
             EMBEDDING_KEY,
             ANTHROPIC_KEY,
+            OPENAI_KEY,
             SLACK_APP_KEY,
             SLACK_BOT_KEY,
             TELEGRAM_KEY,
@@ -969,10 +1090,7 @@ impl Settings {
     /// The names the settings read a key under now. The sub-session model reads the main
     /// session's key, so it adds none.
     pub(crate) fn used_secrets(&self) -> Vec<String> {
-        let mut names = vec![match &self.model {
-            ModelSettings::Anthropic { .. } => ANTHROPIC_KEY,
-            ModelSettings::OpenaiCompatible { .. } => MODEL_KEY,
-        }];
+        let mut names = vec![self.model.provider().key_name()];
         if self
             .memory
             .as_ref()

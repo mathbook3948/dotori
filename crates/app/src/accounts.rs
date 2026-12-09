@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
+use dotori_secret::Secret;
 
 use crate::secrets;
 use crate::secrets::Named;
@@ -71,8 +72,9 @@ impl Accounts for VaultAccounts {
     }
 }
 
-/// A linked account as the settings window shows it: its site, origin and id, and the name it is
-/// kept under. The password never leaves the vault this way.
+/// A linked account as the settings window shows it: its site, origin and id, the name it is
+/// kept under, whether it logs in without asking, and whether it can: only on the page where the
+/// owner let it. The password never leaves the vault this way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Site {
     pub(crate) name: String,
@@ -80,6 +82,7 @@ pub(crate) struct Site {
     pub(crate) origin: String,
     pub(crate) id: Option<String>,
     pub(crate) trusted: bool,
+    pub(crate) can_trust: bool,
 }
 
 /// The host of `origin` as the windows show it, without the scheme.
@@ -147,6 +150,15 @@ fn kept_for(vault: &Vault, origin: &str) -> Result<Vec<(String, Account)>, Strin
         .collect())
 }
 
+/// The accounts kept for the site the owner knows by `name`, or for the host `name`.
+pub(crate) fn logins(vault: &Vault, name: &str) -> Result<Vec<Account>, String> {
+    Ok(kept(vault)?
+        .into_iter()
+        .map(|(_, account)| account)
+        .filter(|account| account.site == name || host(&account.origin) == name)
+        .collect())
+}
+
 /// Every account the owner linked, by site. An account that does not open here is left out.
 pub(crate) fn sites(vault: &Vault) -> Result<Vec<Site>, String> {
     let mut sites: Vec<Site> = kept(vault)?
@@ -154,6 +166,7 @@ pub(crate) fn sites(vault: &Vault) -> Result<Vec<Site>, String> {
         .map(|(name, account)| Site {
             name,
             trusted: account.trusted,
+            can_trust: account.page.is_some(),
             site: account.site,
             origin: account.origin,
             id: account.id,
@@ -161,6 +174,73 @@ pub(crate) fn sites(vault: &Vault) -> Result<Vec<Site>, String> {
         .collect();
     sites.sort_by(|a, b| (&a.site, &a.origin, &a.id).cmp(&(&b.site, &b.origin, &b.id)));
     Ok(sites)
+}
+
+/// Why a linked account was not changed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unchanged {
+    /// The vault no longer keeps it.
+    Gone,
+    /// The site already has an account with that id.
+    Taken,
+    /// The vault refused it.
+    Vault(String),
+}
+
+/// Changes the account kept under `name` to log in as `id`, with `password` unless the owner left
+/// it empty, and without asking when it is `trusted`. Here and on the linked PCs it stays one
+/// account: the copies kept for its old id leave the vault. Like the browser, it trusts only an
+/// account with the page it was let on, and only one account of a site at a time.
+pub(crate) fn change(
+    vault: &Vault,
+    name: &str,
+    id: &str,
+    password: &str,
+    trusted: bool,
+) -> Result<(), Unchanged> {
+    let chosen = read(vault, name).ok_or(Unchanged::Gone)?;
+    let id = Some(id.trim().to_owned()).filter(|id| !id.is_empty());
+    let others = kept_for(vault, &chosen.origin).map_err(Unchanged::Vault)?;
+    if id != chosen.id
+        && others
+            .iter()
+            .any(|(other, account)| other != name && account.id == id)
+    {
+        return Err(Unchanged::Taken);
+    }
+    let password = password.trim();
+    let account = Account {
+        id: id.clone(),
+        password: if password.is_empty() {
+            chosen.password.clone()
+        } else {
+            Secret::new(password.to_owned())
+        },
+        trusted: trusted && chosen.page.is_some(),
+        kept_ms: now_ms(),
+        ..chosen.clone()
+    };
+    let text = serde_json::to_string(&account).map_err(|error| error.to_string());
+    let text = text.map_err(Unchanged::Vault)?;
+    vault.set(name, &text, now_ms()).map_err(Unchanged::Vault)?;
+    for (copy, kept) in every(vault).map_err(Unchanged::Vault)? {
+        if copy == name || kept.origin != chosen.origin {
+            continue;
+        }
+        if kept.id == chosen.id {
+            vault.remove(&copy, now_ms()).map_err(Unchanged::Vault)?;
+        } else if account.trusted && kept.trusted {
+            let kept = Account {
+                trusted: false,
+                ..kept
+            };
+            let text = serde_json::to_string(&kept).map_err(|error| error.to_string());
+            vault
+                .set(&copy, &text.map_err(Unchanged::Vault)?, now_ms())
+                .map_err(Unchanged::Vault)?;
+        }
+    }
+    Ok(())
 }
 
 /// Unlinks the account kept under `name`: it leaves the vault here and on the linked PCs.

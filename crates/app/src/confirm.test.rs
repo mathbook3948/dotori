@@ -42,6 +42,7 @@ fn forms(app: &Arc<AppChannel>) -> Arc<Forms> {
     Arc::new(Forms::new(
         Arc::clone(app),
         Arc::new(crate::vault::Vault::without_keychain(&folder)),
+        folder.join("settings.sqlite3"),
     ))
 }
 

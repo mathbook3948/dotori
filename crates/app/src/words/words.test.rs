@@ -3,6 +3,7 @@ use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
+use dotori_mcp::skills::Trouble as SkillTrouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -30,7 +31,7 @@ fn functions_in(words: &Words) -> usize {
 }
 
 fn every_function(words: &Words) -> Vec<(&'static str, String)> {
-    let (chat, common, memory, onboarding, pcs, routines, screen, settings) = (
+    let (chat, common, memory, onboarding, pcs, routines, screen, settings, skills) = (
         &words.chat,
         &words.common,
         &words.memory,
@@ -39,6 +40,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         &words.routines,
         &words.screen,
         &words.settings,
+        &words.skills,
     );
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
@@ -93,6 +95,15 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.form_replaces)("api.todoist.com"),
         ),
         ("chat.form_kept", (chat.form_kept)("todoist", false)),
+        ("chat.grant_title", (chat.grant_title)("To-dos")),
+        (
+            "chat.grant_line",
+            (chat.grant_line)("todoist", "api.todoist.com"),
+        ),
+        ("chat.grant_kept", (chat.grant_kept)("To-dos")),
+        ("chat.grant_declined", (chat.grant_declined)("To-dos")),
+        ("chat.connector_title", (chat.connector_title)("github")),
+        ("chat.connector_kept", (chat.connector_kept)("github")),
         ("chat.say_to", (chat.say_to)()),
         ("chat.cut_note", (chat.cut_note)(700)),
         ("chat.thread", (chat.thread)("general")),
@@ -146,6 +157,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("onboarding.hello", (onboarding.hello)()),
         ("onboarding.key_use", (onboarding.key_use)()),
+        ("onboarding.openai_key_use", (onboarding.openai_key_use)()),
         ("onboarding.elsewhere_hint", (onboarding.elsewhere_hint)()),
         ("onboarding.join_failed", (onboarding.join_failed)()),
         ("onboarding.joined", (onboarding.joined)("laptop")),
@@ -264,6 +276,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.connector_name_taken)("mail"),
         ),
         (
+            "settings.vault_id_taken",
+            (settings.vault_id_taken)("minji@mail.com"),
+        ),
+        (
             "settings.connector_failed",
             [
                 Trouble::Unreached,
@@ -323,6 +339,21 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .join(" "),
         ),
     ];
+    said.push(("skills.files", (skills.files)(3)));
+    let kinds = [
+        SkillTrouble::Changed,
+        SkillTrouble::Secret,
+        SkillTrouble::Format,
+        SkillTrouble::Other,
+    ];
+    said.push((
+        "skills.save_failed",
+        kinds.map(skills.save_failed).join(" "),
+    ));
+    said.push((
+        "skills.remove_failed",
+        kinds.map(skills.remove_failed).join(" "),
+    ));
     said.push(("every string", format!("{words:?}")));
     said
 }

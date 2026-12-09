@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
+use dotori_mcp::routine::Opened;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
@@ -181,6 +182,96 @@ pub(crate) fn named(vault: &Vault) -> Result<Vec<Named>, String> {
         });
     }
     Ok(found)
+}
+
+/// What a routine's check opens as `vault(name)`: a named secret, or the account of a linked
+/// site the owner knows by `name`, picked by `id` when there are several.
+pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened, String> {
+    if let Some(stored) = read(vault, &format!("{PREFIX}{name}")) {
+        return Ok(Opened {
+            id: None,
+            value: stored.value,
+            hosts: stored.hosts,
+        });
+    }
+    let accounts = crate::accounts::logins(vault, name)?;
+    let picked: Vec<&Account> = accounts
+        .iter()
+        .filter(|account| id.is_none_or(|id| account.id.as_deref() == Some(id)))
+        .collect();
+    match picked.as_slice() {
+        [account] => Ok(Opened {
+            id: account.id.clone(),
+            value: account.password.clone(),
+            hosts: vec![crate::accounts::host(&account.origin)],
+        }),
+        [] => Err(format!(
+            "the vault keeps nothing named `{name}`{}; ask the owner to give it with ask_owner_to_add",
+            id.map(|id| format!(" for `{id}`")).unwrap_or_default()
+        )),
+        several => Err(format!(
+            "the vault keeps {} accounts for `{name}`; pick one with vault('{name}', id), one of {}",
+            several.len(),
+            several
+                .iter()
+                .filter_map(|account| account.id.as_deref())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// The hosts what the vault keeps under `name` goes to, if it keeps anything: a named secret's
+/// hosts, or those of the linked accounts of the site or host `name`.
+pub(crate) fn hosts_for(vault: &Vault, name: &str) -> Result<Option<Vec<String>>, String> {
+    if let Some(hosts) = replaced(vault, name, false)? {
+        return Ok(Some(hosts));
+    }
+    let mut hosts: Vec<String> = Vec::new();
+    for account in crate::accounts::logins(vault, name)? {
+        let host = crate::accounts::host(&account.origin);
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    Ok((!hosts.is_empty()).then_some(hosts))
+}
+
+/// Sends the secret named `name` only to `hosts` from now on, and keeps `value` in place of its
+/// value unless the owner left it empty. A value left empty goes only to hosts it already went
+/// to: one the owner gave for some hosts is never sent to another unless they give it again.
+pub(crate) fn change(
+    vault: &Vault,
+    name: &str,
+    value: &str,
+    hosts: &[String],
+) -> Result<(), String> {
+    let kept = format!("{PREFIX}{name}");
+    let Some(stored) = read(vault, &kept) else {
+        return Err(format!("the vault keeps no secret named `{name}`"));
+    };
+    let value = value.trim();
+    let hosts = hosts_of(hosts)?;
+    if value.is_empty() && !widens_none(&stored.hosts, &hosts) {
+        return Err(format!(
+            "the secret `{name}` would go to hosts it was not given for, so its value is needed again"
+        ));
+    }
+    let stored = Stored {
+        value: if value.is_empty() {
+            stored.value
+        } else {
+            Secret::new(value.to_owned())
+        },
+        hosts,
+    };
+    let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
+    vault.set(&kept, &text, now_ms())
+}
+
+/// Whether every host of `to` is one of `from`, so a secret kept for `from` may go to `to`.
+pub(crate) fn widens_none(from: &[String], to: &[String]) -> bool {
+    to.iter().all(|host| from.contains(host))
 }
 
 /// Removes the secret named `name`, here and on the linked PCs.

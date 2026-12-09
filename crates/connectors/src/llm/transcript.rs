@@ -6,7 +6,9 @@ use dotori_core::carried::Room;
 use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Attached;
+use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Audience;
 use dotori_core::message::Role;
@@ -17,6 +19,7 @@ use jiff::tz::TimeZone;
 use serde_json::value::RawValue;
 
 use crate::channel::DECISION;
+use crate::llm::BRANCH_SUMMARY;
 use crate::llm::reply::DELEGATE;
 use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
@@ -119,6 +122,34 @@ pub(crate) fn build(
         }
     }
     builder.finish()
+}
+
+/// The main conversation as [`build`] writes it, with the summary asked for at its end, so the
+/// request starts with what the provider cached of the last one. `None` when the message the
+/// summary stops before is not in the conversation.
+pub(crate) fn branched(
+    branch: &Branch,
+    provider: &str,
+    zone: &TimeZone,
+    room: Room,
+) -> Option<Vec<Turn>> {
+    let request = &branch.request;
+    let kept = request.conversation.iter().find(|entry| {
+        matches!(entry, Entry::Heard { message, .. } if MessageRef::of(message) == branch.kept)
+    })?;
+    let mut turns = build(
+        &request.conversation,
+        &request.attached,
+        provider,
+        zone,
+        room,
+    );
+    let ask = Part::Note(format!("{BRANCH_SUMMARY}\n{}", note(kept, zone)));
+    match turns.last_mut() {
+        Some(Turn::User(parts)) => parts.push(ask),
+        _ => turns.push(Turn::User(vec![ask])),
+    }
+    Some(turns)
 }
 
 /// What a summary is asked to merge, as plain text with each entry as a block of its own. The

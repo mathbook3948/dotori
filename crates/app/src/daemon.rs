@@ -78,6 +78,7 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms;
 use crate::forms::Forms;
+use crate::grants::Leave;
 use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff;
@@ -462,7 +463,11 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
-    let forms = Arc::new(Forms::new(Arc::clone(&app), Arc::clone(&vault)));
+    let forms = Arc::new(Forms::new(
+        Arc::clone(&app),
+        Arc::clone(&vault),
+        home.settings(),
+    ));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         memory: Arc::clone(&memory),
@@ -471,6 +476,12 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
         sites: Some(Arc::new(VaultListing::new(Arc::clone(&vault)))),
+        leave: Some(Arc::new(Leave {
+            vault: Arc::clone(&vault),
+            forms: Arc::clone(&forms),
+            asking: Arc::clone(&asking),
+            outcomes: outcomes.clone(),
+        })),
         shared: Arc::new(Drafted {
             inner: Arc::new(Previewed {
                 inner: Arc::new(Waits {
@@ -779,6 +790,7 @@ pub(crate) async fn serve(
         channels.push(Arc::new(RoutineChannel::new(
             Arc::clone(&routines),
             Arc::clone(&web),
+            Arc::clone(&vault),
             slots.all(),
             Arc::clone(&app) as Arc<dyn AppWindow>,
             Arc::clone(&runs),

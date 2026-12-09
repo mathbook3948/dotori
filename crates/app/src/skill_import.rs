@@ -152,6 +152,7 @@ async fn get(web: &dyn Web, url: Url, json: bool) -> Result<String, String> {
             method: String::from("GET"),
             headers,
             body: None,
+            stay: false,
         })
         .await?;
     match answer.status {

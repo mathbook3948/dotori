@@ -10,6 +10,9 @@ pub const VALUE: &str = "value";
 pub const ID: &str = "id";
 /// The key of a login's password.
 pub const PASSWORD: &str = "password";
+/// The key of what a connector signed in with in the browser, which the window that signed in
+/// sends in place of a typed value.
+pub const SIGNED_IN: &str = "signed_in";
 
 /// What a form card asks the owner for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +27,24 @@ pub enum Form {
         login: bool,
         replaces: Option<Vec<String>>,
     },
+    /// Whether the routine named `routine` may open `secrets` from the vault in its check. The
+    /// owner allows or declines it, and types nothing.
+    Grant { routine: String, secrets: Vec<Lent> },
+    /// A connector named `name` whose server is at `address`. With `token` the owner types its
+    /// token; otherwise the window that took the card signs in to it in the browser, when the
+    /// server asks for that.
+    Connector {
+        name: String,
+        address: String,
+        token: bool,
+    },
+}
+
+/// A secret a routine asks to use, with the hosts it goes to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lent {
+    pub name: String,
+    pub hosts: Vec<String>,
 }
 
 /// What a field of a form card takes.
@@ -39,6 +60,8 @@ impl Form {
         match self {
             Self::Secret { login: false, .. } => &[(VALUE, Entry::Hidden)],
             Self::Secret { login: true, .. } => &[(ID, Entry::Text), (PASSWORD, Entry::Hidden)],
+            Self::Connector { token: true, .. } => &[(VALUE, Entry::Hidden)],
+            Self::Grant { .. } | Self::Connector { token: false, .. } => &[],
         }
     }
 }
@@ -47,9 +70,9 @@ impl Form {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "closed", rename_all = "snake_case")]
 pub enum Closed {
-    /// dotori kept what the owner typed.
+    /// dotori kept what the owner typed, or what the owner allowed.
     Kept,
-    /// The owner put the card off.
+    /// The owner put the card off, or declined it.
     Later,
     /// The card waited too long, or dotori stopped before the owner answered.
     Lapsed,

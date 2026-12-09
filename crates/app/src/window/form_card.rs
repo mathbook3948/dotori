@@ -1,17 +1,26 @@
 //! The card in the conversation that asks the owner to type something dotori keeps, such as a
-//! token a routine sends. What they type goes to the daemon and on to the vault, never to the
-//! model, and the card's fields are emptied once it is sent.
+//! token a routine sends, or to add a connector. What they type goes to the daemon and on to the
+//! vault, never to the model, and the card's fields are emptied once it is sent. A connector
+//! that signs in through the browser signs in from the window the owner pressed it in, which
+//! sends the daemon what it signed in with.
 
 use std::collections::BTreeMap;
 
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Entry;
 use dotori_connectors::channel::form::Form;
+use dotori_mcp::oauth::Credential;
+use dotori_mcp::oauth::NotStarted;
 use dotori_secret::Secret;
 
 use dotori_connectors::channel::form;
 
 use super::*;
+use crate::window::parts::PLUG_ICON;
+use crate::window::parts::Value;
+use crate::window::parts::short_url;
+use crate::window::parts::value_field;
+use crate::window::sign_in;
 
 /// A form card as this window holds it: what it asks, the fields the owner types into, and how
 /// far it got.
@@ -19,7 +28,14 @@ pub(super) struct FormCard {
     pub(super) form: Form,
     pub(super) inputs: Vec<(&'static str, Entity<TextInput>)>,
     sent: bool,
+    signing: Option<Signing>,
+    pub(super) note: Option<SharedString>,
     pub(super) closed: Option<Closed>,
+}
+
+struct Signing {
+    url: Option<String>,
+    _run: Option<sign_in::Run>,
 }
 
 impl FormCard {
@@ -39,6 +55,8 @@ impl FormCard {
             form,
             inputs,
             sent: false,
+            signing: None,
+            note: None,
             closed: None,
         }
     }
@@ -68,10 +86,23 @@ impl FormCard {
 fn title(form: &Form) -> String {
     match form {
         Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
+        Form::Grant { routine, .. } => (words().chat.grant_title)(routine),
+        Form::Connector { name, .. } => (words().chat.connector_title)(name),
     }
 }
 
-fn chip(theme: &Theme) -> Div {
+fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
+    match form {
+        Form::Connector { .. } => svg()
+            .path(PLUG_ICON)
+            .flex_none()
+            .size(px(14.))
+            .text_color(theme.muted),
+        Form::Secret { .. } | Form::Grant { .. } => lock(theme, 14.),
+    }
+}
+
+fn chip(theme: &Theme, form: &Form) -> Div {
     div()
         .flex()
         .items_center()
@@ -83,7 +114,7 @@ fn chip(theme: &Theme) -> Div {
         .border_t_1()
         .border_color(theme.rim)
         .shadow_xs()
-        .child(lock(theme, 14.))
+        .child(mark(theme, form))
 }
 
 /// What came of a form card, as the conversation keeps it once the card is answered.
@@ -91,11 +122,39 @@ pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
     let chat = &words().chat;
     let said = match (form, closed) {
         (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
+        (Form::Grant { routine, .. }, Closed::Kept) => (chat.grant_kept)(routine),
+        (Form::Grant { routine, .. }, Closed::Later) => (chat.grant_declined)(routine),
+        (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
+        (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
         (_, Closed::Later) => String::from(chat.chose_later),
         (_, Closed::Lapsed) => (chat.lapsed)(&title(form)),
         (_, Closed::Failed { .. }) => String::from(chat.form_failed),
     };
-    chip(theme).child(div().flex_1().min_w_0().child(prose(&said)))
+    chip(theme, form).child(div().flex_1().min_w_0().child(prose(&said)))
+}
+
+fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
+    let chat = &words().chat;
+    match form {
+        Form::Secret {
+            hosts, replaces, ..
+        } => {
+            let mut lines = vec![SharedString::from((chat.form_hosts)(&hosts.join(", ")))];
+            if let Some(old) = replaces {
+                lines.push(if old == hosts {
+                    SharedString::new_static(chat.form_replaces_same)
+                } else {
+                    SharedString::from((chat.form_replaces)(&old.join(", ")))
+                });
+            }
+            lines
+        }
+        Form::Grant { secrets, .. } => secrets
+            .iter()
+            .map(|lent| SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", "))))
+            .collect(),
+        Form::Connector { address, .. } => vec![SharedString::from(short_url(address))],
+    }
 }
 
 impl ChatView {
@@ -105,6 +164,17 @@ impl ChatView {
         };
         if !card.waits() {
             return;
+        }
+        if keep
+            && card.signing.is_none()
+            && let Form::Connector {
+                address,
+                token: false,
+                ..
+            } = &card.form
+        {
+            let address = address.clone();
+            return self.sign_in_form(id, address, cx);
         }
         let values = keep.then(|| {
             card.inputs
@@ -120,8 +190,94 @@ impl ChatView {
         for (_, input) in &card.inputs {
             input.update(cx, |input, cx| input.set_text("", cx));
         }
+        self.fill_form(id, values, cx);
+    }
+
+    fn fill_form(
+        &mut self,
+        id: u64,
+        values: Option<BTreeMap<String, Secret<String>>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = self.forms.get_mut(&id) else {
+            return;
+        };
+        card.signing = None;
         card.sent = true;
         let _ = self.say.send(FromWindow::Fill { id, values });
+        cx.notify();
+    }
+
+    fn sign_in_form(&mut self, id: u64, address: String, cx: &mut Context<Self>) {
+        let run = (!cfg!(test)).then(|| {
+            sign_in::run(
+                sign_in::Ask {
+                    urls: vec![address],
+                    earlier: None,
+                    client: None,
+                    scope: None,
+                },
+                cx,
+                move |view, url, cx| {
+                    if let Some(signing) = view
+                        .forms
+                        .get_mut(&id)
+                        .and_then(|card| card.signing.as_mut())
+                    {
+                        cx.open_url(&url);
+                        signing.url = Some(url);
+                    }
+                },
+                move |view, done, cx| view.form_signed_in(id, done, cx),
+            )
+        });
+        if let Some(card) = self.forms.get_mut(&id) {
+            card.note = None;
+            card.signing = Some(Signing {
+                url: None,
+                _run: run,
+            });
+        }
+        cx.notify();
+    }
+
+    fn cancel_form_sign_in(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(card) = self.forms.get_mut(&id) {
+            card.signing = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn form_signed_in(
+        &mut self,
+        id: u64,
+        done: Result<Credential, NotStarted>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = self.forms.get_mut(&id).filter(|card| card.waits()) else {
+            return;
+        };
+        if card.signing.take().is_none() {
+            return;
+        }
+        let note = match done {
+            Ok(credential) => {
+                let values = BTreeMap::from([(
+                    String::from(form::SIGNED_IN),
+                    Secret::new(credential.text()),
+                )]);
+                return self.fill_form(id, Some(values), cx);
+            }
+            Err(NotStarted::NotNeeded) => return self.fill_form(id, Some(BTreeMap::new()), cx),
+            Err(NotStarted::NeedsClientId) => {
+                SharedString::new_static(words().chat.connector_needs_client_id)
+            }
+            Err(NotStarted::Failed(unsigned)) => {
+                eprintln!("dotori: a connector on a card did not sign in: {unsigned}");
+                SharedString::from((words().settings.connector_not_added)(unsigned.snag))
+            }
+        };
+        card.note = Some(note);
         cx.notify();
     }
 
@@ -137,9 +293,6 @@ impl ChatView {
         }
         let card = self.forms.get(&id)?;
         let title = card.title();
-        let Form::Secret {
-            hosts, replaces, ..
-        } = &card.form;
         if !card.waits() {
             return Some(
                 div()
@@ -147,7 +300,8 @@ impl ChatView {
                     .mb(px(TURN_SPACE))
                     .child(match &card.closed {
                         Some(closed) => came_chip(theme, &card.form, closed),
-                        None => chip(theme).child(thinking(theme.muted, ("form-working", id))),
+                        None => chip(theme, &card.form)
+                            .child(thinking(theme.muted, ("form-working", id))),
                     })
                     .into_any_element(),
             );
@@ -185,6 +339,7 @@ impl ChatView {
                 }
             })
         });
+        let rows: Vec<_> = rows.collect();
         let button =
             |key: &'static str, label: &'static str, keep: bool, cx: &mut Context<Self>| {
                 div()
@@ -214,6 +369,82 @@ impl ChatView {
                     }))
             };
         let chat = &words().chat;
+        let (later, keep) = match &card.form {
+            Form::Secret { .. } => (chat.later, chat.form_keep),
+            Form::Grant { .. } => (chat.decline, chat.allow),
+            Form::Connector { .. } => (chat.later, chat.connect),
+        };
+        let said = &words().settings;
+        let actions = match &card.signing {
+            Some(signing) => div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .debug_selector(move || format!("form-signing-{id}"))
+                        .child(thinking(theme.muted, ("form-signing", id)))
+                        .child(div().text_xs().text_color(theme.muted).child(
+                            if signing.url.is_some() {
+                                said.connector_logging_in
+                            } else {
+                                said.connector_checking
+                            },
+                        )),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("form-signing-cancel-{id}")))
+                        .debug_selector(move || format!("form-signing-cancel-{id}"))
+                        .flex_none()
+                        .px_4()
+                        .py_1p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .hover(|button| button.bg(theme.bubble).text_color(theme.text))
+                        .child(said.connector_cancel)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                            view.cancel_form_sign_in(id, cx);
+                        })),
+                ),
+            None => div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .child(button("form-later", later, false, cx))
+                .child(button("form-keep", keep, true, cx)),
+        };
+        let link = card
+            .signing
+            .as_ref()
+            .and_then(|signing| signing.url.as_deref())
+            .map(|url| {
+                value_field(
+                    theme,
+                    Value {
+                        id: &format!("form-url-{id}"),
+                        text: url,
+                        shown: Some(&short_url(url)),
+                        opens: true,
+                        mono: false,
+                    },
+                    (&self.form_copied, |view: &mut Self| &mut view.form_copied),
+                    cx,
+                )
+            });
+        let note = card
+            .note
+            .clone()
+            .map(|note| div().text_xs().text_color(theme.danger).child(note));
         Some(
             div()
                 .flex()
@@ -231,7 +462,7 @@ impl ChatView {
                                         .flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(lock(theme, 14.))
+                                        .child(mark(theme, &card.form))
                                         .child(
                                             div()
                                                 .flex_1()
@@ -242,28 +473,14 @@ impl ChatView {
                                                 .child(SharedString::from(title)),
                                         ),
                                 )
-                                .child(div().text_xs().text_color(theme.muted).child(
-                                    SharedString::from((chat.form_hosts)(&hosts.join(", "))),
-                                ))
-                                .when_some(replaces.as_ref(), |head, old| {
-                                    let said = if old == hosts {
-                                        SharedString::new_static(chat.form_replaces_same)
-                                    } else {
-                                        SharedString::from((chat.form_replaces)(&old.join(", ")))
-                                    };
-                                    head.child(div().text_xs().text_color(theme.muted).child(said))
-                                }),
+                                .children(lines_under_the_title(&card.form).into_iter().map(
+                                    |line| div().text_xs().text_color(theme.muted).child(line),
+                                )),
                         )
                         .children(rows)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_end()
-                                .gap_2()
-                                .child(button("form-later", chat.later, false, cx))
-                                .child(button("form-keep", chat.form_keep, true, cx)),
-                        ),
+                        .children(link)
+                        .children(note)
+                        .child(actions),
                 )
                 .into_any_element(),
         )
