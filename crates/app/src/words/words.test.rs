@@ -146,6 +146,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("onboarding.hello", (onboarding.hello)()),
         ("onboarding.key_use", (onboarding.key_use)()),
+        ("onboarding.openai_key_use", (onboarding.openai_key_use)()),
         ("onboarding.elsewhere_hint", (onboarding.elsewhere_hint)()),
         ("onboarding.join_failed", (onboarding.join_failed)()),
         ("onboarding.joined", (onboarding.joined)("laptop")),

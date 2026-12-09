@@ -1,6 +1,3 @@
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
@@ -31,20 +28,20 @@ use crate::llm::transcript;
 use crate::llm::transcript::Part;
 use crate::llm::transcript::Turn;
 
-const PROVIDER: &str = "openai-compatible";
+const PROVIDER: &str = "openai";
 const ASSUMED_MAX_TOKENS: u32 = 16_000;
-const PARALLEL: &str = "parallel_tool_calls";
 
-/// Settings for any server that speaks the OpenAI chat completions API.
-/// The user always picks the address and the model.
+/// The address of the OpenAI API, up to and including the version path.
+pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+
+/// Settings for the OpenAI API, which dotori speaks through its Responses API.
 #[derive(Clone, Debug)]
 pub struct OpenAiConfig {
-    /// Up to and including the version path, such as `https://api.openai.com/v1`.
-    pub base_url: String,
+    pub api_key: Secret<String>,
     pub model: String,
-    /// Sent as a bearer token. Local servers often need none.
-    pub api_key: Option<Secret<String>>,
-    /// `None` leaves the reply length to the server.
+    /// Up to and including the version path, such as [`DEFAULT_BASE_URL`].
+    pub base_url: String,
+    /// `None` leaves the reply length to OpenAI.
     pub max_tokens: Option<u32>,
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
@@ -52,19 +49,17 @@ pub struct OpenAiConfig {
 }
 
 impl OpenAiConfig {
-    pub fn new(base_url: impl Into<String>, model: impl Into<String>) -> Self {
+    pub fn new(api_key: impl Into<Secret<String>>, model: impl Into<String>) -> Self {
         Self {
-            base_url: base_url.into(),
+            api_key: api_key.into(),
             model: model.into(),
-            api_key: None,
+            base_url: String::from(DEFAULT_BASE_URL),
             max_tokens: None,
             context_window: None,
             system: String::from(DEFAULT_SYSTEM),
         }
     }
-}
 
-impl OpenAiConfig {
     fn room(&self) -> Room {
         match self.context_window {
             Some(window) => Room::for_window(window, self.max_tokens.unwrap_or(ASSUMED_MAX_TOKENS)),
@@ -73,13 +68,13 @@ impl OpenAiConfig {
     }
 }
 
-/// The main session's model on an OpenAI-compatible server.
+/// The main session's model on the OpenAI API. Nothing is stored at OpenAI: each request
+/// carries the conversation, with the model's encrypted reasoning sent back as it came.
 #[derive(Debug)]
 pub struct OpenAi {
     config: OpenAiConfig,
     client: Client,
     retry: Retry,
-    parallel: AtomicBool,
 }
 
 impl OpenAi {
@@ -89,31 +84,23 @@ impl OpenAi {
             config,
             client,
             retry: http::RETRY,
-            parallel: AtomicBool::new(true),
         })
     }
 
-    /// The models the server lists at `/models`, sorted by name.
+    /// The models this key may use, sorted by name.
     pub async fn models(&self) -> Result<Vec<String>, CheckError> {
+        model_names(&http::fetch(self.listing()).await?).ok_or(CheckError::NoAnswer)
+    }
+
+    fn listing(&self) -> reqwest::RequestBuilder {
         let url = format!("{}/models", self.config.base_url.trim_end_matches('/'));
-        let request = self.client.get(url);
-        let request = match &self.config.api_key {
-            Some(key) => request.bearer_auth(key.expose()),
-            None => request,
-        };
-        model_names(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
+        self.client
+            .get(url)
+            .bearer_auth(self.config.api_key.expose())
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        let parallel = self.parallel.load(Ordering::Relaxed);
-        let answer = match self.post(body(&self.config, &request, parallel)?).await {
-            Err(error) if parallel && turns_down_parallel(&error) => {
-                self.parallel.store(false, Ordering::Relaxed);
-                self.post(body(&self.config, &request, false)?).await
-            }
-            answer => answer,
-        };
-        parse(&answer?)
+        parse(&self.post(body(&self.config, &request)?).await?)
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
@@ -128,20 +115,13 @@ impl OpenAi {
     }
 
     async fn post(&self, body: String) -> Result<String, ModelError> {
-        let url = format!(
-            "{}/chat/completions",
-            self.config.base_url.trim_end_matches('/')
-        );
+        let url = format!("{}/responses", self.config.base_url.trim_end_matches('/'));
         http::send(PROVIDER, self.retry, || {
-            let builder = self
-                .client
+            self.client
                 .post(&url)
+                .bearer_auth(self.config.api_key.expose())
                 .header("content-type", "application/json")
-                .body(body.clone());
-            match &self.config.api_key {
-                Some(key) => builder.bearer_auth(key.expose()),
-                None => builder,
-            }
+                .body(body.clone())
         })
         .await
     }
@@ -165,45 +145,43 @@ impl Model for OpenAi {
     }
 
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
-        let url = format!("{}/models", self.config.base_url.trim_end_matches('/'));
-        let request = self.client.get(url);
-        let request = match &self.config.api_key {
-            Some(key) => request.bearer_auth(key.expose()),
-            None => request,
-        };
-        Box::pin(http::check(request))
+        Box::pin(http::check(self.listing()))
     }
 }
 
-fn turns_down_parallel(error: &ModelError) -> bool {
-    error.failure == Failure::Other && error.detail.contains(PARALLEL)
+fn function(name: &str, description: &str, schema: &str) -> Result<Value, ModelError> {
+    let schema = RawValue::from_string(schema.to_owned()).map_err(|error| {
+        ModelError::other(format!(
+            "tool `{name}` has an invalid input schema: {error}"
+        ))
+    })?;
+    Ok(json!({
+        "type": "function",
+        "name": name,
+        "description": description,
+        "parameters": schema,
+    }))
 }
 
-fn body(
-    config: &OpenAiConfig,
-    request: &ModelRequest,
-    parallel: bool,
-) -> Result<String, ModelError> {
-    let mut tools = Vec::new();
-    for spec in reply::tools(&request.tools) {
-        let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
-            ModelError::other(format!(
-                "tool `{}` has an invalid input schema: {error}",
-                spec.name
-            ))
-        })?;
-        tools.push(json!({
-            "type": "function",
-            "function": {
-                "name": spec.name,
-                "description": spec.description,
-                "parameters": schema,
-            },
-        }));
+fn shared(config: &OpenAiConfig, instructions: &str, input: Vec<Value>) -> Value {
+    let mut body = json!({
+        "model": config.model,
+        "instructions": instructions,
+        "input": input,
+        "store": false,
+    });
+    if let Some(max_tokens) = config.max_tokens {
+        body["max_output_tokens"] = json!(max_tokens);
     }
-    let mut messages = vec![
-        json!({ "role": "system", "content": reply::system(&config.system, request.context.as_deref()) }),
-    ];
+    body
+}
+
+fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelError> {
+    let tools = reply::tools(&request.tools)
+        .into_iter()
+        .map(|spec| function(&spec.name, &spec.description, &spec.input_schema))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut input = Vec::new();
     for turn in transcript::build(
         &request.conversation,
         &request.attached,
@@ -211,19 +189,16 @@ fn body(
         &reply::zone(request.time_zone.as_deref()),
         config.room(),
     ) {
-        messages.extend(turn_messages(turn));
+        input.extend(turn_items(turn));
     }
-    let mut body = json!({
-        "model": config.model,
-        "messages": messages,
-        "tools": tools,
-    });
-    if parallel {
-        body[PARALLEL] = json!(true);
-    }
-    if let Some(max_tokens) = config.max_tokens {
-        body["max_tokens"] = json!(max_tokens);
-    }
+    let mut body = shared(
+        config,
+        &reply::system(&config.system, request.context.as_deref()),
+        input,
+    );
+    body["tools"] = json!(tools);
+    body["parallel_tool_calls"] = json!(true);
+    body["include"] = json!(["reasoning.encrypted_content"]);
     Ok(body.to_string())
 }
 
@@ -233,160 +208,116 @@ fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> String {
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
     );
-    let mut body = json!({
-        "model": config.model,
-        "messages": [
-            { "role": "system", "content": SUMMARY_SYSTEM },
-            { "role": "user", "content": input },
-        ],
-    });
-    if let Some(max_tokens) = config.max_tokens {
-        body["max_tokens"] = json!(max_tokens);
-    }
-    body.to_string()
+    shared(
+        config,
+        SUMMARY_SYSTEM,
+        vec![json!({ "role": "user", "content": input })],
+    )
+    .to_string()
 }
 
 fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, ModelError> {
     let tool = &request.tool;
-    let schema = RawValue::from_string(tool.input_schema.clone()).map_err(|error| {
-        ModelError::other(format!(
-            "tool `{}` has an invalid input schema: {error}",
-            tool.name
-        ))
-    })?;
-    let mut body = json!({
-        "model": config.model,
-        "messages": [
-            { "role": "system", "content": request.instructions },
-            { "role": "user", "content": request.input },
-        ],
-        "tools": [{
-            "type": "function",
-            "function": {
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": schema,
-            },
-        }],
-        "tool_choice": { "type": "function", "function": { "name": tool.name } },
-    });
-    if let Some(max_tokens) = config.max_tokens {
-        body["max_tokens"] = json!(max_tokens);
-    }
+    let mut body = shared(
+        config,
+        &request.instructions,
+        vec![json!({ "role": "user", "content": request.input })],
+    );
+    body["tools"] = json!([function(&tool.name, &tool.description, &tool.input_schema)?]);
+    body["tool_choice"] = json!({ "type": "function", "name": tool.name });
     Ok(body.to_string())
 }
 
-#[derive(Deserialize)]
-struct Echo {
-    content: Option<Value>,
-    refusal: Option<Value>,
-    tool_calls: Option<Value>,
-}
-
-fn turn_messages(turn: Turn) -> Vec<Value> {
+fn turn_items(turn: Turn) -> Vec<Value> {
     match turn {
         Turn::User(parts) => {
-            let mut messages = Vec::new();
+            let mut items = Vec::new();
             let mut notes = Vec::new();
             for part in parts {
                 match part {
                     Part::Result(outcome) => {
-                        let content = if outcome.failed {
+                        let output = if outcome.failed {
                             format!("Error: {}", outcome.text)
                         } else {
                             outcome.text
                         };
-                        messages.push(json!({
-                            "role": "tool",
-                            "tool_call_id": outcome.id,
-                            "content": content,
+                        items.push(json!({
+                            "type": "function_call_output",
+                            "call_id": outcome.id,
+                            "output": output,
                         }));
                     }
                     Part::Note(text) => notes.push(text),
                 }
             }
             if !notes.is_empty() {
-                messages.push(json!({ "role": "user", "content": notes.join("\n\n") }));
+                items.push(json!({ "role": "user", "content": notes.join("\n\n") }));
             }
-            messages
+            items
         }
-        Turn::Assistant(said) => {
-            let echo = said
-                .raw
-                .and_then(|raw| serde_json::from_str::<Echo>(raw.get()).ok());
-            let mut message = json!({ "role": "assistant", "content": Value::Null });
-            match echo {
-                Some(echo) => {
-                    let tool_calls = echo
-                        .tool_calls
-                        .filter(|calls| !calls.as_array().is_some_and(Vec::is_empty));
-                    let content = echo
-                        .content
-                        .or_else(|| echo.refusal.filter(Value::is_string));
-                    match (content, tool_calls) {
-                        (Some(content), Some(tool_calls)) => {
-                            message["content"] = content;
-                            message["tool_calls"] = tool_calls;
-                        }
-                        (Some(content), None) => message["content"] = content,
-                        (None, Some(tool_calls)) => message["tool_calls"] = tool_calls,
-                        (None, None) => message["content"] = json!(""),
-                    }
-                }
-                None if !said.calls.is_empty() => {
-                    let calls: Vec<Value> = said
-                        .calls
-                        .into_iter()
-                        .map(|call| {
-                            json!({
-                                "id": call.id,
-                                "type": "function",
-                                "function": { "name": call.name, "arguments": call.input },
-                            })
-                        })
-                        .collect();
-                    message["tool_calls"] = json!(calls);
-                }
-                None => {}
-            }
-            vec![message]
-        }
+        Turn::Assistant(said) => match said
+            .raw
+            .and_then(|raw| serde_json::from_str::<Vec<Value>>(raw.get()).ok())
+        {
+            Some(output) => output,
+            None => said
+                .calls
+                .into_iter()
+                .map(|call| {
+                    json!({
+                        "type": "function_call",
+                        "call_id": call.id,
+                        "name": call.name,
+                        "arguments": call.input,
+                    })
+                })
+                .collect(),
+        },
     }
 }
 
 #[derive(Deserialize)]
-struct Response {
-    choices: Vec<Choice>,
+struct Response<'a> {
+    status: Option<String>,
+    incomplete_details: Option<Incomplete>,
+    #[serde(borrow)]
+    output: &'a RawValue,
 }
 
 #[derive(Deserialize)]
-struct Choice {
-    message: Box<RawValue>,
-    finish_reason: Option<String>,
+struct Incomplete {
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct Message {
-    content: Option<Value>,
-    refusal: Option<Value>,
-    tool_calls: Option<Vec<Call>>,
+struct Item {
+    #[serde(rename = "type")]
+    kind: String,
+    call_id: Option<String>,
+    name: Option<String>,
+    arguments: Option<String>,
+    #[serde(default)]
+    content: Vec<Content>,
 }
 
 #[derive(Deserialize)]
-struct Written {
-    content: Option<String>,
+struct Content {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+    refusal: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Call {
-    id: String,
-    function: Function,
-}
-
-#[derive(Deserialize)]
-struct Function {
-    name: String,
-    arguments: Option<Value>,
+impl Content {
+    fn said(&self) -> Option<&str> {
+        match self.kind.as_str() {
+            "output_text" => self.text.as_deref(),
+            "refusal" => self.refusal.as_deref(),
+            _ => None,
+        }
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    }
 }
 
 #[derive(Deserialize)]
@@ -416,108 +347,91 @@ fn unreadable(error: serde_json::Error) -> ModelError {
     ModelError::other(format!("{PROVIDER} reply unreadable: {error}"))
 }
 
-fn choice(text: &str) -> Result<Choice, ModelError> {
+fn read(text: &str) -> Result<(Response<'_>, Vec<Item>), ModelError> {
     let response: Response = serde_json::from_str(text).map_err(unreadable)?;
-    let Some(choice) = response.choices.into_iter().next() else {
-        return Err(ModelError {
-            failure: Failure::Unfinished,
-            detail: format!("{PROVIDER} reply has no choices"),
-        });
-    };
-    match choice.finish_reason.as_deref() {
-        Some("length") => {
-            return Err(ModelError {
-                failure: Failure::Unfinished,
-                detail: format!("{PROVIDER} reply was cut off at the token limit"),
-            });
-        }
-        Some("content_filter") => {
+    match (
+        response.status.as_deref(),
+        response
+            .incomplete_details
+            .as_ref()
+            .and_then(|details| details.reason.as_deref()),
+    ) {
+        (Some("incomplete"), Some("content_filter")) => {
             return Err(ModelError {
                 failure: Failure::Unfinished,
                 detail: format!("{PROVIDER} declined the request"),
             });
         }
+        (Some("incomplete"), _) => {
+            return Err(ModelError {
+                failure: Failure::Unfinished,
+                detail: format!("{PROVIDER} reply was cut off at the token limit"),
+            });
+        }
+        (Some("failed"), _) => {
+            return Err(ModelError {
+                failure: Failure::Unfinished,
+                detail: format!("{PROVIDER} could not finish the reply"),
+            });
+        }
         _ => {}
     }
-    Ok(choice)
+    let items = serde_json::from_str(response.output.get()).map_err(unreadable)?;
+    Ok((response, items))
+}
+
+fn wrote(items: &[Item]) -> Option<String> {
+    let wrote: Vec<&str> = items
+        .iter()
+        .filter(|item| item.kind == "message")
+        .flat_map(|item| item.content.iter().filter_map(Content::said))
+        .collect();
+    (!wrote.is_empty()).then(|| wrote.join("\n\n"))
 }
 
 fn parse_summary(text: &str) -> Result<String, ModelError> {
-    let written: Written = serde_json::from_str(choice(text)?.message.get()).map_err(unreadable)?;
-    let summary = written.content.unwrap_or_default();
-    let summary = summary.trim();
-    if summary.is_empty() {
-        return Err(ModelError {
-            failure: Failure::Unfinished,
-            detail: format!("{PROVIDER} wrote an empty summary"),
-        });
-    }
-    Ok(summary.to_owned())
+    let (_, items) = read(text)?;
+    wrote(&items).ok_or_else(|| ModelError {
+        failure: Failure::Unfinished,
+        detail: format!("{PROVIDER} wrote an empty summary"),
+    })
 }
 
 fn parse_task(text: &str, tool: &str) -> Result<String, ModelError> {
-    let message: Message = serde_json::from_str(choice(text)?.message.get()).map_err(unreadable)?;
-    message
-        .tool_calls
-        .unwrap_or_default()
+    let (_, items) = read(text)?;
+    items
         .into_iter()
-        .find(|call| call.function.name == tool)
-        .map(|call| match call.function.arguments {
-            Some(Value::String(text)) => text,
-            Some(other) => other.to_string(),
-            None => String::from("{}"),
-        })
+        .find(|item| item.kind == "function_call" && item.name.as_deref() == Some(tool))
+        .map(|item| item.arguments.unwrap_or_else(|| String::from("{}")))
         .ok_or_else(|| ModelError {
             failure: Failure::Unfinished,
             detail: format!("{PROVIDER} did not call `{tool}`"),
         })
 }
 
-fn wrote(message: &Message) -> Option<String> {
-    let mut wrote: Vec<&str> = match &message.content {
-        Some(Value::Array(parts)) => parts.iter().filter_map(part_said).collect(),
-        content => said(content.as_ref()).into_iter().collect(),
-    };
-    wrote.extend(said(message.refusal.as_ref()));
-    (!wrote.is_empty()).then(|| wrote.join("\n\n"))
-}
-
-fn part_said(part: &Value) -> Option<&str> {
-    match part.get("type").and_then(Value::as_str) {
-        Some("text" | "output_text") => said(part.get("text")),
-        Some("refusal") => said(part.get("refusal")),
-        _ => None,
-    }
-}
-
-fn said(text: Option<&Value>) -> Option<&str> {
-    text.and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-}
-
 fn parse(text: &str) -> Result<ModelReply, ModelError> {
-    let choice = choice(text)?;
-    let message: Message = serde_json::from_str(choice.message.get()).map_err(unreadable)?;
-    let wrote = wrote(&message);
-    let uses: Vec<Use> = message
-        .tool_calls
-        .unwrap_or_default()
-        .into_iter()
-        .map(|call| Use {
-            id: call.id,
-            name: call.function.name,
-            input: match call.function.arguments {
-                Some(Value::String(text)) if !text.trim().is_empty() => text,
-                Some(Value::String(_)) | Some(Value::Null) | None => String::from("{}"),
-                Some(other) => other.to_string(),
-            },
-        })
-        .collect();
+    let (response, items) = read(text)?;
+    let wrote = wrote(&items);
+    let mut uses = Vec::new();
+    for item in items {
+        if item.kind != "function_call" {
+            continue;
+        }
+        let (Some(id), Some(name)) = (item.call_id, item.name) else {
+            return Err(ModelError::other(format!(
+                "{PROVIDER} function call without an id or name"
+            )));
+        };
+        let input = item
+            .arguments
+            .filter(|arguments| !arguments.trim().is_empty())
+            .unwrap_or_else(|| String::from("{}"));
+        uses.push(Use { id, name, input });
+    }
     let unsent = wrote.filter(|_| uses.is_empty());
     let decided = reply::decide(uses);
     let trace = Trace {
-        raw: choice.message,
+        raw: response.output.to_owned(),
         ids: decided.ids,
         rejected: decided.rejected,
     };

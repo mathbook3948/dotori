@@ -8,6 +8,7 @@ use std::mem;
 use std::time::Duration;
 
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
+use dotori_connectors::llm::openai::DEFAULT_BASE_URL as OPENAI_ADDRESS;
 use dotori_connectors::peer::hub::JoinError;
 use gpui::AnimationElement;
 use gpui::AnimationExt;
@@ -37,6 +38,7 @@ use crate::first_run::FirstRun;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::sandbox;
+use crate::settings::Provider;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
@@ -82,6 +84,7 @@ use crate::words::words;
 pub(super) const FIELD: f32 = 12.;
 const CARD: f32 = 14.;
 const KEYS_PAGE: &str = "https://console.anthropic.com/settings/keys";
+const OPENAI_KEYS_PAGE: &str = "https://platform.openai.com/api-keys";
 const LOOK_FOR_MODEL: Duration = Duration::from_secs(2);
 
 /// The screen behind the greeting's link, which joins this PC to one the owner already uses.
@@ -285,15 +288,10 @@ impl SettingsView {
 
     pub(super) fn name_the_fields(&mut self, cx: &mut gpui::Context<Self>) {
         let words = &words().onboarding;
-        let key = if self.openai_compatible {
-            words.key_optional
-        } else {
-            "sk-ant-…"
-        };
-        let address = if self.openai_compatible {
-            "http://localhost:11434/v1"
-        } else {
-            "https://api.anthropic.com"
+        let (key, address) = match self.provider {
+            Provider::Anthropic => ("sk-ant-…", "https://api.anthropic.com"),
+            Provider::Openai => ("sk-…", OPENAI_ADDRESS),
+            Provider::OpenaiCompatible => (words.key_optional, "http://localhost:11434/v1"),
         };
         let walking = self.walk.is_some();
         let named = |onboarding: &'static str, example: &'static str| {
@@ -325,10 +323,10 @@ impl SettingsView {
             });
         }
         let said = &crate::words::words().settings;
-        let reply = if self.openai_compatible {
-            SharedString::new_static(said.server_chooses)
-        } else {
+        let reply = if self.provider == Provider::Anthropic {
             SharedString::from(DEFAULT_MAX_TOKENS.to_string())
+        } else {
+            SharedString::new_static(said.server_chooses)
         };
         self.max_tokens
             .update(cx, |input, cx| input.set_placeholder(reply, cx));
@@ -823,7 +821,7 @@ impl SettingsView {
 
     fn key_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
         let words = &words().onboarding;
-        let anthropic = !self.openai_compatible;
+        let chosen = self.provider;
         let failed = match &self.note {
             Some(Note::Failed(error)) => Some(error.clone()),
             _ => None,
@@ -831,17 +829,19 @@ impl SettingsView {
         let missing = |input: &Entity<TextInput>| input.read(cx).text().trim().is_empty();
         let no_address = failed.is_some() && missing(&self.base_url);
         let no_model = failed.is_some() && missing(&self.model);
-        let provider =
-            |id: &'static str, label: &'static str, openai: bool, cx: &mut gpui::Context<Self>| {
-                super::segment(
-                    theme,
-                    id.to_owned(),
-                    SharedString::new_static(label),
-                    self.openai_compatible == openai,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
-            };
+        let provider = |id: &'static str,
+                        label: &'static str,
+                        provider: Provider,
+                        cx: &mut gpui::Context<Self>| {
+            super::segment(
+                theme,
+                id.to_owned(),
+                SharedString::new_static(label),
+                chosen == provider,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx)))
+        };
         let head = div()
             .flex()
             .flex_col()
@@ -850,16 +850,22 @@ impl SettingsView {
                 self.track(
                     theme,
                     super::PROVIDER,
-                    usize::from(self.openai_compatible),
+                    chosen.place(),
                     vec![
-                        provider("anthropic", "Anthropic", false, cx),
-                        provider("openai", words.compatible, true, cx),
+                        provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                        provider("openai", "OpenAI", Provider::Openai, cx),
+                        provider(
+                            "openai-compatible",
+                            words.compatible,
+                            Provider::OpenaiCompatible,
+                            cx,
+                        ),
                     ],
                 )
                 .mt_4()
                 .mb_3(),
             );
-        let mut body = div().flex().flex_col().child(if anthropic {
+        let key_intro = |uses: String, page: &'static str| {
             div()
                 .mb_4()
                 .flex()
@@ -869,8 +875,7 @@ impl SettingsView {
                 .line_height(px(20.))
                 .text_color(theme.muted)
                 .children(
-                    (words.key_use)()
-                        .split(' ')
+                    uses.split(' ')
                         .map(|word| div().child(word.to_owned()))
                         .collect::<Vec<_>>(),
                 )
@@ -882,30 +887,43 @@ impl SettingsView {
                         .cursor_pointer()
                         .child(words.make_key)
                         .in_tab_order(theme)
-                        .on_click(|_, _, cx| cx.open_url(KEYS_PAGE)),
+                        .on_click(move |_, _, cx| cx.open_url(page)),
                 )
-        } else {
-            div()
+        };
+        let intro = match chosen {
+            Provider::Anthropic => key_intro((words.key_use)(), KEYS_PAGE),
+            Provider::Openai => key_intro((words.openai_key_use)(), OPENAI_KEYS_PAGE),
+            Provider::OpenaiCompatible => div()
                 .mb_4()
                 .text_size(px(13.))
                 .line_height(px(20.))
                 .text_color(theme.muted)
-                .child(prose(words.server_hint))
-        });
-        if !anthropic {
-            body = body
-                .child(label(theme, words.address_label))
+                .child(prose(words.server_hint)),
+        };
+        let key = |body: Div, cx: &mut gpui::Context<Self>| {
+            body.child(label(theme, words.key_label))
                 .child(field(
                     theme,
                     window,
                     cx,
-                    "base-url",
-                    &self.base_url,
-                    no_address,
+                    "api-key",
+                    &self.api_key,
+                    failed.is_some() && chosen.needs_key(),
                     Ground::Pane,
                 ))
-                .child(div().h_3p5())
-                .child(label(theme, words.model_label))
+                .when(failed.is_none(), |body| {
+                    body.child(
+                        div()
+                            .mt_2()
+                            .text_size(px(13.))
+                            .line_height(px(20.))
+                            .text_color(theme.muted)
+                            .child(prose(words.key_safe)),
+                    )
+                })
+        };
+        let model = |body: Div, cx: &mut gpui::Context<Self>| {
+            body.child(label(theme, words.model_label))
                 .child(self.model_picker(
                     theme,
                     window,
@@ -920,40 +938,34 @@ impl SettingsView {
                         .text_color(if warn { theme.warn } else { theme.muted })
                         .child(prose(line))
                 }))
-                .child(div().h_3p5())
-                .child(label(theme, words.key_label));
-        } else {
-            body = body.child(label(theme, words.key_label));
-        }
-        body = body.child(field(
-            theme,
-            window,
-            cx,
-            "api-key",
-            &self.api_key,
-            failed.is_some() && anthropic,
-            Ground::Pane,
-        ));
-        if let Some(error) = failed {
-            return self.under_tabs(
-                head,
-                body.child(
-                    div()
-                        .mt_2()
-                        .text_size(px(13.))
-                        .text_color(theme.danger)
-                        .child(prose(&error)),
-                ),
-            );
-        }
-        let body = body.child(
+        };
+        let body = div().flex().flex_col().child(intro);
+        let body = match chosen {
+            Provider::Anthropic => key(body, cx),
+            Provider::Openai => model(key(body, cx).child(div().h_3p5()), cx),
+            Provider::OpenaiCompatible => {
+                let body = body
+                    .child(label(theme, words.address_label))
+                    .child(field(
+                        theme,
+                        window,
+                        cx,
+                        "base-url",
+                        &self.base_url,
+                        no_address,
+                        Ground::Pane,
+                    ))
+                    .child(div().h_3p5());
+                key(model(body, cx).child(div().h_3p5()), cx)
+            }
+        };
+        let body = body.children(failed.map(|error| {
             div()
                 .mt_2()
                 .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(theme.muted)
-                .child(prose(words.key_safe)),
-        );
+                .text_color(theme.danger)
+                .child(prose(&error))
+        }));
         self.under_tabs(head, body)
     }
 
