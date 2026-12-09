@@ -720,6 +720,7 @@ fn granting(folder: &Path) -> Granting {
     let forms = Arc::new(crate::forms::Forms::new(
         Arc::clone(&app),
         Arc::clone(&vault),
+        folder.join("settings.sqlite3"),
     ));
     let asking = Arc::new(confirm::Asking::new(
         crate::settings::Asked::default(),

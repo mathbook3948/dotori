@@ -22,6 +22,17 @@ fn a_token_takes_one_hidden_value_and_a_login_an_id_then_a_hidden_password() {
 }
 
 #[test]
+fn a_connector_takes_a_hidden_token_only_when_it_signs_in_with_one() {
+    let connector = |token| Form::Connector {
+        name: String::from("github"),
+        address: String::from("https://api.githubcopilot.com/mcp/"),
+        token,
+    };
+    assert_eq!(connector(true).fields(), &[(VALUE, Entry::Hidden)]);
+    assert!(connector(false).fields().is_empty());
+}
+
+#[test]
 fn a_form_and_how_it_closed_read_back_as_they_were_written() {
     let form = Form::Secret {
         name: String::from("todoist"),

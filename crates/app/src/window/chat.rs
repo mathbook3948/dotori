@@ -97,6 +97,7 @@ use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::COPIED_FOR;
+use crate::window::parts::Copied;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
@@ -174,6 +175,7 @@ pub(crate) struct ChatView {
     scroll: ScrollHandle,
     zone: TimeZone,
     copied: Option<usize>,
+    form_copied: Copied,
     hovered: Option<usize>,
     leaving: HashMap<usize, Instant>,
     turned: Option<usize>,
@@ -494,6 +496,7 @@ impl ChatView {
             scroll: ScrollHandle::new(),
             zone: TimeZone::system(),
             copied: None,
+            form_copied: Copied::default(),
             hovered: None,
             leaving: HashMap::new(),
             turned: None,

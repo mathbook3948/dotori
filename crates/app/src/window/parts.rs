@@ -288,6 +288,17 @@ pub(crate) fn value_field<V: 'static>(
         }))
 }
 
+/// `url` cut to fit one line of a field.
+pub(crate) fn short_url(url: &str) -> String {
+    const SHOWN: usize = 56;
+    if url.chars().count() <= SHOWN {
+        return url.to_owned();
+    }
+    let mut short: String = url.chars().take(SHOWN).collect();
+    short.push('…');
+    short
+}
+
 /// Which copy button of a view shows its check, and which one has turned since it was drawn,
 /// so its mark cross-fades back when the check goes.
 #[derive(Default)]

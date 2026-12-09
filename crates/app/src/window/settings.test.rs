@@ -4464,7 +4464,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     view.update(cx, |view, cx| view.add_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(
-            Err(NotStarted::Failed(Unsigned {
+            Err(NotStarted::Failed(dotori_mcp::oauth::Unsigned {
                 snag: Snag::Late,
                 why: String::from("the browser never came back"),
             })),

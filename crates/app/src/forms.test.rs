@@ -20,7 +20,11 @@ fn forms(folder: &std::path::Path) -> (Arc<Forms>, Arc<AppChannel>, Arc<Vault>) 
     let app = Arc::new(app);
     let vault = Arc::new(Vault::without_keychain(folder));
     (
-        Arc::new(Forms::new(Arc::clone(&app), Arc::clone(&vault))),
+        Arc::new(Forms::new(
+            Arc::clone(&app),
+            Arc::clone(&vault),
+            folder.join("settings.sqlite3"),
+        )),
         app,
         vault,
     )
@@ -136,10 +140,174 @@ async fn a_card_put_off_or_left_empty_keeps_nothing_and_says_so() {
 fn a_card_the_model_asked_for_wrongly_is_refused() {
     for input in [
         r#"{"what":"connector","name":"x","hosts":["a.com"]}"#,
+        r#"{"what":"connector","name":"My Server","address":"https://a.com/mcp"}"#,
+        r#"{"what":"connector","name":"x","address":"a.com/mcp"}"#,
         r#"{"what":"secret","name":"x","hosts":["https://a.com"]}"#,
         r#"{"what":"secret","name":"x","hosts":["a.com","b.com"],"login":true}"#,
         r#"{"what":"secret","name":"a:b","hosts":["a.com"]}"#,
     ] {
         assert!(Asked::parse(input).is_err(), "{input} is refused");
     }
+}
+
+async fn connector_card(
+    forms: &Arc<Forms>,
+    lines: &mut tokio::sync::broadcast::Receiver<dotori_connectors::channel::app::Published>,
+    id: u64,
+    input: &'static str,
+    typed: Typed,
+) -> (Form, Result<String, String>) {
+    let running = {
+        let forms = Arc::clone(forms);
+        tokio::spawn(async move { forms.run(id, Asked::parse(input).expect("asked")).await })
+    };
+    let ToWindow::Form { form, .. } = shown(lines).await else {
+        panic!("a form card is shown");
+    };
+    forms.fill((id, typed));
+    (form, running.await.expect("ran"))
+}
+
+fn connectors(folder: &std::path::Path) -> Vec<crate::settings::RelaySettings> {
+    crate::settings::Settings::load(&folder.join("settings.sqlite3"))
+        .expect("loaded")
+        .mcp
+}
+
+#[tokio::test]
+async fn a_connector_that_takes_a_token_keeps_it_in_the_vault_and_joins_the_settings() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    let mut lines = app.published();
+    let (form, said) = connector_card(
+        &forms,
+        &mut lines,
+        3,
+        r#"{"what":"connector","name":"github","address":"https://api.githubcopilot.com/mcp/"}"#,
+        typed(&[(form::VALUE, "ghp-123")]),
+    )
+    .await;
+
+    assert_eq!(
+        form,
+        Form::Connector {
+            name: String::from("github"),
+            address: String::from("https://api.githubcopilot.com/mcp/"),
+            token: true,
+        }
+    );
+    let said = said.expect("said");
+    assert!(said.contains("github__"), "{said}");
+    assert!(!said.contains("ghp-123"), "{said}");
+    let kept = connectors(&folder);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].url.as_deref(),
+        Some("https://api.githubcopilot.com/mcp/")
+    );
+    let token = kept[0].token_name.as_deref().expect("a token name");
+    assert_eq!(
+        vault
+            .get(token)
+            .expect("read")
+            .map(|token| token.expose().clone()),
+        Some(String::from("ghp-123"))
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for_the_owner() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    let mut lines = app.published();
+    let login = dotori_mcp::oauth::Credential {
+        issuer: String::from("https://auth.example.com"),
+        token_endpoint: String::from("https://auth.example.com/token"),
+        client_id: String::from("client"),
+        client_secret: None,
+        resources: vec![String::from("https://mcp.example.com/mcp")],
+        scope: None,
+        access_token: Secret::from("access-1"),
+        refresh_token: None,
+        expires_at_ms: None,
+    };
+    let signed_in = login.text();
+    let (form, said) = connector_card(
+        &forms,
+        &mut lines,
+        4,
+        r#"{"what":"connector","name":"example","address":"https://mcp.example.com/mcp","token":false}"#,
+        Some(BTreeMap::from([(
+            String::from(form::SIGNED_IN),
+            Secret::new(signed_in),
+        )])),
+    )
+    .await;
+
+    assert!(matches!(form, Form::Connector { token: false, .. }));
+    let said = said.expect("said");
+    assert!(said.contains("waits for the owner's OK"), "{said}");
+    let kept = connectors(&folder);
+    assert!(kept[0].ask && kept[0].token_name.is_none());
+    let stored = vault
+        .get(kept[0].login.as_deref().expect("a login"))
+        .expect("read")
+        .expect("kept");
+    assert_eq!(
+        dotori_mcp::oauth::Credential::read(stored.expose()),
+        Some(login)
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_connector_card_is_refused_for_a_taken_name_and_closes_without_a_token() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    let mut lines = app.published();
+    let (_, said) = connector_card(
+        &forms,
+        &mut lines,
+        5,
+        r#"{"what":"connector","name":"tools","address":"https://tools.example.com/mcp","token":true}"#,
+        typed(&[(form::VALUE, " ")]),
+    )
+    .await;
+    assert!(said.expect("said").contains("no token was typed"));
+    assert_eq!(
+        shown(&mut lines).await,
+        ToWindow::FormClosed {
+            id: 5,
+            closed: Closed::Failed {
+                why: String::from("no token was typed")
+            }
+        }
+    );
+    assert!(connectors(&folder).is_empty());
+
+    let (_, said) = connector_card(
+        &forms,
+        &mut lines,
+        6,
+        r#"{"what":"connector","name":"tools","address":"https://tools.example.com/mcp"}"#,
+        Some(BTreeMap::new()),
+    )
+    .await;
+    said.expect("said");
+    assert_eq!(connectors(&folder).len(), 1);
+    let _ = shown(&mut lines).await;
+
+    let again = forms
+        .run(
+            7,
+            Asked::parse(
+                r#"{"what":"connector","name":"tools","address":"https://other.example.com/mcp"}"#,
+            )
+            .expect("asked"),
+        )
+        .await;
+    assert!(again.expect_err("refused").contains("already added"));
+    assert!(vault.names().expect("names").is_empty());
+    let _ = std::fs::remove_dir_all(folder);
 }
