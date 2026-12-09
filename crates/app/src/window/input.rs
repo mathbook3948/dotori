@@ -142,6 +142,12 @@ struct Snapshot {
     selection_reversed: bool,
 }
 
+#[derive(Default)]
+struct Held {
+    column: Option<Pixels>,
+    leaning: Option<usize>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
     Typing,
@@ -166,12 +172,11 @@ pub(crate) struct TextInput {
     locked: bool,
     scroll: ScrollHandle,
     followed: Option<(SharedString, usize, Pixels)>,
-    column: Option<Pixels>,
+    held: Held,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     run: Option<(Change, usize)>,
     killed: String,
-    leaning: Option<usize>,
 }
 
 impl TextInput {
@@ -188,7 +193,7 @@ impl TextInput {
         self.selected_range = snapshot.selected_range;
         self.selection_reversed = snapshot.selection_reversed;
         self.marked_range = None;
-        self.column = None;
+        self.held = Held::default();
         self.run = None;
         cx.notify();
     }
@@ -244,28 +249,28 @@ impl TextInput {
         let (to, column) = self.vertical(-1.);
         self.move_to(to.0, cx);
         self.lean(to);
-        self.column = column;
+        self.held.column = column;
     }
 
     fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(1.);
         self.move_to(to.0, cx);
         self.lean(to);
-        self.column = column;
+        self.held.column = column;
     }
 
     fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(-1.);
         self.select_to(to.0, cx);
         self.lean(to);
-        self.column = column;
+        self.held.column = column;
     }
 
     fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(1.);
         self.select_to(to.0, cx);
         self.lean(to);
-        self.column = column;
+        self.held.column = column;
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -286,7 +291,7 @@ impl TextInput {
         };
         let cursor = self.cursor_offset();
         let at = shaped.position(self.shown(cursor), self.lean_at(cursor));
-        let x = self.column.unwrap_or(at.x);
+        let x = self.held.column.unwrap_or(at.x);
         let y = at.y + shaped.line_height * (rows + 0.5);
         let to = if y < Pixels::ZERO {
             (0, Lean::Down)
@@ -300,7 +305,7 @@ impl TextInput {
     }
 
     fn lean_at(&self, offset: usize) -> Lean {
-        if self.leaning == Some(offset) {
+        if self.held.leaning == Some(offset) {
             Lean::Up
         } else {
             Lean::Down
@@ -308,7 +313,7 @@ impl TextInput {
     }
 
     fn lean(&mut self, (offset, lean): (usize, Lean)) {
-        self.leaning = (lean == Lean::Up).then_some(offset);
+        self.held.leaning = (lean == Lean::Up).then_some(offset);
     }
 
     fn within(&self, index: usize) -> usize {
@@ -450,8 +455,7 @@ impl TextInput {
     }
 
     fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        self.column = None;
-        self.leaning = None;
+        self.held = Held::default();
         self.selected_range = range;
         self.selection_reversed = false;
         cx.notify()
@@ -537,8 +541,7 @@ impl TextInput {
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        self.column = None;
-        self.leaning = None;
+        self.held = Held::default();
         self.selected_range = offset..offset;
         cx.notify()
     }
@@ -568,8 +571,7 @@ impl TextInput {
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        self.column = None;
-        self.leaning = None;
+        self.held = Held::default();
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -643,12 +645,11 @@ impl TextInput {
             locked: false,
             scroll: ScrollHandle::new(),
             followed: None,
-            column: None,
+            held: Held::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             run: None,
             killed: String::new(),
-            leaning: None,
         }
     }
 
@@ -753,7 +754,7 @@ impl TextInput {
         self.redo.clear();
         self.run = None;
         self.revealed = false;
-        self.leaning = None;
+        self.held = Held::default();
     }
 
     fn eye(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -859,7 +860,7 @@ impl EntityInputHandler for TextInput {
         } else {
             self.record(&range, new_text);
         }
-        self.column = None;
+        self.held = Held::default();
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -888,7 +889,7 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() && !new_text.is_empty() {
             self.record(&range, new_text);
         }
-        self.column = None;
+        self.held = Held::default();
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();

@@ -667,3 +667,25 @@ fn keys_that_move_or_delete_leave_a_word_being_composed_alone(cx: &mut TestAppCo
         });
     }
 }
+
+#[gpui::test]
+fn an_edit_forgets_which_row_end_left_the_caret_on(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    let line = "a".repeat(80);
+    press(&input, cx, &format!("|{line}"), "end");
+    let (end, _) = drawn_row(&input, cx);
+
+    cx.simulate_input("b");
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (at, row) = drawn_row(&input, cx);
+    assert_eq!(at, end);
+    assert_eq!(
+        row,
+        row_of(&input, cx, end),
+        "the caret starts the next row again"
+    );
+}
