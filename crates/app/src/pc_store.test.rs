@@ -474,6 +474,56 @@ fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
 }
 
 #[test]
+fn a_store_at_format_three_without_icons_gets_them() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE connector_states (
+             relay TEXT NOT NULL,
+             name TEXT NOT NULL,
+             state TEXT NOT NULL,
+             tools INTEGER,
+             status INTEGER,
+             PRIMARY KEY (relay, name)
+         );
+         CREATE TABLE footprints (
+             seq INTEGER PRIMARY KEY AUTOINCREMENT,
+             origin TEXT NOT NULL,
+             at_ms INTEGER NOT NULL,
+             tool TEXT NOT NULL,
+             input TEXT,
+             ok INTEGER NOT NULL,
+             result TEXT,
+             skilled INTEGER NOT NULL
+         );
+         INSERT INTO footprints (origin, at_ms, tool, ok, skilled)
+             VALUES ('https://a.example', 1000, 'read_page', 1, 0);
+         PRAGMA user_version = 3;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    let connected = State::Connected {
+        tools: 1,
+        icon: Some(String::from("https://docs.example/icon.png")),
+    };
+    store
+        .keep_connector_states(
+            Relayer::Daemon,
+            &[(String::from("docs"), connected.clone())],
+        )
+        .expect("kept");
+    assert_eq!(store.connector_states().expect("read")["docs"], connected);
+    assert_eq!(
+        store.footprints("https://a.example").expect("read").len(),
+        1
+    );
+}
+
+#[test]
 fn a_connector_icon_reads_back_as_kept() {
     let scratch = Scratch::new();
     let store = scratch.store();
