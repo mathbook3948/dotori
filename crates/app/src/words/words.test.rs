@@ -200,7 +200,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("routines.between", (routines.between)("9:00", "15:30")),
         ("routines.until", (routines.until)(date(2027, 1, 31))),
         ("routines.sent_to", (routines.sent_to)("Telegram")),
-        ("routines.check_failed", (routines.check_failed)("no price")),
         ("routines.broken", (routines.broken)("price")),
         (
             "routines.short_day",
@@ -527,4 +526,26 @@ fn a_channel_names_every_missing_field_with_the_right_particles() {
         ),
         "To use Slack, enter the app token, the bot token and your member ID."
     );
+}
+
+#[test]
+fn no_string_names_how_a_routine_works_inside() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let lower = text.to_lowercase();
+            let script = text.contains("스크립트")
+                || lower
+                    .split(|c: char| !c.is_ascii_alphabetic())
+                    .any(|word| word == "script" || word == "scripts");
+            let file = lower.contains(".js");
+            assert!(
+                !(script || file),
+                "{name} shows the owner how a routine works inside instead of what it does: {text}"
+            );
+        }
+    }
 }

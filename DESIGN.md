@@ -415,6 +415,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
 - No line the owner does not need. A caption or a hint earns its place only by saying something the owner needs and cannot see: how to find an ID, what a choice costs. Never what the field already shows, such as the default its placeholder names (비워 두면 Dotori예요), never what is plain from using it (고르면 바로 바뀌어요), and never a fact about something else, such as the other PCs under the name and picture.
+- Words say what happens for the owner, never how the assistant makes it happen: no scripts, files, paths or checks it runs inside, such as 조건을 스크립트로 확인한 뒤에 실행해요 under a routine. When something the assistant runs inside fails, the screen says what did not happen and to ask in the chat; the error itself goes to the assistant, who can read it and fix it.
 - A caption is one sentence, two at most. Anything longer becomes fewer words, not smaller text.
 - One word for one thing everywhere: the assistant is called by its name, the program and its windows too, never a lowercase dotori, and a key, a token, a channel, a routine and a PC keep the same name in every window.
 - A state is said in words, never by color alone.
