@@ -37,6 +37,7 @@ use tokio::time;
 use crate::home::Home;
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS skills (\
     name TEXT PRIMARY KEY, hash TEXT NOT NULL, changed_ms INTEGER NOT NULL, \
@@ -144,6 +145,12 @@ impl Skills {
     /// Resolves once a skill was saved or removed here since the last time it was waited for.
     pub(crate) async fn wake(&self) {
         self.changed.notified().await;
+    }
+
+    /// How many changes any process counted in the skills file. A window that saves or removes a
+    /// skill counts one, which is how the daemon learns of it without a look at the folder.
+    pub(crate) fn changes(&self) -> Result<i64, String> {
+        self.with(|connection| versioned::changes(connection).map_err(|error| error.to_string()))
     }
 
     /// The folder the skills are in.
@@ -536,24 +543,45 @@ pub(crate) fn hear(skills: &Arc<Skills>, hub: &Arc<Hub>, heard: &Heard) -> bool 
     }
 }
 
-/// Looks at the skills every few seconds and sends them to every linked PC when they changed.
+/// Looks at the skills every few seconds, and at once when another process counted a change in
+/// the skills file, and sends them to every linked PC when they changed.
 pub(crate) async fn share(skills: Arc<Skills>, hub: Arc<Hub>) {
     let look = |skills: Arc<Skills>| async move {
-        tokio::task::spawn_blocking(move || skills.scan(now_ms()))
+        tokio::task::spawn_blocking(move || {
+            let seen = skills.changes().ok();
+            skills.scan(now_ms()).map(|copies| (seen, copies))
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+    };
+    let counted = |skills: Arc<Skills>| async move {
+        tokio::task::spawn_blocking(move || skills.changes())
             .await
             .ok()
             .and_then(Result::ok)
     };
-    let mut sent = look(Arc::clone(&skills)).await;
+    let (mut seen, mut sent) = match look(Arc::clone(&skills)).await {
+        Some((seen, copies)) => (seen, Some(copies)),
+        None => (None, None),
+    };
     let mut every = time::interval(LOOK_EVERY);
+    let mut watch = time::interval(WATCH_EVERY);
     loop {
         tokio::select! {
             _ = every.tick() => {}
             () = skills.wake() => {}
+            _ = watch.tick() => {
+                let now = counted(Arc::clone(&skills)).await;
+                if now.is_none() || now == seen {
+                    continue;
+                }
+            }
         }
-        let Some(copies) = look(Arc::clone(&skills)).await else {
+        let Some((now, copies)) = look(Arc::clone(&skills)).await else {
             continue;
         };
+        seen = now;
         if sent.as_ref() != Some(&copies) {
             hub.broadcast(&json!({ "kind": "skill_files", "skills": copies }));
             sent = Some(copies);
