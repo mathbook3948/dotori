@@ -162,6 +162,7 @@ use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
+use crate::window::tokens::CHOICE;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
@@ -6345,6 +6346,7 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
         .flex_1()
+        .min_w(px(CHOICE))
         .px_5()
         .py_1()
         .rounded(px(8.))

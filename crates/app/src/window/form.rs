@@ -10,6 +10,8 @@ use gpui::px;
 
 use crate::window::tokens::LABEL;
 
+const FIELD_HEIGHT: f32 = 37.;
+
 /// A form row for a field: `label` on the left, on the line of the field's text, with the field
 /// and any line under it on the right.
 pub(super) fn row(label: impl IntoElement, field: impl IntoElement) -> Div {
@@ -27,6 +29,7 @@ pub(super) fn row_beside(label: impl IntoElement, control: impl IntoElement) -> 
     div()
         .flex()
         .items_center()
+        .min_h(px(FIELD_HEIGHT))
         .gap_5()
         .child(name(label))
         .child(div().flex_1().min_w_0().flex().child(control))
