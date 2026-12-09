@@ -796,11 +796,14 @@ impl Render for SkillsView {
         let shown = match (&self.shelf, &self.open) {
             (None, _) => self.waiting(&theme).into_any_element(),
             (Some(_), Some(detail)) => self.detail(detail, &theme, window, cx).into_any_element(),
-            (Some(_), None) if self.holds_nothing() => {
-                empty_state(&theme, words().skills.empty, "")
-                    .debug_selector(|| "skills-empty".to_owned())
-                    .into_any_element()
-            }
+            (Some(_), None) if self.holds_nothing() => empty_state(
+                &theme,
+                SKILL_ICON,
+                words().skills.empty,
+                words().skills.empty_hint,
+            )
+            .debug_selector(|| "skills-empty".to_owned())
+            .into_any_element(),
             (Some(shelf), None) => self.list(shelf, &theme, cx).into_any_element(),
         };
         div()

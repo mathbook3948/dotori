@@ -340,6 +340,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
     ];
     said.push(("skills.files", (skills.files)(3)));
+    said.push(("skills.about", (skills.about)()));
     let kinds = [
         SkillTrouble::Changed,
         SkillTrouble::Secret,

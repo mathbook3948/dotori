@@ -1,13 +1,20 @@
 use dotori_mcp::skills::Trouble;
 
+use crate::window::identity::Particle;
+use crate::window::identity::called;
+
 /// Strings of the skills page: the skills dotori kept, one skill's text and files, and the
 /// modal that asks before one is removed.
 #[derive(Debug)]
 pub(crate) struct Skills {
     /// The name of the page.
     pub(crate) title: &'static str,
+    /// What a skill is, under the title, which names the assistant.
+    pub(crate) about: fn() -> String,
     /// The title of the page while there is no skill.
     pub(crate) empty: &'static str,
+    /// Under that title: how to make one.
+    pub(crate) empty_hint: &'static str,
     /// The names of the skills table's columns: the skill and its files.
     pub(crate) skill_column: &'static str,
     pub(crate) files_column: &'static str,
@@ -38,7 +45,14 @@ pub(crate) struct Skills {
 
 pub(crate) const KOREAN: Skills = Skills {
     title: "스킬",
+    about: || {
+        format!(
+            "{} 일하는 방법을 적어 둔 메모예요. 사이트를 다루다 익힌 방법은 알아서 적어 두고, 다른 스킬은 물어보고 더해요.",
+            called(Particle::Subject)
+        )
+    },
     empty: "아직 스킬이 없어요",
+    empty_hint: "채팅창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요.",
     skill_column: "스킬",
     files_column: "파일",
     files: |count| format!("{count}개"),
@@ -71,7 +85,13 @@ pub(crate) const KOREAN: Skills = Skills {
 
 pub(crate) const ENGLISH: Skills = Skills {
     title: "Skills",
+    about: || {
+        String::from(
+            "Notes on how I get things done. I write down what I learn on a site myself, and ask before adding any other skill.",
+        )
+    },
     empty: "No skills yet",
+    empty_hint: "Ask in the chat, like \"Make a skill for filing expense reports\".",
     skill_column: "Skill",
     files_column: "Files",
     files: |count| {

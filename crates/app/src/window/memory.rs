@@ -38,6 +38,7 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::motion::Fold;
+use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
@@ -539,7 +540,8 @@ fn expanded(theme: &Theme, open: &Open, failed: bool, cx: &mut Context<MemoryVie
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {
     let said = &words().memory;
-    empty_state(theme, said.empty, said.empty_hint).debug_selector(|| String::from("memory-empty"))
+    empty_state(theme, NOTEBOOK_ICON, said.empty, said.empty_hint)
+        .debug_selector(|| String::from("memory-empty"))
 }
 
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {

@@ -23,6 +23,7 @@ use crate::routines::Routine;
 use crate::routines::Routines;
 use crate::window::focus::TabStopExt;
 use crate::window::parts::BUBBLE_ICON;
+use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
@@ -284,7 +285,7 @@ impl Render for RoutinesView {
                 .child(prose(&failed))
         });
         let shown = if self.shown.routines.is_empty() && self.shown.broken.is_empty() {
-            empty_state(&theme, strings.empty, strings.empty_hint)
+            empty_state(&theme, CLOCK_ICON, strings.empty, strings.empty_hint)
                 .debug_selector(|| String::from("routines-empty"))
                 .into_any_element()
         } else {
