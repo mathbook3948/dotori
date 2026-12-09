@@ -54,6 +54,17 @@ async fn run(tools: &WithBasic, name: &str, input: Value) -> Result<String, Stri
         .map_err(|error| error.detail)
 }
 
+async fn version(tools: &WithBasic, path: &str) -> String {
+    let read = run(tools, READ_FILE, json!({ "path": path }))
+        .await
+        .expect("read");
+    read.lines()
+        .next()
+        .and_then(|line| line.strip_prefix("version "))
+        .expect("a version first")
+        .to_owned()
+}
+
 #[tokio::test]
 async fn a_file_is_written_read_with_numbers_and_edited_in_place() {
     let (tools, folder) = tools();
@@ -68,7 +79,11 @@ async fn a_file_is_written_read_with_numbers_and_edited_in_place() {
     let read = run(&tools, READ_FILE, json!({ "path": "notes/a.txt" }))
         .await
         .expect("read");
-    assert_eq!(read, "1\t하나\n2\t둘\n3\t셋\n4\t둘\n");
+    let seen = version(&tools, "notes/a.txt").await;
+    assert_eq!(
+        read,
+        format!("version {seen}\n1\t하나\n2\t둘\n3\t셋\n4\t둘\n")
+    );
     let part = run(
         &tools,
         READ_FILE,
@@ -76,33 +91,41 @@ async fn a_file_is_written_read_with_numbers_and_edited_in_place() {
     )
     .await
     .expect("read");
-    assert_eq!(part, "2\t둘\n(4 lines in all; read on from line 3)\n");
+    assert_eq!(
+        part,
+        format!("version {seen}\n2\t둘\n(4 lines in all; read on from line 3)\n")
+    );
 
     let twice = run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "notes/a.txt", "old": "둘", "new": "2" }),
+        json!({ "path": "notes/a.txt", "version": seen, "old": "둘", "new": "2" }),
     )
     .await;
     assert!(twice.expect_err("ambiguous").contains("2 times"));
     let missing = run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "notes/a.txt", "old": "넷", "new": "4" }),
+        json!({ "path": "notes/a.txt", "version": seen, "old": "넷", "new": "4" }),
     )
     .await;
     assert!(missing.expect_err("missing").contains("not in"));
-    run(
+    let edited = run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "notes/a.txt", "old": "셋", "new": "3" }),
+        json!({ "path": "notes/a.txt", "version": seen, "old": "셋", "new": "3" }),
     )
     .await
     .expect("edited");
+    let next = edited
+        .rsplit_once("Its version is now ")
+        .map(|(_, version)| version.trim_end_matches('.'))
+        .expect("the new version");
+    assert_eq!(next, version(&tools, "notes/a.txt").await);
     run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "notes/a.txt", "old": "둘", "new": "2", "all": true }),
+        json!({ "path": "notes/a.txt", "version": next, "old": "둘", "new": "2", "all": true }),
     )
     .await
     .expect("edited all");
@@ -118,7 +141,10 @@ async fn a_file_is_written_read_with_numbers_and_edited_in_place() {
     )
     .await
     .expect("read");
-    assert!(by_whole_path.starts_with("1\t하나\n"));
+    assert!(
+        by_whole_path.lines().nth(1) == Some("1\t하나"),
+        "{by_whole_path}"
+    );
 
     std::fs::write(folder.join("work").join("binary"), [0u8, 1, 2]).expect("written");
     let binary = run(
@@ -301,10 +327,11 @@ async fn windows_line_ends_are_kept_when_an_edit_spans_lines() {
     .await
     .expect("wrote");
 
+    let seen = version(&tools, "crlf.txt").await;
     run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "crlf.txt", "old": "one\ntwo", "new": "1\n2" }),
+        json!({ "path": "crlf.txt", "version": seen, "old": "one\ntwo", "new": "1\n2" }),
     )
     .await
     .expect("edited");
@@ -391,10 +418,11 @@ async fn an_edit_through_a_link_changes_the_file_it_points_to() {
     )
     .expect("linked");
 
+    let seen = version(&tools, "link.txt").await;
     run(
         &tools,
         EDIT_FILE,
-        json!({ "path": "link.txt", "old": "a", "new": "b" }),
+        json!({ "path": "link.txt", "version": seen, "old": "a", "new": "b" }),
     )
     .await
     .expect("edited");
@@ -440,10 +468,11 @@ async fn a_private_file_stays_private_while_it_is_replaced() {
     std::fs::write(&secret, "KEY=1\n").expect("written");
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).expect("private");
 
+    let seen = version(&tools, ".env").await;
     run(
         &tools,
         EDIT_FILE,
-        json!({ "path": ".env", "old": "1", "new": "2" }),
+        json!({ "path": ".env", "version": seen, "old": "1", "new": "2" }),
     )
     .await
     .expect("edited");
@@ -479,7 +508,7 @@ async fn a_link_in_the_work_folder_does_not_lead_into_the_rest_of_dotori_s_folde
         (WRITE_FILE, json!({ "path": "dangling", "content": "x" })),
         (
             EDIT_FILE,
-            json!({ "path": "up/vault.sqlite3", "old": "sealed", "new": "open" }),
+            json!({ "path": "up/vault.sqlite3", "version": "0", "old": "sealed", "new": "open" }),
         ),
     ] {
         let refused = run(&tools, name, input.clone()).await;
@@ -546,5 +575,96 @@ fn a_file_is_checked_where_its_handle_really_is() {
         .basic
         .held(&kept, &claimed, &claimed)
         .expect("the work folder");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_file_changed_since_it_was_read_is_left_alone_until_it_is_read_again() {
+    let (tools, folder) = tools();
+    let file = folder.join("work").join("plan.md");
+    run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "plan.md", "content": "a\nb\n" }),
+    )
+    .await
+    .expect("wrote");
+    let seen = version(&tools, "plan.md").await;
+    std::fs::write(&file, "a\nb\nthe owner's line\n").expect("changed");
+
+    let edit = run(
+        &tools,
+        EDIT_FILE,
+        json!({ "path": "plan.md", "version": seen, "old": "b", "new": "B" }),
+    )
+    .await;
+    assert!(edit.expect_err("stale").contains("changed since"));
+    let write = run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "plan.md", "version": seen, "content": "x" }),
+    )
+    .await;
+    assert!(write.expect_err("stale").contains("changed since"));
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "a\nb\nthe owner's line\n"
+    );
+
+    let seen = version(&tools, "plan.md").await;
+    run(
+        &tools,
+        EDIT_FILE,
+        json!({ "path": "plan.md", "version": seen, "old": "b", "new": "B" }),
+    )
+    .await
+    .expect("edited");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "a\nB\nthe owner's line\n"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_whole_file_is_replaced_only_against_the_version_it_was_read_at() {
+    let (tools, folder) = tools();
+    let file = folder.join("work").join("todo.md");
+    run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "todo.md", "content": "kept\n" }),
+    )
+    .await
+    .expect("made");
+
+    let blind = run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "todo.md", "content": "lost\n" }),
+    )
+    .await;
+    assert!(blind.expect_err("unread").contains("already exists"));
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "kept\n");
+
+    let seen = version(&tools, "todo.md").await;
+    run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "todo.md", "version": seen, "content": "new\n" }),
+    )
+    .await
+    .expect("replaced");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "new\n");
+
+    std::fs::remove_file(&file).expect("removed");
+    let gone = run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "todo.md", "version": seen, "content": "again\n" }),
+    )
+    .await;
+    assert!(gone.expect_err("gone").contains("is gone"));
+    assert!(!file.exists());
     let _ = std::fs::remove_dir_all(folder);
 }

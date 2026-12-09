@@ -1,6 +1,7 @@
 //! What a card that waits for the owner says, the same in the chat window and in a chat room.
 
 use dotori_connectors::tool::basic::PURPOSE;
+use dotori_connectors::tool::basic::VERSION;
 
 use crate::forget::CARRIERS_SHOWN;
 use crate::forget::FACTS_SHOWN;
@@ -24,6 +25,7 @@ const SKILL_FILE: &str = "skill_file";
 const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
+const FILE_HIDDEN: [&str; 1] = [VERSION];
 
 /// Whether `tool` is one of dotori's own, whose card says what it does without naming the tool.
 pub(crate) fn is_own(tool: &str) -> bool {
@@ -202,12 +204,13 @@ pub(crate) fn field_label(key: &str) -> &str {
 }
 
 /// The fields of a waiting call as the card shows them, and whether any was shortened. An erase
-/// shows what the facts and records say, not their numbers, and a command leaves out how long it
-/// may run.
+/// shows what the facts and records say, not their numbers, a command leaves out how long it
+/// may run, and a file change leaves out the version it was made against.
 pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String, String)>, bool) {
     let hidden: &[&str] = match tool {
         FORGET => &HIDDEN_FIELDS,
         "run_shell" => &SHELL_HIDDEN,
+        "write_file" | "edit_file" => &FILE_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
