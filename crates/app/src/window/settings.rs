@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
@@ -199,6 +200,7 @@ pub(crate) struct SettingsView {
     provider_status_seq: usize,
     provider_seq: usize,
     runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
+    runner_models_reading: HashSet<ModelsOf>,
     provider_height: Rc<Cell<f32>>,
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
@@ -955,6 +957,7 @@ impl SettingsView {
             provider_status_seq: 0,
             provider_seq: 0,
             runner_models: HashMap::new(),
+            runner_models_reading: HashSet::new(),
             provider_height: Rc::new(Cell::new(0.)),
             provider_closing: None,
             provider_close_task: None,
@@ -3279,7 +3282,7 @@ impl SettingsView {
     }
 
     fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
-        if cfg!(test) {
+        if cfg!(test) || !self.runner_models_reading.insert(of.clone()) {
             return;
         }
         let hidden = self.earlier.secret_names();
@@ -3296,7 +3299,12 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.runner_models.insert(of, models);
+                view.runner_models_reading.remove(&of);
+                if models.is_empty() {
+                    view.runner_models.remove(&of);
+                } else {
+                    view.runner_models.insert(of, models);
+                }
                 cx.notify();
             });
         })
