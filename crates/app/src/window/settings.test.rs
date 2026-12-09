@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::window::sandbox::Work;
+use crate::window::tokens::LABEL;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -3851,6 +3852,47 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
         assert_eq!(max.height, px(0.), "program scroll at {width}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("form-wide", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click(cx, "connector-own");
+    let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
+    let part = bounds("part-connectors");
+    let add = bounds("connector-add");
+    assert!(
+        add.right() - part.left() <= px(COLUMN),
+        "the form ends {:?} past its start",
+        add.right() - part.left()
+    );
+    let switch = bounds("connector-ask");
+    let kind = bounds("connector-kind-address");
+    assert_eq!(switch.size.width, px(40.), "the switch keeps its size");
+    assert!(
+        switch.left() - part.left() > px(LABEL),
+        "the switch sits right of the labels"
+    );
+    assert!(
+        (switch.left() - kind.left()).abs() < px(4.),
+        "the switch {switch:?} and the choice {kind:?} start in one column"
+    );
+    let program = bounds("connector-kind-program");
+    assert_eq!(
+        kind.size.width, program.size.width,
+        "the choices are as wide as each other"
+    );
+    assert!(
+        program.right() - kind.left() < px(COLUMN - LABEL) / 2.,
+        "the choice track hugs its choices"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
