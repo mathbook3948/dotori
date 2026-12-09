@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
@@ -30,6 +32,7 @@ use crate::llm::transcript::Turn;
 
 const PROVIDER: &str = "anthropic";
 const VERSION: &str = "2026-10-21";
+const CACHE: Duration = Duration::from_secs(5 * 60);
 const BETAS: &str = "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01";
 
 /// The model a Claude API key thinks with when the settings name none.
@@ -112,7 +115,13 @@ impl Anthropic {
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        parse_summary(&self.post(summary_body(&self.config, &request)).await?)
+        let answer = self.post(summary_body(&self.config, &request)?).await?;
+        if request.branch.is_some()
+            && let Some(line) = cache_line(&answer)
+        {
+            eprintln!("dotori: {line}");
+        }
+        parse_summary(&answer)
     }
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
@@ -154,6 +163,10 @@ impl Model for Anthropic {
         self.config.room()
     }
 
+    fn cache(&self) -> Option<Duration> {
+        Some(CACHE)
+    }
+
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         let url = format!(
             "{}/v1/models?limit=1",
@@ -169,6 +182,21 @@ impl Model for Anthropic {
 }
 
 fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, ModelError> {
+    let turns = transcript::build(
+        &request.conversation,
+        &request.attached,
+        PROVIDER,
+        &reply::zone(request.time_zone.as_deref()),
+        config.room(),
+    );
+    Ok(body_of(config, request, turns)?.to_string())
+}
+
+fn body_of(
+    config: &AnthropicConfig,
+    request: &ModelRequest,
+    turns: Vec<Turn>,
+) -> Result<Value, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools) {
         let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
@@ -183,16 +211,7 @@ fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, Mode
             "input_schema": schema,
         }));
     }
-    let mut messages: Vec<Value> = transcript::build(
-        &request.conversation,
-        &request.attached,
-        PROVIDER,
-        &reply::zone(request.time_zone.as_deref()),
-        config.room(),
-    )
-    .into_iter()
-    .map(message)
-    .collect();
+    let mut messages: Vec<Value> = turns.into_iter().map(message).collect();
     mark_for_cache(&mut messages);
     let mut body = json!({
         "model": config.model,
@@ -214,23 +233,33 @@ fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, Mode
     if let Some(effort) = &config.effort {
         body["output_config"] = json!({ "effort": effort });
     }
-    Ok(body.to_string())
+    Ok(body)
 }
 
-fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> String {
+fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> Result<String, ModelError> {
+    if let Some(branch) = &request.branch
+        && let Some(turns) = transcript::branched(
+            branch,
+            PROVIDER,
+            &reply::zone(branch.request.time_zone.as_deref()),
+            config.room(),
+        )
+    {
+        return Ok(body_of(config, &branch.request, turns)?.to_string());
+    }
     let input = transcript::summary_input(
         request.previous.as_deref(),
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
     );
-    json!({
+    Ok(json!({
         "model": config.model,
         "max_tokens": config.max_tokens,
         "system": [{ "type": "text", "text": SUMMARY_SYSTEM }],
         "messages": [{ "role": "user", "content": input }],
         "fallbacks": "default",
     })
-    .to_string()
+    .to_string())
 }
 
 fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, ModelError> {
@@ -334,6 +363,31 @@ struct Response<'a> {
 }
 
 #[derive(Deserialize)]
+struct Usage {
+    #[serde(default)]
+    input_tokens: u64,
+    #[serde(default)]
+    cache_read_input_tokens: u64,
+    #[serde(default)]
+    cache_creation_input_tokens: u64,
+}
+
+#[derive(Deserialize)]
+struct Counted {
+    usage: Usage,
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
+    let input =
+        usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
+    Some(format!(
+        "{PROVIDER} summary read {} of {input} input tokens from the cache",
+        usage.cache_read_input_tokens
+    ))
+}
+
+#[derive(Deserialize)]
 struct StopDetails {
     category: Option<String>,
 }
@@ -411,6 +465,12 @@ fn read(text: &str) -> Result<Response<'_>, ModelError> {
 
 fn parse_summary(text: &str) -> Result<String, ModelError> {
     let blocks = blocks(&read(text)?)?;
+    if blocks.iter().any(|block| block.kind == "tool_use") {
+        return Err(ModelError {
+            failure: Failure::Unfinished,
+            detail: format!("{PROVIDER} called a tool instead of writing the summary"),
+        });
+    }
     let summary: String = blocks
         .iter()
         .filter(|block| block.kind == "text")

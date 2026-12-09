@@ -90,6 +90,10 @@ impl Model for LiveModel {
         self.now().room()
     }
 
+    fn cache(&self) -> Option<Duration> {
+        self.now().cache()
+    }
+
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         let model = self.now();
         Box::pin(async move { model.check().await })

@@ -55,6 +55,7 @@ fn summary_request() -> SummaryRequest {
         previous: None,
         conversation: Vec::new(),
         time_zone: None,
+        branch: None,
     }
 }
 

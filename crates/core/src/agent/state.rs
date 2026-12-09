@@ -10,6 +10,7 @@ use crate::agent::ids::SubSessionId;
 use crate::agent::ids::SummaryId;
 use crate::agent::ids::ToolRunId;
 use crate::agent::threads::Threads;
+use crate::carried::Reason;
 use crate::carried::Room;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -132,10 +133,12 @@ impl AgentState {
 /// Whether the conversation is being summarized in the background. A restart starts `Idle`.
 pub(crate) enum Summarizing {
     Idle,
-    /// `kept` is the message the summary will name.
+    /// `kept` is the message the summary will name. A summary asked because the conversation
+    /// went quiet is dropped when a request for a reply goes out before it comes back.
     Running {
         summary: SummaryId,
         kept: MessageRef,
+        reason: Reason,
     },
     /// The last try failed. Another waits for a step more than `weight`.
     Failed {
