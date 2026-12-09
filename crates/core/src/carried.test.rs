@@ -223,14 +223,14 @@ fn kept_id(plan: &Plan) -> &str {
 
 #[test]
 fn a_conversation_under_the_threshold_needs_no_summary() {
-    assert_eq!(plan(&long(20), Room::DEFAULT), None);
+    assert_eq!(plan(&long(20), Room::DEFAULT, Reason::Full), None);
 }
 
 #[test]
 fn the_summary_names_the_first_message_that_leaves_at_most_the_tail_after_it() {
     let conversation = long(40);
 
-    let plan = plan(&conversation, Room::DEFAULT).expect("a summary is due");
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
     assert_eq!(plan.covered.start, 0);
     assert!(matches!(
@@ -253,7 +253,7 @@ fn the_summary_names_the_first_message_that_leaves_at_most_the_tail_after_it() {
 fn what_one_summary_covers_is_capped_and_the_older_part_is_skipped() {
     let conversation = long(80);
 
-    let plan = plan(&conversation, Room::DEFAULT).expect("a summary is due");
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
     assert!(plan.covered.start > 0);
     let covered: usize = conversation[plan.covered.clone()].iter().map(weight).sum();
@@ -269,7 +269,7 @@ fn the_latest_summary_is_merged_and_only_what_follows_its_message_counts() {
     conversation.push(summary(&anchor, "earlier things"));
     talk(&mut conversation, 36);
 
-    let plan = plan(&conversation, Room::DEFAULT).expect("a summary is due");
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
     assert_eq!(plan.previous.as_deref(), Some("earlier things"));
     assert_eq!(plan.covered.start, 0);
@@ -283,7 +283,7 @@ fn the_weight_before_the_summarys_message_is_not_counted() {
     let anchor = id_of(&conversation[60]).to_owned();
     conversation.push(summary(&anchor, "earlier things"));
 
-    assert_eq!(plan(&conversation, Room::DEFAULT), None);
+    assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);
 }
 
 #[test]
@@ -292,10 +292,10 @@ fn a_summary_whose_message_is_gone_starts_the_count_at_the_summary() {
     conversation.push(summary("erased", "earlier things"));
     let at = conversation.len() - 1;
     talk(&mut conversation, 10);
-    assert_eq!(plan(&conversation, Room::DEFAULT), None);
+    assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);
     talk(&mut conversation, 30);
 
-    let plan = plan(&conversation, Room::DEFAULT).expect("a summary is due");
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
     assert_eq!(plan.covered.start, at);
     assert_eq!(plan.previous.as_deref(), Some("earlier things"));
@@ -311,7 +311,7 @@ fn without_a_message_leaving_little_after_it_the_last_message_is_named() {
         result: Ok("다".repeat(Room::DEFAULT.tail() + Room::DEFAULT.step())),
     });
 
-    let plan = plan(&conversation, Room::DEFAULT).expect("a summary is due");
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
     assert_eq!(plan.covered.end, last);
     assert_eq!(kept_id(&plan), "마지막 말");
@@ -327,7 +327,7 @@ fn without_a_message_after_the_start_there_is_nothing_to_name() {
         },
     ];
 
-    assert_eq!(plan(&conversation, Room::DEFAULT), None);
+    assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);
 }
 
 #[test]
@@ -387,9 +387,40 @@ fn a_smaller_room_plans_a_summary_earlier() {
     let conversation = long(20);
     let small = Room::for_window(130_000, 16_000);
 
-    assert_eq!(plan(&conversation, Room::DEFAULT), None);
-    let plan = plan(&conversation, small).expect("a summary is due");
+    assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);
+    let plan = plan(&conversation, small, Reason::Full).expect("a summary is due");
 
     let after: usize = conversation[plan.covered.end..].iter().map(weight).sum();
     assert!(after <= small.tail());
+}
+
+#[test]
+fn a_quiet_conversation_too_short_to_pay_for_a_summary_gets_none() {
+    assert_eq!(plan(&long(3), Room::DEFAULT, Reason::Quiet), None);
+}
+
+#[test]
+fn a_quiet_summary_must_save_twice_what_it_costs_as_the_owner_may_not_come_back() {
+    assert_eq!(plan(&long(8), Room::DEFAULT, Reason::Quiet), None);
+    assert!(plan(&long(11), Room::DEFAULT, Reason::Quiet).is_some());
+}
+
+#[test]
+fn a_quiet_conversation_worth_summarizing_keeps_only_a_short_tail() {
+    let conversation = long(12);
+
+    let plan = plan(&conversation, Room::DEFAULT, Reason::Quiet).expect("a summary is worth it");
+
+    assert_eq!(plan.covered, 0..conversation.len() - 2);
+    assert_eq!(kept_id(&plan), id_of(&conversation[conversation.len() - 2]));
+    assert!(plan.weight < Room::DEFAULT.summarize_at());
+}
+
+#[test]
+fn a_quiet_summary_counts_only_what_follows_the_latest_summarys_message() {
+    let mut conversation = long(12);
+    let anchor = id_of(&conversation[12]).to_owned();
+    conversation.push(summary(&anchor, "earlier things"));
+
+    assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Quiet), None);
 }

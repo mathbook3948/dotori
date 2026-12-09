@@ -62,6 +62,7 @@ pub fn skill() -> Value {
 }
 /// The greeting the first conversation starts with.
 pub const SECRET_KEPT: &str = "Todoist 토큰을 금고에 맡겼어요.";
+pub const CONNECTOR_ADDED: &str = "커넥터를 연결했어요. 이제 그 도구를 쓸 수 있어요.";
 pub const ROUTINE_SAVED: &str = "할 일 루틴을 만들었어요.";
 pub const ROUTINE_ALLOWED: &str = "할 일 루틴이 이제 Todoist 토큰으로 돌아요.";
 pub const VAULT_CHECK: &str = "async function check({ vault }) { vault('todoist').secret(); }";
@@ -197,6 +198,9 @@ fn embeddings(asked: &Value) -> Value {
     json!({ "data": data })
 }
 
+/// What a summary asked at the end of the main conversation says before the message it stops at.
+const SUMMARY_STOPS_BEFORE: &str = "The summary stops before this message:";
+
 /// The summary of a conversation of `count` messages.
 pub fn summary(count: usize) -> String {
     format!("Summary of {count} messages.")
@@ -219,6 +223,20 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
+        return json!({ "role": "assistant", "content": summary(count) });
+    }
+    if let Some((before, kept)) = text_of(last).split_once(SUMMARY_STOPS_BEFORE) {
+        let earlier: String = messages[..messages.len() - 1]
+            .iter()
+            .map(text_of)
+            .chain([before.to_owned()])
+            .collect();
+        let count = earlier
+            .split(kept.trim())
+            .next()
+            .unwrap_or_default()
+            .matches("<message ")
+            .count();
         return json!({ "role": "assistant", "content": summary(count) });
     }
     let to_owner = |text: &str| match owner {
@@ -259,6 +277,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             if text.contains("<decided_call") {
                 if text.contains("gave the secret") {
                     return to_owner(SECRET_KEPT);
+                }
+                if text.contains("added the connector") {
+                    return to_owner(CONNECTOR_ADDED);
                 }
                 if text.contains("let the routine") {
                     return to_owner(ROUTINE_ALLOWED);
@@ -304,6 +325,17 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "schedule": { "every_minutes": 30 },
                         "secrets": ["todoist"],
                         "check": VAULT_CHECK
+                    }),
+                );
+            }
+            if said.text.contains("커넥터") {
+                return call(
+                    "ask_owner_to_add",
+                    json!({
+                        "what": "connector",
+                        "name": "local",
+                        "address": "http://127.0.0.1:9/mcp",
+                        "token": true
                     }),
                 );
             }

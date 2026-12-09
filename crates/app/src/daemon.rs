@@ -463,7 +463,11 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
-    let forms = Arc::new(Forms::new(Arc::clone(&app), Arc::clone(&vault)));
+    let forms = Arc::new(Forms::new(
+        Arc::clone(&app),
+        Arc::clone(&vault),
+        home.settings(),
+    ));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         memory: Arc::clone(&memory),

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -13,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Branch;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -194,15 +196,22 @@ pub(crate) struct MainModel {
     pub(crate) fleet: Arc<Fleet>,
 }
 
-impl Model for MainModel {
-    fn complete(&self, mut request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
-        self.activity.moved();
-        self.turn.heard(&request.conversation);
+impl MainModel {
+    async fn dressed(&self, mut request: ModelRequest) -> ModelRequest {
         request.context = joined(self.instructions.context(), self.skills.index());
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
+        request.attached = self.recall.attach(&request.conversation, &zone).await;
+        request
+    }
+}
+
+impl Model for MainModel {
+    fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        self.activity.moved();
+        self.turn.heard(&request.conversation);
         Box::pin(async move {
-            request.attached = self.recall.attach(&request.conversation, &zone).await;
+            let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
@@ -219,6 +228,12 @@ impl Model for MainModel {
     fn summarize(&self, mut request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         request.time_zone = self.routines.zone().iana_name().map(str::to_owned);
         Box::pin(async move {
+            if let Some(branch) = request.branch.take() {
+                request.branch = Some(Branch {
+                    request: self.dressed(branch.request).await,
+                    kept: branch.kept,
+                });
+            }
             let summary = self.model.summarize(request).await;
             match &summary {
                 Ok(_) => self.activity.summarized(),
@@ -233,6 +248,10 @@ impl Model for MainModel {
 
     fn room(&self) -> Room {
         self.model.room()
+    }
+
+    fn cache(&self) -> Option<Duration> {
+        self.model.cache()
     }
 }
 

@@ -10,6 +10,9 @@ pub const VALUE: &str = "value";
 pub const ID: &str = "id";
 /// The key of a login's password.
 pub const PASSWORD: &str = "password";
+/// The key of what a connector signed in with in the browser, which the window that signed in
+/// sends in place of a typed value.
+pub const SIGNED_IN: &str = "signed_in";
 
 /// What a form card asks the owner for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +30,14 @@ pub enum Form {
     /// Whether the routine named `routine` may open `secrets` from the vault in its check. The
     /// owner allows or declines it, and types nothing.
     Grant { routine: String, secrets: Vec<Lent> },
+    /// A connector named `name` whose server is at `address`. With `token` the owner types its
+    /// token; otherwise the window that took the card signs in to it in the browser, when the
+    /// server asks for that.
+    Connector {
+        name: String,
+        address: String,
+        token: bool,
+    },
 }
 
 /// A secret a routine asks to use, with the hosts it goes to.
@@ -49,7 +60,8 @@ impl Form {
         match self {
             Self::Secret { login: false, .. } => &[(VALUE, Entry::Hidden)],
             Self::Secret { login: true, .. } => &[(ID, Entry::Text), (PASSWORD, Entry::Hidden)],
-            Self::Grant { .. } => &[],
+            Self::Connector { token: true, .. } => &[(VALUE, Entry::Hidden)],
+            Self::Grant { .. } | Self::Connector { token: false, .. } => &[],
         }
     }
 }

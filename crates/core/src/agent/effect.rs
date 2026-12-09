@@ -30,11 +30,13 @@ pub(crate) enum Effect {
     CancelModel(CallId),
     /// The shell waits, then sends `Event::Gathered` with the same id.
     Gather(GatherId),
-    /// Never cancelled. A result nobody waits for any more is ignored.
+    /// A result nobody waits for any more is ignored.
     Summarize {
         summary: SummaryId,
         request: SummaryRequest,
     },
+    /// Stops a summary nobody waits for, so its request costs no more.
+    CancelSummary(SummaryId),
     RunTool {
         run: ToolRunId,
         call: ToolCall,

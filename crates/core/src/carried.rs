@@ -126,20 +126,52 @@ pub(crate) struct Plan {
     pub(crate) weight: usize,
 }
 
+/// Why a summary is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// The conversation after the latest summary's message grew past `Room::summarize_at`.
+    Full,
+    /// The conversation went quiet just before the provider's cache of it runs out. A summary
+    /// then reads the conversation from the cache, while coming back later rewrites all of it.
+    Quiet,
+}
+
+const CACHE_WRITE: usize = 125;
+const CACHE_READ: usize = 10;
+const OUTPUT: usize = 500;
+const SUMMARY_CHARS: usize = 8_000;
+const QUIET_TAIL: usize = 10_000;
+const COMES_BACK_ONE_IN: usize = 2;
+
+fn pays_for_itself(total: usize, tail: usize) -> bool {
+    let saved_on_return = CACHE_WRITE * total.saturating_sub(SUMMARY_CHARS + tail);
+    let spent = CACHE_READ * total + OUTPUT * SUMMARY_CHARS;
+    saved_on_return > COMES_BACK_ONE_IN * spent
+}
+
 /// A summary is due when the conversation after the latest summary's message passes
-/// `room.summarize_at()`. That message, or the summary itself when its message is gone, starts what is
-/// counted. The new summary names the first message that leaves at most `room.tail()` after it, or the
-/// last message when none does.
-pub(crate) fn plan(conversation: &[Entry], room: Room) -> Option<Plan> {
+/// `room.summarize_at()`, or for a quiet conversation when it pays for itself. A quiet summary
+/// reads the conversation from the cache (0.1 of the price) and writes about 8,000 characters
+/// (5 times the price). It saves writing the conversation to the cache again (1.25 times) less the
+/// summary and the tail, but only if the owner comes back, which is taken to happen to one quiet
+/// conversation in two. That message, or the summary itself when its message is gone, starts what is counted.
+/// The new summary names the first message that leaves at most the tail after it, or the last
+/// message when none does. A quiet summary keeps a shorter tail, as nothing is read in the
+/// meantime.
+pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option<Plan> {
     let latest = latest_summary(conversation);
     let base = match &latest {
         Some(latest) => anchor(conversation, latest).unwrap_or(latest.index),
         None => 0,
     };
     let total: usize = conversation[base..].iter().map(weight).sum();
-    if total <= room.summarize_at() {
+    if reason == Reason::Full && total <= room.summarize_at() {
         return None;
     }
+    let tail = match reason {
+        Reason::Full => room.tail(),
+        Reason::Quiet => room.tail().min(QUIET_TAIL),
+    };
     let mut before = 0;
     let mut cut = None;
     let mut cut_before = 0;
@@ -149,13 +181,16 @@ pub(crate) fn plan(conversation: &[Entry], room: Room) -> Option<Plan> {
         {
             cut = Some((index, message));
             cut_before = before;
-            if total - before <= room.tail() {
+            if total - before <= tail {
                 break;
             }
         }
         before += weight(entry);
     }
     let (cut, message) = cut?;
+    if reason == Reason::Quiet && !pays_for_itself(total, total - cut_before) {
+        return None;
+    }
     let mut start = base;
     let mut covered = cut_before;
     while covered > room.most() && start < cut {

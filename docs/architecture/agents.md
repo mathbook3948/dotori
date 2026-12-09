@@ -8,9 +8,11 @@
 
 ## 내용
 
-- LLM은 처음에 Anthropic과 OpenAI 호환 API를 지원한다.
+- LLM은 Anthropic, OpenAI, OpenAI 호환 API를 지원한다.
+- OpenAI와 OpenAI 호환 API는 따로 둔다.
 - 기본값은 Anthropic의 Sonnet 5.5다.
 - OpenAI 호환 API는 주소와 모델을 사용자가 정한다.
+- OpenAI는 모델을 사용자가 고르고, 주소는 비워 두면 OpenAI의 주소를 쓴다.
 - 서브 세션 실행기는 Claude Code, Codex, OpenCode, Pi CLI를 지원한다.
 - Cursor 같은 다른 코딩 에이전트는 실행기를 추가해서 붙인다.
 - 메인 세션은 dotori 루프에서 돌고, 서브 세션은 그 실행기의 루프에서 돈다.

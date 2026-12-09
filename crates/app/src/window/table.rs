@@ -84,6 +84,8 @@ pub(crate) struct Row {
     open: Option<Box<Opens>>,
     leaves: bool,
     below: Option<AnyElement>,
+    folded_out: Option<bool>,
+    room_below: bool,
 }
 
 impl Row {
@@ -95,6 +97,8 @@ impl Row {
             open: None,
             leaves: false,
             below: None,
+            folded_out: None,
+            room_below: true,
         }
     }
 
@@ -122,9 +126,25 @@ impl Row {
         self.opens(open)
     }
 
+    /// Marks the row as folded out, or not, whatever `below` holds: for a row that shows lines
+    /// under its cells, such as its state, while it is shut.
+    pub(crate) fn folded_out(mut self, out: bool) -> Self {
+        self.folded_out = Some(out);
+        self
+    }
+
     /// Shows `below` across the row's whole width, under its cells.
     pub(crate) fn below(mut self, below: Option<AnyElement>) -> Self {
         self.below = below;
+        self
+    }
+
+    /// Like `below`, for what folds out of the row and back in: it keeps the room under it
+    /// itself, so that room folds with it, and the row's mark points up while it is `open`.
+    pub(crate) fn folds(mut self, open: bool, below: Option<AnyElement>) -> Self {
+        self.below = below;
+        self.room_below = false;
+        self.folded_out = Some(open);
         self
     }
 }
@@ -156,7 +176,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .group_hover(group.clone(), |button| button.opacity(1.))
                 .into_any_element()
         });
-        let folded_out = row.below.is_some();
+        let folded_out = row.folded_out.unwrap_or(row.below.is_some());
         let fold = row.open.is_some().then(|| {
             svg()
                 .path(if row.leaves {
@@ -204,7 +224,12 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
             .border_t_1()
             .border_color(theme.line)
             .child(cells)
-            .children(row.below.map(|below| div().px_4().pb_4().child(below)))
+            .children(row.below.map(|below| {
+                div()
+                    .px_4()
+                    .when(row.room_below, |room| room.pb_4())
+                    .child(below)
+            }))
             .into_any_element()
     });
     div()

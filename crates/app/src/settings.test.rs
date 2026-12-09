@@ -10,9 +10,12 @@ fn parse(parts: Value) -> Result<Settings, serde_json::Error> {
     serde_json::from_value(parts)
 }
 
+static NEXT_STORE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn store(name: &str) -> PathBuf {
+    let n = NEXT_STORE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let folder =
-        std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("dotori-settings-{name}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     folder.join("settings.sqlite3")
 }
@@ -172,6 +175,57 @@ fn an_openai_compatible_server_needs_an_address_and_a_model() {
 }
 
 #[test]
+fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
+    let settings =
+        parse(json!({"model": {"provider": "openai", "model": "gpt-a"}})).expect("parsed");
+    let asked = std::cell::RefCell::new(Vec::new());
+
+    let missing = settings
+        .model(|name| {
+            asked.borrow_mut().push(name.to_owned());
+            None
+        })
+        .err()
+        .expect("needs a key");
+
+    assert_eq!(
+        settings.model,
+        ModelSettings::Openai {
+            model: String::from("gpt-a"),
+            base_url: None,
+            max_tokens: None,
+            context_window: None,
+        }
+    );
+    assert_eq!(asked.into_inner(), [OPENAI_KEY]);
+    assert_eq!(
+        missing.to_string(),
+        "give your OpenAI API key in the settings window"
+    );
+    assert!(
+        settings
+            .model(|name| (name == OPENAI_KEY).then(|| Secret::from("k")))
+            .is_ok()
+    );
+    assert!(settings.used_secrets().contains(&String::from(OPENAI_KEY)));
+    assert!(parse(json!({"model": {"provider": "openai"}})).is_err());
+    assert_eq!(kept("openai", &settings), settings);
+}
+
+#[test]
+fn an_openai_form_without_a_model_is_refused() {
+    let form = Form {
+        provider: Provider::Openai,
+        ..Form::default()
+    };
+
+    assert_eq!(
+        form.settings(),
+        Err(String::from(words().settings.openai_needs_model))
+    );
+}
+
+#[test]
 fn a_key_in_the_settings_is_refused() {
     assert!(parse(json!({"model": {"provider": "anthropic", "api_key": "sk-ant"}})).is_err());
 }
@@ -253,7 +307,7 @@ fn a_form_round_trips_through_the_settings_it_shows() {
 
     assert_eq!(form.clone().settings().expect("valid"), earlier);
     let switched = Form {
-        openai_compatible: true,
+        provider: Provider::OpenaiCompatible,
         model: Some(String::from("qwen3")),
         base_url: Some(String::from("http://localhost:11434/v1")),
         ..form
@@ -281,7 +335,7 @@ fn a_form_shows_only_the_capacity_the_settings_name() {
 fn a_form_that_names_no_capacity_writes_none_for_either_provider() {
     let anthropic = Form::default();
     let openai = Form {
-        openai_compatible: true,
+        provider: Provider::OpenaiCompatible,
         base_url: Some(String::from("http://localhost:11434/v1")),
         model: Some(String::from("qwen3")),
         ..Form::default()
@@ -311,7 +365,7 @@ fn an_anthropic_reply_limit_equal_to_the_default_is_not_pinned_in_the_file() {
 
     assert_eq!(form.settings().expect("valid"), ModelSettings::default());
     let openai = Form {
-        openai_compatible: true,
+        provider: Provider::OpenaiCompatible,
         base_url: Some(String::from("http://localhost:11434/v1")),
         model: Some(String::from("qwen3")),
         max_tokens: Some(DEFAULT_MAX_TOKENS),
@@ -330,18 +384,20 @@ fn an_anthropic_reply_limit_equal_to_the_default_is_not_pinned_in_the_file() {
 
 #[test]
 fn a_reply_limit_larger_than_the_context_window_is_seen() {
-    let form = |openai_compatible, max_tokens, context_window| Form {
-        openai_compatible,
+    let form = |provider, max_tokens, context_window| Form {
+        provider,
         max_tokens,
         context_window,
         ..Form::default()
     };
 
-    assert!(form(false, Some(9000), Some(8000)).reply_exceeds_window());
-    assert!(form(false, None, Some(8000)).reply_exceeds_window());
-    assert!(!form(true, None, Some(8000)).reply_exceeds_window());
-    assert!(!form(false, Some(8000), Some(8000)).reply_exceeds_window());
-    assert!(!form(false, Some(9000), None).reply_exceeds_window());
+    let claude = Provider::Anthropic;
+    assert!(form(claude, Some(9000), Some(8000)).reply_exceeds_window());
+    assert!(form(claude, None, Some(8000)).reply_exceeds_window());
+    assert!(!form(Provider::Openai, None, Some(8000)).reply_exceeds_window());
+    assert!(!form(Provider::OpenaiCompatible, None, Some(8000)).reply_exceeds_window());
+    assert!(!form(claude, Some(8000), Some(8000)).reply_exceeds_window());
+    assert!(!form(claude, Some(9000), None).reply_exceeds_window());
 }
 
 #[test]
@@ -372,7 +428,7 @@ fn an_openai_compatible_model_without_capacity_sends_no_reply_limit() {
 #[test]
 fn an_openai_compatible_form_without_an_address_is_refused() {
     let form = Form {
-        openai_compatible: true,
+        provider: Provider::OpenaiCompatible,
         model: Some(String::from("qwen3")),
         ..Form::default()
     };

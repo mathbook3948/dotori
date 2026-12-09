@@ -5,6 +5,7 @@ mod asked;
 mod browser_route;
 mod channel_slots;
 mod confirm;
+mod connector_add;
 mod connector_states;
 mod daemon;
 mod door;

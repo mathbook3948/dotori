@@ -15,7 +15,6 @@ use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
 use dotori_mcp::oauth::Snag;
-use dotori_mcp::oauth::Unsigned;
 use dotori_mcp::relay::State;
 use dotori_secret::Secret;
 use gpui::Animation;
@@ -52,6 +51,10 @@ use tokio::sync::oneshot;
 
 use crate::accounts;
 use crate::accounts::Site;
+use crate::accounts::Unchanged;
+use crate::connector_add;
+use crate::connector_add::Draft;
+use crate::connector_add::Refused;
 use crate::connector_states;
 use crate::first_run;
 use crate::first_run::FirstRun;
@@ -69,7 +72,6 @@ use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
-use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
@@ -79,10 +81,10 @@ use crate::settings::DiscordForm;
 use crate::settings::Form;
 use crate::settings::LARGEST_CONTEXT_WINDOW;
 use crate::settings::LARGEST_MAX_TOKENS;
-use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
+use crate::settings::Provider;
 use crate::settings::ProviderSettings;
 use crate::settings::RelaySettings;
 use crate::settings::RunnerKind;
@@ -104,6 +106,7 @@ use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::form;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
@@ -140,6 +143,7 @@ use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
+use crate::window::parts::short_url;
 use crate::window::parts::typeface;
 use crate::window::parts::value_field;
 use crate::window::pcs::Joiner;
@@ -147,7 +151,7 @@ use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
-use crate::window::sign_in_page;
+use crate::window::sign_in;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -161,6 +165,8 @@ use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
+use crate::window::tokens::CHOICE;
+use crate::window::tokens::COLUMN;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -172,7 +178,7 @@ pub(crate) struct SettingsView {
     home: Home,
     title: Option<Title>,
     earlier: Settings,
-    openai_compatible: bool,
+    provider: Provider,
     model: Entity<TextInput>,
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
@@ -193,7 +199,7 @@ pub(crate) struct SettingsView {
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
     provider_form: Option<ProviderForm>,
-    other: Form,
+    hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
     slack_app_token: Entity<TextInput>,
@@ -206,6 +212,7 @@ pub(crate) struct SettingsView {
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
     connector_form: Option<ConnectorForm>,
+    vault_form: Option<VaultForm>,
     connector_picking: bool,
     connector_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
@@ -277,50 +284,55 @@ struct ConnectorLogin {
     name: String,
     asks_client: Option<ClientFields>,
     url: Option<String>,
-    _run: Option<SignInRun>,
-}
-
-struct SignInAsk {
-    urls: Vec<String>,
-    earlier: Option<Credential>,
-    client: Option<oauth::OwnClient>,
-    scope: Option<String>,
-}
-
-struct SignInRun {
-    _stop: oneshot::Sender<()>,
-    _tasks: Vec<Task<()>>,
-}
-
-struct Draft {
-    server: RelaySettings,
-    token: Option<Secret<String>>,
-    client_secret: Option<Secret<String>>,
-}
-
-impl Draft {
-    fn signs_in(&self) -> bool {
-        self.token.is_none() && !self.server.addresses().is_empty()
-    }
-
-    fn client(&self) -> Option<oauth::OwnClient> {
-        Some(oauth::OwnClient {
-            id: self.server.client_id.clone()?,
-            secret: self.client_secret.clone(),
-        })
-    }
+    _run: Option<sign_in::Run>,
 }
 
 struct FormSignIn {
     draft: Draft,
     url: Option<String>,
-    _run: Option<SignInRun>,
+    _run: Option<sign_in::Run>,
 }
 
 struct ConnectorSaid {
     name: String,
     text: SharedString,
     alarm: bool,
+}
+
+enum VaultEdit {
+    Secret {
+        name: String,
+        hosts: Entity<TextInput>,
+        value: Entity<TextInput>,
+    },
+    Site {
+        name: String,
+        id: Entity<TextInput>,
+        password: Entity<TextInput>,
+        trusted: bool,
+    },
+}
+
+struct VaultForm {
+    edit: VaultEdit,
+    note: Option<SharedString>,
+    bad: Option<VaultBad>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VaultBad {
+    Hosts,
+    Value,
+    Id,
+}
+
+impl VaultForm {
+    fn edits(&self, row: &str) -> bool {
+        match &self.edit {
+            VaultEdit::Secret { name, .. } => row == format!("secret-{name}"),
+            VaultEdit::Site { name, .. } => row == name,
+        }
+    }
 }
 
 struct ConnectorForm {
@@ -336,9 +348,45 @@ struct ConnectorForm {
     ask: bool,
     asks_client: bool,
     signing: Option<FormSignIn>,
+    editing: Option<RelaySettings>,
 }
 
 impl ConnectorForm {
+    fn place(&self, cx: &App) -> RelaySettings {
+        let parts = self
+            .editing
+            .as_ref()
+            .is_some_and(|server| !server.parts.is_empty());
+        let read = |input: &Entity<TextInput>| input.read(cx).text().trim().to_owned();
+        RelaySettings {
+            url: (!parts && !self.by_program).then(|| read(&self.address)),
+            command: (!parts && self.by_program).then(|| read(&self.program)),
+            args: if !parts && self.by_program {
+                read(&self.args)
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            ..RelaySettings::default()
+        }
+    }
+
+    fn keeps_token(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.token_name.is_some() && connector_add::same_place(was, &self.place(cx))
+        })
+    }
+
+    fn keeps_client_secret(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.client_secret_name.is_some()
+                && connector_add::same_place(was, &self.place(cx))
+                && was.client_id.as_deref() == Some(self.client_id.read(cx).text().trim())
+        })
+    }
+
     fn preset(&self) -> Option<&'static Preset> {
         self.preset.map(|at| &PRESETS[at])
     }
@@ -715,10 +763,19 @@ impl SettingsView {
             input
         };
         let api_key = secret(cx);
-        let other = Form {
-            openai_compatible: !form.openai_compatible,
-            ..Form::default()
-        };
+        let hidden = Provider::ALL
+            .into_iter()
+            .filter(|provider| *provider != form.provider)
+            .map(|provider| {
+                (
+                    provider,
+                    Form {
+                        provider,
+                        ..Form::default()
+                    },
+                )
+            })
+            .collect();
         let pcs = {
             let home = home.clone();
             let settings = settings.clone();
@@ -844,7 +901,7 @@ impl SettingsView {
             instructions,
             home,
             earlier: settings,
-            openai_compatible: form.openai_compatible,
+            provider: form.provider,
             model: field("", form.model, cx),
             base_url: field("", form.base_url, cx),
             api_key,
@@ -865,7 +922,7 @@ impl SettingsView {
             provider_closing: None,
             provider_close_task: None,
             provider_form: None,
-            other,
+            hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
             slack_app_token,
@@ -878,6 +935,7 @@ impl SettingsView {
             discord_token,
             connectors,
             connector_form: None,
+            vault_form: None,
             connector_picking: false,
             connector_search,
             connector_note: None,
@@ -953,13 +1011,17 @@ impl SettingsView {
         }
     }
 
-    fn choose(&mut self, openai_compatible: bool, cx: &mut Context<Self>) {
-        if self.openai_compatible == openai_compatible || self.checking() {
+    fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        if self.provider == provider || self.checking() {
             return;
         }
-        self.slid(PROVIDER, usize::from(self.openai_compatible));
+        self.slid(PROVIDER, self.provider.place());
         let shown = self.form(cx);
-        let next = mem::replace(&mut self.other, shown);
+        self.hidden.insert(self.provider, shown);
+        let next = self.hidden.remove(&provider).unwrap_or(Form {
+            provider,
+            ..Form::default()
+        });
         let fill = |field: &Entity<TextInput>, text: Option<String>, cx: &mut Context<Self>| {
             field.update(cx, |input, cx| {
                 input.set_text(text.as_deref().unwrap_or(""), cx)
@@ -979,7 +1041,7 @@ impl SettingsView {
             next.max_tokens.map(|tokens| tokens.to_string()),
             cx,
         );
-        self.openai_compatible = openai_compatible;
+        self.provider = provider;
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
@@ -995,7 +1057,7 @@ impl SettingsView {
             (!text.is_empty()).then_some(text)
         };
         Form {
-            openai_compatible: self.openai_compatible,
+            provider: self.provider,
             model: read(&self.model),
             base_url: read(&self.base_url),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
@@ -1004,7 +1066,9 @@ impl SettingsView {
             max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
                 .ok()
                 .flatten(),
-            effort: (!self.openai_compatible)
+            effort: self
+                .provider
+                .has_effort()
                 .then(|| read(&self.effort))
                 .flatten(),
         }
@@ -1072,8 +1136,8 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                self.openai_compatible,
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}",
+                self.provider,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
@@ -1128,7 +1192,8 @@ impl SettingsView {
         if self.walk.is_some() || self.saved.get(part) == Some(&shown) {
             return;
         }
-        let unpicked = self.openai_compatible && self.model.read(cx).text().trim().is_empty();
+        let unpicked =
+            !self.provider.knows_models() && self.model.read(cx).text().trim().is_empty();
         if part == "model" && unpicked {
             return;
         }
@@ -1421,7 +1486,7 @@ impl SettingsView {
                 Ok(checked) => {
                     self.note = None;
                     self.lock_model_fields(true, cx);
-                    let anthropic = !model.form.openai_compatible;
+                    let provider = model.form.provider;
                     let moves = self.moves;
                     self.checking = Some(cx.spawn_in(window, async move |view, cx| {
                         let checked = checked.await.unwrap_or(Err(CheckError::NoAnswer));
@@ -1432,7 +1497,7 @@ impl SettingsView {
                                 return;
                             }
                             let passed = checked
-                                .map_err(|error| check_failed(&error, anthropic))
+                                .map_err(|error| check_failed(&error, provider))
                                 .and_then(|()| view.leave(step, Some(&model), cx));
                             match passed {
                                 Ok(()) => view.step_on(step, window, cx),
@@ -1607,11 +1672,7 @@ struct ModelForm {
 
 impl ModelForm {
     fn key_name(&self) -> &'static str {
-        if self.form.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.form.provider.key_name()
     }
 }
 
@@ -1662,6 +1723,7 @@ impl Render for SettingsView {
                 [
                     (n > 0).then(|| {
                         div()
+                            .max_w(px(COLUMN))
                             .my(px(28.))
                             .h(px(1.))
                             .bg(theme.line)
@@ -1681,7 +1743,7 @@ impl Render for SettingsView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(px(form::LINE))
             .child(
                 div()
                     .flex_1()
@@ -1721,16 +1783,23 @@ impl SettingsView {
         let (about, action) = match self.section {
             Section::Messengers => (Some(about_line(theme, &(said.elsewhere_about)())), None),
             Section::Vault => (Some(about_line(theme, said.vault_about)), None),
-            Section::Connectors if self.connector_form.is_none() => (
-                Some(about_line(theme, said.connectors_about)),
-                (!self.picks_connector()).then(|| {
-                    add_button(theme, "connector-new", said.add_connector)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.pick_connector(window, cx);
-                        }))
-                }),
-            ),
+            Section::Connectors
+                if self
+                    .connector_form
+                    .as_ref()
+                    .is_none_or(|form| form.editing.is_some()) =>
+            {
+                (
+                    Some(about_line(theme, said.connectors_about)),
+                    (!self.picks_connector()).then(|| {
+                        add_button(theme, "connector-new", said.add_connector)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.pick_connector(window, cx);
+                            }))
+                    }),
+                )
+            }
             _ => (None, None),
         };
         page_head(self.section.label(), about, action)
@@ -1754,7 +1823,7 @@ impl SettingsView {
             .map(|part| {
                 let block = match part {
                     Part::Identity => self.identity_card(theme, window, cx).into_any_element(),
-                    Part::Look => self.look_card(theme, cx).into_any_element(),
+                    Part::Look => self.look_card(theme, window, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
@@ -1771,10 +1840,11 @@ impl SettingsView {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }
                     Part::Pcs => self.pcs.clone().into_any_element(),
-                    Part::Vault => self.vault_card(theme, cx).into_any_element(),
+                    Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
+                    .max_w(px(COLUMN))
                     .child(block)
                     .into_any_element()
             })
@@ -1901,15 +1971,18 @@ impl SettingsView {
 
     fn model_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let provider =
-            |id: &'static str, label: &'static str, openai: bool, cx: &mut Context<Self>| {
-                segment(
-                    theme,
-                    id.to_owned(),
-                    SharedString::new_static(label),
-                    self.openai_compatible == openai,
+            |id: &'static str, label: &'static str, provider: Provider, cx: &mut Context<Self>| {
+                (
+                    label.into(),
+                    segment(
+                        theme,
+                        id.to_owned(),
+                        SharedString::new_static(label),
+                        self.provider == provider,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx))),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let words = &words().settings;
         let served = self.served_line(cx).map(|(line, warn)| {
@@ -1918,33 +1991,28 @@ impl SettingsView {
                 .text_color(if warn { theme.warn } else { theme.muted })
                 .child(line)
         });
-        let model = div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .child(div().font_weight(FontWeight::MEDIUM).child(words.model))
-            .child(self.model_picker(theme, window, cx, Sits::Settings))
-            .children(served);
+        let model = form::row(
+            words.model,
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(self.model_picker(theme, window, cx, Sits::Settings))
+                .children(served),
+        );
         let address = field(
             theme,
             window,
             cx,
             words.base_url,
-            if self.openai_compatible {
+            if self.provider.needs_address() {
                 crate::words::words().onboarding.server_hint
             } else {
                 ""
             },
             &self.base_url,
         );
-        let key = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.api_key,
-            &self.api_key,
-            self.api_key_name(),
-        );
+        let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
         let capacity = div()
             .flex()
             .flex_col()
@@ -1968,25 +2036,27 @@ impl SettingsView {
                 self.alarmed(&self.max_tokens),
             ));
         let fields = div().flex().flex_col().gap_4();
-        let fields = if self.openai_compatible {
+        let fields = if !self.provider.has_effort() {
             fields
                 .child(address)
                 .child(model)
                 .child(key)
                 .child(capacity)
         } else {
-            let effort = div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .child(div().font_weight(FontWeight::MEDIUM).child(words.effort))
-                .child(self.effort_picker(theme, window, cx, Sits::Settings))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(words.effort_hint),
-                );
+            let effort = form::row(
+                words.effort,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(self.effort_picker(theme, window, cx, Sits::Settings))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(words.effort_hint),
+                    ),
+            );
             fields
                 .child(address)
                 .child(model)
@@ -2018,11 +2088,18 @@ impl SettingsView {
             )
             .child(self.track(
                 theme,
+                window,
                 PROVIDER,
-                usize::from(self.openai_compatible),
+                self.provider.place(),
                 vec![
-                    provider("anthropic", "Anthropic", false, cx),
-                    provider("openai", words.openai_compatible, true, cx),
+                    provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                    provider("openai", "OpenAI", Provider::Openai, cx),
+                    provider(
+                        "openai-compatible",
+                        words.openai_compatible,
+                        Provider::OpenaiCompatible,
+                        cx,
+                    ),
                 ],
             ))
             .child(fields)
@@ -2394,62 +2471,43 @@ impl SettingsView {
     ) -> Div {
         let words = &words().settings;
         let mut fields = div().flex().flex_col().gap_4().px_2().pb_3().pt_1();
-        fields = fields.child(
-            div()
-                .flex()
-                .gap_3()
-                .child(div().flex_1().min_w_0().child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    words.provider_name,
-                    "",
-                    &form.label,
-                    form.bad_label,
-                )))
-                .child(
-                    div().flex_1().min_w_0().child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(words.model))
-                            .child(self.runner_model_picker(theme, window, cx)),
-                    ),
-                ),
-        );
+        fields = fields
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                words.provider_name,
+                "",
+                &form.label,
+                form.bad_label,
+            ))
+            .child(form::row(
+                words.model,
+                self.runner_model_picker(theme, window, cx),
+            ));
         if form.kind.has_accounts() {
-            fields = fields.child(
+            fields = fields.child(form::row(
+                words.account,
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(words.account),
-                            )
-                            .child(
-                                text_button(theme, "provider-account-add", words.account_add)
-                                    .in_tab_order(theme)
-                                    .on_click(
-                                        cx.listener(|view, _, _, cx| view.login_account(true, cx)),
-                                    ),
-                            ),
-                    )
                     .children(
                         form.login
                             .is_some()
                             .then(|| self.login_panel(theme, window, cx, form)),
                     )
-                    .child(self.provider_account_cards(theme, cx, form)),
-            );
+                    .child(self.provider_account_cards(theme, cx, form))
+                    .child(
+                        div().flex().child(
+                            text_button(theme, "provider-account-add", words.account_add)
+                                .in_tab_order(theme)
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| view.login_account(true, cx)),
+                                ),
+                        ),
+                    ),
+            ));
         }
         fields
             .children(
@@ -3464,11 +3522,7 @@ impl SettingsView {
     }
 
     fn api_key_name(&self) -> &'static str {
-        if self.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.provider.key_name()
     }
 
     fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Typed> {
@@ -3697,7 +3751,217 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn vault_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn edit_vault(&mut self, edit: VaultEdit, cx: &mut Context<Self>) {
+        self.vault_form = Some(VaultForm {
+            edit,
+            note: None,
+            bad: None,
+        });
+        self.slides.remove(VAULT_TRUSTED);
+        cx.notify();
+    }
+
+    fn edit_secret(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(named) = self.named.iter().find(|named| named.name == name) else {
+            return;
+        };
+        let hosts = Self::text_field("api.example.com", Some(named.hosts.join(", ")), cx);
+        let value = masked_field(cx);
+        let name = named.name.clone();
+        self.edit_vault(VaultEdit::Secret { name, hosts, value }, cx);
+    }
+
+    fn edit_site(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(site) = self.sites.iter().find(|site| site.name == name) else {
+            return;
+        };
+        let id = Self::text_field(words().settings.no_id, site.id.clone(), cx);
+        let password = masked_field(cx);
+        let (name, trusted) = (site.name.clone(), site.trusted);
+        self.edit_vault(
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            },
+            cx,
+        );
+    }
+
+    fn close_vault_edit(&mut self, cx: &mut Context<Self>) {
+        self.vault_form = None;
+        cx.notify();
+    }
+
+    fn keeps_value(&self, name: &str, hosts: &[String]) -> bool {
+        self.named
+            .iter()
+            .find(|named| named.name == name)
+            .is_some_and(|named| secrets::widens_none(&named.hosts, hosts))
+    }
+
+    fn save_vault_edit(&mut self, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let Some(form) = self.vault_form.as_ref() else {
+            return;
+        };
+        let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
+        let refused = match &form.edit {
+            VaultEdit::Secret { name, hosts, value } => {
+                let value = read(value);
+                match secrets::hosts_of(&typed_hosts(&read(hosts))) {
+                    Err(_) => Some((
+                        Some(VaultBad::Hosts),
+                        SharedString::from(said.vault_hosts_shape),
+                    )),
+                    Ok(hosts) if value.trim().is_empty() && !self.keeps_value(name, &hosts) => {
+                        Some((
+                            Some(VaultBad::Value),
+                            SharedString::from(said.vault_value_again),
+                        ))
+                    }
+                    Ok(hosts) => secrets::change(&self.vault, name, &value, &hosts)
+                        .err()
+                        .map(|error| (None, SharedString::from(vault_failed(true, &error)))),
+                }
+            }
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            } => {
+                let id = read(id);
+                match accounts::change(&self.vault, name, &id, &read(password), *trusted) {
+                    Ok(()) | Err(Unchanged::Gone) => None,
+                    Err(Unchanged::Taken) => Some((
+                        Some(VaultBad::Id),
+                        SharedString::from((said.vault_id_taken)(id.trim())),
+                    )),
+                    Err(Unchanged::Vault(error)) => {
+                        Some((None, SharedString::from(vault_failed(true, &error))))
+                    }
+                }
+            }
+        };
+        match refused {
+            Some((bad, note)) => {
+                if let Some(form) = self.vault_form.as_mut() {
+                    form.note = Some(note);
+                    form.bad = bad;
+                }
+                cx.notify();
+            }
+            None => {
+                self.vault_form = None;
+                self.refresh_vault(Ok(()), cx);
+            }
+        }
+    }
+
+    fn vault_edit_body(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &VaultForm,
+    ) -> Div {
+        let said = &words().settings;
+        let fields = match &form.edit {
+            VaultEdit::Secret { hosts, value, .. } => div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.vault_hosts,
+                    "",
+                    hosts,
+                    form.bad == Some(VaultBad::Hosts),
+                ))
+                .child(form::row(
+                    said.token,
+                    field_box(
+                        theme,
+                        window,
+                        cx,
+                        "",
+                        value,
+                        form.bad == Some(VaultBad::Value),
+                    ),
+                )),
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            } => {
+                let can_trust = self
+                    .sites
+                    .iter()
+                    .any(|site| &site.name == name && (site.trusted || site.can_trust));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        words().chat.login_name,
+                        "",
+                        id,
+                        form.bad == Some(VaultBad::Id),
+                    ))
+                    .child(form::row(
+                        words().chat.login_secret,
+                        field_box(theme, window, cx, "", password, false),
+                    ))
+                    .children(can_trust.then(|| {
+                        form::row_beside(
+                            said.trusted,
+                            switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    if let Some(VaultForm {
+                                        edit: VaultEdit::Site { trusted, .. },
+                                        ..
+                                    }) = view.vault_form.as_mut()
+                                    {
+                                        *trusted = !*trusted;
+                                    }
+                                    view.slid(VAULT_TRUSTED, 0);
+                                    cx.notify();
+                                })),
+                        )
+                    }))
+            }
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pt_1()
+            .child(fields)
+            .children(
+                form.note
+                    .clone()
+                    .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+            )
+            .child(edit_actions(
+                text_button(theme, "vault-edit-cancel", said.connector_cancel)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| view.close_vault_edit(cx))),
+                save_button(theme, "vault-save", said.save)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| view.save_vault_edit(cx))),
+            ))
+    }
+
+    fn vault_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
         if self.sites.is_empty() && self.named.is_empty() {
             return div()
@@ -3726,10 +3990,16 @@ impl SettingsView {
             .in_tab_order(theme)
             .on_click(cx.listener({
                 let name = name.clone();
-                move |view, _, _, cx| view.forget_secret(&name, cx)
+                move |view, _, _, cx| {
+                    view.forget_secret(&name, cx);
+                    cx.stop_propagation();
+                }
             }));
+            let key = format!("secret-{name}");
+            let form = self.vault_form.as_ref().filter(|form| form.edits(&key));
+            let open = form.is_some();
             Row::new(
-                format!("secret-{name}"),
+                key,
                 vec![
                     table::named(
                         theme,
@@ -3741,7 +4011,19 @@ impl SettingsView {
                 ],
             )
             .removed_by(forget)
+            .opens(cx.listener(move |view, _, _, cx| {
+                if open {
+                    view.close_vault_edit(cx);
+                } else {
+                    view.edit_secret(&name, cx);
+                }
+            }))
+            .below(form.map(|form| {
+                self.vault_edit_body(theme, window, cx, form)
+                    .into_any_element()
+            }))
         });
+        let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
             let mark = Mark::picture_or_letter(
@@ -3764,18 +4046,34 @@ impl SettingsView {
             .in_tab_order(theme)
             .on_click(cx.listener({
                 let name = name.clone();
-                move |view, _, _, cx| view.unlink(&name, cx)
+                move |view, _, _, cx| {
+                    view.unlink(&name, cx);
+                    cx.stop_propagation();
+                }
             }));
+            let form = self.vault_form.as_ref().filter(|form| form.edits(&name));
+            let open = form.is_some();
             Row::new(
-                name,
+                name.clone(),
                 vec![
                     table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
                     table::stacked(theme, id, login),
                 ],
             )
             .removed_by(unlink)
+            .opens(cx.listener(move |view, _, _, cx| {
+                if open {
+                    view.close_vault_edit(cx);
+                } else {
+                    view.edit_site(&name, cx);
+                }
+            }))
+            .below(form.map(|form| {
+                self.vault_edit_body(theme, window, cx, form)
+                    .into_any_element()
+            }))
         });
-        let rows = secrets.chain(sites).collect();
+        rows.extend(sites);
         table(theme, &columns, rows)
     }
 
@@ -3865,44 +4163,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
         label: &'static str,
         input: &Entity<TextInput>,
-        name: &str,
     ) -> impl IntoElement + use<> {
-        let typed = !input.read(cx).text().trim().is_empty();
-        let kept = self.kept.iter().any(|kept| kept == name);
-        let said = &words().settings;
-        let alarmed = self.alarmed(input);
-        let line = if alarmed {
-            None
-        } else if typed {
-            Some((theme.muted, false, said.key_on_save))
-        } else if kept {
-            Some((theme.text, true, said.key_kept))
-        } else if !optional_key(name) {
-            Some((theme.warn, false, said.key_missing))
-        } else {
-            None
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .child(field_ringed(theme, window, cx, label, "", input, alarmed))
-            .children(line.map(|(ink, checked, words)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .when(checked, |row| {
-                        row.child(
-                            svg()
-                                .path(CHECK_ICON)
-                                .flex_none()
-                                .size(px(13.))
-                                .text_color(theme.ok),
-                        )
-                    })
-                    .child(div().flex_1().text_xs().text_color(ink).child(words))
-            }))
+        field_ringed(theme, window, cx, label, "", input, self.alarmed(input))
     }
 
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
@@ -4053,19 +4315,11 @@ impl SettingsView {
                             .child(words.identity_about),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap_3p5()
-                    .child(self.avatar(theme, window, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(field(theme, window, cx, words.name, "", &self.name)),
-                    ),
-            )
+            .child(field(theme, window, cx, words.name, "", &self.name))
+            .child(form::row_beside(
+                words.picture,
+                self.avatar(theme, window, cx),
+            ))
     }
 
     fn drop_icon(&mut self, cx: &mut Context<Self>) {
@@ -4076,7 +4330,7 @@ impl SettingsView {
         cx.refresh_windows();
     }
 
-    fn look_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         div()
             .flex()
             .flex_col()
@@ -4102,7 +4356,7 @@ impl SettingsView {
                     }),
             )
             .child(self.theme_list(theme, cx))
-            .child(self.look_switch(theme, cx))
+            .child(self.look_switch(theme, window, cx))
     }
 
     fn theme_list(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -4154,7 +4408,7 @@ impl SettingsView {
         div().flex().flex_col().children(themes)
     }
 
-    fn look_switch(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_switch(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let (index, look) = crate::window::theme::saved();
         let current = crate::window::theme::names().nth(index).unwrap_or_default();
         let looks = [Look::System, Look::Light, Look::Dark].map(|option| {
@@ -4165,20 +4419,23 @@ impl SettingsView {
                 Look::Light => common.light,
                 Look::Dark => common.dark,
             };
-            segment(
-                theme,
-                format!("look-{}", option.name()),
+            (
                 SharedString::new_static(label),
-                chosen,
+                segment(
+                    theme,
+                    format!("look-{}", option.name()),
+                    SharedString::new_static(label),
+                    chosen,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx))),
             )
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx)))
         });
         let at = [Look::System, Look::Light, Look::Dark]
             .iter()
             .position(|option| *option == look)
             .unwrap_or(0);
-        self.track(theme, LOOK, at, looks.into_iter().collect())
+        self.track(theme, window, LOOK, at, looks.into_iter().collect())
     }
 
     fn flipped(&self, switch: &'static str) -> Option<usize> {
@@ -4193,11 +4450,14 @@ impl SettingsView {
     fn track(
         &self,
         theme: &Theme,
+        window: &Window,
         switch: &'static str,
         chosen: usize,
-        options: Vec<gpui::Stateful<Div>>,
+        options: Vec<(SharedString, gpui::Stateful<Div>)>,
     ) -> Div {
         let count = options.len().max(1) as f32;
+        let choice = choice_width(window, options.iter().map(|(label, _)| label.clone()));
+        let options = options.into_iter().map(|(_, option)| option);
         let to = chosen as f32;
         let thumb = div()
             .absolute()
@@ -4218,11 +4478,23 @@ impl SettingsView {
             }
             None => thumb.into_any_element(),
         };
-        div()
-            .p(px(3.))
-            .rounded(px(11.))
-            .bg(theme.bubble)
-            .child(div().relative().flex().child(thumb).children(options))
+        div().flex().min_w_0().child(
+            div()
+                .w(px(choice * count + 2. * TRACK_PADDING))
+                .max_w_full()
+                .min_w_0()
+                .p(px(TRACK_PADDING))
+                .rounded(px(11.))
+                .bg(theme.bubble)
+                .child(
+                    div()
+                        .relative()
+                        .grid()
+                        .grid_cols(options.len().max(1) as u16)
+                        .child(thumb)
+                        .children(options),
+                ),
+        )
     }
 
     fn language_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -4290,16 +4562,16 @@ impl SettingsView {
                             .child((said.browser_about)()),
                     ),
             )
-            .child(
+            .child(form::row(
+                said.browser_path,
                 div()
                     .flex()
-                    .items_end()
-                    .gap_3p5()
-                    .child(div().flex_1().min_w_0().child(field_ringed(
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(field_box(
                         theme,
                         window,
                         cx,
-                        said.browser_path,
                         "",
                         &self.browser_path,
                         self.alarmed(&self.browser_path),
@@ -4321,7 +4593,7 @@ impl SettingsView {
                             .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
                     ),
-            )
+            ))
             .children(self.missing_line(theme, "browser"))
     }
 
@@ -4425,23 +4697,10 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, (_, app_name), (_, bot_name), _, _] = self.secrets();
-        let app_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.app_token,
-            &self.slack_app_token,
-            app_name,
-        );
-        let bot_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.slack_bot_token,
-            bot_name,
-        );
+        let app_token =
+            self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
+        let bot_token =
+            self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
         card.child(guide(theme, &words.slack_steps))
             .child(field_ringed(
                 theme,
@@ -4486,15 +4745,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, (_, name), _] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.telegram_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
         card.child(guide(theme, &words.telegram_steps))
             .child(field_ringed(
                 theme,
@@ -4535,15 +4786,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, _, (_, name)] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.discord_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
         card.child(guide(theme, &words.discord_steps))
             .child(field_ringed(
                 theme,
@@ -4559,6 +4802,13 @@ impl SettingsView {
     }
 }
 
+fn typed_hosts(text: &str) -> Vec<String> {
+    text.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn vault_failed(keeping: bool, error: &str) -> String {
     eprintln!("dotori: the vault: {error}");
     let words = &words().settings;
@@ -4570,6 +4820,7 @@ fn vault_failed(keeping: bool, error: &str) -> String {
     })
 }
 
+const VAULT_TRUSTED: &str = "vault-trusted";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
 const TOO_LARGE: &str = "the picture is larger than 20 MB";
 
@@ -4619,6 +4870,25 @@ impl SettingsView {
     }
 
     fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        self.open_connector_form(at, None, cx);
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+    }
+
+    fn edit_connector(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
+            return;
+        };
+        let server = server.clone();
+        let at = PRESETS.iter().position(|preset| preset.name == server.name);
+        self.open_connector_form(at, Some(server), cx);
+    }
+
+    fn open_connector_form(
+        &mut self,
+        at: Option<usize>,
+        editing: Option<RelaySettings>,
+        cx: &mut Context<Self>,
+    ) {
         self.connector_picking = false;
         let preset = at.map(|at| &PRESETS[at]);
         let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
@@ -4630,31 +4900,47 @@ impl SettingsView {
                 input
             })
         };
-        let address = preset.map(|preset| preset.address);
-        let masked = |cx: &mut Context<Self>| {
-            let input = cx.new(|cx| TextInput::masked("", cx));
-            cx.observe(&input, |_, _, cx| cx.notify()).detach();
-            input
+        let address = match &editing {
+            Some(server) => server.url.as_deref(),
+            None => preset.map(|preset| preset.address),
         };
-        let token = masked(cx);
-        let client_secret = masked(cx);
+        let name = match &editing {
+            Some(server) => Some(server.name.as_str()),
+            None => preset.map(|preset| preset.name),
+        };
+        let program = editing
+            .as_ref()
+            .and_then(|server| server.command.as_deref());
+        let args = editing
+            .as_ref()
+            .map(|server| server.args.join(" "))
+            .filter(|args| !args.is_empty());
+        let client_id = editing
+            .as_ref()
+            .and_then(|server| server.client_id.as_deref());
+        let token = masked_field(cx);
+        let client_secret = masked_field(cx);
         self.connector_form = Some(ConnectorForm {
             preset: at,
-            name: field(cx, "", preset.map(|preset| preset.name)),
+            name: field(cx, "", name),
             address: field(cx, "https://example.com", address),
-            program: field(cx, "", None),
-            args: field(cx, "", None),
+            program: field(cx, "", program),
+            args: field(cx, "", args.as_deref()),
             token,
-            client_id: field(cx, "", None),
+            client_id: field(cx, "", client_id),
             client_secret,
-            by_program: false,
-            ask: preset.is_some_and(|preset| preset.asks),
-            asks_client: false,
+            by_program: program.is_some(),
+            ask: match &editing {
+                Some(server) => server.ask,
+                None => preset.is_some_and(|preset| preset.asks),
+            },
+            asks_client: client_id.is_some(),
             signing: None,
+            editing,
         });
         self.connector_note = None;
         self.connector_bad = None;
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.slides.remove(CONNECTOR_KIND);
         cx.notify();
     }
 
@@ -4677,7 +4963,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn add_connector(&mut self, cx: &mut Context<Self>) {
+    fn submit_connector(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
         let Some(form) = self
             .connector_form
@@ -4698,7 +4984,9 @@ impl SettingsView {
         let ask = form.ask;
         let asks_client = form.asks_client;
         let sign_in = form.sign_in();
-        let needs_token = matches!(sign_in, Some(SignIn::Token { .. }));
+        let was = form.editing.clone();
+        let needs_token = matches!(sign_in, Some(SignIn::Token { .. })) && !form.keeps_token(cx);
+        let parts = was.as_ref().is_some_and(|server| !server.parts.is_empty());
         if name.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
@@ -4706,32 +4994,34 @@ impl SettingsView {
                 cx,
             );
         }
-        if !connector_name_fits(&name) {
+        if !connector_add::name_fits(&name) {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
                 SharedString::from(said.connector_name_shape),
                 cx,
             );
         }
-        let fresh = match Settings::load(&self.home.settings()) {
-            Ok(fresh) => fresh,
+        let same = was.as_ref().is_some_and(|server| server.name == name);
+        match connector_add::taken(&self.home.settings(), &name) {
+            Ok(false) => {}
+            Ok(true) if same => {}
+            Ok(true) => {
+                return self.refuse_connector(
+                    Some(ConnectorBad::Name),
+                    SharedString::from((said.connector_name_taken)(&name)),
+                    cx,
+                );
+            }
             Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
-        };
-        if fresh.mcp.iter().any(|server| server.name == name) {
-            return self.refuse_connector(
-                Some(ConnectorBad::Name),
-                SharedString::from((said.connector_name_taken)(&name)),
-                cx,
-            );
         }
-        if by_program && program.is_empty() {
+        if !parts && by_program && program.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_needs_where),
                 cx,
             );
         }
-        if !by_program && !connector_address_fits(&address) {
+        if !parts && !by_program && !connector_add::address_fits(&address) {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_bad_address),
@@ -4755,9 +5045,9 @@ impl SettingsView {
         let draft = Draft {
             server: RelaySettings {
                 name,
-                url: (!by_program).then_some(address),
-                command: by_program.then_some(program),
-                args: if by_program {
+                url: (!parts && !by_program).then_some(address),
+                command: (!parts && by_program).then_some(program),
+                args: if !parts && by_program {
                     args.split_whitespace().map(str::to_owned).collect()
                 } else {
                     Vec::new()
@@ -4771,17 +5061,21 @@ impl SettingsView {
         };
         self.connector_note = None;
         self.connector_bad = None;
-        if draft.signs_in() {
+        let signs_in = match &was {
+            Some(was) => connector_add::signs_in_again(was, &draft),
+            None => draft.signs_in(),
+        };
+        if signs_in {
             self.sign_in_draft(draft, cx);
         } else {
-            self.keep_connector(draft, None, cx);
+            self.settle_connector(draft, None, cx);
         }
     }
 
     fn sign_in_draft(&mut self, draft: Draft, cx: &mut Context<Self>) {
         let run = (!cfg!(test)).then(|| {
-            self.spawn_sign_in(
-                SignInAsk {
+            sign_in::run(
+                sign_in::Ask {
                     urls: draft
                         .server
                         .addresses()
@@ -4833,8 +5127,8 @@ impl SettingsView {
             return;
         };
         match done {
-            Ok(credential) => self.keep_connector(signing.draft, Some(credential), cx),
-            Err(NotStarted::NotNeeded) => self.keep_connector(signing.draft, None, cx),
+            Ok(credential) => self.settle_connector(signing.draft, Some(credential), cx),
+            Err(NotStarted::NotNeeded) => self.settle_connector(signing.draft, None, cx),
             Err(NotStarted::NeedsClientId) => {
                 if let Some(form) = &mut self.connector_form {
                     form.asks_client = true;
@@ -4856,71 +5150,70 @@ impl SettingsView {
         }
     }
 
-    fn keep_connector(&mut self, draft: Draft, login: Option<Credential>, cx: &mut Context<Self>) {
+    fn settle_connector(
+        &mut self,
+        draft: Draft,
+        login: Option<Credential>,
+        cx: &mut Context<Self>,
+    ) {
         let said = &words().settings;
-        let Draft {
-            mut server,
-            token,
-            client_secret,
-        } = draft;
-        let mut fresh = match Settings::load(&self.home.settings()) {
-            Ok(fresh) => fresh,
-            Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
-        };
-        if fresh.mcp.iter().any(|kept| kept.name == server.name) {
-            return self.refuse_connector(
-                Some(ConnectorBad::Name),
-                SharedString::from((said.connector_name_taken)(&server.name)),
-                cx,
-            );
-        }
-        let mut stored: Vec<String> = Vec::new();
-        let mut keep = |text: Option<Secret<String>>| -> Result<Option<String>, String> {
-            let Some(text) = text else {
-                return Ok(None);
-            };
-            let name = connector_token_name(&server.name)?;
-            self.vault
-                .set(&name, text.expose(), now_ms())
-                .map_err(|error| vault_failed(true, &error))?;
-            stored.push(name.clone());
-            Ok(Some(name))
-        };
-        let kept = keep(token).and_then(|token_name| {
-            Ok((
-                token_name,
-                keep(client_secret)?,
-                keep(login.map(|login| Secret::new(login.text())))?,
-            ))
-        });
-        let saved = kept.and_then(|(token_name, client_secret_name, login)| {
-            server.token_name = token_name;
-            server.client_secret_name = client_secret_name;
-            server.login = login;
-            fresh.mcp.push(server);
-            self.save_connectors(&fresh.mcp)
-        });
-        if let Err(error) = saved {
-            for name in &stored {
-                let _ = self.vault.remove(name, now_ms());
+        let name = draft.server.name.clone();
+        let was = self
+            .connector_form
+            .as_ref()
+            .and_then(|form| form.editing.clone());
+        let kept = match &was {
+            Some(was) => {
+                connector_add::change(&self.home.settings(), &self.vault, &was.name, draft, login)
             }
-            self.kept = self.vault.names().unwrap_or_default();
-            return self.refuse_connector(None, SharedString::from(error), cx);
-        }
-        self.connectors = fresh.mcp;
-        self.connector_form = None;
-        self.connector_note = None;
-        self.connector_bad = None;
-        self.slides.remove(CONNECTOR_KIND);
+            None => connector_add::keep(&self.home.settings(), &self.vault, draft, login),
+        };
         self.kept = self.vault.names().unwrap_or_default();
-        cx.notify();
+        let connectors = match kept {
+            Ok(connectors) => connectors,
+            Err(Refused::Gone) => {
+                self.connectors = Settings::load(&self.home.settings())
+                    .map(|fresh| fresh.mcp)
+                    .unwrap_or_default();
+                return self.cancel_connector(cx);
+            }
+            Err(Refused::Taken) => {
+                return self.refuse_connector(
+                    Some(ConnectorBad::Name),
+                    SharedString::from((said.connector_name_taken)(&name)),
+                    cx,
+                );
+            }
+            Err(Refused::Vault(error)) => {
+                return self.refuse_connector(
+                    None,
+                    SharedString::from(vault_failed(true, &error)),
+                    cx,
+                );
+            }
+            Err(Refused::Settings(error)) => {
+                return self.refuse_connector(None, SharedString::from(error), cx);
+            }
+        };
+        if let Some(was) = &was {
+            self.forget_states(was);
+            if self
+                .connector_said
+                .as_ref()
+                .is_some_and(|said| said.name == was.name)
+            {
+                self.connector_said = None;
+            }
+        }
+        self.connectors = connectors;
+        self.cancel_connector(cx);
     }
 
     fn remove_connector(&mut self, name: &str, cx: &mut Context<Self>) {
         let gone = Settings::load(&self.home.settings()).and_then(|mut fresh| {
             let gone = fresh.mcp.iter().find(|server| server.name == name).cloned();
             fresh.mcp.retain(|server| server.name != name);
-            self.save_connectors(&fresh.mcp)?;
+            connector_add::save(&self.home.settings(), &fresh.mcp)?;
             Ok((fresh, gone))
         });
         self.connector_note = match gone {
@@ -5003,8 +5296,8 @@ impl SettingsView {
         }
         let opening = name.to_owned();
         let signer = name.to_owned();
-        let run = self.spawn_sign_in(
-            SignInAsk {
+        let run = sign_in::run(
+            sign_in::Ask {
                 urls,
                 earlier,
                 client: own,
@@ -5028,75 +5321,6 @@ impl SettingsView {
             _run: Some(run),
         });
         cx.notify();
-    }
-
-    fn spawn_sign_in(
-        &self,
-        asked: SignInAsk,
-        cx: &mut Context<Self>,
-        opened: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
-        finished: impl FnOnce(&mut Self, Result<Credential, NotStarted>, &mut Context<Self>) + 'static,
-    ) -> SignInRun {
-        let (open_url, open) = oneshot::channel::<String>();
-        let (stop, stopped) = oneshot::channel::<()>();
-        let (done, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
-        let pages = sign_in_page::pages();
-        let signing_in = async move {
-            let started = oauth::start(
-                &asked.urls,
-                oauth::Wanted {
-                    earlier: asked.earlier.as_ref(),
-                    client: asked.client.as_ref(),
-                    scope: asked.scope.as_deref(),
-                    pages: Some(&pages),
-                },
-            )
-            .await?;
-            let _ = open_url.send(started.authorize_url.clone());
-            started
-                .finish(CONNECTOR_LOGIN_WAIT, oauth::now_ms())
-                .await
-                .map_err(NotStarted::Failed)
-        };
-        thread::spawn(move || {
-            let result = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(runtime) => runtime.block_on(async move {
-                    tokio::select! {
-                        result = signing_in => Some(result),
-                        _ = stopped => None,
-                    }
-                }),
-                Err(error) => Some(Err(NotStarted::Failed(Unsigned {
-                    snag: Snag::Other,
-                    why: error.to_string(),
-                }))),
-            };
-            if let Some(result) = result {
-                let _ = done.send(result);
-            }
-        });
-        let opener = cx.spawn(async move |view, cx| {
-            let Ok(url) = open.await else {
-                return;
-            };
-            let _ = view.update(cx, |view, cx| {
-                opened(view, url, cx);
-                cx.notify();
-            });
-        });
-        let waiter = cx.spawn(async move |view, cx| {
-            let Ok(result) = signing.await else {
-                return;
-            };
-            let _ = view.update(cx, |view, cx| finished(view, result, cx));
-        });
-        SignInRun {
-            _stop: stop,
-            _tasks: vec![opener, waiter],
-        }
     }
 
     fn cancel_connector_login(&mut self, cx: &mut Context<Self>) {
@@ -5160,7 +5384,7 @@ impl SettingsView {
                 return;
             }
         };
-        let kept = connector_token_name(name).and_then(|kept| {
+        let kept = connector_add::vault_name(name).and_then(|kept| {
             self.vault.set(&kept, &credential.text(), now_ms())?;
             Ok(kept)
         });
@@ -5171,7 +5395,7 @@ impl SettingsView {
                 .map(Secret::expose)
             {
                 Some(secret) => {
-                    let stored = connector_token_name(name)?;
+                    let stored = connector_add::vault_name(name)?;
                     if let Err(error) = self.vault.set(&stored, secret, now_ms()) {
                         let _ = self.vault.remove(&kept, now_ms());
                         return Err(error.to_string());
@@ -5195,7 +5419,7 @@ impl SettingsView {
                 server.client_id = Some(client.id);
                 std::mem::replace(&mut server.client_secret_name, secret.clone())
             });
-            if let Err(error) = self.save_connectors(&fresh.mcp) {
+            if let Err(error) = connector_add::save(&self.home.settings(), &fresh.mcp) {
                 discard(&[&Some(kept), &secret]);
                 return Err(error);
             }
@@ -5244,21 +5468,19 @@ impl SettingsView {
         }
     }
 
-    fn save_connectors(&self, connectors: &[RelaySettings]) -> Result<(), String> {
-        Settings {
-            mcp: connectors.to_vec(),
-            ..Settings::default()
-        }
-        .save_parts(&self.home.settings(), &["mcp"])
-    }
-
     fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
+        let edited = self.connector_form.as_ref().filter(|form| {
+            form.editing
+                .as_ref()
+                .is_some_and(|was| self.connectors.contains(was))
+        });
         let mine_rows: Vec<Row> = self
             .connectors
             .iter()
             .map(|server| {
                 let name = server.name.clone();
+                let editing = edited.filter(|form| form.editing.as_ref() == Some(server));
                 let under = match (&server.command, &server.url) {
                     (Some(program), _) if !server.args.is_empty() => {
                         format!("{program} {}", server.args.join(" "))
@@ -5458,16 +5680,32 @@ impl SettingsView {
                 .in_tab_order(theme)
                 .on_click(cx.listener({
                     let name = name.clone();
-                    move |view, _, _, cx| view.remove_connector(&name, cx)
+                    move |view, _, _, cx| {
+                        view.remove_connector(&name, cx);
+                        cx.stop_propagation();
+                    }
                 }));
+                if let Some(form) = editing {
+                    has_below = true;
+                    below = below.child(self.connector_form(theme, window, cx, form));
+                }
+                let open = editing.is_some();
                 Row::new(
-                    name,
+                    format!("connector-{name}"),
                     vec![
                         table::named(theme, &mark, &server.name, ""),
                         table::said(under, theme.muted),
                     ],
                 )
                 .removed_by(forget)
+                .folded_out(open)
+                .opens(cx.listener(move |view, _, _, cx| {
+                    if open {
+                        view.cancel_connector(cx);
+                    } else {
+                        view.edit_connector(&name, cx);
+                    }
+                }))
                 .below(has_below.then(|| below.into_any_element()))
             })
             .collect();
@@ -5487,73 +5725,16 @@ impl SettingsView {
                 mine_rows,
             )
         });
-        let form = self.connector_form.as_ref().map(|form| {
+        if let Some(form) = self
+            .connector_form
+            .as_ref()
+            .filter(|form| form.editing.is_none())
+        {
             let (icon, title) = match form.preset() {
                 Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
                 None => (PLUG_ICON, said.add_connector.to_owned()),
             };
-            let kind = usize::from(form.by_program);
-            let address = segment(
-                theme,
-                String::from("connector-kind-address"),
-                said.connector_address.into(),
-                !form.by_program,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(form) = &mut view.connector_form {
-                    form.by_program = false;
-                }
-                view.slid(CONNECTOR_KIND, 1);
-                cx.notify();
-            }));
-            let program = segment(
-                theme,
-                String::from("connector-kind-program"),
-                said.connector_program.into(),
-                form.by_program,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(form) = &mut view.connector_form {
-                    form.by_program = true;
-                }
-                view.slid(CONNECTOR_KIND, 0);
-                cx.notify();
-            }));
-            let where_ = if form.by_program {
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().child(field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_program,
-                        "",
-                        &form.program,
-                        self.connector_bad == Some(ConnectorBad::Where),
-                    )))
-                    .child(div().flex_1().min_w_0().child(field(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_args,
-                        "",
-                        &form.args,
-                    )))
-            } else {
-                div().child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.connector_address,
-                    "",
-                    &form.address,
-                    self.connector_bad == Some(ConnectorBad::Where),
-                ))
-            };
-            div()
+            return div()
                 .flex()
                 .flex_col()
                 .gap_4()
@@ -5588,117 +5769,7 @@ impl SettingsView {
                                 .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
                         ),
                 )
-                .child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.name,
-                    said.connector_name_hint,
-                    &form.name,
-                    self.connector_bad == Some(ConnectorBad::Name),
-                ))
-                .children(form.asks_token().then(|| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(said.connector_kind),
-                        )
-                        .child(self.track(theme, CONNECTOR_KIND, kind, vec![address, program]))
-                }))
-                .child(where_)
-                .children(self.connector_credentials(theme, window, cx, form))
-                .children(
-                    self.connector_note
-                        .clone()
-                        .map(|note| div().text_xs().text_color(theme.danger).child(note)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(said.connector_ask),
-                        )
-                        .child(
-                            switch(
-                                theme,
-                                "connector-ask",
-                                form.ask,
-                                self.flipped("connector-ask"),
-                            )
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if let Some(form) = &mut view.connector_form {
-                                    form.ask = !form.ask;
-                                }
-                                view.slid("connector-ask", 0);
-                                cx.notify();
-                            })),
-                        ),
-                )
-                .children(
-                    form.signing
-                        .as_ref()
-                        .and_then(|signing| signing.url.as_deref())
-                        .map(|url| self.login_url_box(theme, "", url, cx)),
-                )
-                .child(match &form.signing {
-                    Some(signing) => div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .debug_selector(|| String::from("connector-signing"))
-                                .child(spinner(theme, SharedString::from("connector-spin")))
-                                .child(div().text_xs().text_color(theme.muted).child(
-                                    if signing.url.is_some() {
-                                        said.connector_logging_in
-                                    } else {
-                                        said.connector_checking
-                                    },
-                                )),
-                        )
-                        .child(
-                            text_button(theme, "connector-signing-cancel", said.connector_cancel)
-                                .in_tab_order(theme)
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.cancel_draft_sign_in(cx)),
-                                ),
-                        ),
-                    None => div().flex().justify_end().pt_1().child(
-                        div()
-                            .id("connector-add")
-                            .debug_selector(|| String::from("connector-add"))
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .main_button(theme)
-                            .cursor_pointer()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .hover(|add| add.opacity(0.9))
-                            .child(said.connector_add)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
-                    ),
-                })
-        });
-        if let Some(form) = form {
-            return form;
+                .child(self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
             return self.connector_picker(theme, window, cx);
@@ -5708,6 +5779,181 @@ impl SettingsView {
                 .clone()
                 .map(|note| div().text_xs().text_color(theme.danger).child(note)),
         )
+    }
+
+    fn connector_form(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &ConnectorForm,
+    ) -> Div {
+        let said = &words().settings;
+        let parts = form
+            .editing
+            .as_ref()
+            .is_some_and(|server| !server.parts.is_empty());
+        let kind = usize::from(form.by_program);
+        let address = segment(
+            theme,
+            String::from("connector-kind-address"),
+            said.connector_address.into(),
+            !form.by_program,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(form) = &mut view.connector_form {
+                form.by_program = false;
+            }
+            view.slid(CONNECTOR_KIND, 1);
+            cx.notify();
+        }));
+        let program = segment(
+            theme,
+            String::from("connector-kind-program"),
+            said.connector_program.into(),
+            form.by_program,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(form) = &mut view.connector_form {
+                form.by_program = true;
+            }
+            view.slid(CONNECTOR_KIND, 0);
+            cx.notify();
+        }));
+        let where_ = if form.by_program {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_program,
+                    "",
+                    &form.program,
+                    self.connector_bad == Some(ConnectorBad::Where),
+                ))
+                .child(field(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_args,
+                    "",
+                    &form.args,
+                ))
+        } else {
+            div().child(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_address,
+                "",
+                &form.address,
+                self.connector_bad == Some(ConnectorBad::Where),
+            ))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                said.name,
+                said.connector_name_hint,
+                &form.name,
+                self.connector_bad == Some(ConnectorBad::Name),
+            ))
+            .children((form.asks_token() && !parts).then(|| {
+                form::row_beside(
+                    said.connector_kind,
+                    self.track(
+                        theme,
+                        window,
+                        CONNECTOR_KIND,
+                        kind,
+                        vec![
+                            (said.connector_address.into(), address),
+                            (said.connector_program.into(), program),
+                        ],
+                    ),
+                )
+            }))
+            .children((!parts).then_some(where_))
+            .children(self.connector_credentials(theme, window, cx, form))
+            .children(
+                self.connector_note
+                    .clone()
+                    .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+            )
+            .child(form::row_beside(
+                said.connector_ask,
+                switch(
+                    theme,
+                    "connector-ask",
+                    form.ask,
+                    self.flipped("connector-ask"),
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(form) = &mut view.connector_form {
+                        form.ask = !form.ask;
+                    }
+                    view.slid("connector-ask", 0);
+                    cx.notify();
+                })),
+            ))
+            .children(
+                form.signing
+                    .as_ref()
+                    .and_then(|signing| signing.url.as_deref())
+                    .map(|url| self.login_url_box(theme, "", url, cx)),
+            )
+            .child(match &form.signing {
+                Some(signing) => div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .debug_selector(|| String::from("connector-signing"))
+                            .child(spinner(theme, SharedString::from("connector-spin")))
+                            .child(div().text_xs().text_color(theme.muted).child(
+                                if signing.url.is_some() {
+                                    said.connector_logging_in
+                                } else {
+                                    said.connector_checking
+                                },
+                            )),
+                    )
+                    .child(
+                        text_button(theme, "connector-signing-cancel", said.connector_cancel)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, _, cx| view.cancel_draft_sign_in(cx))),
+                    ),
+                None if form.editing.is_some() => edit_actions(
+                    text_button(theme, "connector-edit-cancel", said.connector_cancel)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
+                    save_button(theme, "connector-save", said.save)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.submit_connector(cx))),
+                ),
+                None => div().flex().justify_end().pt_1().child(
+                    save_button(theme, "connector-add", said.connector_add)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.submit_connector(cx))),
+                ),
+            })
     }
 
     fn connector_credentials(
@@ -5732,16 +5978,28 @@ impl SettingsView {
         }
         if form.asks_client {
             let bad = self.connector_bad == Some(ConnectorBad::Client);
-            for (label, hint, input) in [
-                (said.connector_client_id, "", &form.client_id),
-                (
-                    said.connector_client_secret,
-                    said.connector_client_secret_optional,
-                    &form.client_secret,
-                ),
-            ] {
-                fields.push(field_ringed(theme, window, cx, label, hint, input, bad));
-            }
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_client_id,
+                "",
+                &form.client_id,
+                bad,
+            ));
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_client_secret,
+                if form.keeps_client_secret(cx) {
+                    ""
+                } else {
+                    said.connector_client_secret_optional
+                },
+                &form.client_secret,
+                bad,
+            ));
         }
         let page = form.page().map(|page| {
             let shown = page
@@ -5864,26 +6122,6 @@ fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State>
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
-const CONNECTOR_LOGIN_WAIT: Duration = Duration::from_secs(600);
-
-fn connector_name_fits(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 32
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-}
-
-fn connector_token_name(name: &str) -> Result<String, String> {
-    let mut tag = [0_u8; 8];
-    getrandom::fill(&mut tag).map_err(|error| format!("no random source: {error}"))?;
-    let tag: String = tag.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("connector:{name}#{tag}"))
-}
-
-fn connector_address_fits(address: &str) -> bool {
-    address.starts_with("http://") || address.starts_with("https://")
-}
 
 fn channel_card(
     theme: &Theme,
@@ -5973,6 +6211,29 @@ pub(super) fn switch(
 
 const KNOB_TRAVEL: f32 = 18.;
 
+const TRACK_PADDING: f32 = 3.;
+
+const SEGMENT_PADDING: f32 = 20.;
+
+const SEGMENT_TEXT: f32 = 13.;
+
+fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::SEMIBOLD;
+    let widest = labels
+        .map(|label| {
+            let run = style.to_run(label.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(label, px(SEGMENT_TEXT), &[run], None)
+                    .width,
+            )
+        })
+        .fold(0., f32::max);
+    (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
+}
+
 fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
     div()
         .flex()
@@ -6040,6 +6301,48 @@ fn field_ringed(
     input: &Entity<TextInput>,
     alarm: bool,
 ) -> Div {
+    form::row(label, field_box(theme, window, cx, hint, input, alarm))
+}
+
+fn masked_field(cx: &mut Context<SettingsView>) -> Entity<TextInput> {
+    let input = cx.new(|cx| TextInput::masked("", cx));
+    cx.observe(&input, |_, _, cx| cx.notify()).detach();
+    input
+}
+
+fn save_button(theme: &Theme, id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || String::from(id))
+        .px_4()
+        .py_2()
+        .rounded_md()
+        .main_button(theme)
+        .cursor_pointer()
+        .font_weight(FontWeight::SEMIBOLD)
+        .hover(|button| button.opacity(0.9))
+        .child(label)
+}
+
+fn edit_actions(cancel: gpui::Stateful<Div>, save: gpui::Stateful<Div>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap_3()
+        .pt_1()
+        .child(cancel)
+        .child(save)
+}
+
+fn field_box(
+    theme: &Theme,
+    window: &Window,
+    cx: &App,
+    hint: &'static str,
+    input: &Entity<TextInput>,
+    alarm: bool,
+) -> Div {
     let focus = input.focus_handle(cx);
     let ring = if alarm {
         Some(theme.danger.into())
@@ -6051,7 +6354,6 @@ fn field_ringed(
         .flex()
         .flex_col()
         .gap_1p5()
-        .child(div().font_weight(FontWeight::MEDIUM).child(label))
         .child(framed(
             ring,
             FIELD_RADIUS - width,
@@ -6059,7 +6361,7 @@ fn field_ringed(
             div()
                 .id(gpui::ElementId::View(input.entity_id()))
                 .px_3()
-                .py_2()
+                .py(px(form::FIELD_PADDING))
                 .rounded(px(FIELD_RADIUS - width))
                 .bg(theme.canvas)
                 .cursor_text()
@@ -6113,12 +6415,13 @@ fn check_model(
     told
 }
 
-fn check_failed(error: &CheckError, anthropic: bool) -> String {
+fn check_failed(error: &CheckError, provider: Provider) -> String {
     let words = &words().onboarding;
-    match error {
-        CheckError::KeyRefused => words.key_refused.to_owned(),
-        CheckError::NoAnswer if anthropic => words.no_anthropic.to_owned(),
-        CheckError::NoAnswer => words.no_server.to_owned(),
+    match (error, provider) {
+        (CheckError::KeyRefused, _) => words.key_refused.to_owned(),
+        (CheckError::NoAnswer, Provider::Anthropic) => words.no_anthropic.to_owned(),
+        (CheckError::NoAnswer, Provider::Openai) => words.no_openai.to_owned(),
+        (CheckError::NoAnswer, Provider::OpenaiCompatible) => words.no_server.to_owned(),
     }
 }
 
@@ -6176,16 +6479,6 @@ fn provider_tile(theme: &Theme, kind: RunnerKind, side: f32) -> Div {
                 .size(px(side / 2.))
                 .text_color(theme.text),
         )
-}
-
-fn short_url(url: &str) -> String {
-    const SHOWN: usize = 56;
-    if url.chars().count() <= SHOWN {
-        return url.to_owned();
-    }
-    let mut short: String = url.chars().take(SHOWN).collect();
-    short.push('…');
-    short
 }
 
 pub(super) fn inline_field(
@@ -6365,11 +6658,13 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
         .flex_1()
+        .min_w_0()
+        .px(px(SEGMENT_PADDING))
         .py_1()
         .rounded(px(8.))
         .flex()
         .justify_center()
-        .text_size(px(13.))
+        .text_size(px(SEGMENT_TEXT))
         .cursor_pointer()
         .when(chosen, |segment| {
             segment

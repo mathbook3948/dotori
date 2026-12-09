@@ -2,8 +2,11 @@ use crate::link::Link;
 use crate::link::Update;
 use crate::pc_store::Relayer;
 use crate::screen_link::ScreenLink;
+use crate::settings::ANTHROPIC_KEY;
 use crate::settings::EMBEDDING_KEY;
+use crate::settings::MODEL_KEY;
 use crate::settings::MemorySettings;
+use crate::settings::OPENAI_KEY;
 use crate::settings::local_model;
 use crate::vault::Shown;
 use crate::window::chat::ChatView;
@@ -22,6 +25,7 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::window::sandbox::Work;
+use crate::window::tokens::LABEL;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -29,6 +33,16 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
         .unwrap_or_else(|| panic!("{selector} is drawn"));
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
+}
+
+fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selector: &'static str) {
+    view.update(cx, |view, _| {
+        let end = view.scroll.max_offset().height;
+        view.scroll.set_offset(gpui::point(px(0.), -end));
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, selector);
 }
 
 fn settle(cx: &mut VisualTestContext) {
@@ -133,7 +147,7 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     view.update(cx, |view, cx| {
         view.api_key
             .update(cx, |input, cx| input.set_text("sk-ant-typed", cx));
-        view.choose(true, cx);
+        view.choose(Provider::OpenaiCompatible, cx);
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
@@ -820,6 +834,38 @@ fn an_openai_compatible_model_without_a_key_passes_the_key_step(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn the_key_step_takes_an_openai_key_and_a_model_it_lists(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("onboarding-openai", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx
+        .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    walk_to(&view, cx, Step::Key);
+    click(cx, "openai");
+    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
+    click(cx, "model-picker");
+    click(cx, "model-picker-gpt-a");
+    checked_as(&view, cx, |_, settings, typed| {
+        assert!(matches!(settings, ModelSettings::Openai { .. }));
+        assert_eq!(
+            typed,
+            Some((OPENAI_KEY.to_owned(), Secret::from("sk-openai")))
+        );
+        answered(Ok(()))
+    });
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Look));
+    let ModelSettings::Openai { model, .. } = saved_model(&home) else {
+        panic!("an OpenAI model");
+    };
+    assert_eq!(model, "gpt-a");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("onboarding-vault", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1186,8 +1232,8 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
         "sk-ant-checked",
         "the field holds still while the key is checked"
     );
-    click(cx, "openai");
-    assert!(view.read_with(cx, |view, _| !view.openai_compatible));
+    click(cx, "openai-compatible");
+    assert!(view.read_with(cx, |view, _| view.provider == Provider::Anthropic));
     key_typed(&view, cx, "sk-ant-other");
 
     answer_now(cx, Ok(()));
@@ -1931,8 +1977,12 @@ fn named(names: &[(&str, &str)]) -> Vec<(String, String)> {
 
 fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
     let (tell, told) = oneshot::channel();
-    let names = if asked.openai_compatible {
+    let names = if asked.provider == Provider::OpenaiCompatible {
         named(&[("gemma4", "gemma4"), ("qwen3", "qwen3")])
+    } else if asked.provider == Provider::Openai {
+        assert_eq!(asked.key.shown(), Some("sk-openai"));
+        assert_eq!(asked.address, "https://api.openai.com/v1");
+        named(&[("gpt-a", "gpt-a"), ("gpt-b", "gpt-b")])
     } else {
         assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
@@ -1958,7 +2008,9 @@ fn saved_model(home: &Home) -> ModelSettings {
 fn anthropic_address(home: &Home) -> Option<String> {
     match saved_model(home) {
         ModelSettings::Anthropic { base_url, .. } => base_url,
-        ModelSettings::OpenaiCompatible { .. } => panic!("the model is Claude's"),
+        ModelSettings::Openai { .. } | ModelSettings::OpenaiCompatible { .. } => {
+            panic!("the model is Claude's")
+        }
     }
 }
 
@@ -2008,7 +2060,7 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
         "https://proxy.example/anthropic",
     );
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(typed_address(&view, cx), "");
     type_and_leave(
         &view,
@@ -2022,7 +2074,7 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
         anthropic_address(&home).as_deref(),
         Some("https://proxy.example/anthropic")
     );
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(typed_address(&view, cx), "http://127.0.0.1:1/v1");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2263,7 +2315,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
     click(cx, "section-model");
 
     assert_eq!(
-        moved_while(cx, |cx| click(cx, "openai")),
+        moved_while(cx, |cx| click(cx, "openai-compatible")),
         ["switch"],
         "a tab the owner picks slides"
     );
@@ -2314,7 +2366,7 @@ fn a_step_of_the_onboarding_slides_in_and_its_switches_stay_still(cx: &mut TestA
     cx.run_until_parked();
     checked_as(&view, cx, |_, _, _| answered(Ok(())));
     walk_to(&view, cx, Step::Key);
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     click(cx, "anthropic");
 
     let moved = moved_while(cx, |cx| click(cx, "back"));
@@ -2777,7 +2829,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     cx.run_until_parked();
 
     click(cx, "section-connectors");
-    click(cx, "connector-own");
+    click_at_end(&view, cx, "connector-own");
     assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
 
     view.update(cx, |view, cx| {
@@ -2791,7 +2843,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
             .update(cx, |input, cx| input.set_text("notes-secret", cx));
         form.ask = true;
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(saved.mcp.len(), 1);
@@ -2859,7 +2911,7 @@ fn fill_connector(
         });
         form.token.update(cx, |input, cx| input.set_text(token, cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 }
 
 #[gpui::test]
@@ -3198,7 +3250,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(
         Settings::load(&home.settings())
             .expect("loaded")
@@ -3297,13 +3349,23 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         })
     };
 
-    for name in ["kakao", "notion", "github"] {
+    for name in [
+        "kakao",
+        "notion",
+        "linear",
+        "atlassian",
+        "airtable",
+        "monday",
+        "miro",
+        "zapier",
+        "github",
+    ] {
         assert!(
             asks(&view, cx, Some(preset_named(name))),
             "{name} asks first"
         );
     }
-    for name in ["todoist", "firecrawl", "context7"] {
+    for name in ["todoist", "exa", "firecrawl", "context7"] {
         assert!(
             !asks(&view, cx, Some(preset_named(name))),
             "{name} does not ask first"
@@ -3446,7 +3508,7 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     assert!(view.read_with(cx, |view, _| view.connector_note.is_some()));
     assert!(
@@ -3563,10 +3625,10 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
     assert!(view.read_with(cx, |view, _| view.picks_connector()));
-    click(cx, "connector-pick-cancel");
+    click_at_end(&view, cx, "connector-pick-cancel");
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
-    click(cx, "preset-github");
+    click_at_end(&view, cx, "preset-github");
     assert!(view.read_with(cx, |view, _| !view.picks_connector()
         && view.connector_form.is_some()));
     let _ = std::fs::remove_dir_all(&root);
@@ -3667,7 +3729,7 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(kept_in(&root), [ANTHROPIC_KEY], "nothing is saved yet");
     type_and_leave(
         &view,
@@ -3722,7 +3784,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     type_and_leave(
         &view,
         cx,
@@ -3744,6 +3806,72 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
             .expect("read")
             .shown(),
         Some("sk-server")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("openai-key", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    assert!(view.read_with(cx, |view, cx| view.served_line(cx).is_some()));
+    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
+    click(cx, "model-picker");
+    click(cx, "model-picker-gpt-b");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
+        Settings::load(&home.settings()).expect("loaded").model,
+        ModelSettings::Openai {
+            model: String::from("gpt-b"),
+            base_url: None,
+            max_tokens: None,
+            context_window: None,
+        }
+    );
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(OPENAI_KEY)
+            .expect("read")
+            .shown(),
+        Some("sk-openai")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-kept", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let typed = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.base_url.read(cx).text().to_owned())
+    };
+
+    click(cx, "openai-compatible");
+    type_and_leave(&view, cx, |view, _| view.base_url.clone(), "http://a/v1");
+    click(cx, "openai");
+    type_and_leave(&view, cx, |view, _| view.base_url.clone(), "http://b/v1");
+    click(cx, "anthropic");
+    let claude = typed(&view, cx);
+    click(cx, "openai-compatible");
+    let server = typed(&view, cx);
+    click(cx, "openai");
+    let openai = typed(&view, cx);
+
+    assert_eq!(
+        [claude.as_str(), server.as_str(), openai.as_str()],
+        ["", "http://a/v1", "http://b/v1"]
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3837,7 +3965,7 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    click(cx, "connector-own");
+    click_at_end(&view, cx, "connector-own");
     for width in [880., 720.] {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
@@ -3851,6 +3979,59 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
         assert_eq!(max.height, px(0.), "program scroll at {width}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("form-wide", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+    click_at_end(&view, cx, "connector-own");
+    let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
+    let part = bounds("part-connectors");
+    let add = bounds("connector-add");
+    assert!(
+        add.right() - part.left() <= px(COLUMN),
+        "the form ends {:?} past its start",
+        add.right() - part.left()
+    );
+    let switch = bounds("connector-ask");
+    let kind = bounds("connector-kind-address");
+    assert_eq!(switch.size.width, px(40.), "the switch keeps its size");
+    assert!(
+        switch.left() - part.left() > px(LABEL),
+        "the switch sits right of the labels"
+    );
+    assert!(
+        (switch.left() - kind.left()).abs() < px(4.),
+        "the switch {switch:?} and the choice {kind:?} start in one column"
+    );
+    let program = bounds("connector-kind-program");
+    assert_eq!(
+        kind.size.width, program.size.width,
+        "the choices are as wide as each other"
+    );
+    assert!(
+        kind.size.width >= px(CHOICE),
+        "a choice is at least size.choice wide"
+    );
+    cx.simulate_resize(gpui::size(px(720.), px(640.)));
+    cx.run_until_parked();
+    let field = cx.debug_bounds("connector-add").expect("add");
+    let program = cx.debug_bounds("connector-kind-program").expect("program");
+    assert!(
+        program.right() <= field.right(),
+        "the track {program:?} stays inside the form, which ends at {:?}",
+        field.right()
+    );
+    assert!(
+        program.right() - kind.left() < px(COLUMN - LABEL) / 2.,
+        "the choice track hugs its choices"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -3930,14 +4111,14 @@ fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
     };
     assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(shown(cx), (String::new(), String::new()));
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "32000");
     type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "4000");
 
     click(cx, "anthropic");
     assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(shown(cx), (String::from("32000"), String::from("4000")));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -4450,7 +4631,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     assert!(signing(&view, cx), "adding asks the server first");
     assert!(nothing_kept(cx), "nothing is kept while it signs in");
     assert!(cx.debug_bounds("connector-signing").is_some());
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(signing(&view, cx), "a second press waits for the first");
 
     click(cx, "connector-signing-cancel");
@@ -4461,10 +4642,10 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     );
     assert!(nothing_kept(cx), "a cancelled sign-in adds nothing");
 
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(
-            Err(NotStarted::Failed(Unsigned {
+            Err(NotStarted::Failed(dotori_mcp::oauth::Unsigned {
                 snag: Snag::Late,
                 why: String::from("the browser never came back"),
             })),
@@ -4486,7 +4667,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
         "an answer with no sign-in running is dropped"
     );
 
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     view.update(cx, |view, cx| {
         view.draft_signed_in(Ok(signed_in_credential("ownwork")), cx);
     });
@@ -4532,7 +4713,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
             && view.connector_bad == Some(ConnectorBad::Client)),
         "the form shows and marks the client fields"
     );
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert!(
         !signing(&view, cx),
         "no sign-in starts without the client id"
@@ -4543,7 +4724,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
         form.client_id
             .update(cx, |input, cx| input.set_text("registered", cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
     assert_eq!(
         view.read_with(cx, |view, _| view
             .connector_form
@@ -4583,7 +4764,7 @@ fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut Test
         form.program
             .update(cx, |input, cx| input.set_text("files-mcp", cx));
     });
-    view.update(cx, |view, cx| view.add_connector(cx));
+    view.update(cx, |view, cx| view.submit_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
     assert_eq!(
@@ -4829,6 +5010,314 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
         view.read_with(cx, |view, _| view.copied.of("connector-url-copy")),
         (false, true),
         "the check turns back into the copy mark"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-edit", json!({}));
+    let vault = Vault::without_keychain(&root);
+    vault
+        .set("connector:notes#00", "notes-secret", 1)
+        .expect("kept");
+    let kept = RelaySettings {
+        name: String::from("notes"),
+        url: Some(String::from("https://notes.example/mcp")),
+        token_name: Some(String::from("connector:notes#00")),
+        ..RelaySettings::default()
+    };
+    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-notes");
+    let shown = view.read_with(cx, |view, cx| {
+        let form = view.connector_form.as_ref().expect("the form");
+        (
+            form.editing.clone(),
+            form.name.read(cx).text().to_owned(),
+            form.address.read(cx).text().to_owned(),
+            form.token.read(cx).text().to_owned(),
+        )
+    });
+    assert_eq!(
+        shown,
+        (
+            Some(kept.clone()),
+            String::from("notes"),
+            String::from("https://notes.example/mcp"),
+            String::new()
+        ),
+        "the kept token never comes back into the field"
+    );
+    assert!(cx.debug_bounds("connector-save").is_some());
+
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.name.update(cx, |input, cx| input.set_text("memo", cx));
+        form.ask = true;
+    });
+    click(cx, "connector-save");
+
+    let saved = Settings::load(&home.settings()).expect("loaded").mcp;
+    assert_eq!(saved.len(), 1, "the connector is changed, not added");
+    assert_eq!(saved[0].name, "memo");
+    assert!(saved[0].ask);
+    assert_eq!(
+        saved[0].token_name, kept.token_name,
+        "an empty token field keeps the token"
+    );
+    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+
+    click(cx, "connector-memo");
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.token
+            .update(cx, |input, cx| input.set_text("memo-secret", cx));
+    });
+    click(cx, "connector-save");
+
+    let saved = Settings::load(&home.settings()).expect("loaded").mcp;
+    let token = saved[0].token_name.clone().expect("a token");
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(&token)
+            .expect("read")
+            .shown(),
+        Some("memo-secret")
+    );
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get("connector:notes#00")
+            .expect("read"),
+        None,
+        "the replaced token leaves the vault"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-edit-taken", json!({}));
+    let kept = ["notes", "memo"].map(|name| RelaySettings {
+        name: String::from(name),
+        url: Some(format!("https://{name}.example/mcp")),
+        ..RelaySettings::default()
+    });
+    connector_add::save(&home.settings(), &kept).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    click(cx, "connector-notes");
+    view.update(cx, |view, cx| {
+        let form = view.connector_form.as_mut().expect("the form");
+        form.name.update(cx, |input, cx| input.set_text("memo", cx));
+    });
+    click(cx, "connector-save");
+
+    assert_eq!(Settings::load(&home.settings()).expect("loaded").mcp, kept);
+    assert!(view.read_with(cx, |view, _| view.connector_bad == Some(ConnectorBad::Name)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_keep(
+    cx: &mut TestAppContext,
+) {
+    use dotori_mcp::card::Account;
+    use dotori_mcp::card::Accounts;
+
+    let (home, root) = onboarding_home("vault-edit", json!({}));
+    let vault = Arc::new(Vault::without_keychain(&root));
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let kept = accounts::VaultAccounts {
+        vault: Arc::clone(&vault),
+    };
+    kept.keep(&Account {
+        site: String::from("쿠팡"),
+        origin: String::from("https://www.coupang.com"),
+        id_label: Some(String::from("아이디")),
+        id: Some(String::from("minji.example@mail.com")),
+        password_label: String::from("비밀번호"),
+        password: Secret::from("hunter22!"),
+        trusted: false,
+        page: Some(String::from("/login")),
+        kept_ms: 0,
+    })
+    .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-vault");
+    click(cx, "secret-todoist");
+    let fields = view.read_with(cx, |view, cx| {
+        match &view.vault_form.as_ref().expect("a form").edit {
+            VaultEdit::Secret { hosts, value, .. } => (
+                hosts.read(cx).text().to_owned(),
+                value.read(cx).text().to_owned(),
+            ),
+            VaultEdit::Site { .. } => panic!("the secret's form"),
+        }
+    });
+    assert_eq!(fields, (String::from("api.todoist.com"), String::new()));
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| {
+                input.set_text("api.todoist.com, todoist.com", cx);
+            });
+        }
+    });
+    click(cx, "vault-save");
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .vault_form
+            .as_ref()
+            .and_then(|form| form.bad)),
+        Some(VaultBad::Value),
+        "the kept value never goes on to a host it was not given for"
+    );
+    assert_eq!(
+        secrets::open(&vault, "todoist", None)
+            .expect("opened")
+            .hosts,
+        ["api.todoist.com"]
+    );
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| input.set_text("api.todoist.com", cx));
+        }
+    });
+    click(cx, "vault-save");
+    let opened = secrets::open(&vault, "todoist", None).expect("opened");
+    assert_eq!(
+        opened.value.expose(),
+        "tok-1",
+        "an empty value field keeps the value"
+    );
+    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+    click(cx, "secret-todoist");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, value, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| {
+                input.set_text("api.todoist.com, todoist.com", cx);
+            });
+            value.update(cx, |input, cx| input.set_text("tok-2", cx));
+        }
+    });
+    click(cx, "vault-save");
+    let opened = secrets::open(&vault, "todoist", None).expect("opened");
+    assert_eq!(opened.value.expose(), "tok-2");
+    assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
+    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+
+    let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
+    view.update(cx, |view, cx| view.edit_site(&site, cx));
+    let id = view.read_with(cx, |view, cx| {
+        match &view.vault_form.as_ref().expect("a form").edit {
+            VaultEdit::Site { id, password, .. } => {
+                assert_eq!(password.read(cx).text(), "", "the password never shows");
+                id.read(cx).text().to_owned()
+            }
+            VaultEdit::Secret { .. } => panic!("the account's form"),
+        }
+    });
+    assert_eq!(id, "minji.example@mail.com");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit:
+                VaultEdit::Site {
+                    id,
+                    password,
+                    trusted,
+                    ..
+                },
+            ..
+        }) = view.vault_form.as_mut()
+        {
+            id.update(cx, |input, cx| input.set_text("minji@mail.com", cx));
+            password.update(cx, |input, cx| input.set_text("new-pass", cx));
+            *trusted = true;
+        }
+    });
+    click(cx, "vault-save");
+
+    let found = kept.find("https://www.coupang.com").expect("read");
+    assert_eq!(found.len(), 1, "the account is changed, not added");
+    assert_eq!(found[0].id.as_deref(), Some("minji@mail.com"));
+    assert_eq!(found[0].password.expose(), "new-pass");
+    assert!(found[0].trusted);
+    let shown = view.read_with(cx, |view, _| view.sites.clone());
+    assert_eq!(shown[0].id.as_deref(), Some("minji@mail.com"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("vault-edit-hosts", json!({}));
+    let vault = Vault::without_keychain(&root);
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-vault");
+    click(cx, "secret-todoist");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| input.set_text("https://*.todoist.com", cx));
+        }
+    });
+    click(cx, "vault-save");
+
+    let form = view.read_with(cx, |view, _| {
+        view.vault_form
+            .as_ref()
+            .map(|form| (form.bad, form.note.is_some()))
+    });
+    assert_eq!(form, Some((Some(VaultBad::Hosts), true)));
+    assert_eq!(
+        secrets::open(&vault, "todoist", None)
+            .expect("opened")
+            .hosts,
+        ["api.todoist.com"]
     );
     let _ = std::fs::remove_dir_all(&root);
 }

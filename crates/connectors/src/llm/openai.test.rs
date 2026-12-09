@@ -2,10 +2,12 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Branch;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -18,9 +20,10 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
+use crate::llm::BRANCH_SUMMARY;
 use crate::llm::mock;
 
-const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
+const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -58,30 +61,54 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
 }
 
 fn config() -> OpenAiConfig {
-    OpenAiConfig::new("http://localhost:11434/v1/", "qwen")
+    OpenAiConfig::new(Secret::new(String::from("sk-test")), "gpt")
+}
+
+fn connector(base_url: &str) -> OpenAi {
+    let mut config = config();
+    config.base_url = format!("{base_url}/v1");
+    let mut connector = OpenAi::new(config).expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+    connector
 }
 
 fn sent(config: &OpenAiConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, true).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request).expect("body")).expect("json")
 }
 
 #[test]
-fn the_request_starts_with_the_system_prompt_and_lists_function_tools() {
+fn the_request_carries_the_instructions_flat_function_tools_and_stores_nothing() {
     let body = sent(&config(), &request(vec![heard("hi")]));
 
-    assert_eq!(body["model"], "qwen");
-    assert!(body.get("max_tokens").is_none());
-    assert_eq!(body["messages"][0]["role"], "system");
-    assert_eq!(body["messages"][0]["content"], DEFAULT_SYSTEM);
-    assert_eq!(body["messages"][1]["role"], "user");
-    assert_eq!(body["tools"][0]["type"], "function");
-    assert_eq!(body["tools"][0]["function"]["name"], "say");
-    assert_eq!(body["tools"][1]["function"]["parameters"]["type"], "object");
+    assert_eq!(body["model"], "gpt");
+    assert_eq!(body["instructions"], DEFAULT_SYSTEM);
+    assert_eq!(body["store"], false);
+    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
     assert_eq!(body["parallel_tool_calls"], true);
+    assert!(body.get("max_output_tokens").is_none());
+    assert_eq!(body["input"][0]["role"], "user");
+    assert_eq!(body["tools"][0]["type"], "function");
+    assert_eq!(body["tools"][0]["name"], "say");
+    assert_eq!(body["tools"][1]["parameters"]["type"], "object");
 }
 
 #[test]
-fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
+fn a_reply_limit_is_sent_as_max_output_tokens() {
+    let mut config = config();
+    config.max_tokens = Some(900);
+
+    assert_eq!(
+        sent(&config, &request(vec![heard("hi")]))["max_output_tokens"],
+        900
+    );
+}
+
+#[test]
+fn a_reply_is_replayed_as_it_came_and_answered_by_call_outputs() {
     let reply = parse(TOOL_REPLY).expect("parsed");
     match reply.actions.as_slice() {
         [Action::Say { text, .. }, Action::UseTool(call)] => {
@@ -107,24 +134,22 @@ fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
 
     let body = sent(&config(), &request(conversation));
 
-    let messages = body["messages"].as_array().expect("messages");
-    assert_eq!(messages.len(), 6);
+    let input = body["input"].as_array().expect("input");
     let original: Value = serde_json::from_str(TOOL_REPLY).expect("json");
-    assert_eq!(messages[2]["role"], "assistant");
     assert_eq!(
-        messages[2]["tool_calls"],
-        original["choices"][0]["message"]["tool_calls"]
+        input[1..4],
+        original["output"].as_array().expect("output")[..]
     );
-    assert!(messages[2].get("refusal").is_none());
-    assert_eq!(messages[3]["role"], "tool");
-    assert_eq!(messages[3]["tool_call_id"], "call_1");
-    assert_eq!(messages[4]["tool_call_id"], "call_2");
-    assert_eq!(messages[4]["content"], "contents");
-    assert_eq!(messages[5]["role"], "user");
+    assert_eq!(input[4]["type"], "function_call_output");
+    assert_eq!(input[4]["call_id"], "call_1");
+    assert_eq!(input[5]["call_id"], "call_2");
+    assert_eq!(input[5]["output"], "contents");
+    assert_eq!(input[6]["role"], "user");
+    assert_eq!(input.len(), 7);
 }
 
 #[test]
-fn a_reply_from_another_provider_is_written_as_tool_calls() {
+fn a_reply_from_another_provider_is_written_as_function_calls() {
     let conversation = vec![
         heard("hi"),
         Entry::Acted {
@@ -140,47 +165,18 @@ fn a_reply_from_another_provider_is_written_as_tool_calls() {
 
     let body = sent(&config(), &request(conversation));
 
-    let call = &body["messages"][2]["tool_calls"][0];
-    assert_eq!(call["id"], "call_1_0");
-    assert_eq!(call["function"]["name"], "say");
+    let call = &body["input"][1];
+    assert_eq!(call["type"], "function_call");
+    assert_eq!(call["call_id"], "call_1_0");
+    assert_eq!(call["name"], "say");
     let arguments: Value =
-        serde_json::from_str(call["function"]["arguments"].as_str().expect("text")).expect("json");
+        serde_json::from_str(call["arguments"].as_str().expect("text")).expect("json");
     assert_eq!(arguments["text"], "hello");
-    assert_eq!(body["messages"][3]["role"], "tool");
+    assert_eq!(body["input"][2]["type"], "function_call_output");
 }
 
 #[test]
-fn a_cut_off_or_filtered_reply_is_a_failure() {
-    let cut = r#"{"choices":[{"message":{"role":"assistant","content":"and"},"finish_reason":"length"}]}"#;
-    let filtered = r#"{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"content_filter"}]}"#;
-
-    assert!(parse(cut).expect_err("cut").detail.contains("token limit"));
-    assert!(
-        parse(filtered)
-            .expect_err("filtered")
-            .detail
-            .contains("declined")
-    );
-    assert!(
-        parse(r#"{"choices":[]}"#)
-            .expect_err("empty")
-            .detail
-            .contains("no choices")
-    );
-    for text in [cut, filtered, r#"{"choices":[]}"#] {
-        assert_eq!(
-            parse(text).expect_err("failed").failure,
-            Failure::Unfinished
-        );
-    }
-    assert_eq!(
-        parse("not json").expect_err("unreadable").failure,
-        Failure::Other
-    );
-}
-
-#[test]
-fn a_failed_tool_says_so_in_its_message() {
+fn a_failed_tool_says_so_in_its_output() {
     let conversation = vec![
         heard("hi"),
         Entry::Acted {
@@ -202,22 +198,63 @@ fn a_failed_tool_says_so_in_its_message() {
 
     let body = sent(&config(), &request(conversation));
 
-    assert_eq!(body["messages"][3]["content"], "Error: no such file");
+    assert_eq!(body["input"][2]["output"], "Error: no such file");
+}
+
+#[test]
+fn a_cut_off_filtered_or_failed_reply_is_a_failure() {
+    let cut = r#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}"#;
+    let filtered =
+        r#"{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}"#;
+    let failed = r#"{"status":"failed","output":[]}"#;
+
+    assert!(parse(cut).expect_err("cut").detail.contains("token limit"));
+    assert!(
+        parse(filtered)
+            .expect_err("filtered")
+            .detail
+            .contains("declined")
+    );
+    assert!(
+        parse(failed)
+            .expect_err("failed")
+            .detail
+            .contains("could not finish")
+    );
+    for text in [cut, filtered, failed] {
+        assert_eq!(
+            parse(text).expect_err("failed").failure,
+            Failure::Unfinished
+        );
+    }
+    assert_eq!(
+        parse("not json").expect_err("unreadable").failure,
+        Failure::Other
+    );
+}
+
+#[test]
+fn text_or_a_refusal_with_no_call_is_unsent() {
+    let text = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":" It stays. "},{"type":"refusal","refusal":"Not that."}]}]}"#;
+    let with_call = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Looking."}]},{"type":"function_call","call_id":"c","name":"read_file","arguments":""}]}"#;
+
+    assert_eq!(
+        parse(text).expect("parsed").unsent.as_deref(),
+        Some("It stays.\n\nNot that.")
+    );
+    let reply = parse(with_call).expect("parsed");
+    assert_eq!(reply.unsent, None);
+    match reply.actions.as_slice() {
+        [Action::UseTool(call)] => assert_eq!(call.input, "{}"),
+        other => panic!("unexpected actions {other:?}"),
+    }
 }
 
 #[tokio::test]
-async fn complete_posts_to_chat_completions_with_the_bearer_key() {
+async fn complete_posts_to_responses_with_the_bearer_key() {
     let (base_url, mut requests) = mock::serve(vec![(200, TOOL_REPLY)]).await;
-    let mut config = OpenAiConfig::new(format!("{base_url}/v1"), "gpt");
-    config.api_key = Some(Secret::new(String::from("sk-test")));
-    let mut connector = OpenAi::new(config).expect("client");
-    connector.retry = Retry {
-        attempts: 1,
-        first_wait: Duration::from_millis(10),
-        max_wait: Duration::from_millis(10),
-    };
 
-    let reply = connector
+    let reply = connector(&base_url)
         .complete(request(vec![heard("hi")]))
         .await
         .expect("reply");
@@ -225,340 +262,84 @@ async fn complete_posts_to_chat_completions_with_the_bearer_key() {
     assert_eq!(reply.actions.len(), 2);
     let captured = requests.recv().await.expect("request");
     let head = captured.head.to_ascii_lowercase();
-    assert!(head.starts_with("post /v1/chat/completions http/1.1"));
+    assert!(head.starts_with("post /v1/responses http/1.1"));
     assert!(head.contains("authorization: bearer sk-test"));
 }
 
-const PARALLEL_REFUSED: &str = r#"{"error":{"message":"Unsupported parameter","type":"invalid_request_error","param":"parallel_tool_calls","code":"unsupported_parameter"}}"#;
-
 #[tokio::test]
-async fn a_server_that_turns_down_parallel_calls_is_asked_again_without_them_from_then_on() {
-    let (base_url, mut requests) = mock::serve(vec![
-        (400, PARALLEL_REFUSED),
-        (200, TOOL_REPLY),
-        (200, TOOL_REPLY),
-    ])
+async fn the_models_that_write_text_are_listed_with_the_bearer_key_and_sorted_by_name() {
+    let (base_url, mut requests) = mock::serve(vec![(
+        200,
+        r#"{"data":[{"id":"gpt-b"},{"id":"text-embedding-3-small"},{"id":"gpt-a"},{"id":"tts-1"}]}"#,
+    )])
     .await;
-    let mut connector =
-        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "o3-mini")).expect("client");
-    connector.retry = Retry {
-        attempts: 1,
-        first_wait: Duration::from_millis(10),
-        max_wait: Duration::from_millis(10),
-    };
 
-    let first = connector.complete(request(vec![heard("hi")])).await;
-    let second = connector.complete(request(vec![heard("hi")])).await;
+    let models = connector(&base_url).models().await.expect("models");
 
-    assert_eq!(first.expect("first reply").actions.len(), 2);
-    assert_eq!(second.expect("second reply").actions.len(), 2);
-    let mut bodies = Vec::new();
-    for _ in 0..3 {
-        let captured = requests.recv().await.expect("request");
-        bodies.push(serde_json::from_str::<Value>(&captured.body).expect("json"));
-    }
-    assert_eq!(bodies[0]["parallel_tool_calls"], true);
-    assert!(bodies[1].get("parallel_tool_calls").is_none());
-    assert!(bodies[2].get("parallel_tool_calls").is_none());
-}
-
-#[tokio::test]
-async fn another_refusal_is_not_sent_again() {
-    let (base_url, _requests) = mock::serve(vec![
-        (
-            400,
-            r#"{"error":{"message":"bad model","type":"invalid_request_error"}}"#,
-        ),
-        (200, TOOL_REPLY),
-    ])
-    .await;
-    let mut connector =
-        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "gpt")).expect("client");
-    connector.retry = Retry {
-        attempts: 1,
-        first_wait: Duration::from_millis(10),
-        max_wait: Duration::from_millis(10),
-    };
-
-    let error = connector
-        .complete(request(vec![heard("hi")]))
+    assert_eq!(models, ["gpt-a", "gpt-b"]);
+    let head = requests
+        .recv()
         .await
-        .expect_err("refused");
-
-    assert!(error.detail.contains("bad model"));
+        .expect("request")
+        .head
+        .to_ascii_lowercase();
+    assert!(head.starts_with("get /v1/models http/1.1"));
+    assert!(head.contains("authorization: bearer sk-test"));
 }
 
-fn replayed(reply: &str) -> Value {
-    let reply = parse(reply).expect("parsed");
-    let conversation = vec![
-        heard("hi"),
-        Entry::Acted {
-            actions: reply.actions,
-            answered: 1,
-            trace: reply.trace,
-        },
-        heard("next"),
-    ];
-    sent(&config(), &request(conversation))["messages"][2].clone()
-}
-
-#[test]
-fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
-    let message = replayed(
-        r#"{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"stop"}]}"#,
-    );
-
-    assert_eq!(message["role"], "assistant");
-    assert_eq!(message["content"], "");
-    assert!(message.get("tool_calls").is_none());
-}
-
-#[test]
-fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model() {
-    let text_only = r#"{"choices":[{"message":{"role":"assistant","content":"It mostly stays the same.","tool_calls":[]},"finish_reason":"stop"}]}"#;
-    let reply = parse(text_only).expect("parsed");
-    assert_eq!(reply.unsent.as_deref(), Some("It mostly stays the same."));
-
-    let acted = Entry::Acted {
-        actions: reply.actions,
-        answered: 1,
-        trace: reply.trace,
-    };
-    let quiet = &sent(&config(), &request(vec![heard("hi"), acted.clone()]))["messages"];
-    assert_eq!(quiet[2]["content"], "It mostly stays the same.");
-    assert!(
-        !quiet[3]["content"]
-            .as_str()
-            .expect("text")
-            .contains("Only you saw"),
-        "text the model was not asked about again carries no note, so a later turn does not resend it"
-    );
-
-    let unsent = Entry::Unsent {
-        text: String::from("It mostly stays the same."),
-    };
-    let told = &sent(&config(), &request(vec![heard("hi"), acted, unsent]))["messages"];
-    let note = told[3]["content"].as_str().expect("text");
-    assert!(note.contains("Only you saw"));
-    assert!(note.contains("already went out, so do not send it again"));
-    assert!(note.contains("<unsent>\nIt mostly stays the same.\n</unsent>"));
-
-    let later = &sent(
-        &config(),
-        &request(vec![
-            heard("hi"),
-            Entry::Acted {
-                actions: Vec::new(),
-                answered: 1,
-                trace: None,
-            },
-            Entry::Unsent {
-                text: String::from("It mostly stays the same."),
-            },
-            heard("next"),
-        ]),
-    )["messages"];
-    assert!(
-        !later.to_string().contains("Only you saw"),
-        "an earlier reminder is not repeated, so it never asks to send old text"
-    );
-}
-
-#[test]
-fn a_reply_with_a_call_or_no_text_is_not_unsent() {
-    let blank =
-        r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
-
-    assert_eq!(parse(TOOL_REPLY).expect("parsed").unsent, None);
-    assert_eq!(parse(blank).expect("parsed").unsent, None);
-}
-
-#[test]
-fn text_given_as_content_parts_counts_as_text() {
-    let parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"It mostly stays the same."}]},"finish_reason":"stop"}]}"#;
-    let blank_parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"  "}]},"finish_reason":"stop"}]}"#;
-    assert_eq!(
-        parse(parts).expect("parsed").unsent.as_deref(),
-        Some("It mostly stays the same."),
-        "text in content parts is text too"
-    );
-    assert_eq!(parse(blank_parts).expect("parsed").unsent, None);
-    let thinking = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"thinking","text":"Let me think."}]},"finish_reason":"stop"}]}"#;
-    assert_eq!(
-        parse(thinking).expect("parsed").unsent,
-        None,
-        "only text parts are text"
-    );
-}
-
-#[test]
-fn a_refusal_with_no_call_is_unsent_too() {
-    let refused = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#;
-    let refused_part = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]},"finish_reason":"stop"}]}"#;
-
-    assert_eq!(
-        parse(refused).expect("parsed").unsent.as_deref(),
-        Some("I can't help with that.")
-    );
-    assert_eq!(
-        parse(refused_part).expect("parsed").unsent.as_deref(),
-        Some("I can't help with that.")
-    );
-    let odd = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;
-    assert_eq!(
-        parse(odd)
-            .expect("a refusal of another shape is still read")
-            .unsent,
-        None,
-        "a refusal that is not text is not text"
-    );
-    assert_eq!(
-        replayed(refused)["content"],
-        "I can't help with that.",
-        "the model reads back what it refused with"
-    );
-}
-
-#[test]
-fn an_empty_tool_call_list_is_not_replayed() {
-    let message = replayed(
-        r#"{"choices":[{"message":{"role":"assistant","content":"ok","tool_calls":[]},"finish_reason":"stop"}]}"#,
-    );
-
-    assert_eq!(message["content"], "ok");
-    assert!(message.get("tool_calls").is_none());
-}
-
-#[test]
-fn arguments_given_as_an_object_are_accepted() {
-    let reply = parse(r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"read_file","arguments":{"path":"a"}}}]},"finish_reason":"tool_calls"}]}"#).expect("parsed");
-
-    match reply.actions.as_slice() {
-        [Action::UseTool(call)] => assert_eq!(call.input, r#"{"path":"a"}"#),
-        other => panic!("unexpected actions {other:?}"),
-    }
-}
-
-#[test]
-fn the_listed_models_come_back_sorted_by_name() {
-    let names = model_names(
-        r#"{"object":"list","data":[{"id":"qwen3","object":"model"},{"id":"gemma4","object":"model"},{"id":"gemma4"}]}"#,
-    );
-
-    assert_eq!(
-        names,
-        Some(vec![String::from("gemma4"), String::from("qwen3")])
-    );
-}
-
-#[test]
-fn a_list_that_does_not_read_gives_no_models() {
-    assert_eq!(model_names("<html>not found</html>"), None);
-}
-
-const SUMMARY_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"  Open requests\n- none  "},"finish_reason":"stop"}]}"#;
+const SUMMARY_REPLY: &str = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"  Open requests\n- none  "}]}]}"#;
 
 fn summary_request() -> SummaryRequest {
     SummaryRequest {
         previous: None,
         conversation: vec![heard("hi")],
         time_zone: None,
+        branch: None,
     }
 }
 
 #[test]
-fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
+fn the_summary_request_has_its_own_instructions_and_one_user_message_without_tools() {
     let mut config = config();
     config.max_tokens = Some(900);
 
     let body: Value =
-        serde_json::from_str(&summary_body(&config, &summary_request())).expect("json");
+        serde_json::from_str(&summary_body(&config, &summary_request()).expect("body"))
+            .expect("json");
 
-    let messages = body["messages"].as_array().expect("messages");
-    assert_eq!(messages.len(), 2);
-    assert_eq!(messages[0]["role"], "system");
-    assert_eq!(messages[0]["content"], SUMMARY_SYSTEM);
-    assert_eq!(messages[1]["role"], "user");
-    assert!(messages[1]["content"].as_str().expect("text").starts_with(
-        "<conversation>
-"
-    ));
-    assert_eq!(body["max_tokens"], 900);
+    assert_eq!(body["instructions"], SUMMARY_SYSTEM);
+    let input = body["input"].as_array().expect("input");
+    assert_eq!(input.len(), 1);
+    assert_eq!(input[0]["role"], "user");
+    assert!(
+        input[0]["content"]
+            .as_str()
+            .expect("text")
+            .starts_with("<conversation>\n")
+    );
+    assert_eq!(body["max_output_tokens"], 900);
+    assert_eq!(body["store"], false);
     assert!(body.get("tools").is_none());
 }
 
-#[test]
-fn a_summary_is_the_message_content_trimmed() {
-    assert_eq!(
-        parse_summary(SUMMARY_REPLY).expect("summary"),
-        "Open requests
-- none"
-    );
-}
-
-#[test]
-fn a_cut_off_filtered_or_empty_summary_is_a_failure() {
-    let cut = r#"{"choices":[{"message":{"role":"assistant","content":"Open"},"finish_reason":"length"}]}"#;
-    let filtered = r#"{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"content_filter"}]}"#;
-    let blank =
-        r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
-    let none =
-        r#"{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"stop"}]}"#;
-
-    assert!(
-        parse_summary(cut)
-            .expect_err("cut")
-            .detail
-            .contains("token limit")
-    );
-    assert!(
-        parse_summary(filtered)
-            .expect_err("filtered")
-            .detail
-            .contains("declined")
-    );
-    assert!(
-        parse_summary(blank)
-            .expect_err("blank")
-            .detail
-            .contains("empty summary")
-    );
-    assert!(
-        parse_summary(none)
-            .expect_err("none")
-            .detail
-            .contains("empty summary")
-    );
-}
-
 #[tokio::test]
-async fn summarize_posts_the_summary_request_to_chat_completions() {
-    let (base_url, mut requests) = mock::serve(vec![(200, SUMMARY_REPLY)]).await;
-    let mut connector =
-        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "gpt")).expect("client");
-    connector.retry = Retry {
-        attempts: 1,
-        first_wait: Duration::from_millis(10),
-        max_wait: Duration::from_millis(10),
-    };
+async fn a_summary_is_the_text_trimmed_and_an_empty_one_fails() {
+    let empty = r#"{"status":"completed","output":[{"type":"reasoning","summary":[]}]}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, SUMMARY_REPLY), (200, empty)]).await;
+    let connector = connector(&base_url);
 
-    let summary = connector
-        .summarize(summary_request())
+    let summary = connector.summarize(summary_request()).await;
+    let missing = connector.summarize(summary_request()).await;
+
+    assert_eq!(summary.expect("summary"), "Open requests\n- none");
+    assert!(missing.expect_err("empty").detail.contains("empty summary"));
+    let head = requests
+        .recv()
         .await
-        .expect("summary");
-
-    assert_eq!(
-        summary,
-        "Open requests
-- none"
-    );
-    let captured = requests.recv().await.expect("request");
-    assert!(
-        captured
-            .head
-            .to_ascii_lowercase()
-            .starts_with("post /v1/chat/completions http/1.1")
-    );
+        .expect("request")
+        .head
+        .to_ascii_lowercase();
+    assert!(head.starts_with("post /v1/responses http/1.1"));
 }
 
 fn task_request() -> TaskRequest {
@@ -576,68 +357,35 @@ fn task_request() -> TaskRequest {
 }
 
 #[test]
-fn a_task_request_has_its_own_prompt_and_forces_its_one_tool() {
+fn a_task_request_has_its_own_instructions_and_forces_its_one_tool() {
     let body: Value =
         serde_json::from_str(&task_body(&config(), &task_request()).expect("body")).expect("json");
 
-    let messages = body["messages"].as_array().expect("messages");
-    assert_eq!(messages.len(), 2);
-    assert_eq!(messages[0]["content"], "Find the facts.");
-    assert_eq!(messages[1]["content"], "<conversation>hi</conversation>");
+    assert_eq!(body["instructions"], "Find the facts.");
+    assert_eq!(
+        body["input"][0]["content"],
+        "<conversation>hi</conversation>"
+    );
     assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
-    assert_eq!(body["tools"][0]["function"]["name"], "add_facts");
+    assert_eq!(body["tools"][0]["name"], "add_facts");
     assert_eq!(
         body["tool_choice"],
-        serde_json::json!({ "type": "function", "function": { "name": "add_facts" } })
+        json!({ "type": "function", "name": "add_facts" })
     );
 }
 
 #[tokio::test]
-async fn a_task_answers_with_the_arguments_of_its_tool_call() {
-    let reply = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"add_facts","arguments":"{\"facts\":[]}"}}]},"finish_reason":"tool_calls"}]}"#;
-    let none =
-        r#"{"choices":[{"message":{"role":"assistant","content":"no"},"finish_reason":"stop"}]}"#;
-    let (base_url, mut requests) = mock::serve(vec![(200, reply), (200, none)]).await;
-    let mut connector =
-        OpenAi::new(OpenAiConfig::new(format!("{base_url}/v1"), "gpt")).expect("client");
-    connector.retry = Retry {
-        attempts: 1,
-        first_wait: Duration::from_millis(10),
-        max_wait: Duration::from_millis(10),
-    };
+async fn a_task_answers_with_the_arguments_of_its_function_call() {
+    let reply = r#"{"status":"completed","output":[{"type":"function_call","call_id":"c","name":"add_facts","arguments":"{\"facts\":[]}"}]}"#;
+    let none = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no"}]}]}"#;
+    let (base_url, _requests) = mock::serve(vec![(200, reply), (200, none)]).await;
+    let connector = connector(&base_url);
 
     let answer = connector.task(task_request()).await.expect("answer");
     let missing = connector.task(task_request()).await.expect_err("no call");
 
     assert_eq!(answer, r#"{"facts":[]}"#);
     assert!(missing.detail.contains("did not call `add_facts`"));
-    let captured = requests.recv().await.expect("request");
-    assert!(
-        captured
-            .head
-            .to_ascii_lowercase()
-            .starts_with("post /v1/chat/completions http/1.1")
-    );
-}
-
-fn twelve_long_messages() -> Vec<Entry> {
-    (0..12)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
-        .collect()
-}
-
-#[test]
-fn a_context_window_makes_the_request_carry_less() {
-    let conversation = twelve_long_messages();
-    let mut small = config();
-    small.context_window = Some(130_000);
-
-    let whole = sent(&config(), &request(conversation.clone())).to_string();
-    let cut = sent(&small, &request(conversation)).to_string();
-
-    assert!(whole.contains("m00"));
-    assert!(!cut.contains("m00"));
-    assert!(cut.contains("m11"));
 }
 
 #[test]
@@ -658,5 +406,106 @@ fn the_model_reports_the_room_its_context_window_leaves() {
     assert_eq!(
         OpenAi::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
+    );
+}
+
+fn said_back(answered: usize) -> Entry {
+    Entry::Acted {
+        actions: vec![Action::Say {
+            thread: ThreadRef::new(0),
+            text: String::from("noted"),
+            privately: false,
+        }],
+        answered,
+        trace: None,
+    }
+}
+
+fn last_asked() -> Vec<Entry> {
+    vec![heard("one"), said_back(1), heard("two")]
+}
+
+fn branched(kept: &str) -> SummaryRequest {
+    let mut conversation = last_asked();
+    conversation.push(said_back(3));
+    SummaryRequest {
+        previous: None,
+        conversation: vec![heard("one")],
+        time_zone: None,
+        branch: Some(Branch {
+            request: request(conversation),
+            kept: MessageRef {
+                channel: ChannelId::parse("app").expect("valid"),
+                id: ExternalMessageId::new(kept),
+            },
+        }),
+    }
+}
+
+#[test]
+fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
+    let main = sent(&config(), &request(last_asked()));
+
+    let branch: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("two")).expect("body"))
+            .expect("json");
+
+    for field in [
+        "model",
+        "instructions",
+        "tools",
+        "parallel_tool_calls",
+        "include",
+        "store",
+    ] {
+        assert_eq!(branch[field], main[field], "{field}");
+    }
+    let (main, branch) = (
+        main["input"].as_array().expect("input"),
+        branch["input"].as_array().expect("input"),
+    );
+    assert_eq!(branch[..main.len()], main[..]);
+    let ask = branch.last().expect("an item");
+    assert_eq!(ask["role"], "user");
+    let ask = ask["content"].as_str().expect("text");
+    assert!(ask.contains(BRANCH_SUMMARY));
+    assert!(ask.ends_with(">\ntwo\n</message>"));
+}
+
+#[test]
+fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
+    let body: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("gone")).expect("body"))
+            .expect("json");
+
+    assert_eq!(body["instructions"], SUMMARY_SYSTEM);
+    assert!(body.get("tools").is_none());
+}
+
+#[test]
+fn a_summary_that_calls_a_tool_is_a_failure() {
+    let error = parse_summary(TOOL_REPLY).expect_err("a tool call");
+
+    assert_eq!(error.failure, Failure::Unfinished);
+    assert!(error.detail.contains("called a tool"));
+}
+
+#[test]
+fn the_cache_the_provider_read_is_told_from_its_usage() {
+    let line = cache_line(
+        r#"{"status":"completed","output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":896}}}"#,
+    );
+
+    assert_eq!(
+        line.as_deref(),
+        Some("openai summary read 896 of 1000 input tokens from the cache")
+    );
+}
+
+#[test]
+fn openai_keeps_a_request_cached_for_thirty_minutes() {
+    assert_eq!(
+        connector("http://localhost").cache(),
+        Some(Duration::from_secs(1800))
     );
 }

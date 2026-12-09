@@ -49,6 +49,18 @@ fn indentation_and_runs_of_spaces_stay_with_the_words() {
     assert_eq!(words_keeping_spaces("one two"), vec!["one", "two"]);
 }
 
+#[test]
+fn an_address_shows_its_whole_host_and_cuts_only_a_long_path() {
+    let host = "https://mcp.notion.com.some-long-attacker-controlled-domain.example";
+    let shown = short_url(&format!("{host}/mcp/{}", "a".repeat(80)));
+    assert!(shown.starts_with(&format!("{host}/")), "{shown}");
+    assert!(shown.ends_with('…'), "{shown}");
+    assert_eq!(
+        short_url("https://mcp.notion.com/mcp"),
+        "https://mcp.notion.com/mcp"
+    );
+}
+
 struct Asking(Option<modal::Modal>);
 
 impl Render for Asking {

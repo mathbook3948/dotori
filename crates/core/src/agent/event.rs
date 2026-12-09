@@ -66,6 +66,9 @@ pub(crate) enum Event {
     },
     /// The owner asks to call the model again after it failed.
     Retry,
+    /// The conversation has been quiet since the last request for a reply, and the provider's
+    /// cache of that request is about to run out.
+    Quiet,
     Shutdown {
         handing_off: bool,
     },
