@@ -1758,7 +1758,7 @@ impl SettingsView {
             .map(|part| {
                 let block = match part {
                     Part::Identity => self.identity_card(theme, window, cx).into_any_element(),
-                    Part::Look => self.look_card(theme, cx).into_any_element(),
+                    Part::Look => self.look_card(theme, window, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
@@ -1907,14 +1907,17 @@ impl SettingsView {
     fn model_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let provider =
             |id: &'static str, label: &'static str, openai: bool, cx: &mut Context<Self>| {
-                segment(
-                    theme,
-                    id.to_owned(),
-                    SharedString::new_static(label),
-                    self.openai_compatible == openai,
+                (
+                    label.into(),
+                    segment(
+                        theme,
+                        id.to_owned(),
+                        SharedString::new_static(label),
+                        self.openai_compatible == openai,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx))),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let words = &words().settings;
         let served = self.served_line(cx).map(|(line, warn)| {
@@ -2027,6 +2030,7 @@ impl SettingsView {
             )
             .child(self.track(
                 theme,
+                window,
                 PROVIDER,
                 usize::from(self.openai_compatible),
                 vec![
@@ -4059,7 +4063,7 @@ impl SettingsView {
         cx.refresh_windows();
     }
 
-    fn look_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         div()
             .flex()
             .flex_col()
@@ -4085,7 +4089,7 @@ impl SettingsView {
                     }),
             )
             .child(self.theme_list(theme, cx))
-            .child(self.look_switch(theme, cx))
+            .child(self.look_switch(theme, window, cx))
     }
 
     fn theme_list(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -4137,7 +4141,7 @@ impl SettingsView {
         div().flex().flex_col().children(themes)
     }
 
-    fn look_switch(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_switch(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let (index, look) = crate::window::theme::saved();
         let current = crate::window::theme::names().nth(index).unwrap_or_default();
         let looks = [Look::System, Look::Light, Look::Dark].map(|option| {
@@ -4148,20 +4152,23 @@ impl SettingsView {
                 Look::Light => common.light,
                 Look::Dark => common.dark,
             };
-            segment(
-                theme,
-                format!("look-{}", option.name()),
+            (
                 SharedString::new_static(label),
-                chosen,
+                segment(
+                    theme,
+                    format!("look-{}", option.name()),
+                    SharedString::new_static(label),
+                    chosen,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx))),
             )
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx)))
         });
         let at = [Look::System, Look::Light, Look::Dark]
             .iter()
             .position(|option| *option == look)
             .unwrap_or(0);
-        self.track(theme, LOOK, at, looks.into_iter().collect())
+        self.track(theme, window, LOOK, at, looks.into_iter().collect())
     }
 
     fn flipped(&self, switch: &'static str) -> Option<usize> {
@@ -4176,11 +4183,14 @@ impl SettingsView {
     fn track(
         &self,
         theme: &Theme,
+        window: &Window,
         switch: &'static str,
         chosen: usize,
-        options: Vec<gpui::Stateful<Div>>,
+        options: Vec<(SharedString, gpui::Stateful<Div>)>,
     ) -> Div {
         let count = options.len().max(1) as f32;
+        let choice = choice_width(window, options.iter().map(|(label, _)| label.clone()));
+        let options = options.into_iter().map(|(_, option)| option);
         let to = chosen as f32;
         let thumb = div()
             .absolute()
@@ -4203,7 +4213,7 @@ impl SettingsView {
         };
         div().flex().min_w_0().child(
             div()
-                .w(px(CHOICE * count + 2. * TRACK_PADDING))
+                .w(px(choice * count + 2. * TRACK_PADDING))
                 .max_w_full()
                 .min_w_0()
                 .p(px(TRACK_PADDING))
@@ -5596,7 +5606,16 @@ impl SettingsView {
                 .children(form.asks_token().then(|| {
                     form::row_beside(
                         said.connector_kind,
-                        self.track(theme, CONNECTOR_KIND, kind, vec![address, program]),
+                        self.track(
+                            theme,
+                            window,
+                            CONNECTOR_KIND,
+                            kind,
+                            vec![
+                                (said.connector_address.into(), address),
+                                (said.connector_program.into(), program),
+                            ],
+                        ),
                     )
                 }))
                 .child(where_)
@@ -5952,6 +5971,27 @@ pub(super) fn switch(
 const KNOB_TRAVEL: f32 = 18.;
 
 const TRACK_PADDING: f32 = 3.;
+
+const SEGMENT_PADDING: f32 = 20.;
+
+const SEGMENT_TEXT: f32 = 13.;
+
+fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::SEMIBOLD;
+    let widest = labels
+        .map(|label| {
+            let run = style.to_run(label.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(label, px(SEGMENT_TEXT), &[run], None)
+                    .width,
+            )
+        })
+        .fold(0., f32::max);
+    (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
+}
 
 fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
     div()
@@ -6356,12 +6396,12 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .debug_selector(move || id.clone())
         .flex_1()
         .min_w_0()
-        .px_5()
+        .px(px(SEGMENT_PADDING))
         .py_1()
         .rounded(px(8.))
         .flex()
         .justify_center()
-        .text_size(px(13.))
+        .text_size(px(SEGMENT_TEXT))
         .cursor_pointer()
         .when(chosen, |segment| {
             segment

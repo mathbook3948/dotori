@@ -184,9 +184,12 @@ impl SettingsView {
         let said = &words().settings;
         let option =
             |id: &'static str, label: &'static str, by: SearchBy, cx: &mut Context<Self>| {
-                segment(theme, id.to_owned(), label.into(), self.embedding.by == by)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose_search(by, cx)))
+                (
+                    label.into(),
+                    segment(theme, id.to_owned(), label.into(), self.embedding.by == by)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| view.choose_search(by, cx))),
+                )
             };
         let fields = div().flex().flex_col().gap_4();
         let fields = match self.embedding.by {
@@ -291,6 +294,7 @@ impl SettingsView {
             )
             .child(self.track(
                 theme,
+                window,
                 SEARCH,
                 usize::from(self.embedding.by == SearchBy::Api),
                 vec![

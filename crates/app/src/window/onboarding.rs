@@ -833,14 +833,17 @@ impl SettingsView {
         let no_model = failed.is_some() && missing(&self.model);
         let provider =
             |id: &'static str, label: &'static str, openai: bool, cx: &mut gpui::Context<Self>| {
-                super::segment(
-                    theme,
-                    id.to_owned(),
-                    SharedString::new_static(label),
-                    self.openai_compatible == openai,
+                (
+                    label.into(),
+                    super::segment(
+                        theme,
+                        id.to_owned(),
+                        SharedString::new_static(label),
+                        self.openai_compatible == openai,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx))),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let head = div()
             .flex()
@@ -849,6 +852,7 @@ impl SettingsView {
             .child(
                 self.track(
                     theme,
+                    window,
                     super::PROVIDER,
                     usize::from(self.openai_compatible),
                     vec![
@@ -1092,7 +1096,7 @@ impl SettingsView {
                     .bg(theme.canvas)
                     .child(self.theme_list(theme, cx)),
             )
-            .child(div().mt_2p5().child(self.look_switch(theme, cx)))
+            .child(div().mt_2p5().child(self.look_switch(theme, window, cx)))
     }
 
     fn elsewhere_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
