@@ -200,7 +200,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("routines.between", (routines.between)("9:00", "15:30")),
         ("routines.until", (routines.until)(date(2027, 1, 31))),
         ("routines.sent_to", (routines.sent_to)("Telegram")),
-        ("routines.check_failed", (routines.check_failed)("no price")),
         ("routines.broken", (routines.broken)("price")),
         (
             "routines.short_day",
@@ -230,9 +229,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 })
                 .join(" "),
         ),
-        ("screen.agent", (screen.agent)()),
-        ("screen.owner", (screen.owner)()),
-        ("screen.idle", (screen.idle)()),
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
@@ -243,7 +239,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "settings.account_signed_in_with",
             (settings.account_signed_in_with)("ChatGPT"),
         ),
-        ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
         ("settings.elsewhere_about", (settings.elsewhere_about)()),
         ("settings.group_assistant", (settings.group_assistant)()),
@@ -409,6 +404,29 @@ fn no_caption_says_what_an_empty_field_does() {
 }
 
 #[test]
+fn an_optional_field_says_it_can_stay_empty_instead_of_suggesting_what_to_put() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let optional: Vec<(String, String)> = fixed_strings(words)
+            .into_iter()
+            .filter(|(name, _)| name.ends_with("_optional"))
+            .collect();
+        assert!(
+            optional.len() >= 2,
+            "the placeholders of optional fields are read by name"
+        );
+        for (name, text) in optional {
+            let empty = text.contains("비워") || text.to_lowercase().contains("empty");
+            let suggests = text.contains("보세요") || text.to_lowercase().contains("try");
+            assert!(
+                empty && !suggests,
+                "{name} is the placeholder of a field that may stay empty, so it says so: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
     for language in [Language::Korean, Language::English] {
         let words = of(language);
@@ -531,4 +549,26 @@ fn a_channel_names_every_missing_field_with_the_right_particles() {
         ),
         "To use Slack, enter the app token, the bot token and your member ID."
     );
+}
+
+#[test]
+fn no_string_names_how_a_routine_works_inside() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let lower = text.to_lowercase();
+            let script = text.contains("스크립트")
+                || lower
+                    .split(|c: char| !c.is_ascii_alphabetic())
+                    .any(|word| word == "script" || word == "scripts");
+            let file = lower.contains(".js");
+            assert!(
+                !(script || file),
+                "{name} shows the owner how a routine works inside instead of what it does: {text}"
+            );
+        }
+    }
 }

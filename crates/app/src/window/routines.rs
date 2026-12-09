@@ -142,7 +142,7 @@ impl RoutinesView {
                             .font_weight(FontWeight::MEDIUM)
                             .child((strings.broken)(&broken.stem)),
                     )
-                    .child(div().text_color(theme.muted).child(prose(&broken.error))),
+                    .child(div().text_color(theme.muted).child(strings.broken_hint)),
             );
         }
         list
@@ -165,21 +165,17 @@ impl RoutinesView {
         let next = next_run(routine, &self.zone, Timestamp::now())
             .filter(|_| on && !routine.meta.schedule.once())
             .unwrap_or_default();
-        let next = if routine.checks {
-            table::stacked(theme, &next, strings.checks)
-        } else {
-            table::said(next, theme.text)
-        };
+        let next = table::said(next, theme.text);
         let error = routine
             .run
             .error
-            .clone()
+            .as_ref()
             .filter(|_| routine.checks)
-            .map(|error| {
+            .map(|_| {
                 div()
                     .text_xs()
                     .text_color(theme.danger)
-                    .child(prose(&(strings.check_failed)(&error)))
+                    .child(prose(strings.failed))
                     .into_any_element()
             });
         let remove = table::remove(

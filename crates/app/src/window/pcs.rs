@@ -547,24 +547,18 @@ impl PcsView {
     fn this_pc(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
         let name_row = form::row(
+            theme,
             words.name_title,
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .child(input_box(theme, window, cx, "pc-name", &self.name))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(prose(words.name_hint)),
-                ),
+            input_box(theme, window, cx, "pc-name", &self.name),
+            [form::about(prose(words.name_hint))],
         );
         let reach_row = form::row_beside(
+            theme,
             words.reach_title,
             super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
+            [],
         );
         form::filled(theme, form::rows(theme, [name_row, reach_row]))
     }

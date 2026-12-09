@@ -202,47 +202,19 @@ impl SettingsView {
                     LocalModel::English => said.search_for_english,
                 };
                 fields.child(form::row(
+                    theme,
                     said.model,
-                    div()
-                        .debug_selector(move || format!("search-model-{title}"))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .rounded(px(FIELD_RADIUS))
-                        .bg(theme.canvas)
-                        .child(
-                            svg()
-                                .path(CHIP_ICON)
-                                .flex_none()
-                                .size(px(17.))
-                                .text_color(theme.muted),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                                .child(div().text_xs().text_color(theme.muted).child(made_for)),
-                        ),
+                    model_chip(theme, title, made_for),
+                    [],
                 ))
             }
             SearchBy::Api => fields
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.search_api_about),
-                )
                 .child(field(
                     theme,
                     window,
                     cx,
                     said.base_url,
-                    "",
+                    [form::about(said.search_api_about)],
                     &self.embedding.base_url,
                 ))
                 .child(field(
@@ -250,7 +222,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.model,
-                    "",
+                    [],
                     &self.embedding.model,
                 ))
                 .child(self.secret_field(theme, window, cx, said.api_key, &self.embedding.key))
@@ -259,7 +231,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.dimensions,
-                    "",
+                    [],
                     &self.embedding.dimensions,
                     self.alarmed(&self.embedding.dimensions),
                 ))
@@ -270,6 +242,7 @@ impl SettingsView {
             .flex_col()
             .gap_4()
             .child(form::row_beside(
+                theme,
                 said.search_by,
                 self.track(
                     theme,
@@ -281,6 +254,7 @@ impl SettingsView {
                         option("search-api", said.openai_compatible, SearchBy::Api, cx),
                     ],
                 ),
+                [],
             ))
             .child(fields);
         form::titled(
@@ -291,4 +265,32 @@ impl SettingsView {
             form::filled(theme, body),
         )
     }
+}
+
+fn model_chip(theme: &Theme, title: &'static str, made_for: &'static str) -> Div {
+    div()
+        .debug_selector(move || format!("search-model-{title}"))
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .rounded(px(FIELD_RADIUS))
+        .bg(theme.canvas)
+        .child(
+            svg()
+                .path(CHIP_ICON)
+                .flex_none()
+                .size(px(17.))
+                .text_color(theme.muted),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().text_xs().text_color(theme.muted).child(made_for)),
+        )
 }

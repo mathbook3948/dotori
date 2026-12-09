@@ -21,17 +21,8 @@ pub(crate) struct Screen {
     pub(crate) login_kept: &'static str,
     pub(crate) cancel: &'static str,
     pub(crate) log_in: &'static str,
-    pub(crate) connecting: &'static str,
-    /// The bar's state while the assistant drives the browser.
-    pub(crate) agent: fn() -> String,
-    pub(crate) waiting: &'static str,
-    /// The bar's state while the owner drives the browser.
-    pub(crate) owner: fn() -> String,
-    /// The bar's state while nobody drives the browser.
-    pub(crate) idle: fn() -> String,
     pub(crate) done: &'static str,
     pub(crate) take: &'static str,
-    pub(crate) popup: &'static str,
     /// The empty page while the assistant's browser connects.
     pub(crate) page_connecting: fn() -> String,
     /// The empty page before the assistant opens anything.
@@ -57,14 +48,8 @@ pub(crate) const KOREAN: Screen = Screen {
     login_kept: "이 페이지에만 넘기고 대화 기록에는 남기지 않아요.",
     cancel: "취소",
     log_in: "로그인",
-    connecting: "연결하는 중이에요",
-    agent: || format!("{} 쓰고 있어요", called(Particle::Subject)),
-    waiting: "넘겨받는 중이에요",
-    owner: || format!("다 하면 {} 이어서 해요", called(Particle::Subject)),
-    idle: || format!("{} 쉬고 있어요", called(Particle::Subject)),
     done: "다 했어요",
     take: "넘겨받기",
-    popup: "새 창",
     page_connecting: || format!("{} 브라우저에 연결하는 중이에요.", called(Particle::Of)),
     page_empty: || {
         format!(
@@ -92,14 +77,8 @@ pub(crate) const ENGLISH: Screen = Screen {
     login_kept: "These go to this page only and stay out of the chat history.",
     cancel: "Cancel",
     log_in: "Log in",
-    connecting: "Connecting",
-    agent: || format!("{} is browsing", name()),
-    waiting: "Taking over",
-    owner: || format!("{} picks up when you're done", name()),
-    idle: || format!("{} is idle", name()),
     done: "I'm done",
     take: "Take over",
-    popup: "New window",
     page_connecting: || format!("Connecting to {}'s browser.", name()),
     page_empty: || format!("When {} uses the browser, it shows up here.", name()),
     asks: |asked| format!("{} asks: {asked}", name()),

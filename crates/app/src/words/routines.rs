@@ -23,12 +23,12 @@ pub(crate) struct Routines {
     pub(crate) on_column: &'static str,
     /// Where a routine also sends its results, from the name of the connection.
     pub(crate) sent_to: fn(&str) -> String,
-    /// What the mark of a routine that runs a check before it wakes the model means.
-    pub(crate) checks: &'static str,
-    /// Why the last check of a routine failed, from the error.
-    pub(crate) check_failed: fn(&str) -> String,
-    /// A routine's file that cannot be read, from its name.
+    /// Under a routine whose last run failed: that it did, and where to learn why.
+    pub(crate) failed: &'static str,
+    /// A routine that cannot be read, from its name.
     pub(crate) broken: fn(&str) -> String,
+    /// Under that: how to have it fixed.
+    pub(crate) broken_hint: &'static str,
     pub(crate) every_day: &'static str,
     pub(crate) weekdays: &'static str,
     pub(crate) weekend: &'static str,
@@ -175,9 +175,9 @@ pub(crate) const KOREAN: Routines = Routines {
     next_column: "다음 실행",
     on_column: "켜기",
     sent_to: |name| format!("{name}에도 보내요"),
-    checks: "조건을 스크립트로 확인한 뒤에 실행해요",
-    check_failed: |error| format!("마지막 확인이 실패했어요: {error}"),
-    broken: |key| format!("routines/{key}.js 파일을 읽지 못했어요"),
+    failed: "마지막 실행이 실패했어요. 채팅창에서 이유를 물어보세요.",
+    broken: |key| format!("{key} 루틴을 읽지 못했어요"),
+    broken_hint: "채팅창에서 고쳐 달라고 부탁해 보세요.",
     every_day: "매일",
     weekdays: "평일",
     weekend: "주말",
@@ -247,9 +247,7 @@ pub(crate) const KOREAN: Routines = Routines {
     clock_apart: |hour, minute| twelve(hour, minute, KOREAN_HALVES, true),
     sender: "예약",
     stopped: |name, times| {
-        format!(
-            "\"{name}\" 루틴의 확인 스크립트가 {times}번 연달아 실패해서 루틴을 멈췄어요. 설정의 루틴에서 이유를 보고 다시 켜 보세요."
-        )
+        format!("\"{name}\" 루틴이 {times}번 연달아 실패해서 멈췄어요. 왜 실패했는지 물어보세요.")
     },
 };
 
@@ -268,9 +266,9 @@ pub(crate) const ENGLISH: Routines = Routines {
     next_column: "Next run",
     on_column: "On",
     sent_to: |name| format!("Also sent to {name}"),
-    checks: "Runs only when its check script says so",
-    check_failed: |error| format!("The last check failed: {error}"),
-    broken: |key| format!("Couldn't read routines/{key}.js"),
+    failed: "The last run failed. Ask me why in the chat.",
+    broken: |key| format!("Couldn't read the {key} routine"),
+    broken_hint: "Ask me in the chat to fix it.",
     every_day: "Every day",
     weekdays: "Weekdays",
     weekend: "Weekends",
@@ -354,8 +352,6 @@ pub(crate) const ENGLISH: Routines = Routines {
     clock_apart: |hour, minute| twelve(hour, minute, ENGLISH_HALVES, false),
     sender: "Schedule",
     stopped: |name, times| {
-        format!(
-            "The check of the \"{name}\" routine failed {times} times in a row, so I paused it. See why and turn it back on in Settings, under Routines."
-        )
+        format!("The \"{name}\" routine failed {times} times in a row, so I paused it. Ask me why.")
     },
 };

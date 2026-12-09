@@ -361,8 +361,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
 - A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
 - A settings section is built from groups: a group card holds rows, one setting per row, with a `line` between rows. A group's name and what it is for sit above its card in `title` and `caption` `muted`, with an action for the whole group, such as adding, at their right. Settings that need no name of their own share one card. A list is a group whose card is its table, and an empty list is a card that says so in `muted`.
-- A settings row has two columns: each label sits in a column `size.label` wide on the left, on the line of its field's text, and a field fills the rest. A control that keeps its own size, such as a switch, a choice track or a picker `size.picker` wide, sits at the row's right end, centered on a field's height, and never stretches across the row; what the setting does goes under its label then. Every choice in a track is as wide as the others: `size.choice`, or the widest label with its padding where that is wider. The track narrows to fit where the form is narrower. Forms in the onboarding and in the chat keep their labels above their fields, since their columns are narrow.
-- A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, sits under that field as its caption, not as a row of its own.
+- A settings row has two columns: each label sits in a column `size.label` wide on the left, on the line of its field's text, and a field fills the rest. A control that keeps its own size, such as a switch, a choice track or a picker `size.picker` wide, sits at the row's right end, centered on a field's height, and never stretches across the row. Every choice in a track is as wide as the others: `size.choice`, or the widest label with its padding where that is wider. The track narrows to fit where the form is narrower. Forms in the onboarding and in the chat keep their labels above their fields, since their columns are narrow.
+- A settings row's words beyond its label, whether a caption, a warning or what to fix, sit in one place in every row: on their own lines under the whole row, starting at the label's left edge, never under the field alone or beside the label. The kind of control a row holds never moves them.
+- A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, is that row's caption, not a row of its own.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
 ## Elevation & Depth
@@ -380,6 +381,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. The composer uses `rounded.composer`.
 - The send button is round. The onboarding window's buttons and switches are pills (`rounded.full`), and its fields and rows use `rounded.field`.
+- A rounded box clips what is inside it to a square, so what fills it to its edge rounds its own corners to match. Nothing is drawn past its own box, not even a badge on a corner: the box keeps room for the badge, since whatever is drawn after it paints over the part that pokes out.
 
 ## Motion & Micro-interaction
 
@@ -413,6 +415,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
 - No line the owner does not need. A caption or a hint earns its place only by saying something the owner needs and cannot see: how to find an ID, what a choice costs. Never what the field already shows, such as the default its placeholder names (비워 두면 Dotori예요), never what is plain from using it (고르면 바로 바뀌어요), and never a fact about something else, such as the other PCs under the name and picture.
+- Words say what happens for the owner, never how the assistant makes it happen: no scripts, files, paths or checks it runs inside, such as 조건을 스크립트로 확인한 뒤에 실행해요 under a routine. When something the assistant runs inside fails, the screen says what did not happen and to ask in the chat; the error itself goes to the assistant, who can read it and fix it.
 - A caption is one sentence, two at most. Anything longer becomes fewer words, not smaller text.
 - One word for one thing everywhere: the assistant is called by its name, the program and its windows too, never a lowercase dotori, and a key, a token, a channel, a routine and a PC keep the same name in every window.
 - A state is said in words, never by color alone.
@@ -445,7 +448,7 @@ These parts are shared by every window. Build a screen from them before making a
 
 - **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
 - **Group card**: `raised` with a `line` border, `rounded.lg`, its rows `spacing.xl` in from its edges.
-- **Field**: a `canvas` fill on a `surface` card, a label beside it in a settings form or above it elsewhere, and at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
+- **Field**: a `canvas` fill on a `surface` card, a label beside it in a settings form or above it elsewhere, and at most one `caption` line under it, or in a settings form under its row. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Picker**: a field that names its choice with a `muted` chevron, opening its list right under or above it.
 - **Switch**: a raised segment or a knob that slides with `motion.switch`.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field (`canvas`, `rounded.md`), code in the fixed-width font. Its buttons sit inside the field at its right: copy, and open for an address. They are icon buttons named in a tooltip, never words such as 복사 or 열기. After a copy the icon turns into a check in `text` for a moment and back, the two cross-fading with `motion.cross-fade`.
