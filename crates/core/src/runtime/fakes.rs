@@ -192,6 +192,7 @@ pub(crate) struct SummarizingModel {
     pub(crate) complete: FnModel,
     pub(crate) summarize:
         Box<dyn Fn(SummaryRequest) -> Reply<Result<String, ModelError>> + Send + Sync>,
+    pub(crate) cache: Option<Duration>,
 }
 
 impl Model for SummarizingModel {
@@ -201,6 +202,10 @@ impl Model for SummarizingModel {
 
     fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
         (self.summarize)(request)
+    }
+
+    fn cache(&self) -> Option<Duration> {
+        self.cache
     }
 }
 

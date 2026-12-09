@@ -1648,3 +1648,98 @@ fn a_say_before_the_heard_message_does_not_count() {
 
     assert_eq!(h.model_calls().len(), 1);
 }
+
+#[test]
+fn a_summary_is_asked_as_the_next_turn_of_the_conversation_it_covers() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+
+    let (_, request) = h.the_summary();
+
+    let branch = request.branch.as_ref().expect("asked as the next turn");
+    assert_eq!(branch.request.conversation, h.state.conversation);
+    assert_eq!(branch.kept.id.as_str(), "m3");
+    assert!(branch.request.tools.is_empty());
+}
+
+#[test]
+fn a_quiet_conversation_worth_summarizing_is_summarized_as_its_next_turn() {
+    let mut h = Harness::new();
+    h.long_talk(1);
+    h.owner_says("short");
+    h.model_answers(Vec::new());
+    assert!(h.summaries().is_empty());
+
+    h.feed(Event::Quiet);
+
+    let (_, request) = h.the_summary();
+    assert_eq!(heard(&request.conversation), vec![long_text(0)]);
+    assert_eq!(
+        request
+            .branch
+            .as_ref()
+            .expect("a branch")
+            .request
+            .conversation,
+        h.state.conversation
+    );
+    assert!(matches!(
+        h.state.summarizing,
+        Summarizing::Running {
+            reason: Reason::Quiet,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_quiet_conversation_too_short_to_pay_for_a_summary_is_left_alone() {
+    let mut h = Harness::new();
+    h.owner_says("hi");
+    h.model_answers(Vec::new());
+    h.owner_says("short");
+    h.model_answers(Vec::new());
+
+    h.feed(Event::Quiet);
+
+    assert!(h.summaries().is_empty());
+}
+
+#[test]
+fn quiet_while_the_model_thinks_starts_no_summary() {
+    let mut h = Harness::new();
+    h.long_talk(1);
+    h.owner_says("short");
+
+    h.feed(Event::Quiet);
+
+    assert!(h.summaries().is_empty());
+}
+
+#[test]
+fn a_quiet_summary_is_dropped_when_a_reply_is_asked_before_it_returns() {
+    let mut h = Harness::new();
+    h.long_talk(1);
+    h.owner_says("short");
+    h.model_answers(Vec::new());
+    h.feed(Event::Quiet);
+    let (summary, _) = h.the_summary();
+
+    h.owner_says("back again");
+    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    h.summary_done(summary, "earlier things");
+
+    assert!(h.summarized().is_empty());
+}
+
+#[test]
+fn a_summary_for_a_full_conversation_is_kept_when_a_reply_is_asked_before_it_returns() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+
+    h.owner_says("back again");
+    h.summary_done(summary, "earlier things");
+
+    assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
+}

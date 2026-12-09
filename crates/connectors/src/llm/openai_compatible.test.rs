@@ -2,10 +2,12 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Branch;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -18,6 +20,7 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
+use crate::llm::BRANCH_SUMMARY;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
@@ -57,12 +60,17 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
     }
 }
 
+const ALL: Extras = Extras {
+    parallel: true,
+    cache_control: true,
+};
+
 fn config() -> OpenAiCompatibleConfig {
     OpenAiCompatibleConfig::new("http://localhost:11434/v1/", "qwen")
 }
 
 fn sent(config: &OpenAiCompatibleConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, true).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, ALL).expect("body")).expect("json")
 }
 
 #[test]
@@ -450,6 +458,7 @@ fn summary_request() -> SummaryRequest {
         previous: None,
         conversation: vec![heard("hi")],
         time_zone: None,
+        branch: None,
     }
 }
 
@@ -459,7 +468,8 @@ fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
     config.max_tokens = Some(900);
 
     let body: Value =
-        serde_json::from_str(&summary_body(&config, &summary_request())).expect("json");
+        serde_json::from_str(&summary_body(&config, &summary_request(), ALL).expect("body"))
+            .expect("json");
 
     let messages = body["messages"].as_array().expect("messages");
     assert_eq!(messages.len(), 2);
@@ -652,4 +662,141 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         OpenAiCompatible::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
     );
+}
+
+fn said_back(answered: usize) -> Entry {
+    Entry::Acted {
+        actions: vec![Action::Say {
+            thread: ThreadRef::new(0),
+            text: String::from("noted"),
+            privately: false,
+        }],
+        answered,
+        trace: None,
+    }
+}
+
+fn last_asked() -> Vec<Entry> {
+    vec![heard("one"), said_back(1), heard("two")]
+}
+
+fn branched(kept: &str) -> SummaryRequest {
+    let mut conversation = last_asked();
+    conversation.push(said_back(3));
+    SummaryRequest {
+        previous: None,
+        conversation: vec![heard("one")],
+        time_zone: None,
+        branch: Some(Branch {
+            request: request(conversation),
+            kept: MessageRef {
+                channel: ChannelId::parse("app").expect("valid"),
+                id: ExternalMessageId::new(kept),
+            },
+        }),
+    }
+}
+
+#[test]
+fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
+    let main = sent(&config(), &request(last_asked()));
+
+    let branch: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("two"), ALL).expect("body"))
+            .expect("json");
+
+    for field in ["model", "tools", "parallel_tool_calls", "cache_control"] {
+        assert_eq!(branch[field], main[field], "{field}");
+    }
+    let (main, branch) = (
+        main["messages"].as_array().expect("messages"),
+        branch["messages"].as_array().expect("messages"),
+    );
+    assert_eq!(branch[..main.len()], main[..]);
+    let ask = branch.last().expect("a message");
+    assert_eq!(ask["role"], "user");
+    let ask = ask["content"].as_str().expect("text");
+    assert!(ask.contains(BRANCH_SUMMARY));
+    assert!(ask.ends_with(">\ntwo\n</message>"));
+}
+
+#[test]
+fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
+    let body: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("gone"), ALL).expect("body"))
+            .expect("json");
+
+    assert_eq!(body["messages"][0]["content"], SUMMARY_SYSTEM);
+    assert!(body.get("tools").is_none());
+}
+
+#[test]
+fn a_summary_that_calls_a_tool_is_a_failure() {
+    let error = parse_summary(TOOL_REPLY).expect_err("a tool call");
+
+    assert_eq!(error.failure, Failure::Unfinished);
+    assert!(error.detail.contains("called a tool"));
+}
+
+#[test]
+fn the_cache_the_server_read_is_told_from_its_usage() {
+    let line = cache_line(
+        r#"{"choices":[],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":900,"cache_write_tokens":0}}}"#,
+    );
+
+    assert_eq!(
+        line.as_deref(),
+        Some("openai-compatible summary read 900 of 1000 input tokens from the cache")
+    );
+}
+
+#[test]
+fn the_request_asks_a_server_that_caches_only_what_is_marked_to_cache_it() {
+    let body = sent(&config(), &request(vec![heard("hi")]));
+
+    assert_eq!(body["cache_control"], json!({ "type": "ephemeral" }));
+}
+
+const CACHE_CONTROL_REFUSED: &str = r#"{"error":{"message":"Unrecognized request argument supplied: cache_control","type":"invalid_request_error"}}"#;
+
+#[tokio::test]
+async fn a_server_that_turns_down_the_cache_mark_is_asked_again_without_it_from_then_on() {
+    let (base_url, mut requests) = mock::serve(vec![
+        (400, CACHE_CONTROL_REFUSED),
+        (200, TOOL_REPLY),
+        (200, SUMMARY_REPLY),
+    ])
+    .await;
+    let mut connector = OpenAiCompatible::new(OpenAiCompatibleConfig::new(
+        format!("{base_url}/v1"),
+        "qwen",
+    ))
+    .expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    let reply = connector.complete(request(vec![heard("hi")])).await;
+    let summary = connector.summarize(branched("two")).await;
+
+    assert_eq!(reply.expect("reply").actions.len(), 2);
+    assert_eq!(summary.expect("summary"), "Open requests\n- none");
+    let mut bodies = Vec::new();
+    for _ in 0..3 {
+        let captured = requests.recv().await.expect("request");
+        bodies.push(serde_json::from_str::<Value>(&captured.body).expect("json"));
+    }
+    assert!(bodies[0].get("cache_control").is_some());
+    assert!(bodies[1].get("cache_control").is_none());
+    assert_eq!(bodies[1]["parallel_tool_calls"], true);
+    assert!(bodies[2].get("cache_control").is_none());
+}
+
+#[test]
+fn a_server_is_taken_to_keep_a_request_cached_for_five_minutes() {
+    let model = OpenAiCompatible::new(config()).expect("client");
+
+    assert_eq!(model.cache(), Some(Duration::from_secs(300)));
 }

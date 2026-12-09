@@ -15,6 +15,8 @@ use crate::agent::state::Arrival;
 use crate::agent::state::MessageKey;
 use crate::agent::state::Phase;
 use crate::agent::state::Summarizing;
+use crate::carried::Reason;
+use crate::carried::carried;
 use crate::carried::plan;
 use crate::channel::ChannelError;
 use crate::channel::Traffic;
@@ -22,8 +24,10 @@ use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
+use crate::llm::Branch;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
+use crate::llm::ModelRequest;
 use crate::llm::SummaryRequest;
 use crate::message::Address;
 use crate::message::Incoming;
@@ -49,6 +53,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         Event::ModelDone { call, result } => on_model_done(state, call, result),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry => on_retry(state),
+        Event::Quiet => on_quiet(state),
         Event::SummaryDone { summary, result } => {
             on_summary_done(state, summary, result);
             Vec::new()
@@ -204,7 +209,7 @@ fn on_model_done(
                 detail: error.detail,
                 origin: origin(&state.conversation[..answered]),
             }];
-            effects.extend(summarize_if_due(state));
+            effects.extend(summarize(state, Reason::Full));
             return effects;
         }
     };
@@ -233,7 +238,7 @@ fn on_model_done(
         effects.push(effect);
     } else {
         state.phase = Phase::Idle;
-        effects.extend(summarize_if_due(state));
+        effects.extend(summarize(state, Reason::Full));
     }
     effects
 }
@@ -280,17 +285,36 @@ fn on_gathered(state: &mut AgentState, gather: GatherId) -> Vec<Effect> {
     }
 }
 
-fn summarize_if_due(state: &mut AgentState) -> Option<Effect> {
-    let plan = plan(&state.conversation, state.room)?;
+fn on_quiet(state: &mut AgentState) -> Vec<Effect> {
+    if !matches!(state.phase, Phase::Idle) || !matches!(state.summarizing, Summarizing::Idle) {
+        return Vec::new();
+    }
+    summarize(state, Reason::Quiet).into_iter().collect()
+}
+
+fn summarize(state: &mut AgentState, reason: Reason) -> Option<Effect> {
+    let plan = plan(&state.conversation, state.room, reason)?;
     match state.summarizing {
         Summarizing::Idle => {}
         Summarizing::Failed { weight } if plan.weight >= weight + state.room.step() => {}
         Summarizing::Running { .. } | Summarizing::Failed { .. } => return None,
     }
     let summary = state.ids.next_summary();
+    let branch =
+        (carried(&state.conversation, state.room).start <= plan.covered.start).then(|| Branch {
+            request: ModelRequest {
+                conversation: state.conversation.clone(),
+                tools: Vec::new(),
+                context: None,
+                attached: Vec::new(),
+                time_zone: None,
+            },
+            kept: plan.kept.clone(),
+        });
     state.summarizing = Summarizing::Running {
         summary,
         kept: plan.kept,
+        reason,
     };
     Some(Effect::Summarize {
         summary,
@@ -298,6 +322,7 @@ fn summarize_if_due(state: &mut AgentState) -> Option<Effect> {
             previous: plan.previous,
             conversation: state.conversation[plan.covered].to_vec(),
             time_zone: None,
+            branch,
         },
     })
 }
@@ -316,7 +341,7 @@ fn on_summary_done(state: &mut AgentState, summary: SummaryId, result: Result<St
     match result {
         Ok(text) => state.conversation.push(Entry::Summarized { kept, text }),
         Err(_) => {
-            if let Some(plan) = plan(&state.conversation, state.room) {
+            if let Some(plan) = plan(&state.conversation, state.room, Reason::Full) {
                 state.summarizing = Summarizing::Failed {
                     weight: plan.weight,
                 };
@@ -358,7 +383,7 @@ fn on_tool_done(
         ) => vec![call_model(state)],
         (Phase::UsingTools { .. }, true) => {
             state.phase = Phase::Idle;
-            summarize_if_due(state).into_iter().collect()
+            summarize(state, Reason::Full).into_iter().collect()
         }
         (Phase::Stopping { .. }, true) => vec![stop(state)],
         _ => Vec::new(),
@@ -626,6 +651,15 @@ fn gather(state: &mut AgentState) -> Effect {
 }
 
 fn call_model(state: &mut AgentState) -> Effect {
+    if matches!(
+        state.summarizing,
+        Summarizing::Running {
+            reason: Reason::Quiet,
+            ..
+        }
+    ) {
+        state.summarizing = Summarizing::Idle;
+    }
     let call = state.ids.next_call();
     state.phase = Phase::Thinking {
         call,

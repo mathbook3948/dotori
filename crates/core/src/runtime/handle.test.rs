@@ -25,6 +25,7 @@ use crate::llm::Failure;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
+use crate::llm::SummaryRequest;
 use crate::message::Address;
 use crate::message::Audience;
 use crate::message::Content;
@@ -1471,6 +1472,7 @@ fn a_long_conversation_is_summarized_in_the_background_and_the_summary_is_record
                 let _ = summaries_tx.send(request.conversation.len());
                 Box::pin(async { Ok(String::from("earlier things")) })
             }),
+            cache: None,
         });
         ports.records = Arc::clone(&store) as _;
         let agent = Agent::spawn(config(Duration::from_secs(1)), ports)
@@ -1505,5 +1507,84 @@ fn a_long_conversation_is_summarized_in_the_background_and_the_summary_is_record
         assert!(conversation.iter().any(
             |entry| matches!(entry, Entry::Summarized { kept, text } if kept.id.as_str() == "m2" && text == "earlier things")
         ));
+    });
+}
+
+const CACHE: Duration = Duration::from_secs(300);
+
+async fn quiet_agent(
+    app: Arc<FakeChannel>,
+    asked: mpsc::UnboundedSender<Vec<Entry>>,
+    summaries: mpsc::UnboundedSender<SummaryRequest>,
+) -> Agent {
+    let mut ports = ports(app, Vec::new());
+    ports.model = Arc::new(SummarizingModel {
+        complete: model(move |request| {
+            let thread = last_heard(&request);
+            let _ = asked.send(request.conversation);
+            say(thread, "ok")
+        }),
+        summarize: Box::new(move |request| {
+            let _ = summaries.send(request);
+            Box::pin(async { Ok(String::from("earlier things")) })
+        }),
+        cache: Some(CACHE),
+    });
+    Agent::spawn(config(Duration::from_secs(1)), ports)
+        .await
+        .expect("valid")
+}
+
+#[test]
+fn a_quiet_conversation_is_summarized_with_the_tools_just_before_the_cache_runs_out() {
+    block_on(async {
+        time::pause();
+        let (app, mut probe) = FakeChannel::new("app");
+        let (asked_tx, mut asked) = mpsc::unbounded_channel();
+        let (summaries_tx, mut summaries) = mpsc::unbounded_channel();
+        let agent = quiet_agent(app, asked_tx, summaries_tx).await;
+        owner_says(&probe, "m0", &"가".repeat(90_000));
+        next(&mut asked).await;
+        next(&mut probe.delivered).await;
+        owner_says(&probe, "m1", "short");
+        next(&mut asked).await;
+        next(&mut probe.delivered).await;
+        let sent = time::Instant::now();
+
+        let request = summaries.recv().await.expect("a summary");
+
+        let waited = sent.elapsed();
+        agent.shutdown().await;
+        assert!(waited >= CACHE - Duration::from_secs(31), "{waited:?}");
+        assert!(waited < CACHE, "{waited:?}");
+        let branch = request.branch.expect("asked as the next turn");
+        assert_eq!(branch.kept.id.as_str(), "m1");
+        assert_eq!(branch.request.tools.len(), 1);
+    });
+}
+
+#[test]
+fn a_reply_asked_before_the_wait_ends_starts_it_over() {
+    block_on(async {
+        time::pause();
+        let (app, mut probe) = FakeChannel::new("app");
+        let (asked_tx, mut asked) = mpsc::unbounded_channel();
+        let (summaries_tx, mut summaries) = mpsc::unbounded_channel();
+        let agent = quiet_agent(app, asked_tx, summaries_tx).await;
+        owner_says(&probe, "m0", &"가".repeat(90_000));
+        next(&mut asked).await;
+        next(&mut probe.delivered).await;
+        time::sleep(CACHE / 2).await;
+        owner_says(&probe, "m1", "short");
+        next(&mut asked).await;
+        next(&mut probe.delivered).await;
+        let sent = time::Instant::now();
+
+        summaries.recv().await.expect("a summary");
+
+        let waited = sent.elapsed();
+        agent.shutdown().await;
+        assert!(waited >= CACHE - Duration::from_secs(31), "{waited:?}");
+        assert!(summaries.try_recv().is_err(), "one summary");
     });
 }

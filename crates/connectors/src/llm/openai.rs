@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
@@ -32,7 +34,7 @@ use crate::llm::transcript::Turn;
 const PROVIDER: &str = "openai";
 const ASSUMED_MAX_TOKENS: u32 = 16_000;
 
-/// The address of the OpenAI API, up to and including the version path.
+const CACHE: Duration = Duration::from_secs(30 * 60);
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
 /// Settings for the OpenAI API, which dotori speaks through its Responses API.
@@ -110,7 +112,13 @@ impl OpenAi {
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        parse_summary(&self.post(summary_body(&self.config, &request)).await?)
+        let answer = self.post(summary_body(&self.config, &request)?).await?;
+        if request.branch.is_some()
+            && let Some(line) = cache_line(&answer)
+        {
+            eprintln!("dotori: {line}");
+        }
+        parse_summary(&answer)
     }
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
@@ -150,6 +158,10 @@ impl Model for OpenAi {
         self.config.room()
     }
 
+    fn cache(&self) -> Option<Duration> {
+        Some(CACHE)
+    }
+
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         Box::pin(http::check(self.listing()))
     }
@@ -183,20 +195,26 @@ fn shared(config: &OpenAiConfig, instructions: &str, input: Vec<Value>) -> Value
 }
 
 fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelError> {
-    let tools = reply::tools(&request.tools)
-        .into_iter()
-        .map(|spec| function(&spec.name, &spec.description, &spec.input_schema))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut input = Vec::new();
-    for turn in transcript::build(
+    let turns = transcript::build(
         &request.conversation,
         &request.attached,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
         config.room(),
-    ) {
-        input.extend(turn_items(turn));
-    }
+    );
+    Ok(body_of(config, request, turns)?.to_string())
+}
+
+fn body_of(
+    config: &OpenAiConfig,
+    request: &ModelRequest,
+    turns: Vec<Turn>,
+) -> Result<Value, ModelError> {
+    let tools = reply::tools(&request.tools)
+        .into_iter()
+        .map(|spec| function(&spec.name, &spec.description, &spec.input_schema))
+        .collect::<Result<Vec<_>, _>>()?;
+    let input: Vec<Value> = turns.into_iter().flat_map(turn_items).collect();
     let mut body = shared(
         config,
         &reply::system(&config.system, request.context.as_deref()),
@@ -205,21 +223,31 @@ fn body(config: &OpenAiConfig, request: &ModelRequest) -> Result<String, ModelEr
     body["tools"] = json!(tools);
     body["parallel_tool_calls"] = json!(true);
     body["include"] = json!(["reasoning.encrypted_content"]);
-    Ok(body.to_string())
+    Ok(body)
 }
 
-fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> String {
+fn summary_body(config: &OpenAiConfig, request: &SummaryRequest) -> Result<String, ModelError> {
+    if let Some(branch) = &request.branch
+        && let Some(turns) = transcript::branched(
+            branch,
+            PROVIDER,
+            &reply::zone(branch.request.time_zone.as_deref()),
+            config.room(),
+        )
+    {
+        return Ok(body_of(config, &branch.request, turns)?.to_string());
+    }
     let input = transcript::summary_input(
         request.previous.as_deref(),
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
     );
-    shared(
+    Ok(shared(
         config,
         SUMMARY_SYSTEM,
         vec![json!({ "role": "user", "content": input })],
     )
-    .to_string()
+    .to_string())
 }
 
 fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, ModelError> {
@@ -326,6 +354,35 @@ impl Content {
     }
 }
 
+#[derive(Deserialize)]
+struct Counted {
+    usage: Usage,
+}
+
+#[derive(Deserialize)]
+struct Usage {
+    #[serde(default)]
+    input_tokens: u64,
+    input_tokens_details: Option<InputDetails>,
+}
+
+#[derive(Deserialize)]
+struct InputDetails {
+    #[serde(default)]
+    cached_tokens: u64,
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
+    let cached = usage
+        .input_tokens_details
+        .map_or(0, |details| details.cached_tokens);
+    Some(format!(
+        "{PROVIDER} summary read {cached} of {} input tokens from the cache",
+        usage.input_tokens
+    ))
+}
+
 fn unreadable(error: serde_json::Error) -> ModelError {
     ModelError::other(format!("{PROVIDER} reply unreadable: {error}"))
 }
@@ -374,6 +431,12 @@ fn wrote(items: &[Item]) -> Option<String> {
 
 fn parse_summary(text: &str) -> Result<String, ModelError> {
     let (_, items) = read(text)?;
+    if items.iter().any(|item| item.kind == "function_call") {
+        return Err(ModelError {
+            failure: Failure::Unfinished,
+            detail: format!("{PROVIDER} called a tool instead of writing the summary"),
+        });
+    }
     wrote(&items).ok_or_else(|| ModelError {
         failure: Failure::Unfinished,
         detail: format!("{PROVIDER} wrote an empty summary"),

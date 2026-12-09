@@ -126,20 +126,47 @@ pub(crate) struct Plan {
     pub(crate) weight: usize,
 }
 
+/// Why a summary is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// The conversation after the latest summary's message grew past `Room::summarize_at`.
+    Full,
+    /// The conversation went quiet just before the provider's cache of it runs out. A summary
+    /// then reads the conversation from the cache, while coming back later rewrites all of it.
+    Quiet,
+}
+
+const CACHE_WRITE: usize = 125;
+const CACHE_READ: usize = 10;
+const OUTPUT: usize = 500;
+const SUMMARY_CHARS: usize = 8_000;
+const QUIET_TAIL: usize = 10_000;
+
+fn worth_at_rest(total: usize, tail: usize) -> bool {
+    CACHE_WRITE * total
+        > CACHE_READ * total + OUTPUT * SUMMARY_CHARS + CACHE_WRITE * (SUMMARY_CHARS + tail)
+}
+
 /// A summary is due when the conversation after the latest summary's message passes
-/// `room.summarize_at()`. That message, or the summary itself when its message is gone, starts what is
-/// counted. The new summary names the first message that leaves at most `room.tail()` after it, or the
-/// last message when none does.
-pub(crate) fn plan(conversation: &[Entry], room: Room) -> Option<Plan> {
+/// `room.summarize_at()`, or for a quiet conversation when a summary costs less than reading it
+/// again. That message, or the summary itself when its message is gone, starts what is counted.
+/// The new summary names the first message that leaves at most the tail after it, or the last
+/// message when none does. A quiet summary keeps a shorter tail, as nothing is read in the
+/// meantime.
+pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option<Plan> {
     let latest = latest_summary(conversation);
     let base = match &latest {
         Some(latest) => anchor(conversation, latest).unwrap_or(latest.index),
         None => 0,
     };
     let total: usize = conversation[base..].iter().map(weight).sum();
-    if total <= room.summarize_at() {
+    if reason == Reason::Full && total <= room.summarize_at() {
         return None;
     }
+    let tail = match reason {
+        Reason::Full => room.tail(),
+        Reason::Quiet => room.tail().min(QUIET_TAIL),
+    };
     let mut before = 0;
     let mut cut = None;
     let mut cut_before = 0;
@@ -149,13 +176,16 @@ pub(crate) fn plan(conversation: &[Entry], room: Room) -> Option<Plan> {
         {
             cut = Some((index, message));
             cut_before = before;
-            if total - before <= room.tail() {
+            if total - before <= tail {
                 break;
             }
         }
         before += weight(entry);
     }
     let (cut, message) = cut?;
+    if reason == Reason::Quiet && !worth_at_rest(total, total - cut_before) {
+        return None;
+    }
     let mut start = base;
     let mut covered = cut_before;
     while covered > room.most() && start < cut {
