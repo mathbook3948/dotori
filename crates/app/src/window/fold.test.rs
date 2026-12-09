@@ -115,14 +115,3 @@ fn parts_opened_beside_each_other_stay_open_together(cx: &mut TestAppContext) {
         assert!(!folding.opens("b"));
     });
 }
-
-#[gpui::test]
-fn a_part_follows_its_row_to_a_new_key(cx: &mut TestAppContext) {
-    let mut folding = Folding::default();
-    cx.update(|cx| {
-        folding.open_only("row-2", 1, cx);
-        folding.rekey("row-2", "row-1");
-        assert!(folding.find("row-2", cx).is_none());
-        assert!(folding.opens("row-1"));
-    });
-}

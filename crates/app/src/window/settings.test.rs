@@ -5387,3 +5387,33 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("providers-fold-remove", claude_account_settings());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-0");
+    settle(cx);
+    click(cx, "provider-1");
+    click(cx, "remove-provider-0");
+    let under = view.read_with(cx, |view, cx| {
+        let left = view.providers.first().expect("the other runner");
+        view.provider_form
+            .find(&provider_key(Some(left)), cx)
+            .map(|form| (form.opens(), form.item.at))
+    });
+    assert_eq!(
+        under,
+        Some((true, Some(0))),
+        "the runner left keeps its own open form, not the removed one's"
+    );
+    settle(cx);
+    let _ = std::fs::remove_dir_all(&root);
+}

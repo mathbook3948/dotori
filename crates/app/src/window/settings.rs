@@ -2223,7 +2223,7 @@ impl SettingsView {
         let provider = &self.providers[at];
         let kind = provider.kind;
         let status = self.provider_status.get(at).cloned().unwrap_or_default();
-        let form = self.provider_form.find(&provider_key(Some(at)), cx);
+        let form = self.provider_form.find(&provider_key(Some(provider)), cx);
         let editing = form.as_ref().is_some_and(Folded::opens);
         let label = match &form {
             Some(form) => form.item.label.read(cx).text().to_owned(),
@@ -2944,7 +2944,8 @@ impl SettingsView {
             signing: None,
             models: Vec::new(),
         };
-        self.provider_form.open_only(provider_key(at), form, cx);
+        let key = provider_key(at.and_then(|at| self.providers.get(at)));
+        self.provider_form.open_only(key, form, cx);
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
@@ -3065,8 +3066,6 @@ impl SettingsView {
             && at < edited
         {
             form.at = Some(edited - 1);
-            self.provider_form
-                .rekey(&provider_key(Some(edited)), provider_key(Some(edited - 1)));
         }
         self.note = None;
         self.save_part("sub_sessions", false, cx);
@@ -6296,10 +6295,10 @@ fn check_failed(error: &CheckError, provider: Provider) -> String {
 const PROVIDER: &str = "provider";
 const LOOK: &str = "look";
 
-fn provider_key(at: Option<usize>) -> String {
-    match at {
-        Some(at) => format!("provider-{at}"),
-        None => String::from("provider-new"),
+fn provider_key(provider: Option<&ProviderDraft>) -> String {
+    match provider {
+        Some(provider) => format!("runner:{}", provider.id),
+        None => String::from("runner:new"),
     }
 }
 

@@ -115,13 +115,6 @@ impl<T> Folding<T> {
         }
     }
 
-    /// Moves the part under `from` to `to`, for a row whose key changed while it was open.
-    pub(crate) fn rekey(&mut self, from: &str, to: impl Into<SharedString>) {
-        if let Some(part) = self.parts.iter_mut().find(|part| part.key == from) {
-            part.key = to.into();
-        }
-    }
-
     /// Folds the part under `key` shut.
     pub(crate) fn close(&mut self, key: &str, cx: &App) {
         self.close_where(|part| part.key == key, cx);
