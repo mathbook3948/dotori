@@ -22,6 +22,7 @@ use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folded;
 use crate::window::line::line;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_RIGHT_ICON;
@@ -74,8 +75,7 @@ impl Mark {
 type Opens = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 
 /// A row: one cell for each column, the button that removes the thing, which shows when the
-/// pointer rests on the row, and what a click on the row does, such as fold out what `below`
-/// holds under it.
+/// pointer rests on the row, what a click on the row does, and what shows under its cells.
 pub(crate) struct Row {
     key: SharedString,
     cells: Vec<AnyElement>,
@@ -83,8 +83,8 @@ pub(crate) struct Row {
     open: Option<Box<Opens>>,
     leaves: bool,
     below: Option<AnyElement>,
-    folded_out: Option<bool>,
-    room_below: bool,
+    fold: Option<AnyElement>,
+    folded_out: bool,
 }
 
 impl Row {
@@ -96,8 +96,8 @@ impl Row {
             open: None,
             leaves: false,
             below: None,
-            folded_out: None,
-            room_below: true,
+            fold: None,
+            folded_out: false,
         }
     }
 
@@ -125,25 +125,21 @@ impl Row {
         self.opens(open)
     }
 
-    /// Marks the row as folded out, or not, whatever `below` holds: for a row that shows lines
-    /// under its cells, such as its state, while it is shut.
-    pub(crate) fn folded_out(mut self, out: bool) -> Self {
-        self.folded_out = Some(out);
-        self
-    }
-
     /// Shows `below` across the row's whole width, under its cells.
     pub(crate) fn below(mut self, below: Option<AnyElement>) -> Self {
         self.below = below;
         self
     }
 
-    /// Like `below`, for what folds out of the row and back in: it keeps the room under it
-    /// itself, so that room folds with it, and the row's mark points up while it is `open`.
-    pub(crate) fn folds(mut self, open: bool, below: Option<AnyElement>) -> Self {
-        self.below = below;
-        self.room_below = false;
-        self.folded_out = Some(open);
+    /// Folds `part` out under the row, and under what `below` holds, and back in, drawing
+    /// `content` for what it holds. The row's mark points up while the part opens.
+    pub(crate) fn folds<T>(
+        mut self,
+        part: Option<Folded<'_, T>>,
+        content: impl FnOnce(&T) -> Div,
+    ) -> Self {
+        self.folded_out = part.as_ref().is_some_and(Folded::opens);
+        self.fold = part.map(|part| part.body(content(part.item).pb_4()));
         self
     }
 }
@@ -175,7 +171,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .group_hover(group.clone(), |button| button.opacity(1.))
                 .into_any_element()
         });
-        let folded_out = row.folded_out.unwrap_or(row.below.is_some());
+        let folded_out = row.folded_out;
         let fold = row.open.is_some().then(|| {
             svg()
                 .path(if row.leaves {
@@ -223,12 +219,8 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
             .border_t_1()
             .border_color(theme.line)
             .child(cells)
-            .children(row.below.map(|below| {
-                div()
-                    .px_4()
-                    .when(row.room_below, |room| room.pb_4())
-                    .child(below)
-            }))
+            .children(row.below.map(|below| div().px_4().pb_4().child(below)))
+            .children(row.fold.map(|fold| div().px_4().child(fold)))
             .into_any_element()
     });
     crate::window::form::card(theme)

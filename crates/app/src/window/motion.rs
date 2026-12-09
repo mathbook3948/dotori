@@ -152,18 +152,17 @@ pub(crate) struct Fold {
 }
 
 impl Fold {
-    /// Shut, and starting to open.
-    pub(crate) fn opening() -> Self {
+    /// Shut at `now`, and starting to open.
+    pub(crate) fn opening(now: Instant) -> Self {
         Self {
             from: 0.0,
             to: 1.0,
-            since: Instant::now(),
+            since: now,
         }
     }
 
-    /// Turns toward open or shut from where it is now.
-    pub(crate) fn turn(&mut self, open: bool) {
-        let now = Instant::now();
+    /// Turns toward open or shut from where it is at `now`.
+    pub(crate) fn turn(&mut self, open: bool, now: Instant) {
         self.from = self.shown_at(now);
         self.to = if open { 1.0 } else { 0.0 };
         self.since = now;
@@ -174,22 +173,21 @@ impl Fold {
         self.to > 0.5
     }
 
-    pub(crate) fn shown(&self) -> f32 {
-        self.shown_at(Instant::now())
+    pub(crate) fn moving(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) < self.length()
     }
 
-    pub(crate) fn moving(&self) -> bool {
-        self.since.elapsed() < self.length()
+    /// Whether it closed all the way by `now`.
+    pub(crate) fn shut(&self, now: Instant) -> bool {
+        !self.opens() && !self.moving(now)
     }
 
-    /// Whether it closed all the way.
-    pub(crate) fn shut(&self) -> bool {
-        !self.opens() && !self.moving()
-    }
-
-    /// Notes a frame drawn while it moves, for the tests that look at what moved.
-    pub(crate) fn seen(&self) {
-        seen::moving(EXPAND.name, self.along(self.since.elapsed()));
+    /// Notes a frame drawn at `now` while it moves, for the tests that look at what moved.
+    pub(crate) fn seen(&self, now: Instant) {
+        seen::moving(
+            EXPAND.name,
+            self.along(now.saturating_duration_since(self.since)),
+        );
     }
 
     fn length(&self) -> Duration {
@@ -204,7 +202,8 @@ impl Fold {
         elapsed.as_secs_f32() / length.as_secs_f32()
     }
 
-    fn shown_at(&self, now: Instant) -> f32 {
+    /// How far open it is at `now`, from 0 shut to 1 open.
+    pub(crate) fn shown_at(&self, now: Instant) -> f32 {
         let along = EXPAND
             .curve
             .ease(self.along(now.saturating_duration_since(self.since)));

@@ -353,7 +353,7 @@ impl SettingsView {
         self.embedding.dimensions.update(cx, |input, cx| {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
         });
-        if let Some(form) = &self.connector_form {
+        if let Some(form) = self.connector_form.get() {
             let token = if form.keeps_token(cx) {
                 kept_key
             } else if form.page().is_some() {
@@ -373,7 +373,7 @@ impl SettingsView {
                 });
             }
         }
-        if let Some(form) = &self.vault_form {
+        if let Some(form) = self.vault_form.get() {
             let (input, kept) = match &form.edit {
                 VaultEdit::Secret { name, hosts, value } => {
                     let typed = typed_hosts(hosts.read(cx).text());
