@@ -514,3 +514,22 @@ fn a_removal_this_pc_cannot_make_is_refused_and_the_next_one_is_still_taken() {
     assert!(find(&copies, "gone").removed);
     assert!(copies.iter().all(|copy| copy.name != "stuck"));
 }
+
+#[test]
+fn a_skill_kept_by_another_process_counts_a_change_the_daemon_can_read() {
+    let (daemon, folder) = pc();
+    let window = Skills::new(daemon.path.clone(), folder);
+    let before = daemon.changes().expect("a count");
+
+    let skill = skills::parse(
+        "expense-report",
+        vec![Entry {
+            path: String::from("SKILL.md"),
+            text: text("expense-report", "Files the expense report.", ""),
+        }],
+    )
+    .expect("a skill");
+    window.keep(&skill, None, 1_000).expect("kept");
+
+    assert!(daemon.changes().expect("a count") > before);
+}

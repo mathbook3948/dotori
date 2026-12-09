@@ -4,8 +4,10 @@
 //! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
 //! its heading, with a line under it that says it holds nothing yet.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
 use gpui::ClickEvent;
@@ -38,6 +40,7 @@ use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::SETTINGS_ICON;
+use crate::window::parts::SKILL_ICON;
 use crate::window::parts::prose;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
@@ -50,6 +53,7 @@ use crate::words::words;
 
 const LISTED: usize = 3;
 const FACTS: usize = 2;
+const SKILLS: usize = 3;
 const SMALL: (f32, f32) = (13., 18.);
 const GAP: f32 = 8.;
 const PAD: f32 = 8.;
@@ -78,6 +82,8 @@ pub(crate) struct Held {
     pub(crate) today: Date,
     pub(crate) routines: Vec<Coming>,
     pub(crate) remembered: Vec<Learned>,
+    /// What the newest skills do, each in one line.
+    pub(crate) skills: Vec<String>,
 }
 
 /// Reads what the panel lists. It holds the memory it reads, so a read only asks it.
@@ -85,6 +91,7 @@ pub(crate) struct Held {
 pub(crate) struct Keeper {
     routines: Arc<Routines>,
     memory: Arc<Memory>,
+    skills: PathBuf,
 }
 
 impl Keeper {
@@ -92,6 +99,7 @@ impl Keeper {
         Self {
             routines: Routines::of(home),
             memory: memory::shared(home, cx),
+            skills: home.skill_files(),
         }
     }
 
@@ -129,10 +137,17 @@ impl Keeper {
                 })
             })
             .collect();
+        let mut found = skills::list(&self.skills).skills;
+        found.sort_by(|a, b| a.name.cmp(&b.name));
         Held {
             today: now.to_zoned_datetime(zone).date(),
             routines,
             remembered,
+            skills: found
+                .iter()
+                .take(SKILLS)
+                .map(|skill| first_sentence(&skill.summary()))
+                .collect(),
         }
     }
 }
@@ -197,6 +212,11 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
             )
             .children(day.map(|day| quiet(day, theme)))
     });
+    let known = held.skills.iter().map(|summary| {
+        prose(&cut_at_word(summary, FACT_CHARS))
+            .max_h(px(2. * SMALL.1))
+            .overflow_hidden()
+    });
     let sections = [
         section(
             theme,
@@ -212,6 +232,14 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
             Kept::Memory,
             words().memory.empty,
             remembered.collect(),
+            cx,
+        ),
+        section(
+            theme,
+            ("side-skills", SKILL_ICON, all.side_skills),
+            Kept::Skills,
+            words().skills.empty,
+            known.collect(),
             cx,
         ),
     ];
@@ -358,6 +386,16 @@ fn section(
         .child(title)
         .children(nothing)
         .children(rows)
+}
+
+fn first_sentence(text: &str) -> String {
+    let ends = text
+        .char_indices()
+        .find(|&(at, char)| char == '.' && text[at + 1..].starts_with(' '));
+    match ends {
+        Some((at, _)) => text[..=at].to_owned(),
+        None => text.to_owned(),
+    }
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {
