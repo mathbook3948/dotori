@@ -124,7 +124,10 @@ impl Session {
     }
 
     fn stopped(&self, error: &std::io::Error) -> String {
-        let grace = if error.kind() == std::io::ErrorKind::UnexpectedEof {
+        let grace = if matches!(
+            error.kind(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::BrokenPipe
+        ) {
             EOF_GRACE
         } else {
             Duration::ZERO
