@@ -308,3 +308,15 @@ fn a_script_of_a_skill_is_shown_under_its_path_and_cut_only_for_a_chat_room() {
     assert!(shown(&cut).starts_with("await page.click('x');"));
     assert_eq!(shown(&whole), script.trim_end());
 }
+
+#[test]
+fn a_file_card_shows_the_change_and_not_the_version_it_was_made_against() {
+    let input = r#"{"path":"a.md","version":"0123456789abcdef","old":"a","new":"b"}"#;
+
+    let (edit, _) = asked_fields("edit_file", input, false);
+    let (write, _) = asked_fields("write_file", input, false);
+
+    let keys: Vec<&str> = edit.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["path", "old", "new"]);
+    assert_eq!(write.len(), 3);
+}

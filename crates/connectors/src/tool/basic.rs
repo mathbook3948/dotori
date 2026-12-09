@@ -24,6 +24,8 @@ use dotori_document::MAX_FILE;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use sha2::Digest;
+use sha2::Sha256;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
@@ -45,6 +47,8 @@ pub const EDIT_FILE: &str = "edit_file";
 pub const RUN_SHELL: &str = "run_shell";
 /// The field of a shell call that says, for the owner, what the command does.
 pub const PURPOSE: &str = "purpose";
+/// The field of a file change that names the contents it was made against.
+pub const VERSION: &str = "version";
 const LINES: usize = 2000;
 const READ_BYTES: u64 = 10 * 1024 * 1024;
 const SHOWN: usize = 256 * 1024;
@@ -226,11 +230,15 @@ struct ReadInput {
 struct WriteInput {
     path: String,
     content: String,
+    #[serde(default)]
+    version: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct EditInput {
     path: String,
+    #[serde(default)]
+    version: Option<String>,
     old: String,
     new: String,
     #[serde(default)]
@@ -266,8 +274,9 @@ impl BasicTools {
         let mut specs = vec![spec(
             READ_FILE,
             &format!(
-                "Read a text file on the owner's PC. Lines come numbered from 1. A relative \
-                     path starts in {folder}."
+                "Read a text file on the owner's PC. The first line gives the file's version, \
+                     which edit_file and write_file need to change it; then lines come numbered \
+                     from 1. A relative path starts in {folder}."
             ),
             json!({
                 "type": "object",
@@ -284,14 +293,17 @@ impl BasicTools {
             spec(
                 WRITE_FILE,
                 &format!(
-                    "Write a whole file on the owner's PC, making its folders. An existing file \
-                     is replaced. A relative path starts in {folder}."
+                    "Write a whole file on the owner's PC, making its folders. Without `version` \
+                     it only makes a new file. To replace an existing file, give the version \
+                     read_file or your last change of it gave; if the file changed since, it is \
+                     left alone. A relative path starts in {folder}."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
                         "path": { "type": "string" },
-                        "content": { "type": "string" }
+                        "content": { "type": "string" },
+                        "version": { "type": "string", "description": "The version of the file being replaced." }
                     },
                     "required": ["path", "content"],
                     "additionalProperties": false
@@ -300,19 +312,21 @@ impl BasicTools {
             spec(
                 EDIT_FILE,
                 &format!(
-                    "Replace text in a file on the owner's PC. `old` must appear exactly once \
-                     unless `all` is set. Read the file first so `old` matches it exactly. A \
-                     relative path starts in {folder}."
+                    "Replace text in a file on the owner's PC. Give the version read_file or your \
+                     last change of the file gave; if the file changed since, it is left alone. \
+                     `old` must appear exactly once unless `all` is set. A relative path starts \
+                     in {folder}."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
                         "path": { "type": "string" },
+                        "version": { "type": "string", "description": "The version of the file the edit was made against." },
                         "old": { "type": "string" },
                         "new": { "type": "string" },
                         "all": { "type": "boolean", "description": "Replace every place `old` appears." }
                     },
-                    "required": ["path", "old", "new"],
+                    "required": ["path", "version", "old", "new"],
                     "additionalProperties": false
                 }),
             ),
@@ -387,20 +401,50 @@ impl BasicTools {
         }
     }
 
-    fn read(&self, input: ReadInput) -> Result<String, String> {
-        let (path, real) = self.file(&input.path)?;
+    fn opened(&self, path: &Path, real: &Path) -> Result<File, String> {
         let shown = path.display();
         let fail = |error: std::io::Error| format!("{shown}: {error}");
-        if !std::fs::metadata(&real).map_err(fail)?.is_file() {
+        if !std::fs::metadata(real).map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
         }
-        let mut file = opening(&real).map_err(fail)?;
-        self.held(&file, &real, &path)?;
+        let file = opening(real).map_err(fail)?;
+        self.held(&file, real, path)?;
         if !file.metadata().map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
         }
+        Ok(file)
+    }
+
+    fn contents(path: &Path, file: File) -> Result<Vec<u8>, String> {
+        let shown = path.display();
+        let mut bytes = Vec::new();
+        file.take(READ_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("{shown}: {error}"))?;
+        if bytes.len() as u64 > READ_BYTES {
+            return Err(format!(
+                "{shown} is too large for these tools; read or change it with run_shell"
+            ));
+        }
+        Ok(bytes)
+    }
+
+    fn unchanged(path: &Path, bytes: &[u8], version: &str) -> Result<(), String> {
+        if version_of(bytes) == version.trim() {
+            return Ok(());
+        }
+        Err(format!(
+            "{} changed since that version, so it is left alone; read it again",
+            path.display()
+        ))
+    }
+
+    fn read(&self, input: ReadInput) -> Result<String, String> {
+        let (path, real) = self.file(&input.path)?;
+        let shown = path.display();
+        let mut file = self.opened(&path, &real)?;
         let mut known = None;
-        match dotori_document::sniff(&mut file).map_err(fail)? {
+        match dotori_document::sniff(&mut file).map_err(|error| format!("{shown}: {error}"))? {
             Kind::Document(format) => {
                 return Err(format!(
                     "{shown} is a {} document, not a text file; read it with {READ_DOCUMENT}",
@@ -410,15 +454,7 @@ impl BasicTools {
             Kind::Other(what) => known = Some(what),
             Kind::Unknown => {}
         }
-        let mut bytes = Vec::new();
-        file.take(READ_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(fail)?;
-        if bytes.len() as u64 > READ_BYTES {
-            return Err(format!(
-                "{shown} is too large to read whole; read parts of it with run_shell"
-            ));
-        }
+        let bytes = Self::contents(&path, file)?;
         if bytes.contains(&0) {
             return Err(match known {
                 Some(what) => format!("{shown} is {what}, not a text file"),
@@ -429,7 +465,8 @@ impl BasicTools {
         let start = input.offset.unwrap_or(1).max(1);
         let count = input.limit.unwrap_or(LINES).clamp(1, LINES);
         let total = text.lines().count();
-        let mut out = String::new();
+        let mut out = format!("version {}\n", version_of(&bytes));
+        let head = out.len();
         let mut last = start - 1;
         for (n, line) in text.lines().enumerate().skip(start - 1).take(count) {
             let mut kept: String = line.chars().take(LINE).collect();
@@ -437,14 +474,17 @@ impl BasicTools {
                 kept.push_str(" …(line cut short)");
             }
             let row = format!("{}\t{kept}\n", n + 1);
-            if !out.is_empty() && out.len() + row.len() > SHOWN {
+            if out.len() > head && out.len() + row.len() > SHOWN {
                 break;
             }
             out.push_str(&row);
             last = n + 1;
         }
-        if out.is_empty() {
-            return Ok(format!("{shown} has {total} lines; none from line {start}"));
+        if out.len() == head {
+            out.push_str(&format!(
+                "{shown} has {total} lines; none from line {start}\n"
+            ));
+            return Ok(out);
         }
         if last < total {
             out.push_str(&format!(
@@ -457,11 +497,37 @@ impl BasicTools {
 
     fn write(&self, input: WriteInput) -> Result<String, String> {
         let (path, real) = self.file(&input.path)?;
+        let there = match std::fs::metadata(&real) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        match (there, &input.version) {
+            (true, Some(version)) => {
+                let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
+                Self::unchanged(&path, &bytes, version)?;
+            }
+            (true, None) => {
+                return Err(format!(
+                    "{} already exists; read it and give its version to replace it",
+                    path.display()
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(format!(
+                    "{} is gone since that version, so nothing is written; leave out `version` \
+                     to make it anew",
+                    path.display()
+                ));
+            }
+            (false, None) => {}
+        }
         self.replace(&path, &real, input.content.as_bytes())?;
         Ok(format!(
-            "Wrote {} bytes to {}.",
+            "Wrote {} bytes to {}. Its version is now {}.",
             input.content.len(),
-            path.display()
+            path.display(),
+            version_of(input.content.as_bytes())
         ))
     }
 
@@ -472,19 +538,14 @@ impl BasicTools {
                 "`old` is empty; use write_file for a new file",
             ));
         }
-        let fail = |error: std::io::Error| format!("{}: {error}", path.display());
-        let file = opening(&real).map_err(fail)?;
-        self.held(&file, &real, &path)?;
-        let mut bytes = Vec::new();
-        file.take(READ_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(fail)?;
-        if bytes.len() as u64 > READ_BYTES {
+        let Some(version) = &input.version else {
             return Err(format!(
-                "{} is too large to edit here; change it with run_shell",
+                "`version` is missing; read {} first and give the version it shows",
                 path.display()
             ));
-        }
+        };
+        let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
+        Self::unchanged(&path, &bytes, version)?;
         let text = String::from_utf8(bytes).map_err(|_| {
             format!(
                 "{} is not UTF-8 text, so it is not edited; change it with run_shell",
@@ -517,9 +578,10 @@ impl BasicTools {
         };
         self.replace(&path, &real, changed.as_bytes())?;
         Ok(format!(
-            "Replaced {} place(s) in {}.",
+            "Replaced {} place(s) in {}. Its version is now {}.",
             if input.all { found } else { 1 },
-            path.display()
+            path.display(),
+            version_of(changed.as_bytes())
         ))
     }
 
@@ -725,6 +787,13 @@ fn elsewhere_spelled(path: &Path) -> bool {
     cfg!(windows)
         && (text.starts_with(r"\\?\UNC\")
             || (text.starts_with(r"\\") && !text.starts_with(r"\\?\")))
+}
+
+fn version_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// A command's two outputs, each headed with its length in characters so a reader can tell them
