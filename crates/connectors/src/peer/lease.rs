@@ -1,7 +1,9 @@
 //! Who does each one-PC-at-a-time job, such as running the main session. The PC that claims a
 //! job first holds it and says so to the others every few seconds. When the others stop hearing
-//! it, the first of them to claim takes over. No majority is asked: two PCs cut off from each
-//! other can both hold a job until they link again, and then one steps down.
+//! it, the first of them to claim takes over. A claim counts only once every linked PC agreed
+//! to it, so two linked PCs that claim at once never both hold the job. No majority is asked:
+//! two PCs cut off from each other can both hold a job until they link again, and then one
+//! steps down.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -54,6 +56,20 @@ struct Holding {
     holder: String,
     term: u64,
     heard: Moment,
+    agreed: BTreeSet<String>,
+    confirmed: bool,
+}
+
+impl Holding {
+    fn new(holder: &str, term: u64, heard: Moment) -> Self {
+        Self {
+            holder: holder.to_owned(),
+            term,
+            heard,
+            agreed: BTreeSet::new(),
+            confirmed: false,
+        }
+    }
 }
 
 /// What this PC knows about who holds each job. It decides; the keeper below talks.
@@ -89,9 +105,9 @@ impl Book {
             .is_some_and(|holding| holding.holder == self.own)
     }
 
-    /// Takes in that `holder` says it holds `job` in `term`. A higher term wins, and between
-    /// equal terms the smaller key does.
-    pub fn heard(&mut self, job: &str, holder: &str, term: u64, now: Moment) {
+    /// Takes in that `holder` says it holds `job` in `term`, and whether every PC linked to it
+    /// agreed. A higher term wins, and between equal terms the smaller key does.
+    pub fn heard(&mut self, job: &str, holder: &str, term: u64, confirmed: bool, now: Moment) {
         if self
             .released
             .get(job)
@@ -108,14 +124,17 @@ impl Book {
             }
         };
         if wins {
-            self.jobs.insert(
-                job.to_owned(),
-                Holding {
-                    holder: holder.to_owned(),
-                    term,
-                    heard: now,
-                },
-            );
+            match self.jobs.get_mut(job) {
+                Some(known) if known.holder == holder && known.term == term => {
+                    known.heard = now;
+                    known.confirmed |= confirmed && holder != self.own;
+                }
+                _ => {
+                    let mut holding = Holding::new(holder, term, now);
+                    holding.confirmed = confirmed && holder != self.own;
+                    self.jobs.insert(job.to_owned(), holding);
+                }
+            }
         }
     }
 
@@ -150,15 +169,64 @@ impl Book {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        self.jobs.insert(
-            job.to_owned(),
-            Holding {
-                holder: self.own.clone(),
-                term,
-                heard: now,
-            },
-        );
+        self.jobs
+            .insert(job.to_owned(), Holding::new(&self.own, term, now));
         Some(term)
+    }
+
+    /// Whether this PC takes `holder` as the holder of `job` in `term`, and so tells it so.
+    pub fn agrees(&self, job: &str, holder: &str, term: u64) -> bool {
+        self.jobs
+            .get(job)
+            .is_some_and(|holding| holding.holder == holder && holding.term == term)
+    }
+
+    /// Takes in that the PC `peer` takes this PC as the holder of `job` in `term`. Says whether
+    /// that confirmed the claim just now, with the PCs in `linked`.
+    pub fn agreed(&mut self, job: &str, peer: &str, term: u64, linked: &BTreeSet<String>) -> bool {
+        let Some(holding) = self.jobs.get_mut(job).filter(|holding| {
+            holding.holder == self.own && holding.term == term && !holding.confirmed
+        }) else {
+            return false;
+        };
+        holding.agreed.insert(peer.to_owned());
+        self.confirmed(job, linked)
+    }
+
+    /// Whether this PC holds `job` and every PC in `linked` has agreed to it. A claim two PCs
+    /// make before they hear each other is confirmed on one of them at most, since the loser
+    /// agrees to the winner and the winner never to the loser. Once confirmed, a claim stays so
+    /// for its term, also when another PC links later.
+    pub fn confirmed(&mut self, job: &str, linked: &BTreeSet<String>) -> bool {
+        let own = self.own.clone();
+        let Some(holding) = self
+            .jobs
+            .get_mut(job)
+            .filter(|holding| holding.holder == own)
+        else {
+            return false;
+        };
+        if !holding.confirmed && linked.is_subset(&holding.agreed) {
+            holding.confirmed = true;
+        }
+        holding.confirmed
+    }
+
+    /// The PC holding `job` now as every PC may act on it: one whose claim is confirmed, so all
+    /// linked PCs change over at the same moment.
+    pub fn settled_holder(
+        &mut self,
+        job: &str,
+        now: Moment,
+        linked: &BTreeSet<String>,
+    ) -> Option<String> {
+        let holder = self.holder(job, now)?.to_owned();
+        let confirmed = if holder == self.own {
+            self.confirmed(job, linked)
+        } else {
+            self.jobs.get(job).is_some_and(|holding| holding.confirmed)
+        };
+        confirmed.then_some(holder)
     }
 
     /// Notes that this PC told the others it still holds `job`.
@@ -200,12 +268,20 @@ impl Book {
             .collect()
     }
 
-    /// Every job someone holds as far as this PC knows, with holder and term.
-    pub fn known(&self, now: Moment) -> Vec<(String, String, u64)> {
+    /// Every job someone holds as far as this PC knows, with holder, term, and whether the
+    /// claim is confirmed.
+    pub fn known(&self, now: Moment) -> Vec<(String, String, u64, bool)> {
         self.jobs
             .iter()
             .filter(|(_, holding)| holding.holder == self.own || now.since(&holding.heard) < TTL)
-            .map(|(job, holding)| (job.clone(), holding.holder.clone(), holding.term))
+            .map(|(job, holding)| {
+                (
+                    job.clone(),
+                    holding.holder.clone(),
+                    holding.term,
+                    holding.confirmed,
+                )
+            })
             .collect()
     }
 }
@@ -244,12 +320,12 @@ impl Keeper {
     /// Who holds `job`, now and as it changes. Any job can be watched, also one this PC does
     /// not want.
     pub fn watch(&self, job: &str) -> Option<watch::Receiver<Option<String>>> {
+        let linked = self.linked();
         let now = self
             .book
             .lock()
             .expect("unpoisoned")
-            .holder(job, Moment::now())
-            .map(str::to_owned);
+            .settled_holder(job, Moment::now(), &linked);
         Some(
             self.holders
                 .lock()
@@ -260,7 +336,8 @@ impl Keeper {
         )
     }
 
-    /// Whether this PC still holds `job`. Ask before acting for the job toward the outside.
+    /// Whether this PC still holds `job`, with its claim confirmed by every linked PC. Ask
+    /// before acting for the job toward the outside.
     pub fn holds(&self, job: &str) -> bool {
         let lapsed = !self
             .book
@@ -271,7 +348,15 @@ impl Keeper {
         if lapsed {
             self.after_lapse();
         }
-        self.book.lock().expect("unpoisoned").holds(job)
+        let linked = self.linked();
+        self.book
+            .lock()
+            .expect("unpoisoned")
+            .confirmed(job, &linked)
+    }
+
+    fn linked(&self) -> BTreeSet<String> {
+        self.hub.linked().into_iter().map(|(key, _)| key).collect()
     }
 
     fn after_lapse(&self) {
@@ -287,9 +372,9 @@ impl Keeper {
                 let known = self.book.lock().expect("unpoisoned").known(now);
                 let leases: Vec<Value> = known
                     .into_iter()
-                    .map(
-                        |(job, holder, term)| json!({ "job": job, "holder": holder, "term": term }),
-                    )
+                    .map(|(job, holder, term, confirmed)| {
+                        json!({ "job": job, "holder": holder, "term": term, "confirmed": confirmed })
+                    })
                     .collect();
                 self.hub.send(
                     &heard.public_key,
@@ -298,6 +383,7 @@ impl Keeper {
                 false
             }
             Some("leases") => {
+                let mut agreed = Vec::new();
                 {
                     let mut book = self.book.lock().expect("unpoisoned");
                     for lease in heard
@@ -312,15 +398,64 @@ impl Keeper {
                             lease.get("holder").and_then(Value::as_str),
                             lease.get("term").and_then(Value::as_u64),
                         ) {
-                            book.heard(job, holder, term, now);
+                            let confirmed = lease
+                                .get("confirmed")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            book.heard(job, holder, term, confirmed, now);
+                            if !confirmed
+                                && holder == heard.public_key
+                                && book.agrees(job, holder, term)
+                            {
+                                agreed.push(json!({ "job": job, "term": term }));
+                            }
                         }
                     }
+                }
+                if !agreed.is_empty() {
+                    self.hub.send(
+                        &heard.public_key,
+                        json!({ "kind": "agreed", "leases": agreed }),
+                    );
                 }
                 self.told
                     .lock()
                     .expect("unpoisoned")
                     .insert(heard.public_key.clone());
                 self.tell();
+                true
+            }
+            Some("agreed") => {
+                let linked = self.linked();
+                let mut confirmed = Vec::new();
+                {
+                    let mut book = self.book.lock().expect("unpoisoned");
+                    for lease in heard
+                        .message
+                        .get("leases")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let (Some(job), Some(term)) = (
+                            lease.get("job").and_then(Value::as_str),
+                            lease.get("term").and_then(Value::as_u64),
+                        ) && book.agreed(job, &heard.public_key, term, &linked)
+                        {
+                            confirmed.push(json!({
+                                "job": job,
+                                "holder": book.own,
+                                "term": term,
+                                "confirmed": true,
+                            }));
+                        }
+                    }
+                }
+                if !confirmed.is_empty() {
+                    self.hub
+                        .broadcast(&json!({ "kind": "leases", "leases": confirmed }));
+                    self.tell();
+                }
                 true
             }
             Some("released") => {
@@ -359,7 +494,7 @@ impl Keeper {
 
     fn step(&self) {
         let now = Moment::now();
-        let linked: BTreeSet<String> = self.hub.linked().into_iter().map(|(key, _)| key).collect();
+        let linked = self.linked();
         let everyone_told = {
             let mut told = self.told.lock().expect("unpoisoned");
             told.retain(|key| linked.contains(key));
@@ -381,7 +516,10 @@ impl Keeper {
             }
             for (job, term) in book.held() {
                 book.renewed(&job, now);
-                said.push(json!({ "job": job, "holder": book.own, "term": term }));
+                let confirmed = book.confirmed(&job, &linked);
+                said.push(
+                    json!({ "job": job, "holder": book.own, "term": term, "confirmed": confirmed }),
+                );
             }
         }
         if !said.is_empty() {
@@ -393,9 +531,10 @@ impl Keeper {
 
     fn tell(&self) {
         let now = Moment::now();
-        let book = self.book.lock().expect("unpoisoned");
+        let linked = self.linked();
+        let mut book = self.book.lock().expect("unpoisoned");
         for (job, holders) in self.holders.lock().expect("unpoisoned").iter() {
-            let holder = book.holder(job, now).map(str::to_owned);
+            let holder = book.settled_holder(job, now, &linked);
             holders.send_if_modified(|known| {
                 let changed = *known != holder;
                 *known = holder.clone();

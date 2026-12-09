@@ -34,7 +34,7 @@ fn a_pc_waits_to_hear_from_the_others_before_claiming() {
     let mut book = Book::new("a", start);
 
     assert_eq!(book.claim("main", later(start, RENEW), false), None);
-    book.heard("main", "b", 3, later(start, RENEW));
+    book.heard("main", "b", 3, false, later(start, RENEW));
     assert_eq!(book.claim("main", later(start, TTL), false), None);
     assert_eq!(book.holder("main", later(start, TTL)), Some("b"));
     let quiet = later(start, RENEW + TTL);
@@ -67,15 +67,15 @@ fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
     let mut b = Book::new("b", start);
     b.claim("main", start, true);
 
-    b.heard("main", "a", 1, start);
+    b.heard("main", "a", 1, false, start);
     assert_eq!(b.holder("main", start), Some("a"));
     assert!(!b.holds("main"));
 
     let mut a = Book::new("a", start);
     a.claim("main", start, true);
-    a.heard("main", "b", 1, start);
+    a.heard("main", "b", 1, false, start);
     assert!(a.holds("main"));
-    a.heard("main", "c", 2, start);
+    a.heard("main", "c", 2, false, start);
     assert_eq!(a.holder("main", start), Some("c"));
 }
 
@@ -83,13 +83,90 @@ fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
 fn a_released_job_is_free_at_once_and_old_news_cannot_bring_it_back() {
     let start = Moment::now();
     let mut book = Book::new("b", start);
-    book.heard("main", "a", 5, start);
+    book.heard("main", "a", 5, false, start);
 
     book.released("main", 5);
-    book.heard("main", "a", 5, start);
+    book.heard("main", "a", 5, false, start);
 
     assert_eq!(book.holder("main", start), None);
     assert_eq!(book.claim("main", later(start, TTL), false), Some(6));
+}
+
+fn keys(keys: &[&str]) -> BTreeSet<String> {
+    keys.iter().map(|key| (*key).to_owned()).collect()
+}
+
+#[test]
+fn a_pc_with_no_linked_pc_confirms_its_claim_at_once() {
+    let start = Moment::now();
+    let mut book = Book::new("a", start);
+    book.claim("main", start, true);
+
+    assert!(book.confirmed("main", &keys(&[])));
+    assert_eq!(
+        book.settled_holder("main", start, &keys(&[])).as_deref(),
+        Some("a")
+    );
+}
+
+#[test]
+fn of_two_linked_pcs_that_claim_before_hearing_each_other_only_the_winner_is_confirmed() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let mut b = Book::new("b", start);
+    let a_term = a.claim("main", start, true).expect("a claims");
+    let b_term = b.claim("main", start, true).expect("b claims");
+    assert!(!a.confirmed("main", &keys(&["b"])));
+    assert!(!b.confirmed("main", &keys(&["a"])));
+    assert_eq!(b.settled_holder("main", start, &keys(&["a"])), None);
+
+    a.heard("main", "b", b_term, false, start);
+    b.heard("main", "a", a_term, false, start);
+    assert!(!a.agrees("main", "b", b_term));
+    assert!(b.agrees("main", "a", a_term));
+    assert!(a.agreed("main", "b", a_term, &keys(&["b"])));
+
+    assert!(a.confirmed("main", &keys(&["b"])));
+    assert!(!b.confirmed("main", &keys(&["a"])));
+    assert_eq!(
+        b.settled_holder("main", start, &keys(&["a"])),
+        None,
+        "b changes over once a says its claim is confirmed"
+    );
+    b.heard("main", "a", a_term, true, start);
+    assert_eq!(
+        b.settled_holder("main", start, &keys(&["a"])).as_deref(),
+        Some("a")
+    );
+}
+
+#[test]
+fn a_confirmed_claim_stays_confirmed_when_another_pc_links() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let term = a.claim("main", start, true).expect("claims");
+    assert!(a.agreed("main", "b", term, &keys(&["b"])));
+    assert!(a.confirmed("main", &keys(&["b"])));
+    assert!(
+        !a.agreed("main", "b", term, &keys(&["b"])),
+        "a later agreement confirms nothing new"
+    );
+
+    a.renewed("main", later(start, RENEW));
+    assert!(a.confirmed("main", &keys(&["b", "c"])));
+}
+
+#[test]
+fn an_agreement_to_an_older_term_does_not_confirm_a_newer_claim() {
+    let start = Moment::now();
+    let mut a = Book::new("a", start);
+    let first = a.claim("main", start, true).expect("claims");
+    a.released("main", first);
+    a.claim("main", start, true).expect("claims again");
+
+    assert!(!a.agreed("main", "b", first, &keys(&["b"])));
+
+    assert!(!a.confirmed("main", &keys(&["b"])));
 }
 
 mod linked {
@@ -122,9 +199,18 @@ mod linked {
         (folder, config)
     }
 
-    fn hear_all(keeper: Arc<Keeper>, mut heard: mpsc::UnboundedReceiver<Heard>) {
+    fn hear_all(keeper: Arc<Keeper>, heard: mpsc::UnboundedReceiver<Heard>) {
+        hear_counting(keeper, heard, Arc::default());
+    }
+
+    fn hear_counting(
+        keeper: Arc<Keeper>,
+        mut heard: mpsc::UnboundedReceiver<Heard>,
+        count: Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
+                count.fetch_add(1, Ordering::SeqCst);
                 keeper.hear(&heard);
             }
         });
@@ -140,10 +226,16 @@ mod linked {
         panic!("{what} did not happen in time");
     }
 
-    #[tokio::test]
-    async fn one_of_two_linked_pcs_holds_the_main_job_and_the_other_takes_over_when_it_lets_go() {
-        let (a_folder, a) = config("a", true);
-        let (b_folder, b) = config("b", false);
+    struct Pair {
+        folders: [PathBuf; 2],
+        a: Arc<Keeper>,
+        b: Arc<Keeper>,
+        heard_by_b: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    async fn pair(name: &str) -> Pair {
+        let (a_folder, a) = config(&format!("{name}-a"), true);
+        let (b_folder, b) = config(&format!("{name}-b"), false);
         let (a_hub, a_heard) = Hub::start(a.clone()).await.expect("a started");
         let a_keeper = Keeper::start(Arc::clone(&a_hub), a_hub.own().to_owned(), &["main"]);
         hear_all(Arc::clone(&a_keeper), a_heard);
@@ -172,7 +264,8 @@ mod linked {
         .expect("joined");
         let (b_hub, b_heard) = Hub::start(b.clone()).await.expect("b started");
         let b_keeper = Keeper::start(Arc::clone(&b_hub), b_hub.own().to_owned(), &["main"]);
-        hear_all(Arc::clone(&b_keeper), b_heard);
+        let heard_by_b = Arc::default();
+        hear_counting(Arc::clone(&b_keeper), b_heard, Arc::clone(&heard_by_b));
         let mut b_sees = b_keeper.watch("main").expect("watched");
         let a_key = a_hub.own().to_owned();
         time::timeout(
@@ -182,12 +275,46 @@ mod linked {
         .await
         .expect("b learns a holds it in time")
         .expect("watched");
+        Pair {
+            folders: [a_folder, b_folder],
+            a: a_keeper,
+            b: b_keeper,
+            heard_by_b,
+        }
+    }
+
+    #[tokio::test]
+    async fn one_of_two_linked_pcs_holds_the_main_job_and_the_other_takes_over_when_it_lets_go() {
+        let Pair {
+            folders,
+            a: a_keeper,
+            b: b_keeper,
+            ..
+        } = pair("over").await;
         assert!(!b_keeper.holds("main"));
 
         a_keeper.release_all();
         until("b takes over", || b_keeper.holds("main")).await;
 
-        for folder in [a_folder, b_folder] {
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn linked_pcs_send_lease_messages_only_on_renewal_once_a_claim_is_confirmed() {
+        let pair = pair("quiet").await;
+        let before = pair.heard_by_b.load(Ordering::SeqCst);
+        time::sleep(RENEW * 2).await;
+        let heard = pair.heard_by_b.load(Ordering::SeqCst) - before;
+
+        assert!(pair.a.holds("main"));
+        assert!(!pair.b.holds("main"));
+        assert!(
+            heard <= 3,
+            "b heard {heard} messages in two renewals, as many as the renewals and no echo"
+        );
+        for folder in pair.folders {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
@@ -197,7 +324,7 @@ mod linked {
 fn a_huge_term_from_another_pc_cannot_overflow_a_claim() {
     let start = Moment::now();
     let mut book = Book::new("b", start);
-    book.heard("main", "a", u64::MAX, start);
+    book.heard("main", "a", u64::MAX, false, start);
     book.released("main", u64::MAX);
 
     assert_eq!(book.claim("main", later(start, TTL), false), Some(u64::MAX));
