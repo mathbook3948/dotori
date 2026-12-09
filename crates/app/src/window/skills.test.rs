@@ -167,14 +167,23 @@ fn a_row_opens_the_skill_and_a_file_row_shows_its_text(cx: &mut TestAppContext) 
     assert!(view.read_with(cx, |view, _| {
         view.open
             .as_ref()
-            .is_some_and(|detail| detail.viewing.contains("references/steps.md"))
+            .is_some_and(|detail| detail.viewing.opens("references/steps.md"))
     }));
     assert!(cx.debug_bounds("skill-file-text-1").is_some());
     click(cx, "skill-file-1");
     assert!(view.read_with(cx, |view, _| {
         view.open
             .as_ref()
-            .is_some_and(|detail| detail.viewing.is_empty())
+            .is_some_and(|detail| !detail.viewing.opens("references/steps.md"))
+    }));
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, cx| {
+        view.open
+            .as_ref()
+            .is_some_and(|detail| detail.viewing.find("references/steps.md", cx).is_none())
     }));
 
     view.update(cx, |view, cx| view.go_back(cx));

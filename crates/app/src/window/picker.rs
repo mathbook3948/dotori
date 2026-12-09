@@ -450,7 +450,7 @@ impl SettingsView {
             prefix: None,
             input: None,
         };
-        let Some(form) = self.provider_form.as_ref() else {
+        let Some(form) = self.provider_form.get() else {
             return idle;
         };
         let typed = form.model.read(cx).text().trim().to_owned();
@@ -1172,7 +1172,7 @@ impl SettingsView {
             }
             ZONE_PICKER => self.set_zone((!value.is_empty()).then_some(value), cx),
             RUNNER_MODEL_PICKER => {
-                if let Some(form) = self.provider_form.as_ref() {
+                if let Some(form) = self.provider_form.get() {
                     form.model
                         .update(cx, |input, cx| input.set_text(&value, cx));
                 }

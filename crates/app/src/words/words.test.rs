@@ -409,6 +409,29 @@ fn no_caption_says_what_an_empty_field_does() {
 }
 
 #[test]
+fn an_optional_field_says_it_can_stay_empty_instead_of_suggesting_what_to_put() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let optional: Vec<(String, String)> = fixed_strings(words)
+            .into_iter()
+            .filter(|(name, _)| name.ends_with("_optional"))
+            .collect();
+        assert!(
+            optional.len() >= 2,
+            "the placeholders of optional fields are read by name"
+        );
+        for (name, text) in optional {
+            let empty = text.contains("비워") || text.to_lowercase().contains("empty");
+            let suggests = text.contains("보세요") || text.to_lowercase().contains("try");
+            assert!(
+                empty && !suggests,
+                "{name} is the placeholder of a field that may stay empty, so it says so: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
     for language in [Language::Korean, Language::English] {
         let words = of(language);

@@ -47,8 +47,9 @@ fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selecto
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..4 {
         cx.update(|window, _| window.refresh());
-        cx.executor()
-            .advance_clock(MESSAGE_ENTER.duration / 2 + std::time::Duration::from_millis(16));
+        cx.executor().advance_clock(
+            crate::window::motion::EXPAND.duration / 2 + std::time::Duration::from_millis(16),
+        );
         cx.run_until_parked();
     }
 }
@@ -163,7 +164,7 @@ fn fill_provider(
     cx.update(|window, cx| {
         window.activate_window();
         let (label_input, command_input, model_input) = view.read_with(cx, |view, _| {
-            let form = view.provider_form.as_ref().expect("a provider form");
+            let form = view.provider_form.get().expect("a provider form");
             (form.label.clone(), form.command.clone(), form.model.clone())
         });
         label_input.update(cx, |input, cx| input.set_text(label, cx));
@@ -216,7 +217,7 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
     settle(cx);
     fill_provider(&view, cx, "Reviewer 2", "/opt/codex", "gpt-5.1-codex");
     view.update(cx, |view, _| {
-        if let Some(form) = view.provider_form.as_mut() {
+        if let Some(form) = view.provider_form.get_mut() {
             form.account = Some(String::from("codex-1"));
         }
     });
@@ -249,7 +250,10 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
     settle(cx);
 
     view.update(cx, |view, _| {
-        view.provider_form.as_mut().expect("a provider form").models = vec![
+        view.provider_form
+            .get_mut()
+            .expect("a provider form")
+            .models = vec![
             provider_status::Model {
                 value: String::from("opus"),
                 label: String::from("Opus 5.5"),
@@ -265,7 +269,7 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
     click(cx, "runner-model-picker-opus");
     let model = view.read_with(cx, |view, cx| {
         view.provider_form
-            .as_ref()
+            .get()
             .expect("a provider form")
             .model
             .read(cx)
@@ -300,7 +304,10 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
     settle(cx);
 
     view.update(cx, |view, _| {
-        view.provider_form.as_mut().expect("a provider form").models = (0..12)
+        view.provider_form
+            .get_mut()
+            .expect("a provider form")
+            .models = (0..12)
             .map(|n| provider_status::Model {
                 value: format!("opencode-go/model-{n}"),
                 label: format!("Model {n}"),
@@ -344,7 +351,7 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
 
     let model = view.read_with(cx, |view, cx| {
         view.provider_form
-            .as_ref()
+            .get()
             .expect("a provider form")
             .model
             .read(cx)
@@ -432,7 +439,7 @@ fn a_runner_whose_agent_lists_no_models_only_offers_the_default(cx: &mut TestApp
     click(cx, "runner-model-picker-default");
     let model = view.read_with(cx, |view, cx| {
         view.provider_form
-            .as_ref()
+            .get()
             .expect("a provider form")
             .model
             .read(cx)
@@ -466,7 +473,7 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
     click(cx, "provider-preset-claude");
     settle(cx);
     let names = view.read_with(cx, |view, _| {
-        view.provider_form.as_ref().map(|form| {
+        view.provider_form.get().map(|form| {
             form.accounts
                 .iter()
                 .map(|account| account.named())
@@ -491,7 +498,7 @@ fn card_states(
 ) -> Option<Vec<(Option<String>, ProviderStatus)>> {
     view.read_with(cx, |view, _| {
         view.provider_form
-            .as_ref()
+            .get()
             .map(|form| form.card_status.clone())
     })
 }
@@ -552,7 +559,7 @@ fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     settle(cx);
     click(cx, "provider-close");
     assert!(
-        view.read_with(cx, |view, _| view.provider_form.is_none()),
+        view.read_with(cx, |view, _| view.provider_form.get().is_none()),
         "the new runner is gone without waiting for a fold"
     );
     let saved = Settings::load(&home.settings()).expect("saved");
@@ -587,7 +594,7 @@ fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
     assert_eq!(section.providers[0].label, "Same");
     assert!(view.read_with(cx, |view, _| {
         view.provider_form
-            .as_ref()
+            .get()
             .is_some_and(|form| form.bad_label && form.note.is_some())
     }));
     let _ = std::fs::remove_dir_all(&root);
@@ -2344,13 +2351,13 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
     click(cx, "section-sub-sessions");
     assert_eq!(
         moved_while(cx, |cx| click(cx, "provider-0")),
-        ["message-enter"],
-        "a runner the owner opens rises into place"
+        ["expand"],
+        "a runner the owner opens folds out"
     );
     assert_eq!(
         moved_while(cx, |cx| click(cx, "provider-0")),
-        ["message-enter"],
-        "a runner the owner folds away fades out"
+        ["expand"],
+        "a runner the owner closes folds back in"
     );
     settle(cx);
     let _ = std::fs::remove_dir_all(&root);
@@ -2625,13 +2632,13 @@ fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
-            .as_ref()
+            .get()
             .and_then(|form| form.at)),
         Some(0)
     );
     click(cx, "remove-provider-0");
     assert!(
-        view.read_with(cx, |view, _| view.provider_form.is_none()),
+        view.read_with(cx, |view, _| view.provider_form.get().is_none()),
         "the form closes with the runner"
     );
     assert_eq!(
@@ -2665,7 +2672,7 @@ fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppConte
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
-            .as_ref()
+            .get()
             .and_then(|form| form.at)),
         Some(0)
     );
@@ -2678,7 +2685,7 @@ fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppConte
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
-            .as_ref()
+            .get()
             .and_then(|form| form.at)),
         Some(0),
         "the edit stays on the same runner"
@@ -2727,7 +2734,7 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
-            .as_ref()
+            .get()
             .and_then(|form| form.at)),
         Some(1),
         "the form follows the runner down one place"
@@ -2797,7 +2804,7 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
     let fresh = home.account("claude-2");
     std::fs::create_dir_all(&fresh).expect("a folder the sign-in made");
     view.update(cx, |view, _| {
-        let form = view.provider_form.as_mut().expect("a form");
+        let form = view.provider_form.get_mut().expect("a form");
         form.signing = Some(Signing {
             previous: form.account.clone(),
             id: String::from("claude-2"),
@@ -2812,7 +2819,7 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
     assert!(home.account("claude-1").exists(), "a real account stays");
     let account = view.read_with(cx, |view, _| {
         view.provider_form
-            .as_ref()
+            .get()
             .and_then(|form| form.account.clone())
     });
     assert_eq!(account.as_deref(), Some("claude-1"));
@@ -2829,10 +2836,10 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
 
     click(cx, "section-connectors");
     click_at_end(&view, cx, "connector-own");
-    assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
+    assert!(view.read_with(cx, |view, _| view.connector_form.get().is_some()));
 
     view.update(cx, |view, cx| {
-        let form = view.connector_form.as_mut().expect("the fields");
+        let form = view.connector_form.get_mut().expect("the fields");
         form.name
             .update(cx, |input, cx| input.set_text("notes", cx));
         form.address.update(cx, |input, cx| {
@@ -2866,7 +2873,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         "a connector of the same name on another PC never shares the token"
     );
     assert!(notes.ask);
-    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    assert!(view.read_with(cx, |view, _| view.connector_form.get().is_none()));
     let file = settings_file(&root);
     assert!(
         !file.contains("notes-secret"),
@@ -2903,7 +2910,7 @@ fn fill_connector(
 ) {
     view.update(cx, |view, cx| {
         view.begin_connector(None, cx);
-        let form = view.connector_form.as_mut().expect("the fields");
+        let form = view.connector_form.get_mut().expect("the fields");
         form.name.update(cx, |input, cx| input.set_text(name, cx));
         form.address.update(cx, |input, cx| {
             input.set_text("https://notes.example/mcp", cx);
@@ -3343,9 +3350,7 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
     cx.run_until_parked();
     let asks = |view: &Entity<SettingsView>, cx: &mut VisualTestContext, preset: Option<usize>| {
         view.update(cx, |view, cx| view.begin_connector(preset, cx));
-        view.read_with(cx, |view, _| {
-            view.connector_form.as_ref().expect("form").ask
-        })
+        view.read_with(cx, |view, _| view.connector_form.get().expect("form").ask)
     };
 
     for name in [
@@ -3485,7 +3490,7 @@ fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     click(cx, "preset-github");
 
     let (name, address) = view.read_with(cx, |view, cx| {
-        let form = view.connector_form.as_ref().expect("the fields");
+        let form = view.connector_form.get().expect("the fields");
         (
             form.name.read(cx).text().to_owned(),
             form.address.read(cx).text().to_owned(),
@@ -3629,7 +3634,7 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
     click(cx, "connector-new");
     click_at_end(&view, cx, "preset-github");
     assert!(view.read_with(cx, |view, _| !view.picks_connector()
-        && view.connector_form.is_some()));
+        && view.connector_form.get().is_some()));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -4597,7 +4602,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
 fn signing(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> bool {
     view.read_with(cx, |view, _| {
         view.connector_form
-            .as_ref()
+            .get()
             .is_some_and(|form| form.signing.is_some())
     })
 }
@@ -4635,7 +4640,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
     click(cx, "connector-signing-cancel");
     assert!(!signing(&view, cx));
     assert!(
-        view.read_with(cx, |view, _| view.connector_form.is_some()),
+        view.read_with(cx, |view, _| view.connector_form.get().is_some()),
         "cancelling keeps what was typed"
     );
     assert!(nothing_kept(cx), "a cancelled sign-in adds nothing");
@@ -4684,7 +4689,7 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
             .map(|credential| credential.access_token.expose().to_owned()),
         Some(String::from("ownwork"))
     );
-    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    assert!(view.read_with(cx, |view, _| view.connector_form.get().is_none()));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -4706,7 +4711,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     assert!(
         view.read_with(cx, |view, _| view
             .connector_form
-            .as_ref()
+            .get()
             .is_some_and(|form| form.asks_client)
             && view.connector_bad == Some(ConnectorBad::Client)),
         "the form shows and marks the client fields"
@@ -4718,7 +4723,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     );
 
     view.update(cx, |view, cx| {
-        let form = view.connector_form.as_mut().expect("the fields");
+        let form = view.connector_form.get_mut().expect("the fields");
         form.client_id
             .update(cx, |input, cx| input.set_text("registered", cx));
     });
@@ -4726,7 +4731,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     assert_eq!(
         view.read_with(cx, |view, _| view
             .connector_form
-            .as_ref()
+            .get()
             .and_then(|form| form.signing.as_ref())
             .and_then(|signing| signing.draft.client())),
         Some(oauth::OwnClient {
@@ -4755,7 +4760,7 @@ fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut Test
     fill_connector(&view, cx, "notes", "secret");
     view.update(cx, |view, cx| {
         view.begin_connector(None, cx);
-        let form = view.connector_form.as_mut().expect("the fields");
+        let form = view.connector_form.get_mut().expect("the fields");
         form.by_program = true;
         form.name
             .update(cx, |input, cx| input.set_text("files", cx));
@@ -4980,7 +4985,7 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
     view.update(cx, |view, cx| {
         if let Some(signing) = view
             .connector_form
-            .as_mut()
+            .get_mut()
             .and_then(|form| form.signing.as_mut())
         {
             signing.url = Some(String::from("https://auth.example/authorize?x=1"));
@@ -5033,8 +5038,9 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
 
     click(cx, "section-connectors");
     click(cx, "connector-notes");
+    settle(cx);
     let shown = view.read_with(cx, |view, cx| {
-        let form = view.connector_form.as_ref().expect("the form");
+        let form = view.connector_form.get().expect("the form");
         (
             form.editing.clone(),
             form.name.read(cx).text().to_owned(),
@@ -5055,7 +5061,7 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
     assert!(cx.debug_bounds("connector-save").is_some());
 
     view.update(cx, |view, cx| {
-        let form = view.connector_form.as_mut().expect("the form");
+        let form = view.connector_form.get_mut().expect("the form");
         form.name.update(cx, |input, cx| input.set_text("memo", cx));
         form.ask = true;
     });
@@ -5069,11 +5075,12 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         saved[0].token_name, kept.token_name,
         "an empty token field keeps the token"
     );
-    assert!(view.read_with(cx, |view, _| view.connector_form.is_none()));
+    assert!(view.read_with(cx, |view, _| view.connector_form.get().is_none()));
 
     click(cx, "connector-memo");
+    settle(cx);
     view.update(cx, |view, cx| {
-        let form = view.connector_form.as_mut().expect("the form");
+        let form = view.connector_form.get_mut().expect("the form");
         form.token
             .update(cx, |input, cx| input.set_text("memo-secret", cx));
     });
@@ -5114,8 +5121,9 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
 
     click(cx, "section-connectors");
     click(cx, "connector-notes");
+    settle(cx);
     view.update(cx, |view, cx| {
-        let form = view.connector_form.as_mut().expect("the form");
+        let form = view.connector_form.get_mut().expect("the form");
         form.name.update(cx, |input, cx| input.set_text("memo", cx));
     });
     click(cx, "connector-save");
@@ -5163,8 +5171,9 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
 
     click(cx, "section-vault");
     click(cx, "secret-todoist");
+    settle(cx);
     let fields = view.read_with(cx, |view, cx| {
-        match &view.vault_form.as_ref().expect("a form").edit {
+        match &view.vault_form.get().expect("a form").edit {
             VaultEdit::Secret { hosts, value, .. } => (
                 hosts.read(cx).text().to_owned(),
                 value.read(cx).text().to_owned(),
@@ -5177,7 +5186,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         if let Some(VaultForm {
             edit: VaultEdit::Secret { hosts, .. },
             ..
-        }) = view.vault_form.as_ref()
+        }) = view.vault_form.get()
         {
             hosts.update(cx, |input, cx| {
                 input.set_text("api.todoist.com, todoist.com", cx);
@@ -5188,7 +5197,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     assert_eq!(
         view.read_with(cx, |view, _| view
             .vault_form
-            .as_ref()
+            .get()
             .and_then(|form| form.bad)),
         Some(VaultBad::Value),
         "the kept value never goes on to a host it was not given for"
@@ -5203,7 +5212,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         if let Some(VaultForm {
             edit: VaultEdit::Secret { hosts, .. },
             ..
-        }) = view.vault_form.as_ref()
+        }) = view.vault_form.get()
         {
             hosts.update(cx, |input, cx| input.set_text("api.todoist.com", cx));
         }
@@ -5215,13 +5224,13 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         "tok-1",
         "an empty value field keeps the value"
     );
-    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+    assert!(view.read_with(cx, |view, _| view.vault_form.get().is_none()));
     click(cx, "secret-todoist");
     view.update(cx, |view, cx| {
         if let Some(VaultForm {
             edit: VaultEdit::Secret { hosts, value, .. },
             ..
-        }) = view.vault_form.as_ref()
+        }) = view.vault_form.get()
         {
             hosts.update(cx, |input, cx| {
                 input.set_text("api.todoist.com, todoist.com", cx);
@@ -5233,12 +5242,13 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     let opened = secrets::open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-2");
     assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
-    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+    assert!(view.read_with(cx, |view, _| view.vault_form.get().is_none()));
 
     let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
     view.update(cx, |view, cx| view.edit_site(&site, cx));
+    settle(cx);
     let id = view.read_with(cx, |view, cx| {
-        match &view.vault_form.as_ref().expect("a form").edit {
+        match &view.vault_form.get().expect("a form").edit {
             VaultEdit::Site { id, password, .. } => {
                 assert_eq!(password.read(cx).text(), "", "the password never shows");
                 id.read(cx).text().to_owned()
@@ -5257,7 +5267,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
                     ..
                 },
             ..
-        }) = view.vault_form.as_mut()
+        }) = view.vault_form.get_mut()
         {
             id.update(cx, |input, cx| input.set_text("minji@mail.com", cx));
             password.update(cx, |input, cx| input.set_text("new-pass", cx));
@@ -5294,11 +5304,12 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
 
     click(cx, "section-vault");
     click(cx, "secret-todoist");
+    settle(cx);
     view.update(cx, |view, cx| {
         if let Some(VaultForm {
             edit: VaultEdit::Secret { hosts, .. },
             ..
-        }) = view.vault_form.as_ref()
+        }) = view.vault_form.get()
         {
             hosts.update(cx, |input, cx| input.set_text("https://*.todoist.com", cx));
         }
@@ -5307,7 +5318,7 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
 
     let form = view.read_with(cx, |view, _| {
         view.vault_form
-            .as_ref()
+            .get()
             .map(|form| (form.bad, form.note.is_some()))
     });
     assert_eq!(form, Some((Some(VaultBad::Hosts), true)));
@@ -5317,5 +5328,62 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
             .hosts,
         ["api.todoist.com"]
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("fold-rows", json!({}));
+    let vault = Vault::without_keychain(&root);
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let kept = RelaySettings {
+        name: String::from("notes"),
+        url: Some(String::from("https://notes.example/mcp")),
+        ..RelaySettings::default()
+    };
+    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    for (section, row) in [
+        ("section-connectors", "connector-notes"),
+        ("section-vault", "secret-todoist"),
+    ] {
+        click(cx, section);
+        assert_eq!(
+            moved_while(cx, |cx| click(cx, row)),
+            ["expand"],
+            "{row} folds out"
+        );
+        settle(cx);
+        assert_eq!(
+            moved_while(cx, |cx| click(cx, row)),
+            ["expand"],
+            "{row} folds back in"
+        );
+        let open = view.read_with(cx, |view, cx| {
+            let form = |key| {
+                view.connector_form
+                    .find(key, cx)
+                    .map(|form| form.opens())
+                    .or_else(|| view.vault_form.find(key, cx).map(|form| form.opens()))
+            };
+            form(row)
+        });
+        assert_eq!(open, Some(false), "{row} stays drawn while it folds");
+        settle(cx);
+        let gone = view.read_with(cx, |view, cx| {
+            view.connector_form.find(row, cx).is_none() && view.vault_form.find(row, cx).is_none()
+        });
+        assert!(gone, "{row} is dropped once shut");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

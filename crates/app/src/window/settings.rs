@@ -1,10 +1,8 @@
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +37,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::Transformation;
 use gpui::Window;
-use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -106,13 +103,14 @@ use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folded;
+use crate::window::fold::Folding;
 use crate::window::form;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::motion::GLIDE;
-use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
 use crate::window::pages;
@@ -197,12 +195,8 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    provider_seq: usize,
     models_seq: usize,
-    provider_height: Rc<Cell<f32>>,
-    provider_closing: Option<std::time::Instant>,
-    provider_close_task: Option<Task<()>>,
-    provider_form: Option<ProviderForm>,
+    provider_form: Folding<ProviderForm>,
     hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
@@ -215,8 +209,8 @@ pub(crate) struct SettingsView {
     discord_owner: Entity<TextInput>,
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
-    connector_form: Option<ConnectorForm>,
-    vault_form: Option<VaultForm>,
+    connector_form: Folding<ConnectorForm>,
+    vault_form: Folding<VaultForm>,
     connector_picking: bool,
     connector_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
@@ -331,10 +325,10 @@ enum VaultBad {
 }
 
 impl VaultForm {
-    fn edits(&self, row: &str) -> bool {
+    fn row(&self) -> String {
         match &self.edit {
-            VaultEdit::Secret { name, .. } => row == format!("secret-{name}"),
-            VaultEdit::Site { name, .. } => row == name,
+            VaultEdit::Secret { name, .. } => format!("secret-{name}"),
+            VaultEdit::Site { name, .. } => name.clone(),
         }
     }
 }
@@ -947,12 +941,8 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            provider_seq: 0,
             models_seq: 0,
-            provider_height: Rc::new(Cell::new(0.)),
-            provider_closing: None,
-            provider_close_task: None,
-            provider_form: None,
+            provider_form: Folding::default(),
             hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
@@ -965,8 +955,8 @@ impl SettingsView {
             discord_owner: field("123456789012345678", discord.owner, cx),
             discord_token,
             connectors,
-            connector_form: None,
-            vault_form: None,
+            connector_form: Folding::default(),
+            vault_form: Folding::default(),
             connector_picking: false,
             connector_search,
             connector_note: None,
@@ -1718,6 +1708,9 @@ impl Render for SettingsView {
         if let Some(title) = &mut self.title {
             title.keep(window);
         }
+        self.provider_form.settle(window, cx);
+        self.connector_form.settle(window, cx);
+        self.vault_form.settle(window, cx);
         self.name_the_fields(cx);
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
@@ -1825,7 +1818,7 @@ impl SettingsView {
         if self.section == Section::Connectors {
             let adding = self
                 .connector_form
-                .as_ref()
+                .get()
                 .filter(|form| form.editing.is_none());
             let title = match adding {
                 Some(form) => Some(match form.preset() {
@@ -1840,7 +1833,7 @@ impl SettingsView {
                     icon_button("connector-back", BACK_ICON, said.back, theme)
                         .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, window, cx| {
-                            if view.connector_form.is_some() {
+                            if view.connector_form.get().is_some() {
                                 view.cancel_connector(cx);
                                 view.pick_connector(window, cx);
                             } else {
@@ -1857,7 +1850,7 @@ impl SettingsView {
             Section::Connectors
                 if self
                     .connector_form
-                    .as_ref()
+                    .get()
                     .is_none_or(|form| form.editing.is_some()) =>
             {
                 (
@@ -2180,12 +2173,8 @@ impl SettingsView {
 
     fn sub_sessions_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &words().settings;
-        let form = self.provider_form.as_ref();
         let rows: Vec<Row> = (0..self.providers.len())
-            .map(|at| {
-                let editing = form.and_then(|form| form.at) == Some(at);
-                self.provider_row(theme, window, cx, at, editing, form)
-            })
+            .map(|at| self.provider_row(theme, window, cx, at))
             .collect();
         let listed = !rows.is_empty();
         let mine = if listed {
@@ -2208,7 +2197,9 @@ impl SettingsView {
         };
         let mine = mine
             .children(
-                form.filter(|form| form.at.is_none())
+                self.provider_form
+                    .get()
+                    .filter(|form| form.at.is_none())
                     .map(|form| self.provider_new_block(theme, window, cx, form, listed)),
             )
             .child(self.provider_add_block(theme, window, cx, listed));
@@ -2227,16 +2218,16 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
         at: usize,
-        editing: bool,
-        form: Option<&ProviderForm>,
     ) -> Row {
         let said = &words().settings;
         let provider = &self.providers[at];
         let kind = provider.kind;
         let status = self.provider_status.get(at).cloned().unwrap_or_default();
-        let label = match form {
-            Some(form) if editing => form.label.read(cx).text().to_owned(),
-            _ => provider.label.clone(),
+        let form = self.provider_form.find(&provider_key(Some(at)), cx);
+        let editing = form.as_ref().is_some_and(Folded::opens);
+        let label = match &form {
+            Some(form) => form.item.label.read(cx).text().to_owned(),
+            None => provider.label.clone(),
         };
         let model = if provider.model.is_empty() {
             said.provider_default_model
@@ -2297,13 +2288,7 @@ impl SettingsView {
                 view.begin_provider(kind, Some(at), cx);
             }
         }))
-        .below(match form {
-            Some(form) if editing => Some(
-                self.provider_body(theme, window, cx, form)
-                    .into_any_element(),
-            ),
-            _ => None,
-        })
+        .folds(form, |form| self.provider_expanded(theme, window, cx, form))
     }
 
     fn provider_new_block(
@@ -2362,65 +2347,12 @@ impl SettingsView {
             .rounded_lg()
             .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(header)
-            .child(self.provider_body(theme, window, cx, form))
+            .children(
+                self.provider_form
+                    .find(&provider_key(None), cx)
+                    .map(|folded| folded.body(self.provider_expanded(theme, window, cx, form))),
+            )
             .into_any_element()
-    }
-
-    fn provider_body(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-        form: &ProviderForm,
-    ) -> AnyElement {
-        let measured = self.provider_height.get();
-        let seq = self.provider_seq;
-        let body = self
-            .provider_expanded(theme, window, cx, form)
-            .relative()
-            .flex_none()
-            .child(self.provider_measure(cx));
-        let body = if cfg!(test) {
-            div().overflow_hidden().child(body)
-        } else {
-            div().h(px(0.)).overflow_hidden().child(body)
-        };
-        let sized = move |body: Div, t: f32| {
-            if cfg!(test) {
-                body
-            } else {
-                body.h(px(measured * t))
-            }
-        };
-        match self.provider_closing {
-            Some(_) => body
-                .with_animation(
-                    ("provider-close", seq),
-                    MESSAGE_ENTER.animation(),
-                    move |body, t| sized(body, 1. - t),
-                )
-                .into_any_element(),
-            None if cfg!(test) || measured > 0.5 => body
-                .with_animation(("provider-open", seq), MESSAGE_ENTER.animation(), sized)
-                .into_any_element(),
-            None => body.into_any_element(),
-        }
-    }
-
-    fn provider_measure(&self, _cx: &mut Context<Self>) -> impl IntoElement {
-        let height = self.provider_height.clone();
-        canvas(
-            move |bounds, window, _| {
-                let seen: f32 = bounds.size.height.into();
-                if (height.get() - seen).abs() > 0.5 {
-                    height.set(seen);
-                    window.request_animation_frame();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
     }
 
     fn provider_add_block(
@@ -2902,14 +2834,14 @@ impl SettingsView {
     }
 
     fn ask_remove_account(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.removing = Some(id);
         }
         cx.notify();
     }
 
     fn cancel_remove_account(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.removing = None;
         }
         cx.notify();
@@ -2929,7 +2861,7 @@ impl SettingsView {
             self.refresh_provider_status(cx);
         }
         let selected = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             form.removing = None;
@@ -2993,11 +2925,7 @@ impl SettingsView {
             );
         }
         let words = &words().settings;
-        self.provider_closing = None;
-        self.provider_close_task = None;
-        self.provider_seq = self.provider_seq.wrapping_add(1);
-        self.provider_height.set(0.);
-        self.provider_form = Some(ProviderForm {
+        let form = ProviderForm {
             at,
             kind,
             label: Self::text_field(words.provider_name_example, Some(label), cx),
@@ -3015,7 +2943,8 @@ impl SettingsView {
             bad_label: false,
             signing: None,
             models: Vec::new(),
-        });
+        };
+        self.provider_form.open_only(provider_key(at), form, cx);
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
@@ -3025,49 +2954,19 @@ impl SettingsView {
     }
 
     fn close_provider(&mut self, cx: &mut Context<Self>) {
-        if self.provider_form.is_none() || self.provider_closing.is_some() {
+        let Some(form) = self.provider_form.get_mut() else {
             return;
-        }
-        if let Some(form) = self.provider_form.as_mut() {
-            form.give_up_login(&self.home);
-        }
-        let fresh = self
-            .provider_form
-            .as_ref()
-            .is_some_and(|form| form.at.is_none());
-        if fresh {
-            self.provider_form = None;
-            self.provider_login_task = None;
-            self.provider_form_task = None;
-            self.provider_close_task = None;
-            self.provider_closing = None;
-            self.note = None;
-            cx.notify();
-            return;
-        }
-        self.provider_closing = Some(std::time::Instant::now());
+        };
+        form.give_up_login(&self.home);
+        self.provider_form.close_all(cx);
         self.provider_login_task = None;
         self.provider_form_task = None;
         self.note = None;
-        let wait = MESSAGE_ENTER.duration + Duration::from_millis(32);
-        self.provider_close_task = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(wait).await;
-            let _ = view.update(cx, |view, cx| {
-                if view.provider_closing.take().is_some() {
-                    view.provider_form = None;
-                    view.provider_login_task = None;
-                    cx.notify();
-                }
-            });
-        }));
         cx.notify();
     }
 
     fn save_provider(&mut self, cx: &mut Context<Self>) {
-        if self.provider_closing.is_some() {
-            return;
-        }
-        let Some(form) = self.provider_form.as_ref() else {
+        let Some(form) = self.provider_form.get() else {
             return;
         };
         if form.login.is_some() {
@@ -3080,7 +2979,7 @@ impl SettingsView {
             Some(n) != at && provider.label.to_lowercase() == label.to_lowercase()
         });
         if label.is_empty() || duplicate {
-            if let Some(form) = self.provider_form.as_mut() {
+            if let Some(form) = self.provider_form.get_mut() {
                 form.note = Some(SharedString::new_static(
                     words().settings.provider_label_problem,
                 ));
@@ -3151,22 +3050,23 @@ impl SettingsView {
         if self.providers.get(at).is_none() {
             return;
         }
-        let edited = self.provider_form.as_ref().and_then(|form| form.at);
+        let edited = self.provider_form.get().and_then(|form| form.at);
         if edited == Some(at) {
-            if let Some(mut form) = self.provider_form.take() {
+            if let Some(form) = self.provider_form.get_mut() {
                 form.give_up_login(&self.home);
             }
+            self.provider_form.clear();
             self.provider_login_task = None;
             self.provider_form_task = None;
-            self.provider_close_task = None;
-            self.provider_closing = None;
             self.open_picker = None;
         }
         self.providers.remove(at);
-        if let (Some(form), Some(edited)) = (self.provider_form.as_mut(), edited)
+        if let (Some(form), Some(edited)) = (self.provider_form.get_mut(), edited)
             && at < edited
         {
             form.at = Some(edited - 1);
+            self.provider_form
+                .rekey(&provider_key(Some(edited)), provider_key(Some(edited - 1)));
         }
         self.note = None;
         self.save_part("sub_sessions", false, cx);
@@ -3230,7 +3130,7 @@ impl SettingsView {
         if cfg!(test) {
             return;
         }
-        let Some(form) = self.provider_form.as_ref() else {
+        let Some(form) = self.provider_form.get() else {
             return;
         };
         let kind = form.kind;
@@ -3246,7 +3146,7 @@ impl SettingsView {
                 .await;
             let _ = view.update(cx, |view, cx| {
                 if view.models_seq == seq
-                    && let Some(form) = view.provider_form.as_mut()
+                    && let Some(form) = view.provider_form.get_mut()
                 {
                     form.models = models;
                     cx.notify();
@@ -3258,7 +3158,7 @@ impl SettingsView {
 
     fn refresh_form_status(&mut self, cx: &mut Context<Self>) {
         let (kind, program, account_id, account) = {
-            let Some(form) = &self.provider_form else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             let typed = form.command.read(cx).text().trim().to_owned();
@@ -3281,7 +3181,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                if let Some(form) = &mut view.provider_form
+                if let Some(form) = view.provider_form.get_mut()
                     && form.kind == kind
                     && form.account == account_id
                     && form.login.is_none()
@@ -3297,7 +3197,7 @@ impl SettingsView {
         self.provider_card_seq = self.provider_card_seq.wrapping_add(1);
         let seq = self.provider_card_seq;
         let (kind, program, ids) = {
-            let Some(form) = &self.provider_form else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             let typed = form.command.read(cx).text().trim().to_owned();
@@ -3311,7 +3211,7 @@ impl SettingsView {
                 ids,
             )
         };
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.card_status = ids
                 .iter()
                 .map(|id| (id.clone(), ProviderStatus::Checking))
@@ -3342,7 +3242,7 @@ impl SettingsView {
                         .await;
                     let _ = view.update(cx, |view, cx| {
                         if view.provider_card_seq == seq
-                            && let Some(form) = view.provider_form.as_mut()
+                            && let Some(form) = view.provider_form.get_mut()
                             && let Some((_, slot)) = form
                                 .card_status
                                 .iter_mut()
@@ -3359,7 +3259,7 @@ impl SettingsView {
 
     fn set_account(&mut self, account: Option<String>, cx: &mut Context<Self>) {
         let changed = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             if form.account == account {
@@ -3385,7 +3285,7 @@ impl SettingsView {
             return;
         }
         let (kind, program, id) = {
-            let Some(form) = self.provider_form.as_ref() else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             if !form.kind.has_accounts() {
@@ -3407,7 +3307,7 @@ impl SettingsView {
                 let words = &words().settings;
                 let code = (kind == RunnerKind::ClaudeCode)
                     .then(|| Self::text_field(words.account_code_hint, None, cx));
-                if let Some(form) = self.provider_form.as_mut() {
+                if let Some(form) = self.provider_form.get_mut() {
                     form.signing = Some(Signing {
                         previous: form.account.clone(),
                         id: id.clone(),
@@ -3433,7 +3333,7 @@ impl SettingsView {
             }
             Err(error) => {
                 provider_status::abandon(&self.home, &id);
-                if let Some(form) = self.provider_form.as_mut() {
+                if let Some(form) = self.provider_form.get_mut() {
                     form.note = Some(SharedString::from(error));
                 }
             }
@@ -3443,7 +3343,7 @@ impl SettingsView {
 
     fn cancel_login(&mut self, cx: &mut Context<Self>) {
         let cancelled = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             if form.login.is_none() {
@@ -3462,7 +3362,7 @@ impl SettingsView {
     }
 
     fn enter_code(&mut self, cx: &mut Context<Self>) {
-        let Some(form) = self.provider_form.as_mut() else {
+        let Some(form) = self.provider_form.get_mut() else {
             return;
         };
         let Some(input) = form.code.clone() else {
@@ -3502,7 +3402,7 @@ impl SettingsView {
             for _ in 0..1800 {
                 let alive = view
                     .update(cx, |view, cx| {
-                        let Some(form) = view.provider_form.as_mut() else {
+                        let Some(form) = view.provider_form.get_mut() else {
                             return false;
                         };
                         if form.account.as_deref() != Some(id.as_str()) {
@@ -3532,7 +3432,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                let Some(form) = view.provider_form.as_mut() else {
+                let Some(form) = view.provider_form.get_mut() else {
                     return;
                 };
                 if form.account.as_deref() != Some(id.as_str()) || form.login.is_none() {
@@ -3808,11 +3708,12 @@ impl SettingsView {
     }
 
     fn edit_vault(&mut self, edit: VaultEdit, cx: &mut Context<Self>) {
-        self.vault_form = Some(VaultForm {
+        let form = VaultForm {
             edit,
             note: None,
             bad: None,
-        });
+        };
+        self.vault_form.open_only(form.row(), form, cx);
         self.slides.remove(VAULT_TRUSTED);
         cx.notify();
     }
@@ -3846,7 +3747,7 @@ impl SettingsView {
     }
 
     fn close_vault_edit(&mut self, cx: &mut Context<Self>) {
-        self.vault_form = None;
+        self.vault_form.close_all(cx);
         cx.notify();
     }
 
@@ -3859,7 +3760,7 @@ impl SettingsView {
 
     fn save_vault_edit(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
-        let Some(form) = self.vault_form.as_ref() else {
+        let Some(form) = self.vault_form.get() else {
             return;
         };
         let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
@@ -3903,14 +3804,14 @@ impl SettingsView {
         };
         match refused {
             Some((bad, note)) => {
-                if let Some(form) = self.vault_form.as_mut() {
+                if let Some(form) = self.vault_form.get_mut() {
                     form.note = Some(note);
                     form.bad = bad;
                 }
                 cx.notify();
             }
             None => {
-                self.vault_form = None;
+                self.vault_form.close_all(cx);
                 self.refresh_vault(Ok(()), cx);
             }
         }
@@ -3985,7 +3886,7 @@ impl SettingsView {
                                     if let Some(VaultForm {
                                         edit: VaultEdit::Site { trusted, .. },
                                         ..
-                                    }) = view.vault_form.as_mut()
+                                    }) = view.vault_form.get_mut()
                                     {
                                         *trusted = !*trusted;
                                     }
@@ -4048,8 +3949,8 @@ impl SettingsView {
                 }
             }));
             let key = format!("secret-{name}");
-            let form = self.vault_form.as_ref().filter(|form| form.edits(&key));
-            let open = form.is_some();
+            let form = self.vault_form.find(&key, cx);
+            let open = form.as_ref().is_some_and(Folded::opens);
             Row::new(
                 key,
                 vec![
@@ -4070,10 +3971,7 @@ impl SettingsView {
                     view.edit_secret(&name, cx);
                 }
             }))
-            .below(form.map(|form| {
-                self.vault_edit_body(theme, window, cx, form)
-                    .into_any_element()
-            }))
+            .folds(form, |form| self.vault_edit_body(theme, window, cx, form))
         });
         let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
@@ -4103,8 +4001,8 @@ impl SettingsView {
                     cx.stop_propagation();
                 }
             }));
-            let form = self.vault_form.as_ref().filter(|form| form.edits(&name));
-            let open = form.is_some();
+            let form = self.vault_form.find(&name, cx);
+            let open = form.as_ref().is_some_and(Folded::opens);
             Row::new(
                 name.clone(),
                 vec![
@@ -4120,10 +4018,7 @@ impl SettingsView {
                     view.edit_site(&name, cx);
                 }
             }))
-            .below(form.map(|form| {
-                self.vault_edit_body(theme, window, cx, form)
-                    .into_any_element()
-            }))
+            .folds(form, |form| self.vault_edit_body(theme, window, cx, form))
         });
         rows.extend(sites);
         table(theme, &columns, rows)
@@ -4878,7 +4773,8 @@ fn assistant_named(
 
 impl SettingsView {
     fn picks_connector(&self) -> bool {
-        self.connector_form.is_none() && (self.connector_picking || self.connectors.is_empty())
+        self.connector_form.get().is_none()
+            && (self.connector_picking || self.connectors.is_empty())
     }
 
     fn pick_connector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4945,7 +4841,11 @@ impl SettingsView {
             .and_then(|server| server.client_id.as_deref());
         let token = masked_field(cx);
         let client_secret = masked_field(cx);
-        self.connector_form = Some(ConnectorForm {
+        let key = match &editing {
+            Some(server) => format!("connector-{}", server.name),
+            None => String::from("connector-adding"),
+        };
+        let form = ConnectorForm {
             preset: at,
             name: field(cx, "", name),
             address: field(cx, "https://example.com", address),
@@ -4962,7 +4862,8 @@ impl SettingsView {
             asks_client: client_id.is_some(),
             signing: None,
             editing,
-        });
+        };
+        self.connector_form.open_only(key, form, cx);
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
@@ -4970,7 +4871,7 @@ impl SettingsView {
     }
 
     fn cancel_connector(&mut self, cx: &mut Context<Self>) {
-        self.connector_form = None;
+        self.connector_form.close_all(cx);
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
@@ -4992,7 +4893,7 @@ impl SettingsView {
         let said = &words().settings;
         let Some(form) = self
             .connector_form
-            .as_ref()
+            .get()
             .filter(|form| form.signing.is_none())
         else {
             return;
@@ -5115,7 +5016,7 @@ impl SettingsView {
                 |view, url, cx| {
                     if let Some(signing) = view
                         .connector_form
-                        .as_mut()
+                        .get_mut()
                         .and_then(|form| form.signing.as_mut())
                     {
                         cx.open_url(&url);
@@ -5125,7 +5026,7 @@ impl SettingsView {
                 |view, done, cx| view.draft_signed_in(done, cx),
             )
         });
-        if let Some(form) = &mut self.connector_form {
+        if let Some(form) = self.connector_form.get_mut() {
             form.signing = Some(FormSignIn {
                 draft,
                 url: None,
@@ -5136,7 +5037,7 @@ impl SettingsView {
     }
 
     fn cancel_draft_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = &mut self.connector_form {
+        if let Some(form) = self.connector_form.get_mut() {
             form.signing = None;
         }
         cx.notify();
@@ -5146,7 +5047,7 @@ impl SettingsView {
         let said = &words().settings;
         let Some(signing) = self
             .connector_form
-            .as_mut()
+            .get_mut()
             .and_then(|form| form.signing.take())
         else {
             return;
@@ -5155,7 +5056,7 @@ impl SettingsView {
             Ok(credential) => self.settle_connector(signing.draft, Some(credential), cx),
             Err(NotStarted::NotNeeded) => self.settle_connector(signing.draft, None, cx),
             Err(NotStarted::NeedsClientId) => {
-                if let Some(form) = &mut self.connector_form {
+                if let Some(form) = self.connector_form.get_mut() {
                     form.asks_client = true;
                 }
                 self.refuse_connector(
@@ -5185,7 +5086,7 @@ impl SettingsView {
         let name = draft.server.name.clone();
         let was = self
             .connector_form
-            .as_ref()
+            .get()
             .and_then(|form| form.editing.clone());
         let kept = match &was {
             Some(was) => {
@@ -5495,17 +5396,13 @@ impl SettingsView {
 
     fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let edited = self.connector_form.as_ref().filter(|form| {
-            form.editing
-                .as_ref()
-                .is_some_and(|was| self.connectors.contains(was))
-        });
         let mine_rows: Vec<Row> = self
             .connectors
             .iter()
             .map(|server| {
                 let name = server.name.clone();
-                let editing = edited.filter(|form| form.editing.as_ref() == Some(server));
+                let key = format!("connector-{name}");
+                let editing = self.connector_form.find(&key, cx);
                 let under = match (&server.command, &server.url) {
                     (Some(program), _) if !server.args.is_empty() => {
                         format!("{program} {}", server.args.join(" "))
@@ -5710,20 +5607,15 @@ impl SettingsView {
                         cx.stop_propagation();
                     }
                 }));
-                if let Some(form) = editing {
-                    has_below = true;
-                    below = below.child(self.connector_form(theme, window, cx, form));
-                }
-                let open = editing.is_some();
+                let open = editing.as_ref().is_some_and(Folded::opens);
                 Row::new(
-                    format!("connector-{name}"),
+                    key,
                     vec![
                         table::named(theme, &mark, &server.name, ""),
                         table::said(under, theme.muted),
                     ],
                 )
                 .removed_by(forget)
-                .folded_out(open)
                 .opens(cx.listener(move |view, _, _, cx| {
                     if open {
                         view.cancel_connector(cx);
@@ -5732,6 +5624,7 @@ impl SettingsView {
                     }
                 }))
                 .below(has_below.then(|| below.into_any_element()))
+                .folds(editing, |form| self.connector_form(theme, window, cx, form))
             })
             .collect();
         let mine = (!self.connectors.is_empty()).then(|| {
@@ -5752,7 +5645,7 @@ impl SettingsView {
         });
         if let Some(form) = self
             .connector_form
-            .as_ref()
+            .get()
             .filter(|form| form.editing.is_none())
         {
             return form::filled(theme, self.connector_form(theme, window, cx, form));
@@ -5788,7 +5681,7 @@ impl SettingsView {
         )
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, _, cx| {
-            if let Some(form) = &mut view.connector_form {
+            if let Some(form) = view.connector_form.get_mut() {
                 form.by_program = false;
             }
             view.slid(CONNECTOR_KIND, 1);
@@ -5802,7 +5695,7 @@ impl SettingsView {
         )
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, _, cx| {
-            if let Some(form) = &mut view.connector_form {
+            if let Some(form) = view.connector_form.get_mut() {
                 form.by_program = true;
             }
             view.slid(CONNECTOR_KIND, 0);
@@ -5886,7 +5779,7 @@ impl SettingsView {
                 )
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(form) = &mut view.connector_form {
+                    if let Some(form) = view.connector_form.get_mut() {
                         form.ask = !form.ask;
                     }
                     view.slid("connector-ask", 0);
@@ -6402,6 +6295,13 @@ fn check_failed(error: &CheckError, provider: Provider) -> String {
 
 const PROVIDER: &str = "provider";
 const LOOK: &str = "look";
+
+fn provider_key(at: Option<usize>) -> String {
+    match at {
+        Some(at) => format!("provider-{at}"),
+        None => String::from("provider-new"),
+    }
+}
 
 fn provider_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
