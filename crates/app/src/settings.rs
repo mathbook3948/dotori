@@ -418,7 +418,7 @@ pub(crate) struct SubSessionSettings {
     pub(crate) providers: Vec<ProviderSettings>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum RunnerKind {
     ClaudeCode,

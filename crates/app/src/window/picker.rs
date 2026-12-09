@@ -42,6 +42,7 @@ use tokio::sync::oneshot;
 
 use super::SettingsView;
 use crate::language::Language;
+use crate::provider_status;
 use crate::settings::Provider;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Down;
@@ -65,6 +66,22 @@ const CLAUDE_MODELS: [(&str, &str); 4] = [
     (DEFAULT_MODEL, "Claude Sonnet 5.5"),
     ("claude-haiku-5-5", "Claude Haiku 5.5"),
 ];
+
+/// The name a runner's model goes by: the agent's own name for it, the words for the agent's
+/// default when none is set, or the value as the owner typed it when the agent does not list it.
+pub(super) fn runner_model_name(models: &[provider_status::Model], value: &str) -> SharedString {
+    let value = value.trim();
+    if value.is_empty() {
+        return SharedString::new_static(words().settings.provider_default_model);
+    }
+    models
+        .iter()
+        .find(|model| model.value == value)
+        .map_or_else(
+            || SharedString::from(value.to_owned()),
+            |model| SharedString::from(model.label.clone()),
+        )
+}
 
 const CLAUDE_ADDRESS: &str = "https://api.anthropic.com";
 
@@ -225,7 +242,7 @@ pub(super) const AVATAR_MENU: &str = "avatar-menu";
 
 pub(super) struct Pick {
     pub(super) value: String,
-    label: SharedString,
+    pub(super) label: SharedString,
     default: bool,
 }
 
@@ -454,27 +471,25 @@ impl SettingsView {
             return idle;
         };
         let typed = form.model.read(cx).text().trim().to_owned();
+        let models = self.form_models(cx);
         let mut picks: Vec<Pick> = vec![Pick {
             value: String::new(),
             label: SharedString::new_static(words().settings.provider_default_model),
             default: true,
         }];
-        if !typed.is_empty() && !form.models.iter().any(|model| model.value == typed) {
+        if !typed.is_empty() && !models.iter().any(|model| model.value == typed) {
             picks.push(Pick {
                 value: typed.clone(),
                 label: SharedString::from(typed.clone()),
                 default: false,
             });
         }
-        picks.extend(form.models.iter().map(|model| Pick {
+        picks.extend(models.iter().map(|model| Pick {
             value: model.value.clone(),
             label: SharedString::from(model.label.clone()),
             default: false,
         }));
-        let shown = picks.iter().find(|pick| pick.value == typed).map_or_else(
-            || SharedString::from(typed.clone()),
-            |pick| pick.label.clone(),
-        );
+        let shown = runner_model_name(models, &typed);
         let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: RUNNER_MODEL_PICKER,
