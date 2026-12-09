@@ -49,6 +49,7 @@ use crate::installed;
 use crate::playwright::Driver;
 use crate::playwright::key_events;
 use crate::screen::Ask;
+use crate::screen::Fit;
 use crate::screen::Screen;
 use crate::script;
 use crate::script::value::Native;
@@ -243,6 +244,7 @@ pub struct Browser {
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
+    sizes: watch::Sender<Option<Fit>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,9 +445,11 @@ impl Browser {
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
             carried: std::sync::Mutex::new(None),
+            sizes: watch::Sender::new(None),
         });
         if tokio::runtime::Handle::try_current().is_ok() {
             tokio::spawn(Arc::clone(&browser).listen(asks));
+            tokio::spawn(Arc::clone(&browser).follow_sizes());
         }
         browser
     }
@@ -509,7 +513,7 @@ impl Browser {
         };
         let (cdp, session) = (shown.cdp.clone(), shown.session().to_owned());
         let (method, params) = if on {
-            ("Page.startScreencast", screencast())
+            ("Page.startScreencast", screencast(self.screen.fit()))
         } else {
             ("Page.stopScreencast", json!({}))
         };
@@ -557,6 +561,10 @@ impl Browser {
         let (cdp, session) = (shown.cdp.clone(), shown.session().to_owned());
         if input.get("kind").and_then(Value::as_str) == Some("pick") {
             return self.pick(&cdp, &session, input).await;
+        }
+        if input.get("kind").and_then(Value::as_str) == Some("size") {
+            self.sizes.send_replace(Fit::of(input));
+            return Ok(());
         }
         if input.get("kind").and_then(Value::as_str) == Some("mouse")
             && input.get("event").and_then(Value::as_str) == Some("down")
@@ -730,10 +738,81 @@ impl Browser {
         }
     }
 
+    async fn fit(&self, cdp: &Cdp, session: &str, fit: Option<Fit>) -> Result<(), String> {
+        if !self.screen.set_fit(fit) {
+            return Ok(());
+        }
+        match fit {
+            Some(fit) => {
+                cdp.send(
+                    "Emulation.setDeviceMetricsOverride",
+                    metrics(fit),
+                    Some(session),
+                )
+                .await?;
+            }
+            None => {
+                cdp.send(
+                    "Emulation.clearDeviceMetricsOverride",
+                    json!({}),
+                    Some(session),
+                )
+                .await?;
+            }
+        }
+        if self.screen.watched() {
+            cdp.send("Page.stopScreencast", json!({}), Some(session))
+                .await?;
+            cdp.send("Page.startScreencast", screencast(fit), Some(session))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn follow_sizes(self: Arc<Self>) {
+        let mut sizes = self.sizes.subscribe();
+        while sizes.changed().await.is_ok() {
+            let fit = *sizes.borrow_and_update();
+            let owner = self.owner.lock().await;
+            if owner.is_none() {
+                continue;
+            }
+            let shown = self.shown.lock().expect("unpoisoned").clone();
+            if let Some(shown) = shown
+                && let Err(error) = self.fit(&shown.cdp, shown.session(), fit).await
+            {
+                self.screen.update(json!({ "error": error }));
+            }
+            drop(owner);
+        }
+    }
+
+    async fn unfit(&self) {
+        let shown = self.shown.lock().expect("unpoisoned").clone();
+        let Some(shown) = shown else {
+            self.screen.set_fit(None);
+            return;
+        };
+        let cdp = Arc::clone(&shown.cdp);
+        if shown.popup.is_some() {
+            let _ = cdp
+                .send(
+                    "Emulation.clearDeviceMetricsOverride",
+                    json!({}),
+                    Some(&shown.main),
+                )
+                .await;
+        }
+        if let Err(error) = self.fit(&cdp, shown.session(), None).await {
+            eprintln!("dotori: the page was not laid out at its own size again: {error}");
+        }
+    }
+
     async fn give_back(&self, back: Back) -> bool {
         let Some(held) = self.owner.lock().await.take() else {
             return false;
         };
+        self.unfit().await;
         self.leave_owner_footprint(trail::RETURN).await;
         drop(held);
         self.hand_back(back);
@@ -1640,8 +1719,11 @@ impl Browser {
             main: session.clone(),
             popup: None,
         });
+        if let Some(fit) = self.screen.fit() {
+            page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+        }
         if self.screen.watched() {
-            page("Page.startScreencast", screencast()).await?;
+            page("Page.startScreencast", screencast(self.screen.fit())).await?;
         }
         if let Some(logins) = &self.config.logins {
             take_logins(&cdp, logins.as_ref()).await;
@@ -1919,7 +2001,11 @@ async fn watch(
                     screen.update(json!({ "popup": false, "picker": null }));
                     if screen.watched() {
                         let _ = cdp
-                            .send("Page.startScreencast", screencast(), Some(&main))
+                            .send(
+                                "Page.startScreencast",
+                                screencast(screen.fit()),
+                                Some(&main),
+                            )
                             .await;
                     }
                 }
@@ -3023,11 +3109,14 @@ async fn follow_popup(
         current.main.clone()
     };
     screen.update(json!({ "popup": true, "picker": null }));
+    if let Some(fit) = screen.fit() {
+        page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+    }
     if screen.watched() {
         let _ = cdp
             .send("Page.stopScreencast", json!({}), Some(&main))
             .await;
-        page("Page.startScreencast", screencast()).await?;
+        page("Page.startScreencast", screencast(screen.fit())).await?;
     }
     Ok(())
 }
@@ -3061,8 +3150,18 @@ const CHOOSE: &str = "(x, y, chosen) => {
   return true;
 }";
 
-fn screencast() -> Value {
-    json!({ "format": "jpeg", "quality": 70, "maxWidth": WIDTH, "maxHeight": HEIGHT, "everyNthFrame": 1 })
+fn screencast(fit: Option<Fit>) -> Value {
+    let (width, height) = fit.map_or((WIDTH, HEIGHT), |fit| {
+        (
+            (f64::from(fit.width) * fit.scale).round() as u32,
+            (f64::from(fit.height) * fit.scale).round() as u32,
+        )
+    });
+    json!({ "format": "jpeg", "quality": 70, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1 })
+}
+
+fn metrics(fit: Fit) -> Value {
+    json!({ "width": fit.width, "height": fit.height, "deviceScaleFactor": fit.scale, "mobile": false })
 }
 
 /// The DevTools input event for what a chat window sent while the owner holds the browser.

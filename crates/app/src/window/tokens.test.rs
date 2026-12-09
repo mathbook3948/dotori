@@ -61,12 +61,16 @@ fn the_sizes_match_design_md() {
         ("form", FORM),
         ("label", LABEL),
         ("choice", CHOICE),
+        ("page", PAGE),
+        ("picker", PICKER),
         ("field-tall", FIELD_TALL),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }
     assert_eq!(token("rounded", "composer"), format!("{COMPOSER_RADIUS}px"));
     assert_eq!(token("rounded", "md"), format!("{RING_RADIUS}px"));
+    assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
+    assert_eq!(token("spacing", "xl"), format!("{GROUP_INSET}px"));
     assert_eq!(token("spacing", "ring"), format!("{RING}px"));
 }
 

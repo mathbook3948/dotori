@@ -108,7 +108,7 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     view.read_with(cx, |view, _| {
         assert!(!view.loading);
         assert_eq!(view.facts.len(), 1);
-        assert!(view.open.is_none());
+        assert!(view.open.get().is_none());
     });
 
     let forget = format!("memory-forget-{id}").leak();
@@ -117,13 +117,16 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     assert_eq!(heard.id, id);
     assert_eq!(heard.text, "민수는 부산에 살아요");
     view.read_with(cx, |view, _| {
-        assert!(view.open.is_none(), "the trash does not open the fact");
+        assert!(
+            view.open.get().is_none(),
+            "the trash does not open the fact"
+        );
     });
 
     let head = format!("memory-fact-{id}").leak();
     click(cx, head);
     view.read_with(cx, |view, _| {
-        let open = view.open.as_ref().expect("the open fact");
+        let open = view.open.get().expect("the open fact");
         assert_eq!(open.id, id);
         let detail = open.detail.as_ref().expect("its records");
         assert_eq!(detail.fact.id, id);
@@ -167,7 +170,7 @@ fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppCon
     view.read_with(cx, |view, _| {
         assert!(view.searching);
         assert!(view.facts.is_empty());
-        assert!(view.open.is_none());
+        assert!(view.open.get().is_none());
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -211,35 +214,40 @@ fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     let opened = crate::window::motion::seen::take();
     assert!(opened.contains(&"expand"), "{opened:?}");
     view.read_with(cx, |view, _| {
-        let open = view.open.as_ref().expect("the open fact");
+        let open = view.open.get().expect("the open fact");
         assert_eq!(open.id, id);
-        assert!(open.opens());
+        assert!(view.open.opens(&id));
     });
-    std::thread::sleep(crate::window::motion::EXPAND.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration * 2);
 
     click(cx, head);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let closed = crate::window::motion::seen::take();
     assert!(closed.contains(&"expand"), "{closed:?}");
-    view.read_with(cx, |view, _| {
-        let open = view.open.as_ref().expect("the fact stays while it folds");
+    view.read_with(cx, |view, cx| {
+        let open = view
+            .open
+            .find(&id, cx)
+            .expect("the fact stays while it folds");
         assert!(!open.opens());
-        assert!(open.detail.is_some(), "its records fold away with it");
+        assert!(open.item.detail.is_some(), "its records fold away with it");
     });
 
     click(cx, head);
-    view.read_with(cx, |view, _| {
-        let open = view.open.as_ref().expect("the fact turned back");
+    view.read_with(cx, |view, cx| {
+        let open = view.open.find(&id, cx).expect("the fact turned back");
         assert!(open.opens(), "a click while it closes opens it again");
         assert!(open.shown() > 0., "from where it was");
     });
     click(cx, head);
 
-    std::thread::sleep(crate::window::motion::EXPAND.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    view.read_with(cx, |view, _| assert!(view.open.is_none()));
+    view.read_with(cx, |view, cx| assert!(view.open.find(&id, cx).is_none()));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -251,26 +259,29 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let head = format!("memory-fact-{id}").leak();
     click(cx, head);
-    std::thread::sleep(crate::window::motion::EXPAND.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration * 2);
 
     view.update(cx, |view, cx| view.choose(String::from("another"), cx));
-    view.read_with(cx, |view, _| {
-        let leaving = view.leaving.as_ref().expect("the first fact folds away");
-        assert_eq!(leaving.id, id);
+    view.read_with(cx, |view, cx| {
+        let leaving = view.open.find(&id, cx).expect("the first fact folds away");
         assert!(!leaving.opens());
         assert_eq!(
-            view.open.as_ref().map(|open| open.id.as_str()),
+            view.open.get().map(|open| open.id.as_str()),
             Some("another")
         );
     });
 
     view.update(cx, |view, cx| view.choose(id.clone(), cx));
-    view.read_with(cx, |view, _| {
-        let open = view.open.as_ref().expect("the first fact again");
+    view.read_with(cx, |view, cx| {
+        let open = view.open.get().expect("the first fact again");
         assert_eq!(open.id, id);
-        assert!(open.opens());
+        assert!(view.open.opens(&id));
         assert!(open.detail.is_some(), "it keeps the records it had");
-        assert!(view.leaving.is_none(), "the other had not opened yet");
+        assert!(
+            view.open.find("another", cx).is_none(),
+            "the other had not opened yet"
+        );
     });
     cx.run_until_parked();
     let _ = std::fs::remove_dir_all(&root);

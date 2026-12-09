@@ -10,11 +10,13 @@ use std::time::Duration;
 use std::time::Instant;
 
 use dotori_mcp::card::Note;
+use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
 use gpui::ClickEvent;
 use gpui::Context;
+use gpui::Div;
 use gpui::ElementInputHandler;
 use gpui::Entity;
 use gpui::EntityInputHandler;
@@ -35,6 +37,7 @@ use gpui::RenderImage;
 use gpui::ScrollDelta;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::Task;
 use gpui::UTF16Selection;
 use gpui::Window;
@@ -51,10 +54,13 @@ use tokio::sync::mpsc;
 use crate::screen_link::Picture;
 use crate::screen_link::ScreenLink;
 use crate::screen_link::Seen;
+use crate::window::chrome::Frame;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
+use crate::window::parts::ICON_BUTTON_SIDE;
+use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -112,7 +118,6 @@ pub(crate) struct ScreenView {
     url: Option<SharedString>,
     asked: Option<SharedString>,
     error: Option<SharedString>,
-    popup: bool,
     picker: Option<Value>,
     prompted: bool,
     typed: Option<Entity<TextInput>>,
@@ -131,6 +136,7 @@ pub(crate) struct ScreenView {
     pointer: Option<(f64, f64, Instant)>,
     composing: bool,
     area: Rc<Cell<Bounds<Pixels>>>,
+    fit: Rc<Cell<Option<Fit>>>,
     send: mpsc::UnboundedSender<Value>,
     focus: FocusHandle,
     stale: Vec<Arc<RenderImage>>,
@@ -155,7 +161,6 @@ impl ScreenView {
             url: None,
             asked: None,
             error: None,
-            popup: false,
             picker: None,
             prompted: false,
             typed: None,
@@ -174,6 +179,7 @@ impl ScreenView {
             pointer: None,
             composing: false,
             area: Rc::new(Cell::new(Bounds::default())),
+            fit: Rc::default(),
             send,
             focus: cx.focus_handle(),
             stale: Vec::new(),
@@ -531,10 +537,12 @@ impl ScreenView {
                     Some("owner") => Mode::Owner,
                     _ => Mode::Idle,
                 };
+                if self.mode != Mode::Owner {
+                    self.fit.set(None);
+                }
                 self.url = text("url").or(self.url.take());
                 self.asked = text("asked");
                 self.error = text("error");
-                self.popup = state.get("popup").and_then(Value::as_bool).unwrap_or(false);
                 let picker = state
                     .get("picker")
                     .filter(|picker| picker.is_object())
@@ -1206,98 +1214,110 @@ impl ScreenView {
         self.say(json!({ "kind": "wheel", "x": x, "y": y, "dx": -dx, "dy": -dy }));
     }
 
-    fn bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let (color, status) = match (self.down, self.mode) {
-            (true, _) => (theme.muted, String::from(words().screen.connecting)),
-            (false, Mode::Agent) => (theme.muted, (words().screen.agent)()),
-            (false, Mode::Waiting) => (theme.warn, String::from(words().screen.waiting)),
-            (false, Mode::Owner) => (theme.muted, (words().screen.owner)()),
-            (false, Mode::Idle) => (theme.muted, (words().screen.idle)()),
-        };
-        let button = |id: &'static str, label: &'static str, primary: bool| {
+    fn pill(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let action = self.action(theme, cx)?;
+        Some(
             div()
-                .id(id)
-                .debug_selector(move || id.to_owned())
+                .flex()
                 .flex_none()
-                .px_4()
-                .py_1p5()
-                .rounded_lg()
-                .cursor_pointer()
-                .font_weight(FontWeight::SEMIBOLD)
-                .when(primary, |button| {
-                    button
-                        .main_button(theme)
-                        .hover(|button| button.opacity(0.9))
-                })
-                .when(!primary, |button| {
-                    button
+                .justify_center()
+                .py_3()
+                .px_5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .max_w_full()
+                        .min_w_0()
+                        .pl_4()
+                        .pr_1()
+                        .py_1()
+                        .rounded_full()
                         .bg(theme.surface)
-                        .text_color(theme.text)
-                        .hover(|button| button.bg(theme.bubble))
-                })
-                .child(label)
-        };
-        let action = match self.mode {
-            Mode::Owner => button("done", words().screen.done, true)
-                .in_tab_order(theme)
-                .on_click(cx.listener(Self::done))
-                .into_any_element(),
-            Mode::Waiting => div().into_any_element(),
-            _ if self.down => div().into_any_element(),
-            _ => button("take", words().screen.take, false)
-                .in_tab_order(theme)
-                .on_click(cx.listener(Self::take))
-                .into_any_element(),
-        };
+                        .lifted(theme)
+                        .child(self.site(theme))
+                        .child(action),
+                ),
+        )
+    }
+
+    fn site(&self, theme: &Theme) -> Div {
+        let address = self.url.as_ref().map_or("", SharedString::as_str);
+        let url = Url::parse(address).ok();
+        let shown = url
+            .as_ref()
+            .and_then(Url::host_str)
+            .map_or(address, |host| host.trim_start_matches("www."));
         div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .min_w_0()
+            .text_size(px(13.))
+            .text_color(theme.muted)
+            .when(
+                url.as_ref().is_some_and(|url| url.scheme() == "https"),
+                |site| site.child(lock(theme, 12.)),
+            )
+            .child(line(SharedString::from(shown.to_owned())))
+    }
+
+    fn action(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let (id, label, owner) = match self.mode {
+            _ if self.down => return None,
+            Mode::Waiting => return None,
+            Mode::Owner => ("done", words().screen.done, true),
+            Mode::Agent | Mode::Idle => ("take", words().screen.take, false),
+        };
+        let button = div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
             .flex()
             .flex_none()
             .items_center()
-            .gap_3()
-            .px_4()
-            .h(px(52.))
-            .border_b_1()
-            .border_color(theme.line)
-            .bg(theme.raised)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .px_3()
-                    .py_1()
-                    .rounded_lg()
-                    .bg(theme.canvas)
-                    .text_size(px(13.))
-                    .text_color(theme.text)
-                    .child(line(
-                        self.url
-                            .clone()
-                            .unwrap_or_else(|| SharedString::new_static("about:blank")),
-                    )),
-            )
-            .when(self.popup, |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme.warn_soft)
-                        .text_color(theme.warn)
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(words().screen.popup),
-                )
-            })
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(13.))
-                    .text_color(color)
-                    .child(status),
-            )
-            .child(action)
+            .h(px(ICON_BUTTON_SIDE))
+            .px_3()
+            .rounded_full()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD);
+        Some(if owner {
+            button
+                .main_button(theme)
+                .hover(|button| button.opacity(0.9))
+                .child(label)
+                .in_tab_order(theme)
+                .on_click(cx.listener(Self::done))
+        } else {
+            button
+                .text_color(theme.text)
+                .hover(|button| button.bg(theme.bubble))
+                .child(label)
+                .in_tab_order(theme)
+                .on_click(cx.listener(Self::take))
+        })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    width: u32,
+    height: u32,
+    scale: f32,
+}
+
+fn refit(fit: &Cell<Option<Fit>>, size: gpui::Size<Pixels>, scale: f32) -> Option<Value> {
+    let now = Fit {
+        width: f32::from(size.width).round().max(0.0) as u32,
+        height: f32::from(size.height).round().max(0.0) as u32,
+        scale,
+    };
+    if now.width == 0 || now.height == 0 || fit.get() == Some(now) {
+        return None;
+    }
+    fit.set(Some(now));
+    Some(json!({ "kind": "size", "width": now.width, "height": now.height, "scale": now.scale }))
 }
 
 fn fitted(area: Bounds<Pixels>, page: (f64, f64)) -> Bounds<Pixels> {
@@ -1448,6 +1468,9 @@ impl Render for ScreenView {
         }
         let theme = Theme::of(window);
         let area = Rc::clone(&self.area);
+        let fit = Rc::clone(&self.fit);
+        let send = self.send.clone();
+        let scale = window.scale_factor();
         let entity: Entity<Self> = cx.entity();
         let focus = self.focus.clone();
         let owner = self.mode == Mode::Owner;
@@ -1506,7 +1529,7 @@ impl Render for ScreenView {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.bar(&theme, cx))
+            .child(Frame::of(window).strip(&theme, div(), div()))
             .children(self.asked.clone().filter(|_| !owner).map(|asked| {
                 div()
                     .flex()
@@ -1532,12 +1555,8 @@ impl Render for ScreenView {
                     .id("screen")
                     .relative()
                     .flex_1()
-                    .m_3()
-                    .rounded_xl()
                     .overflow_hidden()
                     .bg(theme.canvas)
-                    .border_1()
-                    .border_color(if owner { theme.ok } else { theme.line })
                     .track_focus(&self.focus)
                     .when(owner, |screen| screen.cursor_pointer())
                     .on_key_down(cx.listener(Self::key))
@@ -1604,6 +1623,9 @@ impl Render for ScreenView {
                         canvas(
                             move |bounds, _, _| {
                                 area.set(bounds);
+                                if owner && let Some(line) = refit(&fit, bounds.size, scale) {
+                                    let _ = send.send(line);
+                                }
                             },
                             move |bounds, (), window, cx| {
                                 let focus = entity.read(cx).focus.clone();
@@ -1622,6 +1644,7 @@ impl Render for ScreenView {
                     .children(picker)
                     .children(login),
             )
+            .children(self.pill(&theme, cx))
     }
 }
 

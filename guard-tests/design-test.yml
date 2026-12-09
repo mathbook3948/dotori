@@ -6,3 +6,19 @@ invalid:
   - 'fn shown() -> Div { div().truncate().child(name) }'
   - 'fn shown() -> Div { div().text_ellipsis().child(name) }'
   - 'fn shown() -> Div { div().text_overflow(TextOverflow::Truncate("…".into())).child(name) }'
+---
+id: form-row-words-are-notes
+valid:
+  - 'fn shown(theme: &Theme) -> Div { form::row(theme, "Name", field, [form::about("Shown to others.")]) }'
+  - 'fn shown(theme: &Theme) -> Div { div().child(div().text_xs().child(name)) }'
+invalid:
+  - 'fn shown(theme: &Theme) -> Div { form::row(theme, "Name", div().child(field).child(div().text_xs().child(hint)), []) }'
+  - 'fn shown(theme: &Theme) -> Div { form::row_beside(theme, "Zone", div().child(div().text_xs().child(hint)), []) }'
+---
+id: nothing-drawn-past-its-box
+valid:
+  - 'fn shown() -> Div { div().relative().pr(px(5.)).child(div().absolute().right_0()) }'
+  - 'fn shown(shown: f32) -> Div { div().relative().top(px(-14. * (1. - shown))) }'
+invalid:
+  - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
+  - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'

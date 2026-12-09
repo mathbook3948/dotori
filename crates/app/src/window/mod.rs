@@ -5,6 +5,7 @@ mod chrome;
 mod cut;
 mod event_loop;
 mod focus;
+mod fold;
 mod form;
 mod front;
 mod hug;

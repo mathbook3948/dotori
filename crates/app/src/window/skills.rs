@@ -3,7 +3,6 @@
 //! thread, and a change goes through the store that replicates it to the other PCs.
 
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,6 +37,7 @@ use crate::skills::Skills;
 use crate::vault::Vault;
 use crate::vault::now_ms;
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folding;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
@@ -89,7 +89,7 @@ struct Edit {
 struct Detail {
     skill: Skill,
     base: String,
-    viewing: HashSet<String>,
+    viewing: Folding<()>,
     edit: Option<Edit>,
     focus_edit: bool,
     copied: bool,
@@ -278,7 +278,7 @@ impl SkillsView {
         self.open = Some(Detail {
             base: skills::fingerprint(&skill.files),
             skill: skill.clone(),
-            viewing: HashSet::new(),
+            viewing: Folding::default(),
             edit: None,
             focus_edit: false,
             copied: false,
@@ -289,10 +289,12 @@ impl SkillsView {
     }
 
     fn view_file(&mut self, path: &str, cx: &mut Context<Self>) {
-        if let Some(detail) = &mut self.open
-            && !detail.viewing.remove(path)
-        {
-            detail.viewing.insert(path.to_owned());
+        if let Some(detail) = &mut self.open {
+            if detail.viewing.opens(path) {
+                detail.viewing.close(path, cx);
+            } else {
+                detail.viewing.open(path.to_owned(), (), cx);
+            }
         }
         cx.notify();
     }
@@ -696,20 +698,21 @@ impl SkillsView {
             .into_iter()
             .map(|(n, entry)| {
                 let path = entry.path.clone();
-                let shown = detail.viewing.contains(&path);
-                let text = shown.then(|| {
-                    div()
-                        .debug_selector(move || format!("skill-file-text-{n}"))
-                        .rounded_lg()
-                        .bg(theme.canvas)
-                        .px_4()
-                        .py_3()
-                        .font_family(MONO)
-                        .text_size(px(12.5))
-                        .line_height(px(19.))
-                        .child(prose_in(&entry.text, Some(&self.selection.pen(2 + n))))
-                        .into_any_element()
-                });
+                let viewed = detail.viewing.find(&path, cx);
+                let text = |_: &()| {
+                    div().child(
+                        div()
+                            .debug_selector(move || format!("skill-file-text-{n}"))
+                            .rounded_lg()
+                            .bg(theme.canvas)
+                            .px_4()
+                            .py_3()
+                            .font_family(MONO)
+                            .text_size(px(12.5))
+                            .line_height(px(19.))
+                            .child(prose_in(&entry.text, Some(&self.selection.pen(2 + n)))),
+                    )
+                };
                 Row::new(
                     format!("skill-file-{n}"),
                     vec![
@@ -723,7 +726,7 @@ impl SkillsView {
                     ],
                 )
                 .opens(cx.listener(move |view, _, _, cx| view.view_file(&path, cx)))
-                .below(text)
+                .folds(viewed, text)
             })
             .collect();
         Some(div().child(table(
@@ -779,6 +782,9 @@ fn site_cell(theme: &Theme, mark: &Mark, host: &str) -> gpui::AnyElement {
 impl Render for SkillsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
+        if let Some(detail) = &mut self.open {
+            detail.viewing.settle(window, cx);
+        }
         if let Some(detail) = &mut self.open
             && std::mem::take(&mut detail.focus_edit)
             && let Some(edit) = &detail.edit
@@ -796,11 +802,14 @@ impl Render for SkillsView {
         let shown = match (&self.shelf, &self.open) {
             (None, _) => self.waiting(&theme).into_any_element(),
             (Some(_), Some(detail)) => self.detail(detail, &theme, window, cx).into_any_element(),
-            (Some(_), None) if self.holds_nothing() => {
-                empty_state(&theme, words().skills.empty, "")
-                    .debug_selector(|| "skills-empty".to_owned())
-                    .into_any_element()
-            }
+            (Some(_), None) if self.holds_nothing() => empty_state(
+                &theme,
+                SKILL_ICON,
+                words().skills.empty,
+                words().skills.empty_hint,
+            )
+            .debug_selector(|| "skills-empty".to_owned())
+            .into_any_element(),
             (Some(shelf), None) => self.list(shelf, &theme, cx).into_any_element(),
         };
         div()

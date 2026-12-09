@@ -32,6 +32,7 @@ use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::page_head;
+use crate::window::pages::tucked;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
@@ -235,7 +236,7 @@ impl KeptView {
                 .as_ref()
                 .is_some_and(|memory| !memory.read(cx).remembers_nothing())
                 .then(|| about_line(theme, &(words().memory.about)())),
-            Kept::Skills => None,
+            Kept::Skills => Some(about_line(theme, &(words().skills.about)())),
             Kept::Routines => {
                 let said = &words().routines;
                 let zone = link_line(
@@ -262,17 +263,15 @@ impl KeptView {
         let Some(name) = open else {
             return page_head(title, about, Some(close));
         };
-        let back = div()
-            .ml(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
-            .child(
-                icon_button("skill-back", BACK_ICON, words().skills.back, theme)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(skills) = &view.skills {
-                            skills.update(cx, |skills, cx| skills.go_back(cx));
-                        }
-                    })),
-            );
+        let back = tucked(
+            icon_button("skill-back", BACK_ICON, words().skills.back, theme)
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(skills) = &view.skills {
+                        skills.update(cx, |skills, cx| skills.go_back(cx));
+                    }
+                })),
+        );
         let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {

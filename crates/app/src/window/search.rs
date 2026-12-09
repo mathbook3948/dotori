@@ -27,6 +27,7 @@ use crate::settings::MemorySettings;
 use crate::settings::Settings;
 use crate::settings::local_model;
 use crate::window::focus::TabStopExt;
+use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::parts::CHIP_ICON;
 use crate::window::theme::Theme;
@@ -200,47 +201,20 @@ impl SettingsView {
                     LocalModel::Korean => said.search_for_korean,
                     LocalModel::English => said.search_for_english,
                 };
-                fields.child(
-                    div()
-                        .debug_selector(move || format!("search-model-{title}"))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .rounded(px(FIELD_RADIUS))
-                        .bg(theme.canvas)
-                        .child(
-                            svg()
-                                .path(CHIP_ICON)
-                                .flex_none()
-                                .size(px(17.))
-                                .text_color(theme.muted),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                                .child(div().text_xs().text_color(theme.muted).child(made_for)),
-                        ),
-                )
+                fields.child(form::row(
+                    theme,
+                    said.model,
+                    model_chip(theme, title, made_for),
+                    [],
+                ))
             }
             SearchBy::Api => fields
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.search_api_about),
-                )
                 .child(field(
                     theme,
                     window,
                     cx,
                     said.base_url,
-                    "",
+                    [form::about(said.search_api_about)],
                     &self.embedding.base_url,
                 ))
                 .child(field(
@@ -248,7 +222,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.model,
-                    "",
+                    [],
                     &self.embedding.model,
                 ))
                 .child(self.secret_field(theme, window, cx, said.api_key, &self.embedding.key))
@@ -257,44 +231,66 @@ impl SettingsView {
                     window,
                     cx,
                     said.dimensions,
-                    "",
+                    [],
                     &self.embedding.dimensions,
                     self.alarmed(&self.embedding.dimensions),
                 ))
                 .children(self.missing_line(theme, "memory")),
         };
-        div()
+        let body = div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.search_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((said.search_about)()),
-                    ),
-            )
-            .child(self.track(
+            .child(form::row_beside(
                 theme,
-                window,
-                SEARCH,
-                usize::from(self.embedding.by == SearchBy::Api),
-                vec![
-                    option("search-local", said.search_local, SearchBy::Local, cx),
-                    option("search-api", said.openai_compatible, SearchBy::Api, cx),
-                ],
+                said.search_by,
+                self.track(
+                    theme,
+                    window,
+                    SEARCH,
+                    usize::from(self.embedding.by == SearchBy::Api),
+                    vec![
+                        option("search-local", said.search_local, SearchBy::Local, cx),
+                        option("search-api", said.openai_compatible, SearchBy::Api, cx),
+                    ],
+                ),
+                [],
             ))
-            .child(fields)
+            .child(fields);
+        form::titled(
+            theme,
+            said.search_title,
+            Some((said.search_about)()),
+            None::<gpui::Div>,
+            form::filled(theme, body),
+        )
     }
+}
+
+fn model_chip(theme: &Theme, title: &'static str, made_for: &'static str) -> Div {
+    div()
+        .debug_selector(move || format!("search-model-{title}"))
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .rounded(px(FIELD_RADIUS))
+        .bg(theme.canvas)
+        .child(
+            svg()
+                .path(CHIP_ICON)
+                .flex_none()
+                .size(px(17.))
+                .text_color(theme.muted),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().text_xs().text_color(theme.muted).child(made_for)),
+        )
 }

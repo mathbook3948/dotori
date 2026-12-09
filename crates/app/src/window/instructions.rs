@@ -24,6 +24,7 @@ use crate::instructions::MAX_LENGTH;
 use crate::instructions::Refused;
 use crate::settings;
 use crate::settings::Settings;
+use crate::window::form;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
@@ -167,38 +168,20 @@ impl SettingsView {
                 .field
                 .update(cx, |field, cx| field.line_break(window, cx));
         }));
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(said.instructions_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(prose(&(said.instructions_about)())),
-                    ),
-            )
-            .child(
-                div()
-                    .debug_selector(|| String::from("instruction-field"))
-                    .child(field),
-            )
-            .children(state.refused.as_ref().map(|refused| {
-                div()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(prose(refused))
-            }))
+        let control = div()
+            .debug_selector(|| String::from("instruction-field"))
+            .child(field);
+        let refused = state
+            .refused
+            .as_ref()
+            .map(|refused| form::alarm(prose(refused)));
+        form::row(
+            theme,
+            said.instructions_title,
+            control,
+            refused
+                .into_iter()
+                .chain([form::about(prose(&(said.instructions_about)()))]),
+        )
     }
 }

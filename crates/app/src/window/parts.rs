@@ -55,7 +55,6 @@ use crate::window::surface::hairline;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
-use crate::window::tokens;
 use crate::window::tokens::TOOLTIP;
 use crate::words::words;
 
@@ -103,34 +102,41 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .child(shown)
 }
 
-/// A part with nothing in it yet: the assistant's picture, a title, and under it one line on
-/// how the part fills, when it has one. Every part that starts empty says so this way.
-pub(crate) fn empty_state(theme: &Theme, title: &'static str, hint: &'static str) -> Div {
+/// A part with nothing in it yet: the part's own icon and a quiet title, and under the title
+/// one line on how the part fills, when it has one. Every part that starts empty says so this
+/// way.
+pub(crate) fn empty_state(
+    theme: &Theme,
+    icon: &'static str,
+    title: &'static str,
+    hint: &'static str,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .items_center()
-        .gap_3()
-        .py_10()
-        .child(picture_tile(theme, tokens::PICTURE, 16.))
+        .gap_2()
+        .pt_16()
+        .text_color(theme.muted)
         .child(
-            div()
-                .text_size(px(16.))
-                .line_height(px(24.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+            svg()
+                .path(icon)
+                .size(px(EMPTY_ICON))
+                .text_color(theme.muted),
         )
+        .child(div().text_size(px(14.)).line_height(px(20.)).child(title))
         .when(!hint.is_empty(), |empty| {
             empty.child(
                 div()
                     .text_size(px(13.))
                     .line_height(px(18.))
-                    .text_color(theme.muted)
                     .text_center()
                     .child(hint),
             )
         })
 }
+
+const EMPTY_ICON: f32 = 28.;
 
 /// How long a copy button shows its check after copying.
 pub(crate) const COPIED_FOR: Duration = Duration::from_millis(1500);

@@ -86,6 +86,7 @@ use crate::words::words;
 
 pub(super) const FIELD: f32 = 12.;
 const CARD: f32 = 14.;
+const BADGE_OUT: f32 = 5.;
 const KEYS_PAGE: &str = "https://console.anthropic.com/settings/keys";
 const OPENAI_KEYS_PAGE: &str = "https://platform.openai.com/api-keys";
 const LOOK_FOR_MODEL: Duration = Duration::from_secs(2);
@@ -352,7 +353,7 @@ impl SettingsView {
         self.embedding.dimensions.update(cx, |input, cx| {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
         });
-        if let Some(form) = &self.connector_form {
+        if let Some(form) = self.connector_form.get() {
             let token = if form.keeps_token(cx) {
                 kept_key
             } else if form.page().is_some() {
@@ -372,7 +373,7 @@ impl SettingsView {
                 });
             }
         }
-        if let Some(form) = &self.vault_form {
+        if let Some(form) = self.vault_form.get() {
             let (input, kept) = match &form.edit {
                 VaultEdit::Secret { name, hosts, value } => {
                     let typed = typed_hosts(hosts.read(cx).text());
@@ -1059,13 +1060,15 @@ impl SettingsView {
             .debug_selector(|| "avatar".to_owned())
             .relative()
             .flex_none()
+            .pr(px(BADGE_OUT))
+            .pb(px(BADGE_OUT))
             .cursor_pointer()
             .child(picture_tile(theme, AVATAR, 17.))
             .child(
                 div()
                     .absolute()
-                    .right(px(-5.))
-                    .bottom(px(-5.))
+                    .right_0()
+                    .bottom_0()
                     .flex()
                     .items_center()
                     .justify_center()

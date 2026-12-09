@@ -1,10 +1,8 @@
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +37,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::Transformation;
 use gpui::Window;
-use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -106,22 +103,25 @@ use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folded;
+use crate::window::fold::Folding;
 use crate::window::form;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::motion::GLIDE;
-use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
+use crate::window::pages;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
+use crate::window::pages::back_head;
 use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
+use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
-use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -141,6 +141,7 @@ use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::add_button;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::short_url;
@@ -166,7 +167,8 @@ use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::CHOICE;
-use crate::window::tokens::COLUMN;
+use crate::window::tokens::PAGE;
+use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -193,12 +195,8 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    provider_seq: usize,
     models_seq: usize,
-    provider_height: Rc<Cell<f32>>,
-    provider_closing: Option<std::time::Instant>,
-    provider_close_task: Option<Task<()>>,
-    provider_form: Option<ProviderForm>,
+    provider_form: Folding<ProviderForm>,
     hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
@@ -211,8 +209,8 @@ pub(crate) struct SettingsView {
     discord_owner: Entity<TextInput>,
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
-    connector_form: Option<ConnectorForm>,
-    vault_form: Option<VaultForm>,
+    connector_form: Folding<ConnectorForm>,
+    vault_form: Folding<VaultForm>,
     connector_picking: bool,
     connector_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
@@ -327,10 +325,10 @@ enum VaultBad {
 }
 
 impl VaultForm {
-    fn edits(&self, row: &str) -> bool {
+    fn row(&self) -> String {
         match &self.edit {
-            VaultEdit::Secret { name, .. } => row == format!("secret-{name}"),
-            VaultEdit::Site { name, .. } => row == name,
+            VaultEdit::Secret { name, .. } => format!("secret-{name}"),
+            VaultEdit::Site { name, .. } => name.clone(),
         }
     }
 }
@@ -587,6 +585,33 @@ impl Part {
         Self::Pcs,
         Self::Vault,
     ];
+
+    fn is_rows(self) -> bool {
+        matches!(
+            self,
+            Self::Identity
+                | Self::Instructions
+                | Self::Look
+                | Self::Language
+                | Self::Zone
+                | Self::Browser
+                | Self::Slack
+                | Self::Telegram
+                | Self::Discord
+        )
+    }
+
+    fn draws_own(self) -> bool {
+        matches!(
+            self,
+            Self::Model
+                | Self::Search
+                | Self::SubSessions
+                | Self::Connectors
+                | Self::Pcs
+                | Self::Vault
+        )
+    }
 
     fn section(self) -> Section {
         match self {
@@ -916,12 +941,8 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            provider_seq: 0,
             models_seq: 0,
-            provider_height: Rc::new(Cell::new(0.)),
-            provider_closing: None,
-            provider_close_task: None,
-            provider_form: None,
+            provider_form: Folding::default(),
             hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
@@ -934,8 +955,8 @@ impl SettingsView {
             discord_owner: field("123456789012345678", discord.owner, cx),
             discord_token,
             connectors,
-            connector_form: None,
-            vault_form: None,
+            connector_form: Folding::default(),
+            vault_form: Folding::default(),
             connector_picking: false,
             connector_search,
             connector_note: None,
@@ -1687,6 +1708,9 @@ impl Render for SettingsView {
         if let Some(title) = &mut self.title {
             title.keep(window);
         }
+        self.provider_form.settle(window, cx);
+        self.connector_form.settle(window, cx);
+        self.vault_form.settle(window, cx);
         self.name_the_fields(cx);
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
@@ -1715,6 +1739,9 @@ impl Render for SettingsView {
                     .child(prose(&words)),
             )
         });
+        let parts = self.shown_parts();
+        let joined =
+            |n: usize| n > 0 && n < parts.len() && parts[n].is_rows() && parts[n - 1].is_rows();
         let blocks = self
             .section_blocks(&theme, window, cx)
             .into_iter()
@@ -1722,12 +1749,11 @@ impl Render for SettingsView {
             .flat_map(|(n, block)| {
                 [
                     (n > 0).then(|| {
-                        div()
-                            .max_w(px(COLUMN))
-                            .my(px(28.))
-                            .h(px(1.))
-                            .bg(theme.line)
-                            .into_any_element()
+                        if joined(n) {
+                            form::seam(&theme).into_any_element()
+                        } else {
+                            div().w_full().h(px(form::GROUP_GAP)).into_any_element()
+                        }
                     }),
                     Some(block),
                 ]
@@ -1758,13 +1784,22 @@ impl Render for SettingsView {
                             .flex_col()
                             .rounded_tl(px(16.))
                             .bg(theme.surface)
-                            .child(self.section_head(&theme, cx))
+                            .child(
+                                div().flex().justify_center().child(
+                                    self.section_head(&theme, cx)
+                                        .w_full()
+                                        .max_w(px(PAGE + 2. * PANE_EDGE)),
+                                ),
+                            )
                             .child(
                                 div()
                                     .id("settings")
                                     .flex_1()
                                     .overflow_y_scroll()
                                     .track_scroll(&self.scroll)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
                                     .px(px(PANE_EDGE))
                                     .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
@@ -1780,13 +1815,42 @@ impl Render for SettingsView {
 impl SettingsView {
     fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
+        if self.section == Section::Connectors {
+            let adding = self
+                .connector_form
+                .get()
+                .filter(|form| form.editing.is_none());
+            let title = match adding {
+                Some(form) => Some(match form.preset() {
+                    Some(preset) => (said.connector_add_named)(preset.title),
+                    None => said.add_connector.to_owned(),
+                }),
+                None => (self.connector_picking && !self.connectors.is_empty())
+                    .then(|| said.add_connector.to_owned()),
+            };
+            if let Some(title) = title {
+                let back = pages::tucked(
+                    icon_button("connector-back", BACK_ICON, said.back, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            if view.connector_form.get().is_some() {
+                                view.cancel_connector(cx);
+                                view.pick_connector(window, cx);
+                            } else {
+                                view.stop_picking_connector(cx);
+                            }
+                        })),
+                );
+                return back_head(back, &title, None::<Div>);
+            }
+        }
         let (about, action) = match self.section {
             Section::Messengers => (Some(about_line(theme, &(said.elsewhere_about)())), None),
             Section::Vault => (Some(about_line(theme, said.vault_about)), None),
             Section::Connectors
                 if self
                     .connector_form
-                    .as_ref()
+                    .get()
                     .is_none_or(|form| form.editing.is_some()) =>
             {
                 (
@@ -1818,9 +1882,14 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.shown_parts()
-            .into_iter()
-            .map(|part| {
+        let parts = self.shown_parts();
+        let joined =
+            |n: usize| n > 0 && n < parts.len() && parts[n].is_rows() && parts[n - 1].is_rows();
+        parts
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(n, part)| {
                 let block = match part {
                     Part::Identity => self.identity_card(theme, window, cx).into_any_element(),
                     Part::Look => self.look_card(theme, window, cx).into_any_element(),
@@ -1844,7 +1913,11 @@ impl SettingsView {
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
-                    .max_w(px(COLUMN))
+                    .w_full()
+                    .max_w(px(PAGE))
+                    .when(!part.draws_own(), |wrap| {
+                        form::group(theme, wrap, !joined(n), !joined(n + 1))
+                    })
                     .child(block)
                     .into_any_element()
             })
@@ -1986,30 +2059,26 @@ impl SettingsView {
             };
         let words = &words().settings;
         let served = self.served_line(cx).map(|(line, warn)| {
-            div()
-                .text_xs()
-                .text_color(if warn { theme.warn } else { theme.muted })
-                .child(line)
+            if warn {
+                form::warn(line)
+            } else {
+                form::about(line)
+            }
         });
         let model = form::row(
+            theme,
             words.model,
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .child(self.model_picker(theme, window, cx, Sits::Settings))
-                .children(served),
+            self.model_picker(theme, window, cx, Sits::Settings),
+            served,
         );
         let address = field(
             theme,
             window,
             cx,
             words.base_url,
-            if self.provider.needs_address() {
-                crate::words::words().onboarding.server_hint
-            } else {
-                ""
-            },
+            self.provider
+                .needs_address()
+                .then(|| form::about(crate::words::words().onboarding.server_hint)),
             &self.base_url,
         );
         let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
@@ -2022,7 +2091,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.context_window,
-                "",
+                [],
                 &self.context_window,
                 self.alarmed(&self.context_window),
             ))
@@ -2031,7 +2100,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.max_tokens,
-                "",
+                [],
                 &self.max_tokens,
                 self.alarmed(&self.max_tokens),
             ));
@@ -2044,18 +2113,10 @@ impl SettingsView {
                 .child(capacity)
         } else {
             let effort = form::row(
+                theme,
                 words.effort,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(self.effort_picker(theme, window, cx, Sits::Settings))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.effort_hint),
-                    ),
+                self.effort_picker(theme, window, cx, Sits::Settings),
+                [form::about(words.effort_hint)],
             );
             fields
                 .child(address)
@@ -2064,56 +2125,46 @@ impl SettingsView {
                 .child(effort)
                 .child(capacity)
         };
-        div()
+        let body = div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.model_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((words.model_about)()),
-                    ),
-            )
-            .child(self.track(
+            .child(form::row_beside(
                 theme,
-                window,
-                PROVIDER,
-                self.provider.place(),
-                vec![
-                    provider("anthropic", "Anthropic", Provider::Anthropic, cx),
-                    provider("openai", "OpenAI", Provider::Openai, cx),
-                    provider(
-                        "openai-compatible",
-                        words.openai_compatible,
-                        Provider::OpenaiCompatible,
-                        cx,
-                    ),
-                ],
+                words.provider,
+                self.track(
+                    theme,
+                    window,
+                    PROVIDER,
+                    self.provider.place(),
+                    vec![
+                        provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                        provider("openai", "OpenAI", Provider::Openai, cx),
+                        provider(
+                            "openai-compatible",
+                            words.openai_compatible,
+                            Provider::OpenaiCompatible,
+                            cx,
+                        ),
+                    ],
+                ),
+                [],
             ))
             .child(fields)
-            .children(self.missing_line(theme, "model"))
+            .children(self.missing_line(theme, "model"));
+        form::titled(
+            theme,
+            words.model_title,
+            Some((words.model_about)()),
+            None::<Div>,
+            form::filled(theme, body),
+        )
     }
 
     fn sub_sessions_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &words().settings;
-        let form = self.provider_form.as_ref();
         let rows: Vec<Row> = (0..self.providers.len())
-            .map(|at| {
-                let editing = form.and_then(|form| form.at) == Some(at);
-                self.provider_row(theme, window, cx, at, editing, form)
-            })
+            .map(|at| self.provider_row(theme, window, cx, at))
             .collect();
         let listed = !rows.is_empty();
         let mine = if listed {
@@ -2132,37 +2183,23 @@ impl SettingsView {
                 rows,
             )
         } else {
-            div().card(theme).rounded_xl().p_1().flex().flex_col()
+            form::card(theme).p_1().flex().flex_col()
         };
         let mine = mine
             .children(
-                form.filter(|form| form.at.is_none())
+                self.provider_form
+                    .get()
+                    .filter(|form| form.at.is_none())
                     .map(|form| self.provider_new_block(theme, window, cx, form, listed)),
             )
             .child(self.provider_add_block(theme, window, cx, listed));
-        div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.sub_sessions_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.sub_sessions_about),
-                    ),
-            )
-            .child(mine)
+        form::titled(
+            theme,
+            words.sub_sessions_title,
+            Some(words.sub_sessions_about),
+            None::<Div>,
+            mine,
+        )
     }
 
     fn provider_row(
@@ -2171,16 +2208,16 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
         at: usize,
-        editing: bool,
-        form: Option<&ProviderForm>,
     ) -> Row {
         let said = &words().settings;
         let provider = &self.providers[at];
         let kind = provider.kind;
         let status = self.provider_status.get(at).cloned().unwrap_or_default();
-        let label = match form {
-            Some(form) if editing => form.label.read(cx).text().to_owned(),
-            _ => provider.label.clone(),
+        let form = self.provider_form.find(&provider_key(Some(provider)), cx);
+        let editing = form.as_ref().is_some_and(Folded::opens);
+        let label = match &form {
+            Some(form) => form.item.label.read(cx).text().to_owned(),
+            None => provider.label.clone(),
         };
         let model = if provider.model.is_empty() {
             said.provider_default_model
@@ -2241,13 +2278,7 @@ impl SettingsView {
                 view.begin_provider(kind, Some(at), cx);
             }
         }))
-        .below(match form {
-            Some(form) if editing => Some(
-                self.provider_body(theme, window, cx, form)
-                    .into_any_element(),
-            ),
-            _ => None,
-        })
+        .folds(form, |form| self.provider_expanded(theme, window, cx, form))
     }
 
     fn provider_new_block(
@@ -2306,65 +2337,12 @@ impl SettingsView {
             .rounded_lg()
             .when(divided, |block| block.border_t_1().border_color(theme.line))
             .child(header)
-            .child(self.provider_body(theme, window, cx, form))
+            .children(
+                self.provider_form
+                    .find(&provider_key(None), cx)
+                    .map(|folded| folded.body(self.provider_expanded(theme, window, cx, form))),
+            )
             .into_any_element()
-    }
-
-    fn provider_body(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-        form: &ProviderForm,
-    ) -> AnyElement {
-        let measured = self.provider_height.get();
-        let seq = self.provider_seq;
-        let body = self
-            .provider_expanded(theme, window, cx, form)
-            .relative()
-            .flex_none()
-            .child(self.provider_measure(cx));
-        let body = if cfg!(test) {
-            div().overflow_hidden().child(body)
-        } else {
-            div().h(px(0.)).overflow_hidden().child(body)
-        };
-        let sized = move |body: Div, t: f32| {
-            if cfg!(test) {
-                body
-            } else {
-                body.h(px(measured * t))
-            }
-        };
-        match self.provider_closing {
-            Some(_) => body
-                .with_animation(
-                    ("provider-close", seq),
-                    MESSAGE_ENTER.animation(),
-                    move |body, t| sized(body, 1. - t),
-                )
-                .into_any_element(),
-            None if cfg!(test) || measured > 0.5 => body
-                .with_animation(("provider-open", seq), MESSAGE_ENTER.animation(), sized)
-                .into_any_element(),
-            None => body.into_any_element(),
-        }
-    }
-
-    fn provider_measure(&self, _cx: &mut Context<Self>) -> impl IntoElement {
-        let height = self.provider_height.clone();
-        canvas(
-            move |bounds, window, _| {
-                let seen: f32 = bounds.size.height.into();
-                if (height.get() - seen).abs() > 0.5 {
-                    height.set(seen);
-                    window.request_animation_frame();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
     }
 
     fn provider_add_block(
@@ -2477,16 +2455,19 @@ impl SettingsView {
                 window,
                 cx,
                 words.provider_name,
-                "",
+                [],
                 &form.label,
                 form.bad_label,
             ))
             .child(form::row(
+                theme,
                 words.model,
                 self.runner_model_picker(theme, window, cx),
+                [],
             ));
         if form.kind.has_accounts() {
             fields = fields.child(form::row(
+                theme,
                 words.account,
                 div()
                     .flex()
@@ -2507,6 +2488,7 @@ impl SettingsView {
                                 ),
                         ),
                     ),
+                [],
             ));
         }
         fields
@@ -2846,14 +2828,14 @@ impl SettingsView {
     }
 
     fn ask_remove_account(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.removing = Some(id);
         }
         cx.notify();
     }
 
     fn cancel_remove_account(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.removing = None;
         }
         cx.notify();
@@ -2873,7 +2855,7 @@ impl SettingsView {
             self.refresh_provider_status(cx);
         }
         let selected = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             form.removing = None;
@@ -2937,11 +2919,7 @@ impl SettingsView {
             );
         }
         let words = &words().settings;
-        self.provider_closing = None;
-        self.provider_close_task = None;
-        self.provider_seq = self.provider_seq.wrapping_add(1);
-        self.provider_height.set(0.);
-        self.provider_form = Some(ProviderForm {
+        let form = ProviderForm {
             at,
             kind,
             label: Self::text_field(words.provider_name_example, Some(label), cx),
@@ -2959,7 +2937,9 @@ impl SettingsView {
             bad_label: false,
             signing: None,
             models: Vec::new(),
-        });
+        };
+        let key = provider_key(at.and_then(|at| self.providers.get(at)));
+        self.provider_form.open_only(key, form, cx);
         self.open_picker = None;
         self.note = None;
         self.refresh_form_status(cx);
@@ -2969,49 +2949,19 @@ impl SettingsView {
     }
 
     fn close_provider(&mut self, cx: &mut Context<Self>) {
-        if self.provider_form.is_none() || self.provider_closing.is_some() {
+        let Some(form) = self.provider_form.get_mut() else {
             return;
-        }
-        if let Some(form) = self.provider_form.as_mut() {
-            form.give_up_login(&self.home);
-        }
-        let fresh = self
-            .provider_form
-            .as_ref()
-            .is_some_and(|form| form.at.is_none());
-        if fresh {
-            self.provider_form = None;
-            self.provider_login_task = None;
-            self.provider_form_task = None;
-            self.provider_close_task = None;
-            self.provider_closing = None;
-            self.note = None;
-            cx.notify();
-            return;
-        }
-        self.provider_closing = Some(std::time::Instant::now());
+        };
+        form.give_up_login(&self.home);
+        self.provider_form.close_all(cx);
         self.provider_login_task = None;
         self.provider_form_task = None;
         self.note = None;
-        let wait = MESSAGE_ENTER.duration + Duration::from_millis(32);
-        self.provider_close_task = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(wait).await;
-            let _ = view.update(cx, |view, cx| {
-                if view.provider_closing.take().is_some() {
-                    view.provider_form = None;
-                    view.provider_login_task = None;
-                    cx.notify();
-                }
-            });
-        }));
         cx.notify();
     }
 
     fn save_provider(&mut self, cx: &mut Context<Self>) {
-        if self.provider_closing.is_some() {
-            return;
-        }
-        let Some(form) = self.provider_form.as_ref() else {
+        let Some(form) = self.provider_form.get() else {
             return;
         };
         if form.login.is_some() {
@@ -3024,7 +2974,7 @@ impl SettingsView {
             Some(n) != at && provider.label.to_lowercase() == label.to_lowercase()
         });
         if label.is_empty() || duplicate {
-            if let Some(form) = self.provider_form.as_mut() {
+            if let Some(form) = self.provider_form.get_mut() {
                 form.note = Some(SharedString::new_static(
                     words().settings.provider_label_problem,
                 ));
@@ -3095,19 +3045,18 @@ impl SettingsView {
         if self.providers.get(at).is_none() {
             return;
         }
-        let edited = self.provider_form.as_ref().and_then(|form| form.at);
+        let edited = self.provider_form.get().and_then(|form| form.at);
         if edited == Some(at) {
-            if let Some(mut form) = self.provider_form.take() {
+            if let Some(form) = self.provider_form.get_mut() {
                 form.give_up_login(&self.home);
             }
+            self.provider_form.clear();
             self.provider_login_task = None;
             self.provider_form_task = None;
-            self.provider_close_task = None;
-            self.provider_closing = None;
             self.open_picker = None;
         }
         self.providers.remove(at);
-        if let (Some(form), Some(edited)) = (self.provider_form.as_mut(), edited)
+        if let (Some(form), Some(edited)) = (self.provider_form.get_mut(), edited)
             && at < edited
         {
             form.at = Some(edited - 1);
@@ -3174,7 +3123,7 @@ impl SettingsView {
         if cfg!(test) {
             return;
         }
-        let Some(form) = self.provider_form.as_ref() else {
+        let Some(form) = self.provider_form.get() else {
             return;
         };
         let kind = form.kind;
@@ -3190,7 +3139,7 @@ impl SettingsView {
                 .await;
             let _ = view.update(cx, |view, cx| {
                 if view.models_seq == seq
-                    && let Some(form) = view.provider_form.as_mut()
+                    && let Some(form) = view.provider_form.get_mut()
                 {
                     form.models = models;
                     cx.notify();
@@ -3202,7 +3151,7 @@ impl SettingsView {
 
     fn refresh_form_status(&mut self, cx: &mut Context<Self>) {
         let (kind, program, account_id, account) = {
-            let Some(form) = &self.provider_form else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             let typed = form.command.read(cx).text().trim().to_owned();
@@ -3225,7 +3174,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                if let Some(form) = &mut view.provider_form
+                if let Some(form) = view.provider_form.get_mut()
                     && form.kind == kind
                     && form.account == account_id
                     && form.login.is_none()
@@ -3241,7 +3190,7 @@ impl SettingsView {
         self.provider_card_seq = self.provider_card_seq.wrapping_add(1);
         let seq = self.provider_card_seq;
         let (kind, program, ids) = {
-            let Some(form) = &self.provider_form else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             let typed = form.command.read(cx).text().trim().to_owned();
@@ -3255,7 +3204,7 @@ impl SettingsView {
                 ids,
             )
         };
-        if let Some(form) = self.provider_form.as_mut() {
+        if let Some(form) = self.provider_form.get_mut() {
             form.card_status = ids
                 .iter()
                 .map(|id| (id.clone(), ProviderStatus::Checking))
@@ -3286,7 +3235,7 @@ impl SettingsView {
                         .await;
                     let _ = view.update(cx, |view, cx| {
                         if view.provider_card_seq == seq
-                            && let Some(form) = view.provider_form.as_mut()
+                            && let Some(form) = view.provider_form.get_mut()
                             && let Some((_, slot)) = form
                                 .card_status
                                 .iter_mut()
@@ -3303,7 +3252,7 @@ impl SettingsView {
 
     fn set_account(&mut self, account: Option<String>, cx: &mut Context<Self>) {
         let changed = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             if form.account == account {
@@ -3329,7 +3278,7 @@ impl SettingsView {
             return;
         }
         let (kind, program, id) = {
-            let Some(form) = self.provider_form.as_ref() else {
+            let Some(form) = self.provider_form.get() else {
                 return;
             };
             if !form.kind.has_accounts() {
@@ -3351,7 +3300,7 @@ impl SettingsView {
                 let words = &words().settings;
                 let code = (kind == RunnerKind::ClaudeCode)
                     .then(|| Self::text_field(words.account_code_hint, None, cx));
-                if let Some(form) = self.provider_form.as_mut() {
+                if let Some(form) = self.provider_form.get_mut() {
                     form.signing = Some(Signing {
                         previous: form.account.clone(),
                         id: id.clone(),
@@ -3377,7 +3326,7 @@ impl SettingsView {
             }
             Err(error) => {
                 provider_status::abandon(&self.home, &id);
-                if let Some(form) = self.provider_form.as_mut() {
+                if let Some(form) = self.provider_form.get_mut() {
                     form.note = Some(SharedString::from(error));
                 }
             }
@@ -3387,7 +3336,7 @@ impl SettingsView {
 
     fn cancel_login(&mut self, cx: &mut Context<Self>) {
         let cancelled = {
-            let Some(form) = self.provider_form.as_mut() else {
+            let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
             if form.login.is_none() {
@@ -3406,7 +3355,7 @@ impl SettingsView {
     }
 
     fn enter_code(&mut self, cx: &mut Context<Self>) {
-        let Some(form) = self.provider_form.as_mut() else {
+        let Some(form) = self.provider_form.get_mut() else {
             return;
         };
         let Some(input) = form.code.clone() else {
@@ -3446,7 +3395,7 @@ impl SettingsView {
             for _ in 0..1800 {
                 let alive = view
                     .update(cx, |view, cx| {
-                        let Some(form) = view.provider_form.as_mut() else {
+                        let Some(form) = view.provider_form.get_mut() else {
                             return false;
                         };
                         if form.account.as_deref() != Some(id.as_str()) {
@@ -3476,7 +3425,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                let Some(form) = view.provider_form.as_mut() else {
+                let Some(form) = view.provider_form.get_mut() else {
                     return;
                 };
                 if form.account.as_deref() != Some(id.as_str()) || form.login.is_none() {
@@ -3701,6 +3650,11 @@ impl SettingsView {
             .any(|gap| gap.fields.contains(&input.entity_id()))
     }
 
+    fn missing_note(&self, part: &str) -> Option<form::Note> {
+        let gap = self.gaps.iter().find(|gap| gap.part == part)?;
+        Some(form::alarm(prose(&gap.words)))
+    }
+
     fn missing_line(&self, theme: &Theme, part: &str) -> Option<Div> {
         let gap = self.gaps.iter().find(|gap| gap.part == part)?;
         Some(
@@ -3752,11 +3706,12 @@ impl SettingsView {
     }
 
     fn edit_vault(&mut self, edit: VaultEdit, cx: &mut Context<Self>) {
-        self.vault_form = Some(VaultForm {
+        let form = VaultForm {
             edit,
             note: None,
             bad: None,
-        });
+        };
+        self.vault_form.open_only(form.row(), form, cx);
         self.slides.remove(VAULT_TRUSTED);
         cx.notify();
     }
@@ -3790,7 +3745,7 @@ impl SettingsView {
     }
 
     fn close_vault_edit(&mut self, cx: &mut Context<Self>) {
-        self.vault_form = None;
+        self.vault_form.close_all(cx);
         cx.notify();
     }
 
@@ -3803,7 +3758,7 @@ impl SettingsView {
 
     fn save_vault_edit(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
-        let Some(form) = self.vault_form.as_ref() else {
+        let Some(form) = self.vault_form.get() else {
             return;
         };
         let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
@@ -3847,14 +3802,14 @@ impl SettingsView {
         };
         match refused {
             Some((bad, note)) => {
-                if let Some(form) = self.vault_form.as_mut() {
+                if let Some(form) = self.vault_form.get_mut() {
                     form.note = Some(note);
                     form.bad = bad;
                 }
                 cx.notify();
             }
             None => {
-                self.vault_form = None;
+                self.vault_form.close_all(cx);
                 self.refresh_vault(Ok(()), cx);
             }
         }
@@ -3878,20 +3833,15 @@ impl SettingsView {
                     window,
                     cx,
                     said.vault_hosts,
-                    "",
+                    [],
                     hosts,
                     form.bad == Some(VaultBad::Hosts),
                 ))
                 .child(form::row(
+                    theme,
                     said.token,
-                    field_box(
-                        theme,
-                        window,
-                        cx,
-                        "",
-                        value,
-                        form.bad == Some(VaultBad::Value),
-                    ),
+                    field_box(theme, window, cx, value, form.bad == Some(VaultBad::Value)),
+                    [],
                 )),
             VaultEdit::Site {
                 name,
@@ -3912,16 +3862,19 @@ impl SettingsView {
                         window,
                         cx,
                         words().chat.login_name,
-                        "",
+                        [],
                         id,
                         form.bad == Some(VaultBad::Id),
                     ))
                     .child(form::row(
+                        theme,
                         words().chat.login_secret,
-                        field_box(theme, window, cx, "", password, false),
+                        field_box(theme, window, cx, password, false),
+                        [],
                     ))
                     .children(can_trust.then(|| {
                         form::row_beside(
+                            theme,
                             said.trusted,
                             switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
                                 .in_tab_order(theme)
@@ -3929,13 +3882,14 @@ impl SettingsView {
                                     if let Some(VaultForm {
                                         edit: VaultEdit::Site { trusted, .. },
                                         ..
-                                    }) = view.vault_form.as_mut()
+                                    }) = view.vault_form.get_mut()
                                     {
                                         *trusted = !*trusted;
                                     }
                                     view.slid(VAULT_TRUSTED, 0);
                                     cx.notify();
                                 })),
+                            [],
                         )
                     }))
             }
@@ -3964,11 +3918,7 @@ impl SettingsView {
     fn vault_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
         if self.sites.is_empty() && self.named.is_empty() {
-            return div()
-                .py_1p5()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(said.vault_empty);
+            return form::empty(theme, said.vault_empty);
         }
         let columns = [
             Column {
@@ -3996,8 +3946,8 @@ impl SettingsView {
                 }
             }));
             let key = format!("secret-{name}");
-            let form = self.vault_form.as_ref().filter(|form| form.edits(&key));
-            let open = form.is_some();
+            let form = self.vault_form.find(&key, cx);
+            let open = form.as_ref().is_some_and(Folded::opens);
             Row::new(
                 key,
                 vec![
@@ -4018,10 +3968,7 @@ impl SettingsView {
                     view.edit_secret(&name, cx);
                 }
             }))
-            .below(form.map(|form| {
-                self.vault_edit_body(theme, window, cx, form)
-                    .into_any_element()
-            }))
+            .folds(form, |form| self.vault_edit_body(theme, window, cx, form))
         });
         let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
@@ -4051,8 +3998,8 @@ impl SettingsView {
                     cx.stop_propagation();
                 }
             }));
-            let form = self.vault_form.as_ref().filter(|form| form.edits(&name));
-            let open = form.is_some();
+            let form = self.vault_form.find(&name, cx);
+            let open = form.as_ref().is_some_and(Folded::opens);
             Row::new(
                 name.clone(),
                 vec![
@@ -4068,10 +4015,7 @@ impl SettingsView {
                     view.edit_site(&name, cx);
                 }
             }))
-            .below(form.map(|form| {
-                self.vault_edit_body(theme, window, cx, form)
-                    .into_any_element()
-            }))
+            .folds(form, |form| self.vault_edit_body(theme, window, cx, form))
         });
         rows.extend(sites);
         table(theme, &columns, rows)
@@ -4164,7 +4108,7 @@ impl SettingsView {
         label: &'static str,
         input: &Entity<TextInput>,
     ) -> impl IntoElement + use<> {
-        field_ringed(theme, window, cx, label, "", input, self.alarmed(input))
+        field_ringed(theme, window, cx, label, [], input, self.alarmed(input))
     }
 
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
@@ -4293,33 +4237,20 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let words = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.identity_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.identity_about),
-                    ),
-            )
-            .child(field(theme, window, cx, words.name, "", &self.name))
-            .child(form::row_beside(
-                words.picture,
-                self.avatar(theme, window, cx),
-            ))
+        form::rows(
+            theme,
+            [
+                field(
+                    theme,
+                    window,
+                    cx,
+                    words.name,
+                    [form::about(words.identity_about)],
+                    &self.name,
+                ),
+                form::row_beside(theme, words.picture, self.avatar(theme, window, cx), []),
+            ],
+        )
     }
 
     fn drop_icon(&mut self, cx: &mut Context<Self>) {
@@ -4331,32 +4262,21 @@ impl SettingsView {
     }
 
     fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words().settings.theme),
-                    )
-                    .when(crate::window::theme::overridden(), |title| {
-                        title.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(words().settings.theme_overridden),
-                        )
-                    }),
-            )
-            .child(self.theme_list(theme, cx))
-            .child(self.look_switch(theme, window, cx))
+        let said = &words().settings;
+        let list = div().w_full().child(self.theme_list(theme, cx));
+        let theme_row = form::row(
+            theme,
+            said.theme,
+            list,
+            crate::window::theme::overridden().then(|| form::about(said.theme_overridden)),
+        );
+        form::rows(
+            theme,
+            [
+                theme_row,
+                form::row_beside(theme, said.look, self.look_switch(theme, window, cx), []),
+            ],
+        )
     }
 
     fn theme_list(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -4365,47 +4285,59 @@ impl SettingsView {
         let themes = crate::window::theme::names().map(|name| {
             let chosen = name == current;
             let (light, dark) = crate::window::theme::named(name).unwrap_or((*theme, *theme));
-            let swatch = |color| {
-                div()
-                    .size(px(10.))
-                    .rounded_full()
-                    .set_apart(theme)
-                    .bg(color)
+            let half = |side: Theme, body: Div| {
+                body.flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .bg(side.canvas)
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .gap(px(4.))
+                    .p(px(6.))
+                    .child(
+                        div()
+                            .w(relative(0.7))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(side.line),
+                    )
+                    .child(
+                        div()
+                            .w(relative(0.45))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(side.primary),
+                    )
             };
             div()
                 .id(SharedString::from(format!("theme-{name}")))
                 .debug_selector(move || format!("theme-{name}"))
                 .flex()
-                .items_center()
-                .gap_2p5()
-                .h(px(34.))
-                .px_3p5()
-                .rounded(px(10.))
+                .flex_col()
+                .gap_1p5()
                 .cursor_pointer()
-                .hover(|row| row.bg(theme.bubble))
-                .when(chosen, |row| row.font_weight(FontWeight::SEMIBOLD))
-                .child(div().flex_1().child(theme_label(name)))
                 .child(
                     div()
+                        .h(px(52.))
+                        .rounded(px(10.))
+                        .p(px(2.))
+                        .bg(if chosen { theme.primary } else { theme.line })
                         .flex()
-                        .gap(px(3.))
-                        .child(swatch(light.canvas))
-                        .child(swatch(light.primary))
-                        .child(swatch(dark.canvas))
-                        .child(swatch(dark.primary)),
+                        .child(half(light, div().rounded_l(px(8.))))
+                        .child(half(dark, div().rounded_r(px(8.)))),
                 )
-                .child(div().w(px(16.)).flex().justify_end().when(chosen, |mark| {
-                    mark.child(
-                        svg()
-                            .path(CHECK_ICON)
-                            .size(px(14.))
-                            .text_color(theme.primary),
-                    )
-                }))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(if chosen { theme.text } else { theme.muted })
+                        .when(chosen, |name| name.font_weight(FontWeight::SEMIBOLD))
+                        .child(theme_label(name)),
+                )
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.set_look(name, look, cx)))
         });
-        div().flex().flex_col().children(themes)
+        div().grid().grid_cols(5).gap_2p5().children(themes)
     }
 
     fn look_switch(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -4498,103 +4430,63 @@ impl SettingsView {
     }
 
     fn language_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words().common.language),
-            )
-            .child(self.language_picker(theme, window, cx))
+        form::row_beside(
+            theme,
+            words().common.language,
+            div()
+                .w(px(PICKER))
+                .child(self.language_picker(theme, window, cx)),
+            [],
+        )
     }
 
     fn zone_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.zone_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(said.zone_about),
-                    ),
-            )
-            .child(self.zone_picker(theme, window, cx))
+        form::row_beside(
+            theme,
+            said.zone_title,
+            div()
+                .w(px(PICKER))
+                .child(self.zone_picker(theme, window, cx)),
+            [form::about(said.zone_about)],
+        )
     }
 
     fn browser_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.browser_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((said.browser_about)()),
-                    ),
-            )
-            .child(form::row(
-                said.browser_path,
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().child(field_box(
-                        theme,
-                        window,
-                        cx,
-                        "",
-                        &self.browser_path,
-                        self.alarmed(&self.browser_path),
-                    )))
-                    .child(
-                        div()
-                            .id("browser-choose")
-                            .debug_selector(|| "browser-choose".to_owned())
-                            .flex_none()
-                            .px_4()
-                            .py_1p5()
-                            .rounded_lg()
-                            .cursor_pointer()
-                            .font_weight(FontWeight::MEDIUM)
-                            .bg(theme.canvas)
-                            .text_color(theme.text)
-                            .hover(|button| button.bg(theme.bubble))
-                            .child(said.browser_choose)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
-                    ),
-            ))
-            .children(self.missing_line(theme, "browser"))
+        form::row(
+            theme,
+            said.browser_title,
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(field_box(
+                    theme,
+                    window,
+                    cx,
+                    &self.browser_path,
+                    self.alarmed(&self.browser_path),
+                )))
+                .child(
+                    div()
+                        .id("browser-choose")
+                        .debug_selector(|| "browser-choose".to_owned())
+                        .flex_none()
+                        .px_4()
+                        .py_1p5()
+                        .rounded_lg()
+                        .cursor_pointer()
+                        .font_weight(FontWeight::MEDIUM)
+                        .bg(theme.canvas)
+                        .text_color(theme.text)
+                        .hover(|button| button.bg(theme.bubble))
+                        .child(said.browser_choose)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
+                ),
+            self.missing_note("browser"),
+        )
     }
 
     fn pick_browser(&mut self, cx: &mut Context<Self>) {
@@ -4707,7 +4599,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.slack_owner,
-                words.slack_owner_hint,
+                [form::about(words.slack_owner_hint)],
                 &self.slack_owner,
                 self.alarmed(&self.slack_owner),
             ))
@@ -4752,7 +4644,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.telegram_owner,
-                words.telegram_owner_hint,
+                [form::about(words.telegram_owner_hint)],
                 &self.telegram_owner,
                 self.alarmed(&self.telegram_owner),
             ))
@@ -4793,7 +4685,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.discord_owner,
-                words.discord_owner_hint,
+                [form::about(words.discord_owner_hint)],
                 &self.discord_owner,
                 self.alarmed(&self.discord_owner),
             ))
@@ -4853,7 +4745,8 @@ fn assistant_named(
 
 impl SettingsView {
     fn picks_connector(&self) -> bool {
-        self.connector_form.is_none() && (self.connector_picking || self.connectors.is_empty())
+        self.connector_form.get().is_none()
+            && (self.connector_picking || self.connectors.is_empty())
     }
 
     fn pick_connector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4920,7 +4813,11 @@ impl SettingsView {
             .and_then(|server| server.client_id.as_deref());
         let token = masked_field(cx);
         let client_secret = masked_field(cx);
-        self.connector_form = Some(ConnectorForm {
+        let key = match &editing {
+            Some(server) => format!("connector-{}", server.name),
+            None => String::from("connector-adding"),
+        };
+        let form = ConnectorForm {
             preset: at,
             name: field(cx, "", name),
             address: field(cx, "https://example.com", address),
@@ -4937,7 +4834,8 @@ impl SettingsView {
             asks_client: client_id.is_some(),
             signing: None,
             editing,
-        });
+        };
+        self.connector_form.open_only(key, form, cx);
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
@@ -4945,7 +4843,7 @@ impl SettingsView {
     }
 
     fn cancel_connector(&mut self, cx: &mut Context<Self>) {
-        self.connector_form = None;
+        self.connector_form.close_all(cx);
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
@@ -4967,7 +4865,7 @@ impl SettingsView {
         let said = &words().settings;
         let Some(form) = self
             .connector_form
-            .as_ref()
+            .get()
             .filter(|form| form.signing.is_none())
         else {
             return;
@@ -5090,7 +4988,7 @@ impl SettingsView {
                 |view, url, cx| {
                     if let Some(signing) = view
                         .connector_form
-                        .as_mut()
+                        .get_mut()
                         .and_then(|form| form.signing.as_mut())
                     {
                         cx.open_url(&url);
@@ -5100,7 +4998,7 @@ impl SettingsView {
                 |view, done, cx| view.draft_signed_in(done, cx),
             )
         });
-        if let Some(form) = &mut self.connector_form {
+        if let Some(form) = self.connector_form.get_mut() {
             form.signing = Some(FormSignIn {
                 draft,
                 url: None,
@@ -5111,7 +5009,7 @@ impl SettingsView {
     }
 
     fn cancel_draft_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = &mut self.connector_form {
+        if let Some(form) = self.connector_form.get_mut() {
             form.signing = None;
         }
         cx.notify();
@@ -5121,7 +5019,7 @@ impl SettingsView {
         let said = &words().settings;
         let Some(signing) = self
             .connector_form
-            .as_mut()
+            .get_mut()
             .and_then(|form| form.signing.take())
         else {
             return;
@@ -5130,7 +5028,7 @@ impl SettingsView {
             Ok(credential) => self.settle_connector(signing.draft, Some(credential), cx),
             Err(NotStarted::NotNeeded) => self.settle_connector(signing.draft, None, cx),
             Err(NotStarted::NeedsClientId) => {
-                if let Some(form) = &mut self.connector_form {
+                if let Some(form) = self.connector_form.get_mut() {
                     form.asks_client = true;
                 }
                 self.refuse_connector(
@@ -5160,7 +5058,7 @@ impl SettingsView {
         let name = draft.server.name.clone();
         let was = self
             .connector_form
-            .as_ref()
+            .get()
             .and_then(|form| form.editing.clone());
         let kept = match &was {
             Some(was) => {
@@ -5470,17 +5368,13 @@ impl SettingsView {
 
     fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let edited = self.connector_form.as_ref().filter(|form| {
-            form.editing
-                .as_ref()
-                .is_some_and(|was| self.connectors.contains(was))
-        });
         let mine_rows: Vec<Row> = self
             .connectors
             .iter()
             .map(|server| {
                 let name = server.name.clone();
-                let editing = edited.filter(|form| form.editing.as_ref() == Some(server));
+                let key = format!("connector-{name}");
+                let editing = self.connector_form.find(&key, cx);
                 let under = match (&server.command, &server.url) {
                     (Some(program), _) if !server.args.is_empty() => {
                         format!("{program} {}", server.args.join(" "))
@@ -5598,7 +5492,7 @@ impl SettingsView {
                             window,
                             cx,
                             said.connector_client_id,
-                            "",
+                            [],
                             &fields.id,
                             false,
                         ))
@@ -5607,7 +5501,7 @@ impl SettingsView {
                             window,
                             cx,
                             said.connector_client_secret,
-                            said.connector_client_secret_optional,
+                            [form::about(said.connector_client_secret_optional)],
                             &fields.secret,
                             false,
                         ))
@@ -5685,20 +5579,15 @@ impl SettingsView {
                         cx.stop_propagation();
                     }
                 }));
-                if let Some(form) = editing {
-                    has_below = true;
-                    below = below.child(self.connector_form(theme, window, cx, form));
-                }
-                let open = editing.is_some();
+                let open = editing.as_ref().is_some_and(Folded::opens);
                 Row::new(
-                    format!("connector-{name}"),
+                    key,
                     vec![
                         table::named(theme, &mark, &server.name, ""),
                         table::said(under, theme.muted),
                     ],
                 )
                 .removed_by(forget)
-                .folded_out(open)
                 .opens(cx.listener(move |view, _, _, cx| {
                     if open {
                         view.cancel_connector(cx);
@@ -5707,6 +5596,7 @@ impl SettingsView {
                     }
                 }))
                 .below(has_below.then(|| below.into_any_element()))
+                .folds(editing, |form| self.connector_form(theme, window, cx, form))
             })
             .collect();
         let mine = (!self.connectors.is_empty()).then(|| {
@@ -5727,49 +5617,10 @@ impl SettingsView {
         });
         if let Some(form) = self
             .connector_form
-            .as_ref()
+            .get()
             .filter(|form| form.editing.is_none())
         {
-            let (icon, title) = match form.preset() {
-                Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
-                None => (PLUG_ICON, said.add_connector.to_owned()),
-            };
-            return div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(table::mark_tile(theme, &Mark::Icon(icon)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(line(title)),
-                        )
-                        .child(
-                            div()
-                                .id("connector-close")
-                                .debug_selector(|| String::from("connector-close"))
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .size(px(30.))
-                                .rounded_md()
-                                .cursor_pointer()
-                                .hover(|close| close.bg(theme.bubble))
-                                .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
-                        ),
-                )
-                .child(self.connector_form(theme, window, cx, form));
+            return form::filled(theme, self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
             return self.connector_picker(theme, window, cx);
@@ -5802,7 +5653,7 @@ impl SettingsView {
         )
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, _, cx| {
-            if let Some(form) = &mut view.connector_form {
+            if let Some(form) = view.connector_form.get_mut() {
                 form.by_program = false;
             }
             view.slid(CONNECTOR_KIND, 1);
@@ -5816,7 +5667,7 @@ impl SettingsView {
         )
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, _, cx| {
-            if let Some(form) = &mut view.connector_form {
+            if let Some(form) = view.connector_form.get_mut() {
                 form.by_program = true;
             }
             view.slid(CONNECTOR_KIND, 0);
@@ -5832,7 +5683,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_program,
-                    "",
+                    [],
                     &form.program,
                     self.connector_bad == Some(ConnectorBad::Where),
                 ))
@@ -5841,7 +5692,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_args,
-                    "",
+                    [],
                     &form.args,
                 ))
         } else {
@@ -5850,7 +5701,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_address,
-                "",
+                [],
                 &form.address,
                 self.connector_bad == Some(ConnectorBad::Where),
             ))
@@ -5864,12 +5715,13 @@ impl SettingsView {
                 window,
                 cx,
                 said.name,
-                said.connector_name_hint,
+                [form::about(said.connector_name_hint)],
                 &form.name,
                 self.connector_bad == Some(ConnectorBad::Name),
             ))
             .children((form.asks_token() && !parts).then(|| {
                 form::row_beside(
+                    theme,
                     said.connector_kind,
                     self.track(
                         theme,
@@ -5881,6 +5733,7 @@ impl SettingsView {
                             (said.connector_program.into(), program),
                         ],
                     ),
+                    [],
                 )
             }))
             .children((!parts).then_some(where_))
@@ -5891,6 +5744,7 @@ impl SettingsView {
                     .map(|note| div().text_xs().text_color(theme.danger).child(note)),
             )
             .child(form::row_beside(
+                theme,
                 said.connector_ask,
                 switch(
                     theme,
@@ -5900,12 +5754,13 @@ impl SettingsView {
                 )
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(form) = &mut view.connector_form {
+                    if let Some(form) = view.connector_form.get_mut() {
                         form.ask = !form.ask;
                     }
                     view.slid("connector-ask", 0);
                     cx.notify();
                 })),
+                [],
             ))
             .children(
                 form.signing
@@ -5971,7 +5826,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_token,
-                "",
+                [],
                 &form.token,
                 self.connector_bad == Some(ConnectorBad::Token),
             ));
@@ -5983,7 +5838,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_client_id,
-                "",
+                [],
                 &form.client_id,
                 bad,
             ));
@@ -5992,11 +5847,8 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_client_secret,
-                if form.keeps_client_secret(cx) {
-                    ""
-                } else {
-                    said.connector_client_secret_optional
-                },
+                (!form.keeps_client_secret(cx))
+                    .then(|| form::about(said.connector_client_secret_optional)),
                 &form.client_secret,
                 bad,
             ));
@@ -6075,17 +5927,6 @@ impl SettingsView {
                 }],
                 rows,
             ))
-            .when(!self.connectors.is_empty(), |picker| {
-                picker.child(
-                    div().flex().justify_end().child(
-                        text_button(theme, "connector-pick-cancel", said.connector_cancel)
-                            .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.stop_picking_connector(cx)),
-                            ),
-                    ),
-                )
-            })
     }
 }
 
@@ -6286,10 +6127,10 @@ fn field(
     window: &Window,
     cx: &App,
     label: &'static str,
-    hint: &'static str,
+    notes: impl IntoIterator<Item = form::Note>,
     input: &Entity<TextInput>,
 ) -> Div {
-    field_ringed(theme, window, cx, label, hint, input, false)
+    field_ringed(theme, window, cx, label, notes, input, false)
 }
 
 fn field_ringed(
@@ -6297,11 +6138,16 @@ fn field_ringed(
     window: &Window,
     cx: &App,
     label: &'static str,
-    hint: &'static str,
+    notes: impl IntoIterator<Item = form::Note>,
     input: &Entity<TextInput>,
     alarm: bool,
 ) -> Div {
-    form::row(label, field_box(theme, window, cx, hint, input, alarm))
+    form::row(
+        theme,
+        label,
+        field_box(theme, window, cx, input, alarm),
+        notes,
+    )
 }
 
 fn masked_field(cx: &mut Context<SettingsView>) -> Entity<TextInput> {
@@ -6339,7 +6185,6 @@ fn field_box(
     theme: &Theme,
     window: &Window,
     cx: &App,
-    hint: &'static str,
     input: &Entity<TextInput>,
     alarm: bool,
 ) -> Div {
@@ -6350,30 +6195,23 @@ fn field_box(
         (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
     };
     let width = hairline(window);
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .child(framed(
-            ring,
-            FIELD_RADIUS - width,
-            width,
-            div()
-                .id(gpui::ElementId::View(input.entity_id()))
-                .px_3()
-                .py(px(form::FIELD_PADDING))
-                .rounded(px(FIELD_RADIUS - width))
-                .bg(theme.canvas)
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.focus(&focus);
-                    cx.stop_propagation();
-                })
-                .child(input.clone()),
-        ))
-        .when(!hint.is_empty(), |field| {
-            field.child(div().text_xs().text_color(theme.muted).child(hint))
-        })
+    framed(
+        ring,
+        FIELD_RADIUS - width,
+        width,
+        div()
+            .id(gpui::ElementId::View(input.entity_id()))
+            .px_3()
+            .py(px(form::FIELD_PADDING))
+            .rounded(px(FIELD_RADIUS - width))
+            .bg(theme.canvas)
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus);
+                cx.stop_propagation();
+            })
+            .child(input.clone()),
+    )
 }
 
 type TypedKey = Option<(String, Secret<String>)>;
@@ -6427,6 +6265,13 @@ fn check_failed(error: &CheckError, provider: Provider) -> String {
 
 const PROVIDER: &str = "provider";
 const LOOK: &str = "look";
+
+fn provider_key(provider: Option<&ProviderDraft>) -> String {
+    match provider {
+        Some(provider) => format!("runner:{}", provider.id),
+        None => String::from("runner:new"),
+    }
+}
 
 fn provider_placeholder(kind: RunnerKind) -> &'static str {
     match kind {
