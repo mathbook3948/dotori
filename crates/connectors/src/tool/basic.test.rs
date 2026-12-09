@@ -599,6 +599,17 @@ async fn a_file_changed_since_it_was_read_is_left_alone_until_it_is_read_again()
     )
     .await;
     assert!(edit.expect_err("stale").contains("changed since"));
+    let unread = run(
+        &tools,
+        EDIT_FILE,
+        json!({ "path": "plan.md", "old": "b", "new": "B" }),
+    )
+    .await;
+    assert!(
+        unread
+            .expect_err("no version")
+            .contains("first and give the version")
+    );
     let write = run(
         &tools,
         WRITE_FILE,

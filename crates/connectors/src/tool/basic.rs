@@ -121,7 +121,8 @@ struct WriteInput {
 #[derive(Deserialize)]
 struct EditInput {
     path: String,
-    version: String,
+    #[serde(default)]
+    version: Option<String>,
     old: String,
     new: String,
     #[serde(default)]
@@ -433,8 +434,14 @@ impl BasicTools {
                 "`old` is empty; use write_file for a new file",
             ));
         }
+        let Some(version) = &input.version else {
+            return Err(format!(
+                "`version` is missing; read {} first and give the version it shows",
+                path.display()
+            ));
+        };
         let bytes = self.contents(&path, &real)?;
-        Self::unchanged(&path, &bytes, &input.version)?;
+        Self::unchanged(&path, &bytes, version)?;
         let text = String::from_utf8(bytes).map_err(|_| {
             format!(
                 "{} is not UTF-8 text, so it is not edited; change it with run_shell",
