@@ -3986,12 +3986,11 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
 fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("form-wide", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.simulate_resize(gpui::size(px(1600.), px(900.)));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    click(cx, "connector-own");
+    click_at_end(&view, cx, "connector-own");
     let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
     let part = bounds("part-connectors");
     let add = bounds("connector-add");

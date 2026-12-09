@@ -150,8 +150,9 @@ pub(crate) fn keep(
     Ok(fresh.mcp)
 }
 
-/// Whether `changed` still reaches what the kept connector `was` reached: the same origins, or
-/// the same program. Only then does what `was` kept go on to it, since a token or a client secret
+/// Whether `changed` still reaches what the kept connector `was` reached: the same origin, or
+/// the same program with the same arguments, since a runner such as `npx` starts whatever they
+/// name. Only then does what `was` kept go on to it, since a token or a client secret
 /// is the owner's for the place it was given to, not for wherever the connector moves.
 pub(crate) fn same_place(was: &RelaySettings, changed: &RelaySettings) -> bool {
     if !was.parts.is_empty() {
@@ -161,7 +162,9 @@ pub(crate) fn same_place(was: &RelaySettings, changed: &RelaySettings) -> bool {
         url.and_then(|url| Url::parse(url).ok())
             .map(|url| url.origin().ascii_serialization())
     };
-    was.command == changed.command && origin(was.url.as_deref()) == origin(changed.url.as_deref())
+    was.command == changed.command
+        && (was.command.is_none() || was.args == changed.args)
+        && origin(was.url.as_deref()) == origin(changed.url.as_deref())
 }
 
 /// Whether the kept connector `was` must sign in through the browser again before `draft`
@@ -209,6 +212,11 @@ pub(crate) fn change(
         client_secret,
     } = draft;
     let stays = same_place(&old, &changed);
+    let keeps_login = stays
+        && token.is_none()
+        && client_secret.is_none()
+        && old.addresses() == changed.addresses()
+        && old.client_id == changed.client_id;
     let same_client = stays && changed.client_id.is_some() && changed.client_id == old.client_id;
     let mut stored: Vec<String> = Vec::new();
     let mut store = |text: Option<Secret<String>>| -> Result<Option<String>, Refused> {
@@ -246,7 +254,11 @@ pub(crate) fn change(
                 .then(|| old.client_secret_name.clone())
                 .flatten()
         }),
-        login: if again { login } else { old.login.clone() },
+        login: if again {
+            login
+        } else {
+            keeps_login.then(|| old.login.clone()).flatten()
+        },
         ..old.clone()
     });
     let saved = server.and_then(|server| {

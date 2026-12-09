@@ -276,3 +276,64 @@ fn what_a_connector_kept_stays_with_its_place_and_is_dropped_once_it_moves() {
     assert!(!same_place(&changed[0], &program));
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn a_login_never_follows_a_connector_to_another_origin_and_a_new_token_takes_its_place() {
+    let folder = folder("change-login-moves");
+    let settings = folder.join("settings.sqlite3");
+    let vault = Vault::without_keychain(&folder.join("vault"));
+    let kept = keep(&settings, &vault, draft("tools", None), Some(login("a-1"))).expect("kept");
+    let first = kept[0].login.clone();
+
+    let mut moved = draft("tools", Some("tok-1"));
+    moved.server.url = Some(String::from("https://elsewhere.example.net/mcp"));
+    assert!(!signs_in_again(&kept[0], &moved));
+    let changed = change(&settings, &vault, "tools", moved, None).expect("changed");
+    assert_eq!(
+        changed[0].login, None,
+        "the old origin's login is not sent to the new one"
+    );
+    assert_eq!(value(&vault, first.as_deref()), None);
+    assert!(changed[0].token_name.is_some());
+
+    let kept = change(
+        &settings,
+        &vault,
+        "tools",
+        draft("tools", None),
+        Some(login("a-2")),
+    )
+    .expect("changed");
+    assert!(kept[0].login.is_some());
+    let changed = change(
+        &settings,
+        &vault,
+        "tools",
+        draft("tools", Some("tok-2")),
+        None,
+    )
+    .expect("changed");
+    assert_eq!(
+        changed[0].login, None,
+        "a typed token is what the connector sends"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_program_is_the_same_place_only_with_the_same_arguments() {
+    let program = |args: &[&str]| RelaySettings {
+        name: String::from("tools"),
+        command: Some(String::from("npx")),
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        ..RelaySettings::default()
+    };
+    assert!(same_place(
+        &program(&["-y", "@a/server"]),
+        &program(&["-y", "@a/server"])
+    ));
+    assert!(!same_place(
+        &program(&["-y", "@a/server"]),
+        &program(&["-y", "@b/other"])
+    ));
+}

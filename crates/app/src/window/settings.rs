@@ -361,6 +361,14 @@ impl ConnectorForm {
         RelaySettings {
             url: (!parts && !self.by_program).then(|| read(&self.address)),
             command: (!parts && self.by_program).then(|| read(&self.program)),
+            args: if !parts && self.by_program {
+                read(&self.args)
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                Vec::new()
+            },
             ..RelaySettings::default()
         }
     }
