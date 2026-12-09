@@ -142,6 +142,7 @@ fn a_card_the_model_asked_for_wrongly_is_refused() {
         r#"{"what":"connector","name":"x","hosts":["a.com"]}"#,
         r#"{"what":"connector","name":"My Server","address":"https://a.com/mcp"}"#,
         r#"{"what":"connector","name":"x","address":"a.com/mcp"}"#,
+        r#"{"what":"connector","name":"x","address":"http://a.com/mcp","token":true}"#,
         r#"{"what":"secret","name":"x","hosts":["https://a.com"]}"#,
         r#"{"what":"secret","name":"x","hosts":["a.com","b.com"],"login":true}"#,
         r#"{"what":"secret","name":"a:b","hosts":["a.com"]}"#,

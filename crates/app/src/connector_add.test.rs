@@ -73,3 +73,24 @@ fn a_name_is_what_prefixes_tools_and_an_address_is_on_the_web() {
     assert!(address_fits("http://127.0.0.1:8080/mcp"));
     assert!(!address_fits("mcp.example.com"));
 }
+
+#[test]
+fn a_card_offers_a_server_on_the_web_over_https_and_one_on_this_pc_over_http() {
+    for fits in [
+        "https://mcp.example.com/mcp",
+        "http://localhost:8080/mcp",
+        "http://127.0.0.1:9/mcp",
+        "http://[::1]:9/mcp",
+    ] {
+        assert!(card_address_fits(fits), "{fits}");
+    }
+    for refused in [
+        "http://mcp.example.com/mcp",
+        "http://10.0.0.2/mcp",
+        "ftp://mcp.example.com",
+        "https://",
+        "mcp.example.com",
+    ] {
+        assert!(!card_address_fits(refused), "{refused}");
+    }
+}

@@ -392,8 +392,10 @@ impl ConnectorAsked {
             ));
         }
         let address = text("address")?;
-        if !connector_add::address_fits(address) {
-            return Err(String::from("`address` starts with https:// or http://"));
+        if !connector_add::card_address_fits(address) {
+            return Err(String::from(
+                "`address` is an https:// address, or http:// only on this PC (localhost)",
+            ));
         }
         let (token, ask) = match PRESETS.iter().find(|preset| preset.address == address) {
             Some(preset) => (matches!(preset.sign_in, SignIn::Token { .. }), preset.asks),

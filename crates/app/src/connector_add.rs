@@ -2,8 +2,10 @@
 //! token, client secret and login go to the vault, and the connector to the settings, where the
 //! daemon picks it up.
 
+use std::net::IpAddr;
 use std::path::Path;
 
+use dotori_mcp::fetch::Url;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_secret::Secret;
@@ -59,6 +61,23 @@ pub(crate) fn name_fits(name: &str) -> bool {
 /// Whether `address` can be a connector's server.
 pub(crate) fn address_fits(address: &str) -> bool {
     address.starts_with("http://") || address.starts_with("https://")
+}
+
+/// Whether the model may offer `address` on a card: a server on the web over https, or one on
+/// this PC over http, so a token the owner types never crosses the network in the clear.
+pub(crate) fn card_address_fits(address: &str) -> bool {
+    let Ok(url) = Url::parse(address) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    match url.scheme() {
+        "https" => true,
+        "http" => host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()),
+        _ => false,
+    }
 }
 
 /// Whether the settings at `settings` have a connector named `name`.
