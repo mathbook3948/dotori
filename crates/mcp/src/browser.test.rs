@@ -1074,6 +1074,78 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
     assert!(browser.owner.lock().await.is_some());
 }
 
+#[tokio::test]
+#[ignore = "starts a real Chrome"]
+async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_back() {
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(
+        BrowserConfig {
+            logins: None,
+            accounts: None,
+            skills: None,
+            trail: None,
+            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            downloads: base.join("chrome"),
+            profiles: base.join("profile"),
+            hidden_env: Vec::new(),
+        },
+        screen,
+        heard,
+    );
+    let mode = |browser: &Browser| browser.screen.state.lock().expect("unpoisoned")["mode"].clone();
+    let laid_out = async |browser: &Browser| {
+        let running = browser.page().await.expect("running");
+        Page { running: &running }
+            .evaluate("[innerWidth, innerHeight, devicePixelRatio]")
+            .await
+            .expect("measured")
+    };
+    asks.send(Ask::Take).expect("sent");
+    for _ in 0..200 {
+        if mode(&browser) == "owner" {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(mode(&browser), "owner");
+    let before = laid_out(&browser).await;
+
+    for width in 600..640 {
+        asks.send(Ask::Input(
+            json!({ "kind": "size", "width": width, "height": 500, "scale": 1 }),
+        ))
+        .expect("sent");
+    }
+    asks.send(Ask::Input(
+        json!({ "kind": "size", "width": 900, "height": 600, "scale": 2 }),
+    ))
+    .expect("sent");
+    let mut seen = Value::Null;
+    for _ in 0..50 {
+        seen = laid_out(&browser).await;
+        if seen == json!([900, 600, 2]) {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen, json!([900, 600, 2]));
+
+    asks.send(Ask::Give).expect("sent");
+    for _ in 0..50 {
+        seen = laid_out(&browser).await;
+        if seen == before {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen, before);
+    assert_eq!(browser.screen.fit(), None);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
 const LOGIN: &str = "<html><head><title>Log in</title></head><body>\
 <h1>Shop</h1><p id=said>nothing yet</p>\
 <form id=f method=post action=\"/session\" onsubmit=\"event.preventDefault();document.getElementById('said').textContent='got '+document.getElementById('who').value+' '+document.getElementById('word').value.length+' '+document.getElementById('stay').checked\">\

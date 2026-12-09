@@ -34,3 +34,20 @@ fn modifiers_use_devtools_bits() {
     };
     assert_eq!(bits(held), 2 | 8);
 }
+
+#[test]
+fn the_browser_is_asked_for_each_new_size_of_the_page_once() {
+    let fit = Cell::new(None);
+    let size = gpui::size(px(1039.6), px(682.));
+
+    assert_eq!(
+        refit(&fit, size, 2.),
+        Some(json!({ "kind": "size", "width": 1040, "height": 682, "scale": 2.0 }))
+    );
+    assert_eq!(refit(&fit, size, 2.), None);
+    assert_eq!(
+        refit(&fit, size, 1.),
+        Some(json!({ "kind": "size", "width": 1040, "height": 682, "scale": 1.0 }))
+    );
+    assert_eq!(refit(&fit, gpui::size(px(0.), px(682.)), 1.), None);
+}
