@@ -25,6 +25,8 @@ use dotori_connectors::sub_session::cli::McpServer;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
+use dotori_connectors::tool::document::Documents;
+use dotori_connectors::tool::document::Parser;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -62,6 +64,7 @@ use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
 use crate::connector_states;
+use crate::document;
 use crate::door;
 use crate::door::Door;
 use crate::extraction;
@@ -142,6 +145,7 @@ const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
 const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 const SHELL_LIMIT: Duration = Duration::from_secs(110);
+const DOCUMENT_LIMIT: Duration = Duration::from_secs(60);
 const SUB_SESSION_LIMIT: Duration = Duration::from_secs(60 * 60);
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
@@ -1115,6 +1119,15 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
         hidden_env: secrets.to_vec(),
         sandbox: Some(Arc::new(Sandbox::new(&private))),
         private: Some(private),
+        documents: std::env::current_exe().ok().map(|program| Documents {
+            cache: home.documents(),
+            parser: Parser {
+                program,
+                args: vec![String::from(document::COMMAND)],
+                limit: DOCUMENT_LIMIT,
+                memory: dotori_document::MEMORY,
+            },
+        }),
     }
 }
 

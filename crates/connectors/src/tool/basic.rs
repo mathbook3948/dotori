@@ -19,6 +19,8 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_document::Kind;
+use dotori_document::MAX_FILE;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -30,6 +32,10 @@ use tokio::time;
 
 use crate::process::Tree;
 use crate::sandbox::Sandbox;
+use crate::tool::document::DocumentInput;
+use crate::tool::document::Documents;
+use crate::tool::document::Opened;
+use crate::tool::document::READ_DOCUMENT;
 
 /// The name of the tool that reads a text file.
 pub const READ_FILE: &str = "read_file";
@@ -63,6 +69,8 @@ pub struct BasicTools {
     pub private: Option<Private>,
     /// The sandbox commands run in when it works on this PC, which hides the private folder.
     pub sandbox: Option<Arc<Sandbox>>,
+    /// How `read_document` reads documents, when these tools have it.
+    pub documents: Option<Documents>,
 }
 
 /// A folder the basic tools leave alone, apart from `open` inside it.
@@ -147,24 +155,46 @@ impl BasicTools {
             description: description.to_owned(),
             input_schema: schema.to_string(),
         };
-        vec![
-            spec(
-                READ_FILE,
-                &format!(
-                    "Read a text file on the owner's PC. Lines come numbered from 1. A relative \
+        let mut specs = vec![spec(
+            READ_FILE,
+            &format!(
+                "Read a text file on the owner's PC. Lines come numbered from 1. A relative \
                      path starts in {folder}."
+            ),
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 1, "description": "The first line to read." },
+                    "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read." }
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            }),
+        )];
+        if self.documents.is_some() {
+            specs.push(spec(
+                READ_DOCUMENT,
+                &format!(
+                    "Read a PDF or Word (DOCX) document on the owner's PC as Markdown, such as a \
+                     file fetch_url saved or one the owner sent. Lines are counted from the first \
+                     line of `page`, and a `--- N쪽 ---` line marks where each page starts. A \
+                     relative path starts in {folder}."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
                         "path": { "type": "string" },
-                        "offset": { "type": "integer", "minimum": 1, "description": "The first line to read." },
+                        "page": { "type": "integer", "minimum": 1, "description": "The page to start from. Default 1." },
+                        "offset": { "type": "integer", "minimum": 1, "description": "The first line to read, counted from the start of `page`." },
                         "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read." }
                     },
                     "required": ["path"],
                     "additionalProperties": false
                 }),
-            ),
+            ));
+        }
+        specs.extend([
             spec(
                 WRITE_FILE,
                 &format!(
@@ -223,11 +253,13 @@ impl BasicTools {
                     "additionalProperties": false
                 }),
             ),
-        ]
+        ]);
+        specs
     }
 
-    fn handles(name: &str) -> bool {
+    fn handles(&self, name: &str) -> bool {
         matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
+            || (name == READ_DOCUMENT && self.documents.is_some())
     }
 
     async fn call(&self, call: &ToolCall) -> Result<String, String> {
@@ -235,6 +267,13 @@ impl BasicTools {
             READ_FILE | WRITE_FILE | EDIT_FILE => {
                 let (tools, call) = (self.clone(), call.clone());
                 tokio::task::spawn_blocking(move || tools.file_call(&call))
+                    .await
+                    .map_err(|error| error.to_string())?
+            }
+            READ_DOCUMENT => {
+                let input: DocumentInput = parse(&call.input)?;
+                let tools = self.clone();
+                tokio::task::spawn_blocking(move || tools.document(&input))
                     .await
                     .map_err(|error| error.to_string())?
             }
@@ -311,10 +350,27 @@ impl BasicTools {
         if !std::fs::metadata(&real).map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
         }
-        let file = opening(&real).map_err(fail)?;
+        let mut file = opening(&real).map_err(fail)?;
         self.held(&file, &real, &path)?;
         if !file.metadata().map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
+        }
+        let mut known = None;
+        match dotori_document::sniff(&mut file).map_err(fail)? {
+            Kind::Document(format) if self.documents.is_some() => {
+                return Err(format!(
+                    "{shown} is a {} document, not a text file; read it with {READ_DOCUMENT}",
+                    format.name()
+                ));
+            }
+            Kind::Document(format) => {
+                return Err(format!(
+                    "{shown} is a {} document, not a text file",
+                    format.name()
+                ));
+            }
+            Kind::Other(what) => known = Some(what),
+            Kind::Unknown => {}
         }
         let mut bytes = Vec::new();
         file.take(READ_BYTES + 1)
@@ -326,7 +382,10 @@ impl BasicTools {
             ));
         }
         if bytes.contains(&0) {
-            return Err(format!("{shown} is not a text file"));
+            return Err(match known {
+                Some(what) => format!("{shown} is {what}, not a text file"),
+                None => format!("{shown} is not a text file"),
+            });
         }
         let text = String::from_utf8_lossy(&bytes);
         let start = input.offset.unwrap_or(1).max(1);
@@ -356,6 +415,64 @@ impl BasicTools {
             ));
         }
         Ok(out)
+    }
+
+    fn document(&self, input: &DocumentInput) -> Result<String, String> {
+        let documents = self
+            .documents
+            .as_ref()
+            .ok_or_else(|| format!("{READ_DOCUMENT} is not one of these tools"))?;
+        let opened = self.open_document(&input.path)?;
+        documents.read(&opened, input)
+    }
+
+    fn open_document(&self, path: &str) -> Result<Opened, String> {
+        let (path, real) = self.file(path)?;
+        let shown = path.display().to_string();
+        let fail = |error: std::io::Error| format!("{shown}: {error}");
+        if !std::fs::metadata(&real).map_err(fail)?.is_file() {
+            return Err(format!("{shown} is not a file"));
+        }
+        let mut file = opening(&real).map_err(fail)?;
+        self.held(&file, &real, &path)?;
+        let meta = file.metadata().map_err(fail)?;
+        if !meta.is_file() {
+            return Err(format!("{shown} is not a file"));
+        }
+        let format = match dotori_document::sniff(&mut file).map_err(fail)? {
+            Kind::Document(format) => format,
+            Kind::Other(what) => {
+                return Err(format!(
+                    "{shown} is {what}; {READ_DOCUMENT} reads PDF and DOCX documents"
+                ));
+            }
+            Kind::Unknown => {
+                return Err(format!(
+                    "{shown} is not a PDF or DOCX document; read a text file with {READ_FILE}"
+                ));
+            }
+        };
+        if meta.len() > MAX_FILE {
+            return Err(format!(
+                "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
+                MAX_FILE / 1024 / 1024
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(fail)?;
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(format!(
+                "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
+                MAX_FILE / 1024 / 1024
+            ));
+        }
+        Ok(Opened {
+            shown,
+            format,
+            bytes,
+        })
     }
 
     fn write(&self, input: WriteInput) -> Result<String, String> {
@@ -781,13 +898,13 @@ impl Toolbox for WithBasic {
             self.rest
                 .specs()
                 .into_iter()
-                .filter(|spec| !BasicTools::handles(&spec.name)),
+                .filter(|spec| !self.basic.handles(&spec.name)),
         );
         specs
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if !BasicTools::handles(&call.name) {
+        if !self.basic.handles(&call.name) {
             return self.rest.run(call);
         }
         Box::pin(async move {

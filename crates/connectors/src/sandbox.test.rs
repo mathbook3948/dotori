@@ -71,6 +71,7 @@ impl Probe {
                 hidden_env: Vec::new(),
                 sandbox: Some(Arc::new(Sandbox::new(&private))),
                 private: Some(private),
+                documents: None,
             },
             rest: Arc::new(Nothing),
         };
