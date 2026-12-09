@@ -43,6 +43,35 @@ pub struct Screen {
     states: watch::Sender<Arc<str>>,
     asks: mpsc::UnboundedSender<Ask>,
     watching: AtomicUsize,
+    fit: Mutex<Option<Fit>>,
+}
+
+/// The size the owner's window shows the page at while they hold the browser: CSS pixels, and
+/// the pixels the screen has for each of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fit {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) scale: f64,
+}
+
+impl Fit {
+    /// The fit a window's `size` line asks for, kept within what a screen can be.
+    pub(crate) fn of(input: &Value) -> Option<Self> {
+        let number = |name: &str| input.get(name).and_then(Value::as_f64);
+        let (width, height) = (number("width")?, number("height")?);
+        if !width.is_finite() || !height.is_finite() {
+            return None;
+        }
+        Some(Self {
+            width: width.round().clamp(160.0, 7680.0) as u32,
+            height: height.round().clamp(120.0, 4320.0) as u32,
+            scale: number("scale")
+                .filter(|scale| scale.is_finite())
+                .unwrap_or(1.0)
+                .clamp(1.0, 4.0),
+        })
+    }
 }
 
 impl std::fmt::Debug for Screen {
@@ -63,6 +92,7 @@ impl Screen {
             state: Mutex::new(state),
             asks,
             watching: AtomicUsize::new(0),
+            fit: Mutex::new(None),
         });
         (screen, heard)
     }
@@ -70,6 +100,19 @@ impl Screen {
     /// Whether any window shows the screen now.
     pub(crate) fn watched(&self) -> bool {
         self.watching.load(Ordering::SeqCst) > 0
+    }
+
+    /// The size the owner's window shows the page at, while they hold the browser.
+    pub(crate) fn fit(&self) -> Option<Fit> {
+        *self.fit.lock().expect("unpoisoned")
+    }
+
+    /// Keeps `fit` as the size the owner's window shows the page at, and says whether it changed.
+    pub(crate) fn set_fit(&self, fit: Option<Fit>) -> bool {
+        let mut kept = self.fit.lock().expect("unpoisoned");
+        let changed = *kept != fit;
+        *kept = fit;
+        changed
     }
 
     pub(crate) fn frame(&self, jpeg: &str, width: f64, height: f64) {
@@ -245,7 +288,7 @@ pub(crate) fn ask_of(line: &str) -> Option<Ask> {
     match value.get("kind").and_then(Value::as_str)? {
         "take" => Some(Ask::Take),
         "give" => Some(Ask::Give),
-        "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" => {
+        "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" | "size" => {
             Some(Ask::Input(value))
         }
         _ => None,

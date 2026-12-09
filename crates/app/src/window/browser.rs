@@ -7,14 +7,18 @@ use gpui::SharedString;
 use gpui::TitlebarOptions;
 use gpui::Window;
 use gpui::WindowBounds;
+use gpui::WindowDecorations;
 use gpui::WindowHandle;
 use gpui::WindowOptions;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::size;
 
 use crate::window::Title;
+use crate::window::chrome::Frame;
+use crate::window::chrome::TRAFFIC_LIGHTS;
 use crate::window::focus::FocusExt;
 use crate::window::parts::typeface;
 use crate::window::screen::ScreenView;
@@ -32,14 +36,17 @@ impl Render for BrowserWindow {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.title.keep(window);
         let theme = Theme::of(window);
-        div()
-            .size_full()
-            .font(typeface())
-            .bg(theme.canvas)
-            .text_color(theme.text)
-            .text_sm()
-            .keyboard_root()
-            .child(self.screen.clone())
+        let frame = Frame::of(window);
+        frame.resizable(
+            div()
+                .size_full()
+                .font(typeface())
+                .bg(theme.canvas)
+                .text_color(theme.text)
+                .text_sm()
+                .keyboard_root()
+                .child(self.screen.clone()),
+        )
     }
 }
 
@@ -69,8 +76,10 @@ pub(crate) fn show(
         window_min_size: Some(size(px(480.), px(360.))),
         titlebar: Some(TitlebarOptions {
             title: Some(SharedString::from(browser_title())),
-            ..TitlebarOptions::default()
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
         }),
+        window_decorations: Some(WindowDecorations::Client),
         app_id: Some(String::from("dotori")),
         ..WindowOptions::default()
     };

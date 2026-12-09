@@ -230,9 +230,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 })
                 .join(" "),
         ),
-        ("screen.agent", (screen.agent)()),
-        ("screen.owner", (screen.owner)()),
-        ("screen.idle", (screen.idle)()),
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),
@@ -243,7 +240,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "settings.account_signed_in_with",
             (settings.account_signed_in_with)("ChatGPT"),
         ),
-        ("settings.browser_about", (settings.browser_about)()),
         ("settings.name_too_long", (settings.name_too_long)(20)),
         ("settings.elsewhere_about", (settings.elsewhere_about)()),
         ("settings.group_assistant", (settings.group_assistant)()),

@@ -169,26 +169,19 @@ impl SettingsView {
                 .update(cx, |field, cx| field.line_break(window, cx));
         }));
         let control = div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .child(
-                div()
-                    .debug_selector(|| String::from("instruction-field"))
-                    .child(field),
-            )
-            .children(state.refused.as_ref().map(|refused| {
-                div()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(prose(refused))
-            }))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(prose(&(said.instructions_about)())),
-            );
-        form::row(said.instructions_title, control)
+            .debug_selector(|| String::from("instruction-field"))
+            .child(field);
+        let refused = state
+            .refused
+            .as_ref()
+            .map(|refused| form::alarm(prose(refused)));
+        form::row(
+            theme,
+            said.instructions_title,
+            control,
+            refused
+                .into_iter()
+                .chain([form::about(prose(&(said.instructions_about)()))]),
+        )
     }
 }

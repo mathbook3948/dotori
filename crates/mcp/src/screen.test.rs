@@ -102,6 +102,10 @@ fn only_known_asks_are_taken() {
         ask_of(r#"{"kind":"auth","username":"owner","password":"secret"}"#),
         Some(Ask::Input(_))
     ));
+    assert!(matches!(
+        ask_of(r#"{"kind":"size","width":900,"height":600,"scale":2}"#),
+        Some(Ask::Input(_))
+    ));
     assert_eq!(ask_of(r#"{"kind":"watch"}"#), None);
     assert_eq!(ask_of("not json"), None);
 }
@@ -144,4 +148,49 @@ async fn a_quiet_listener_sees_each_state_but_no_frames_and_is_not_a_window() {
         })))
     );
     assert!(asks.try_recv().is_err());
+}
+
+#[test]
+fn a_size_from_a_window_is_kept_within_what_a_screen_can_be() {
+    assert_eq!(
+        Fit::of(&json!({ "width": 899.6, "height": 600, "scale": 2 })),
+        Some(Fit {
+            width: 900,
+            height: 600,
+            scale: 2.0
+        })
+    );
+    assert_eq!(
+        Fit::of(&json!({ "width": 1, "height": 1e9, "scale": 99 })),
+        Some(Fit {
+            width: 160,
+            height: 4320,
+            scale: 4.0
+        })
+    );
+    assert_eq!(
+        Fit::of(&json!({ "width": 800, "height": 600 })),
+        Some(Fit {
+            width: 800,
+            height: 600,
+            scale: 1.0
+        })
+    );
+    assert_eq!(Fit::of(&json!({ "width": 800 })), None);
+}
+
+#[test]
+fn a_fit_is_kept_until_it_changes() {
+    let (screen, _) = Screen::new();
+    let fit = Fit {
+        width: 900,
+        height: 600,
+        scale: 2.0,
+    };
+
+    assert!(screen.set_fit(Some(fit)));
+    assert!(!screen.set_fit(Some(fit)));
+    assert_eq!(screen.fit(), Some(fit));
+    assert!(screen.set_fit(None));
+    assert_eq!(screen.fit(), None);
 }
