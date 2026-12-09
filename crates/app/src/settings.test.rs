@@ -10,9 +10,12 @@ fn parse(parts: Value) -> Result<Settings, serde_json::Error> {
     serde_json::from_value(parts)
 }
 
+static NEXT_STORE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn store(name: &str) -> PathBuf {
+    let n = NEXT_STORE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let folder =
-        std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("dotori-settings-{name}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     folder.join("settings.sqlite3")
 }
