@@ -15,6 +15,8 @@ use super::Memory;
 use super::NO_WORDS;
 use super::SHOWN;
 use super::State;
+use super::embedding::Embedder;
+use super::embedding::Use;
 use super::graph;
 use super::graph::Graph;
 use super::graph::fail;
@@ -195,7 +197,13 @@ impl Memory {
             Some(embedder) => {
                 let wording = fact.text.chars().take(vectors::LONGEST).collect();
                 let embedded = match embedder.prepare().await {
-                    Ok(()) => made(&embedder, vec![(String::new(), wording)]).await,
+                    Ok(()) => {
+                        let embedding: &Embedder = &embedder;
+                        made(vec![(String::new(), wording)], |texts| async move {
+                            embedding.embed(&texts, Use::Record).await
+                        })
+                        .await
+                    }
                     Err(error) => Err(error),
                 };
                 match embedded {

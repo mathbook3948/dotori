@@ -192,19 +192,17 @@ async fn a_damaged_model_file_is_removed_so_the_next_prepare_downloads_it_again(
 
 #[test]
 fn background_embedding_waits_while_a_query_is_asked() {
-    let held = Arc::new(Mutex::new(Held::default()));
     let queries = Arc::new(AtomicUsize::new(1));
     let (done, finished) = std::sync::mpsc::channel();
     let worker = {
-        let (held, queries) = (Arc::clone(&held), Arc::clone(&queries));
+        let queries = Arc::clone(&queries);
         std::thread::spawn(move || {
-            let texts = [String::from("기록")];
-            let made = run(&held, &queries, false, &KOREAN, &folder("waits"), &texts);
-            done.send(made.is_err()).expect("sent");
+            let_queries_first(&queries);
+            done.send(()).expect("sent");
         })
     };
     assert!(finished.recv_timeout(Duration::from_millis(300)).is_err());
     queries.store(0, Ordering::SeqCst);
-    assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok(true));
+    assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok(()));
     worker.join().expect("joined");
 }

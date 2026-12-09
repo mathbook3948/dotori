@@ -103,6 +103,23 @@ impl Embedder {
         }
     }
 
+    /// The vectors of each record text, one for each piece of it, in the same order. A model
+    /// on this PC cuts a long record into pieces. An API gets each record whole.
+    pub(crate) async fn embed_records(
+        &self,
+        texts: &[String],
+    ) -> Result<Vec<Vec<Vec<f32>>>, Refused> {
+        match self {
+            Self::Api(api) => Ok(api
+                .embed(texts)
+                .await?
+                .into_iter()
+                .map(|vector| vec![vector])
+                .collect()),
+            Self::Local(local) => local.embed_records(texts).await,
+        }
+    }
+
     /// One unit-length vector per text, in the same order.
     pub(crate) async fn embed(
         &self,
