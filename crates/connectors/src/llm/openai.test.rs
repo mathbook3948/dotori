@@ -264,10 +264,10 @@ async fn complete_posts_to_responses_with_the_bearer_key() {
 }
 
 #[tokio::test]
-async fn the_models_are_listed_with_the_bearer_key_and_sorted_by_name() {
+async fn the_models_that_write_text_are_listed_with_the_bearer_key_and_sorted_by_name() {
     let (base_url, mut requests) = mock::serve(vec![(
         200,
-        r#"{"data":[{"id":"gpt-b"},{"id":"gpt-a"},{"id":" "}]}"#,
+        r#"{"data":[{"id":"gpt-b"},{"id":"text-embedding-3-small"},{"id":"gpt-a"},{"id":"tts-1"}]}"#,
     )])
     .await;
 

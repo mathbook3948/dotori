@@ -24,6 +24,7 @@ use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::http;
 use crate::llm::http::Retry;
+use crate::llm::listing;
 use crate::llm::reply;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
@@ -101,7 +102,7 @@ impl OpenAiCompatible {
             Some(key) => request.bearer_auth(key.expose()),
             None => request,
         };
-        model_names(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
+        listing::model_ids(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
@@ -387,29 +388,6 @@ struct Call {
 struct Function {
     name: String,
     arguments: Option<Value>,
-}
-
-#[derive(Deserialize)]
-struct Listed {
-    data: Vec<ListedModel>,
-}
-
-#[derive(Deserialize)]
-struct ListedModel {
-    id: String,
-}
-
-fn model_names(text: &str) -> Option<Vec<String>> {
-    let listed: Listed = serde_json::from_str(text).ok()?;
-    let mut names: Vec<String> = listed
-        .data
-        .into_iter()
-        .map(|model| model.id)
-        .filter(|id| !id.trim().is_empty())
-        .collect();
-    names.sort();
-    names.dedup();
-    Some(names)
 }
 
 fn unreadable(error: serde_json::Error) -> ModelError {

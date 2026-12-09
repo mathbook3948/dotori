@@ -21,6 +21,7 @@ use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::http;
 use crate::llm::http::Retry;
+use crate::llm::listing;
 use crate::llm::reply;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
@@ -89,7 +90,12 @@ impl OpenAi {
 
     /// The models this key may use, sorted by name.
     pub async fn models(&self) -> Result<Vec<String>, CheckError> {
-        model_names(&http::fetch(self.listing()).await?).ok_or(CheckError::NoAnswer)
+        let ids =
+            listing::model_ids(&http::fetch(self.listing()).await?).ok_or(CheckError::NoAnswer)?;
+        Ok(ids
+            .into_iter()
+            .filter(|id| listing::writes_text(id))
+            .collect())
     }
 
     fn listing(&self) -> reqwest::RequestBuilder {
@@ -318,29 +324,6 @@ impl Content {
         .map(str::trim)
         .filter(|text| !text.is_empty())
     }
-}
-
-#[derive(Deserialize)]
-struct Listed {
-    data: Vec<ListedModel>,
-}
-
-#[derive(Deserialize)]
-struct ListedModel {
-    id: String,
-}
-
-fn model_names(text: &str) -> Option<Vec<String>> {
-    let listed: Listed = serde_json::from_str(text).ok()?;
-    let mut names: Vec<String> = listed
-        .data
-        .into_iter()
-        .map(|model| model.id)
-        .filter(|id| !id.trim().is_empty())
-        .collect();
-    names.sort();
-    names.dedup();
-    Some(names)
 }
 
 fn unreadable(error: serde_json::Error) -> ModelError {
