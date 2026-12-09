@@ -197,6 +197,14 @@ pub(crate) struct Chat {
     /// and password.
     pub(crate) form_kept: fn(&str, bool) -> String,
     pub(crate) form_failed: &'static str,
+    /// The title of a card that asks whether a routine may use secrets from the vault, given the
+    /// routine's name.
+    pub(crate) grant_title: fn(&str) -> String,
+    /// One secret such a card names, given its name and hosts.
+    pub(crate) grant_line: fn(&str, &str) -> String,
+    /// What the card says once the owner allowed it, and once they declined it.
+    pub(crate) grant_kept: fn(&str) -> String,
+    pub(crate) grant_declined: fn(&str) -> String,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -397,6 +405,10 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요",
+    grant_title: |routine| format!("{routine} 루틴이 금고의 값을 써도 될까요?"),
+    grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
+    grant_kept: |routine| format!("{routine} 루틴이 금고의 값을 쓰도록 허락했어요"),
+    grant_declined: |routine| format!("{routine} 루틴이 금고의 값을 쓰지 못하게 했어요"),
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -606,4 +618,8 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_failed: "Couldn't save it in the vault. Try asking again.",
+    grant_title: |routine| format!("Let the {routine} routine use the vault?"),
+    grant_line: |name, hosts| format!("{name}: sent only to {hosts}"),
+    grant_kept: |routine| format!("Let the {routine} routine use the vault"),
+    grant_declined: |routine| format!("Kept the vault from the {routine} routine"),
 };

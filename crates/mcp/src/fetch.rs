@@ -43,6 +43,7 @@ const AGENT: &str = concat!("dotori/", env!("CARGO_PKG_VERSION"));
 #[derive(Debug)]
 pub struct WebFetch {
     client: Client,
+    staying: Client,
     skills: Option<PathBuf>,
 }
 
@@ -50,6 +51,7 @@ impl WebFetch {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             client: public_client(TIMEOUT)?,
+            staying: client(TIMEOUT, redirect::Policy::none())?,
             skills: None,
         })
     }
@@ -88,7 +90,7 @@ impl WebFetch {
             .get(url)
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status();
         let reached = response.url().to_string();
         let kind = response
@@ -120,7 +122,12 @@ impl WebFetch {
             .ok()
             .filter(|method| METHODS.contains(method))
             .ok_or_else(|| format!("`{}` is not a method fetch sends", request.method))?;
-        let mut sending = self.client.request(method, url);
+        let client = if request.stay {
+            &self.staying
+        } else {
+            &self.client
+        };
+        let mut sending = client.request(method, url);
         for (name, value) in request.headers.iter().take(MAX_HEADERS) {
             sending = sending.header(name.as_str(), value.expose().as_str());
         }
@@ -133,7 +140,7 @@ impl WebFetch {
         let mut response = sending
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -163,6 +170,9 @@ pub struct WebRequest {
     pub method: String,
     pub headers: Vec<(String, Secret<String>)>,
     pub body: Option<String>,
+    /// Whether the request carries something from the vault or a cookie, so an answer that
+    /// redirects comes back to the script instead of taking it to another address.
+    pub stay: bool,
 }
 
 /// What came back for a [`WebRequest`]. A header's value may be a credential, such as
@@ -237,7 +247,7 @@ impl PublicGet {
             .get(url)
             .send()
             .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error)))?;
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("the server answered {status}"));
@@ -255,12 +265,9 @@ impl PublicGet {
 }
 
 fn public_client(timeout: Duration) -> Result<Client, String> {
-    let mut builder = Client::builder().timeout(timeout).user_agent(AGENT);
-    if !proxied() {
-        builder = builder.dns_resolver(PublicOnly);
-    }
-    builder
-        .redirect(redirect::Policy::custom(|attempt| {
+    client(
+        timeout,
+        redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= MAX_REDIRECTS {
                 attempt.error("too many redirects")
             } else if let Err(error) = allowed(attempt.url()) {
@@ -268,7 +275,17 @@ fn public_client(timeout: Duration) -> Result<Client, String> {
             } else {
                 attempt.follow()
             }
-        }))
+        }),
+    )
+}
+
+fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, String> {
+    let mut builder = Client::builder().timeout(timeout).user_agent(AGENT);
+    if !proxied() {
+        builder = builder.dns_resolver(PublicOnly);
+    }
+    builder
+        .redirect(redirects)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -278,7 +295,7 @@ async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| format!("could not read: {}", chain(&error)))?
+        .map_err(|error| format!("could not read: {}", chain(&error.without_url())))?
     {
         if body.len() + chunk.len() > longest {
             return Err(format!("the answer is larger than {longest} bytes"));
