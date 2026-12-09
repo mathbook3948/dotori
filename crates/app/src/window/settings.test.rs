@@ -31,7 +31,6 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
-/// Scrolls the pane to its end, where a long list's last rows are, and clicks `selector`.
 fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selector: &'static str) {
     view.update(cx, |view, _| {
         let end = view.scroll.max_offset().height;
