@@ -18,8 +18,10 @@ use gpui::px;
 
 use crate::window::hug::placing;
 use crate::window::parts::prose;
+use crate::window::parts::words_keeping_spaces;
 
 const ELLIPSIS: &str = "…";
+const LINE_SLACK: f32 = 0.5;
 
 /// `text` laid out as [`prose`], with room kept at the end of every line for a "…" that follows
 /// the last word of the first line when the text goes on past it. Clip it to one line to show a
@@ -28,6 +30,12 @@ const ELLIPSIS: &str = "…";
 pub(crate) fn cut(text: &str, mark: f32) -> Cut {
     Cut {
         child: prose(text).into_any_element(),
+        words: text
+            .split('\n')
+            .map(|paragraph| paragraph.replace('\t', "    "))
+            .filter(|paragraph| !paragraph.trim().is_empty())
+            .flat_map(|paragraph| words_keeping_spaces(&paragraph))
+            .collect(),
         mark,
     }
 }
@@ -35,6 +43,7 @@ pub(crate) fn cut(text: &str, mark: f32) -> Cut {
 /// See [`cut`].
 pub(crate) struct Cut {
     child: AnyElement,
+    words: Vec<String>,
     mark: f32,
 }
 
@@ -93,7 +102,16 @@ impl Element for Cut {
                 [from.x, from.y, at.size.width, at.size.height].map(f32::from)
             })
             .collect();
-        let (end, top) = first_line_end(&words)?;
+        let (last, top) = first_line(&words, f32::from(window.line_height()))?;
+        let [x, _, width, height] = words[last];
+        let end = if height > f32::from(window.line_height()) + LINE_SLACK {
+            x + self
+                .words
+                .get(last)
+                .map_or(width, |word| first_line_width(word, width, window))
+        } else {
+            x + width
+        };
         Some((
             ellipsis(window, self.mark),
             bounds.origin + point(px(end), px(top)),
@@ -127,21 +145,49 @@ fn ellipsis(window: &Window, strength: f32) -> ShapedLine {
         .shape_line(SharedString::new_static(ELLIPSIS), font_size, &[run], None)
 }
 
-fn first_line_end(words: &[[f32; 4]]) -> Option<(f32, f32)> {
-    let top = words.iter().map(|[_, y, _, _]| *y).reduce(f32::min)?;
-    let on_first = |y: f32| y <= top + LINE_SLACK;
-    if words.iter().all(|[_, y, _, _]| on_first(*y)) {
-        return None;
-    }
-    let end = words
-        .iter()
-        .filter(|[_, y, _, _]| on_first(*y))
-        .map(|[x, _, width, _]| x + width)
-        .fold(0., f32::max);
-    Some((end, top))
+fn first_line_width(word: &str, room: f32, window: &Window) -> f32 {
+    let style = window.text_style();
+    let font_size = style.font_size.to_pixels(window.rem_size());
+    let run = style.to_run(word.len());
+    let Ok(lines) = window.text_system().shape_text(
+        SharedString::from(word.to_owned()),
+        font_size,
+        &[run],
+        Some(px(room)),
+        None,
+    ) else {
+        return room;
+    };
+    lines
+        .first()
+        .and_then(|line| {
+            let boundary = line.wrap_boundaries.first()?;
+            let glyph = line
+                .unwrapped_layout
+                .runs
+                .get(boundary.run_ix)?
+                .glyphs
+                .get(boundary.glyph_ix)?;
+            Some(f32::from(glyph.position.x))
+        })
+        .unwrap_or(room)
 }
 
-const LINE_SLACK: f32 = 0.5;
+fn first_line(words: &[[f32; 4]], line: f32) -> Option<(usize, f32)> {
+    let top = words.iter().map(|[_, y, _, _]| *y).reduce(f32::min)?;
+    let on_first = |y: f32| y <= top + LINE_SLACK;
+    let one_line = |[_, y, _, height]: &[f32; 4]| on_first(*y) && *height <= line + LINE_SLACK;
+    if words.iter().all(one_line) {
+        return None;
+    }
+    let last = words
+        .iter()
+        .enumerate()
+        .filter(|(_, [_, y, _, _])| on_first(*y))
+        .max_by(|(_, [a, ..]), (_, [b, ..])| a.total_cmp(b))
+        .map(|(at, _)| at)?;
+    Some((last, top))
+}
 
 #[cfg(test)]
 #[path = "cut.test.rs"]
