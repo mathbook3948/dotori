@@ -514,29 +514,89 @@ fn every_windows_and_linux_key_edits_as_their_text_fields_do(cx: &mut TestAppCon
     );
 }
 
-#[gpui::test]
-fn home_and_end_stop_at_the_row_a_long_line_wraps_to(cx: &mut TestAppContext) {
-    let (input, cx) = focused_field(cx);
-    let line = "aaaa bbbb cccc dddd eeee ffff";
-
-    let start = press(&input, cx, &format!("{line}|"), "home");
-    let end = press(&input, cx, &format!("|{line}"), "end");
-
-    let (_, start) = marked(&start);
-    let (_, end) = marked(&end);
+fn drawn_row(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext) -> (usize, Pixels) {
     input.read_with(cx, |input, _| {
         let shaped = input.last_layout.as_ref().expect("drawn");
-        let row = |at: usize| shaped.position(at).y;
-        assert!(start.start > 0, "home stayed on the last row");
-        assert_eq!(row(start.start), row(line.len()));
-        assert!(end.start < line.len(), "end stayed on the first row");
-        assert_eq!(row(end.start), row(0));
-        assert_eq!(
-            &line[end.start..end.start + 1],
-            " ",
-            "end stops before the space it wraps at"
+        let at = input.cursor_offset();
+        (at, shaped.position(at, input.lean_at(at)).y)
+    })
+}
+
+fn row_of(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext, at: usize) -> Pixels {
+    input.read_with(cx, |input, _| {
+        input
+            .last_layout
+            .as_ref()
+            .expect("drawn")
+            .position(at, Lean::Down)
+            .y
+    })
+}
+
+#[gpui::test]
+fn home_and_end_stay_on_the_row_a_long_line_wraps_to_wherever_it_breaks(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    for line in [
+        "aaaa bbbb cccc dddd eeee ffff".to_owned(),
+        "a".repeat(80),
+        "가".repeat(60),
+        format!("http://example.com/{}", "x".repeat(80)),
+    ] {
+        press(&input, cx, &format!("|{line}"), "end");
+        let (end, row) = drawn_row(&input, cx);
+        assert!(
+            end > 0 && end < line.len(),
+            "{line}: end left the first row"
         );
-    });
+        assert_eq!(
+            row,
+            row_of(&input, cx, 0),
+            "{line}: end is drawn on the first row"
+        );
+        cx.simulate_keystrokes("end");
+        assert_eq!(
+            drawn_row(&input, cx),
+            (end, row),
+            "{line}: a second end stays"
+        );
+        cx.simulate_keystrokes("home");
+        assert_eq!(
+            drawn_row(&input, cx).0,
+            0,
+            "{line}: home goes back to the row's start"
+        );
+
+        press(&input, cx, &format!("{line}|"), "home");
+        let (start, row) = drawn_row(&input, cx);
+        assert!(start > 0, "{line}: home left the last row");
+        assert_eq!(
+            row,
+            row_of(&input, cx, line.len()),
+            "{line}: home is drawn on the last row"
+        );
+        cx.simulate_keystrokes("home");
+        assert_eq!(
+            drawn_row(&input, cx),
+            (start, row),
+            "{line}: a second home stays"
+        );
+    }
+}
+
+#[gpui::test]
+fn up_and_down_leave_from_the_row_the_caret_is_drawn_on(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    let line = "a".repeat(80);
+    press(&input, cx, &format!("|{line}"), "end down");
+    let (_, below) = drawn_row(&input, cx);
+    assert_eq!(
+        below,
+        row_of(&input, cx, 0)
+            + input.read_with(cx, |input, _| {
+                input.last_layout.as_ref().expect("drawn").line_height
+            }),
+        "down from the end of the first row lands on the second row"
+    );
 }
 
 #[gpui::test]
@@ -559,7 +619,7 @@ fn click(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext, at: usize,
     let position = input.read_with(cx, |input, _| {
         let shaped = input.last_layout.as_ref().expect("drawn");
         let bounds = input.last_bounds.expect("drawn");
-        bounds.origin + shaped.position(at) + point(px(1.), shaped.line_height / 2.)
+        bounds.origin + shaped.position(at, Lean::Down) + point(px(1.), shaped.line_height / 2.)
     });
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Left,

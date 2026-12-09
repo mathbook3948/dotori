@@ -102,6 +102,15 @@ pub(crate) enum Reach {
     Forward,
 }
 
+/// Which row a place at a soft wrap belongs to, as it is both the end of one row and the start
+/// of the next. The caret leans up when End, a click or a move up or down put it past the end of
+/// the upper row, and down otherwise. A selection starts on the lower row and ends on the upper.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lean {
+    Up,
+    Down,
+}
+
 /// A unit and a way, such as one word back.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Motion(Unit, Reach);
@@ -162,6 +171,7 @@ pub(crate) struct TextInput {
     redo: Vec<Snapshot>,
     run: Option<(Change, usize)>,
     killed: String,
+    leaning: Option<usize>,
 }
 
 impl TextInput {
@@ -232,25 +242,29 @@ impl TextInput {
 
     fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(-1.);
-        self.move_to(to, cx);
+        self.move_to(to.0, cx);
+        self.lean(to);
         self.column = column;
     }
 
     fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(1.);
-        self.move_to(to, cx);
+        self.move_to(to.0, cx);
+        self.lean(to);
         self.column = column;
     }
 
     fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(-1.);
-        self.select_to(to, cx);
+        self.select_to(to.0, cx);
+        self.lean(to);
         self.column = column;
     }
 
     fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
         let (to, column) = self.vertical(1.);
-        self.select_to(to, cx);
+        self.select_to(to.0, cx);
+        self.lean(to);
         self.column = column;
     }
 
@@ -265,21 +279,36 @@ impl TextInput {
         }
     }
 
-    fn vertical(&self, rows: f32) -> (usize, Option<Pixels>) {
+    fn vertical(&self, rows: f32) -> ((usize, Lean), Option<Pixels>) {
         let Some(shaped) = self.last_layout.as_ref() else {
-            return (self.cursor_offset(), None);
+            let cursor = self.cursor_offset();
+            return ((cursor, self.lean_at(cursor)), None);
         };
-        let at = shaped.position(self.shown(self.cursor_offset()));
+        let cursor = self.cursor_offset();
+        let at = shaped.position(self.shown(cursor), self.lean_at(cursor));
         let x = self.column.unwrap_or(at.x);
         let y = at.y + shaped.line_height * (rows + 0.5);
         let to = if y < Pixels::ZERO {
-            0
+            (0, Lean::Down)
         } else if y >= shaped.height() {
-            self.content.len()
+            (self.content.len(), Lean::Down)
         } else {
-            self.within(self.hidden(shaped.index(point(x, y))))
+            let (index, lean) = shaped.index(point(x, y));
+            (self.within(self.hidden(index)), lean)
         };
         (to, Some(x))
+    }
+
+    fn lean_at(&self, offset: usize) -> Lean {
+        if self.leaning == Some(offset) {
+            Lean::Up
+        } else {
+            Lean::Down
+        }
+    }
+
+    fn lean(&mut self, (offset, lean): (usize, Lean)) {
+        self.leaning = (lean == Lean::Up).then_some(offset);
     }
 
     fn within(&self, index: usize) -> usize {
@@ -295,7 +324,8 @@ impl TextInput {
         if view.size.height <= Pixels::ZERO {
             return false;
         }
-        let cursor = bounds.top() + shaped.position(self.shown(self.cursor_offset())).y;
+        let at = self.cursor_offset();
+        let cursor = bounds.top() + shaped.position(self.shown(at), self.lean_at(at)).y;
         let mut offset = self.scroll.offset();
         if cursor < view.top() {
             offset.y += view.top() - cursor;
@@ -324,19 +354,22 @@ impl TextInput {
                 Reach::Forward => self.selected_range.end,
             };
             if unit == Unit::Grapheme {
-                edge
+                (edge, Lean::Down)
             } else {
                 self.reach(edge, *motion)
             }
         };
-        self.move_to(to, cx);
+        self.move_to(to.0, cx);
+        self.lean(to);
     }
 
     fn select(&mut self, Select(motion): &Select, _: &mut Window, cx: &mut Context<Self>) {
         if self.composing() {
             return;
         }
-        self.select_to(self.reach(self.cursor_offset(), *motion), cx);
+        let to = self.reach(self.cursor_offset(), *motion);
+        self.select_to(to.0, cx);
+        self.lean(to);
     }
 
     fn erase(&mut self, Erase(motion): &Erase, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,9 +401,9 @@ impl TextInput {
     fn take_out(&mut self, motion: Motion, window: &mut Window, cx: &mut Context<Self>) -> String {
         let range = if self.selected_range.is_empty() {
             let at = self.cursor_offset();
-            let mut to = self.reach(at, motion);
+            let mut to = self.reach(at, motion).0;
             if to == at {
-                to = self.reach(at, Motion(Unit::Grapheme, motion.1));
+                to = self.reach(at, Motion(Unit::Grapheme, motion.1)).0;
             }
             at.min(to)..at.max(to)
         } else {
@@ -381,50 +414,44 @@ impl TextInput {
         gone
     }
 
-    fn reach(&self, from: usize, Motion(unit, reach): Motion) -> usize {
-        match (unit, reach) {
+    fn reach(&self, from: usize, Motion(unit, reach): Motion) -> (usize, Lean) {
+        let to = match (unit, reach) {
+            (Unit::Row, _) => return self.row_edge(from, reach),
             (Unit::Grapheme, Reach::Back) => self.previous_boundary(from),
             (Unit::Grapheme, Reach::Forward) => self.next_boundary(from),
-            (Unit::Word, _) if self.masked => self.reach(from, Motion(Unit::Text, reach)),
+            (Unit::Word, _) if self.masked => return self.reach(from, Motion(Unit::Text, reach)),
             (Unit::Word, _) => word_edge(&self.content, from, reach),
-            (Unit::Row, _) => self.row_edge(from, reach),
             (Unit::Paragraph, _) => paragraph_edge(&self.content, from, reach),
             (Unit::ParagraphOver, _) => {
-                let stepped = self.reach(from, Motion(Unit::Grapheme, reach));
+                let stepped = self.reach(from, Motion(Unit::Grapheme, reach)).0;
                 paragraph_edge(&self.content, stepped, reach)
             }
             (Unit::Text, Reach::Back) => 0,
             (Unit::Text, Reach::Forward) => self.content.len(),
-        }
+        };
+        (to, Lean::Down)
     }
 
-    fn row_edge(&self, from: usize, reach: Reach) -> usize {
+    fn row_edge(&self, from: usize, reach: Reach) -> (usize, Lean) {
         let Some(shaped) = self
             .last_layout
             .as_ref()
             .filter(|_| !self.content.is_empty())
         else {
-            return paragraph_edge(&self.content, from, reach);
+            return (paragraph_edge(&self.content, from, reach), Lean::Down);
         };
-        let y = shaped.position(self.shown(from)).y + shaped.line_height * 0.5;
+        let y = shaped.position(self.shown(from), self.lean_at(from)).y + shaped.line_height * 0.5;
         let x = match reach {
             Reach::Back => Pixels::ZERO,
             Reach::Forward => Pixels::MAX,
         };
-        let edge = self.within(self.hidden(shaped.index(point(x, y))));
-        let wrapped = reach == Reach::Forward
-            && edge < self.content.len()
-            && !self.content[edge..].starts_with('\n')
-            && self.content[..edge].ends_with(char::is_whitespace);
-        if wrapped {
-            self.previous_boundary(edge)
-        } else {
-            edge
-        }
+        let (edge, lean) = shaped.index(point(x, y));
+        (self.within(self.hidden(edge)), lean)
     }
 
     fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         self.column = None;
+        self.leaning = None;
         self.selected_range = range;
         self.selection_reversed = false;
         cx.notify()
@@ -436,7 +463,8 @@ impl TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = self.index_for_mouse_position(event.position);
+        let place = self.index_for_mouse_position(event.position);
+        let at = place.0;
         self.is_selecting = event.click_count == 1;
         match event.click_count {
             2 if self.masked => self.select_range(0..self.content.len(), cx),
@@ -446,8 +474,14 @@ impl TextInput {
                     ..paragraph_edge(&self.content, at, Reach::Forward),
                 cx,
             ),
-            _ if event.modifiers.shift => self.select_to(at, cx),
-            _ => self.move_to(at, cx),
+            _ if event.modifiers.shift => {
+                self.select_to(at, cx);
+                self.lean(place);
+            }
+            _ => {
+                self.move_to(at, cx);
+                self.lean(place);
+            }
         }
     }
 
@@ -457,7 +491,9 @@ impl TextInput {
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+            let place = self.index_for_mouse_position(event.position);
+            self.select_to(place.0, cx);
+            self.lean(place);
         }
     }
 
@@ -502,6 +538,7 @@ impl TextInput {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.column = None;
+        self.leaning = None;
         self.selected_range = offset..offset;
         cx.notify()
     }
@@ -514,28 +551,25 @@ impl TextInput {
         }
     }
 
-    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
-        if self.content.is_empty() {
-            return 0;
-        }
-
+    fn index_for_mouse_position(&self, position: Point<Pixels>) -> (usize, Lean) {
         let (Some(bounds), Some(shaped)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
-            return 0;
+            return (0, Lean::Down);
         };
-        if position.y < bounds.top() {
-            return 0;
+        if self.content.is_empty() || position.y < bounds.top() {
+            return (0, Lean::Down);
         }
         if position.y > bounds.bottom() {
-            return self.content.len();
+            return (self.content.len(), Lean::Down);
         }
-        self.within(
-            self.hidden(shaped.index(position - bounds.origin + point(self.shift, Pixels::ZERO))),
-        )
+        let (index, lean) =
+            shaped.index(position - bounds.origin + point(self.shift, Pixels::ZERO));
+        (self.within(self.hidden(index)), lean)
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.column = None;
+        self.leaning = None;
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -614,6 +648,7 @@ impl TextInput {
             redo: Vec::new(),
             run: None,
             killed: String::new(),
+            leaning: None,
         }
     }
 
@@ -718,6 +753,7 @@ impl TextInput {
         self.redo.clear();
         self.run = None;
         self.revealed = false;
+        self.leaning = None;
     }
 
     fn eye(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -882,8 +918,12 @@ impl EntityInputHandler for TextInput {
     ) -> Option<Bounds<Pixels>> {
         let shaped = self.last_layout.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
-        let start = shaped.position(self.shown(range.start));
-        let end = shaped.position(self.shown(range.end));
+        let start = shaped.position(self.shown(range.start), self.lean_at(range.start));
+        let end = if range.is_empty() {
+            start
+        } else {
+            shaped.position(self.shown(range.end), Lean::Up)
+        };
         let origin = bounds.origin - point(self.shift, Pixels::ZERO);
         Some(Bounds::from_corners(
             origin + start,
@@ -899,7 +939,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<usize> {
         let inside = self.last_bounds?.localize(&point)? + gpui::point(self.shift, Pixels::ZERO);
         let shaped = self.last_layout.as_ref()?;
-        Some(self.offset_to_utf16(self.within(self.hidden(shaped.index(inside)))))
+        Some(self.offset_to_utf16(self.within(self.hidden(shaped.index(inside).0))))
     }
 }
 
@@ -949,7 +989,7 @@ impl Shaped {
             .max(self.line_height)
     }
 
-    fn position(&self, index: usize) -> Point<Pixels> {
+    fn position(&self, index: usize, lean: Lean) -> Point<Pixels> {
         let mut top = Pixels::ZERO;
         for (n, line) in self.lines.iter().enumerate() {
             let start = self.starts[n];
@@ -958,10 +998,7 @@ impl Shaped {
                 let at = line
                     .position_for_index(local, self.line_height)
                     .unwrap_or_else(|| point(line.width(), Pixels::ZERO));
-                let starts_row = line.wrap_boundaries.iter().any(|wrap| {
-                    line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == local
-                });
-                if starts_row {
+                if lean == Lean::Down && starts_row(line, local) {
                     return point(Pixels::ZERO, top + at.y + self.line_height);
                 }
                 return point(at.x, top + at.y);
@@ -971,7 +1008,7 @@ impl Shaped {
         point(Pixels::ZERO, top)
     }
 
-    fn index(&self, at: Point<Pixels>) -> usize {
+    fn index(&self, at: Point<Pixels>) -> (usize, Lean) {
         let mut top = Pixels::ZERO;
         let last = self.lines.len().saturating_sub(1);
         for (n, line) in self.lines.iter().enumerate() {
@@ -984,16 +1021,25 @@ impl Shaped {
                 let found = line
                     .closest_index_for_position(inside, self.line_height)
                     .unwrap_or_else(|edge| edge);
-                return self.starts[n] + found;
+                let row = (inside.y / self.line_height).floor();
+                let upper = line
+                    .position_for_index(found, self.line_height)
+                    .is_some_and(|at| at.y / self.line_height == row);
+                let lean = if upper && starts_row(line, found) {
+                    Lean::Up
+                } else {
+                    Lean::Down
+                };
+                return (self.starts[n] + found, lean);
             }
             top += height;
         }
-        0
+        (0, Lean::Down)
     }
 
     fn rows(&self, range: &Range<usize>, width: Pixels) -> Vec<Bounds<Pixels>> {
-        let from = self.position(range.start);
-        let to = self.position(range.end);
+        let from = self.position(range.start, Lean::Down);
+        let to = self.position(range.end, Lean::Up);
         let height = self.line_height;
         if from.y == to.y {
             return vec![Bounds::from_corners(from, point(to.x, to.y + height))];
@@ -1011,6 +1057,12 @@ impl Shaped {
         ));
         rows
     }
+}
+
+fn starts_row(line: &WrappedLine, index: usize) -> bool {
+    line.wrap_boundaries
+        .iter()
+        .any(|wrap| line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == index)
 }
 
 struct PrepaintState {
@@ -1139,11 +1191,12 @@ impl Element for TextElement {
         let end = input.selected_range.end.min(input.content.len());
         let start = input.selected_range.start.min(end);
         let selected = start..end;
-        let cursor_at = shaped.position(if input.content.is_empty() {
-            0
+        let cursor = input.cursor_offset();
+        let cursor_at = if input.content.is_empty() {
+            shaped.position(0, Lean::Down)
         } else {
-            input.shown(input.cursor_offset())
-        });
+            shaped.position(input.shown(cursor), input.lean_at(cursor))
+        };
         let shift = if input.multiline {
             Pixels::ZERO
         } else {
