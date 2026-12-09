@@ -142,7 +142,8 @@ impl Motion {
 }
 
 /// How far something that opens and closes in place is open, from 0 shut to 1 open, as it
-/// moves with `motion.expand`. Turning back partway starts from where it is, so it never jumps.
+/// moves with `motion.expand`. Turning back partway starts from where it is, so it never jumps,
+/// and takes the part of the token's time that the way left takes, so it keeps its pace.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fold {
     from: f32,
@@ -178,7 +179,7 @@ impl Fold {
     }
 
     pub(crate) fn moving(&self) -> bool {
-        EXPAND.moving(self.since.elapsed())
+        self.since.elapsed() < self.length()
     }
 
     /// Whether it closed all the way.
@@ -188,15 +189,25 @@ impl Fold {
 
     /// Notes a frame drawn while it moves, for the tests that look at what moved.
     pub(crate) fn seen(&self) {
-        let elapsed = self.since.elapsed();
-        seen::moving(
-            EXPAND.name,
-            elapsed.as_secs_f32() / EXPAND.duration.as_secs_f32(),
-        );
+        seen::moving(EXPAND.name, self.along(self.since.elapsed()));
+    }
+
+    fn length(&self) -> Duration {
+        EXPAND.duration.mul_f32((self.to - self.from).abs())
+    }
+
+    fn along(&self, elapsed: Duration) -> f32 {
+        let length = self.length();
+        if length.is_zero() {
+            return 1.0;
+        }
+        elapsed.as_secs_f32() / length.as_secs_f32()
     }
 
     fn shown_at(&self, now: Instant) -> f32 {
-        let along = EXPAND.at(now.saturating_duration_since(self.since));
+        let along = EXPAND
+            .curve
+            .ease(self.along(now.saturating_duration_since(self.since)));
         self.from + (self.to - self.from) * along
     }
 }

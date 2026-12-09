@@ -109,7 +109,13 @@ fn a_fold_turning_back_partway_starts_from_where_it_is() {
     fold.since = halfway;
     assert!((fold.shown_at(halfway) - there).abs() < 1e-6);
     assert!(fold.shown_at(halfway + EXPAND.duration / 4) < there);
-    assert_eq!(fold.shown_at(halfway + EXPAND.duration), 0.0);
+    let back = EXPAND.duration.mul_f32(there);
+    assert!(fold.shown_at(halfway + back.mul_f32(0.9)) > 0.0);
+    assert_eq!(
+        fold.shown_at(halfway + back),
+        0.0,
+        "the shorter way back takes as much shorter a time"
+    );
 }
 
 #[test]
