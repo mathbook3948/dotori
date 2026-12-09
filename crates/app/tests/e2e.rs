@@ -388,6 +388,40 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         .await;
     window.reply(model::SECRET_KEPT).await;
 
+    window.say("로컬 MCP 서버를 커넥터로 연결해 줘").await;
+    let connector = window
+        .until("a card that adds the connector", |event| match event {
+            ToWindow::Form {
+                id,
+                form: Form::Connector { token: true, .. },
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+        .await;
+    window
+        .send(&FromWindow::Fill {
+            id: connector,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-connector"),
+            )])),
+        })
+        .await;
+    window
+        .until(
+            "the card closed with the connector added",
+            |event| match event {
+                ToWindow::FormClosed {
+                    id,
+                    closed: Closed::Kept,
+                } if *id == connector => Some(()),
+                _ => None,
+            },
+        )
+        .await;
+    window.reply(model::CONNECTOR_ADDED).await;
+
     window.say("할 일 루틴 만들어 줘").await;
     let grant = window
         .until(
@@ -412,7 +446,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     assert!(
         !recorded(&home)
             .iter()
-            .any(|text| text.contains("tok-e2e-123")),
+            .any(|text| text.contains("tok-e2e-123") || text.contains("tok-e2e-connector")),
         "the raw record never holds the token"
     );
 
