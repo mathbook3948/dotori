@@ -31,6 +31,17 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+/// Scrolls the pane to its end, where a long list's last rows are, and clicks `selector`.
+fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selector: &'static str) {
+    view.update(cx, |view, _| {
+        let end = view.scroll.max_offset().height;
+        view.scroll.set_offset(gpui::point(px(0.), -end));
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, selector);
+}
+
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..4 {
         cx.update(|window, _| window.refresh());
@@ -2777,7 +2788,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
     cx.run_until_parked();
 
     click(cx, "section-connectors");
-    click(cx, "connector-own");
+    click_at_end(&view, cx, "connector-own");
     assert!(view.read_with(cx, |view, _| view.connector_form.is_some()));
 
     view.update(cx, |view, cx| {
@@ -3297,13 +3308,24 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         })
     };
 
-    for name in ["kakao", "notion", "github"] {
+    for name in [
+        "kakao",
+        "notion",
+        "linear",
+        "atlassian",
+        "calendly",
+        "airtable",
+        "monday",
+        "miro",
+        "zapier",
+        "github",
+    ] {
         assert!(
             asks(&view, cx, Some(preset_named(name))),
             "{name} asks first"
         );
     }
-    for name in ["todoist", "firecrawl", "context7"] {
+    for name in ["todoist", "exa", "firecrawl", "context7"] {
         assert!(
             !asks(&view, cx, Some(preset_named(name))),
             "{name} does not ask first"
@@ -3563,10 +3585,10 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
     assert!(view.read_with(cx, |view, _| view.picks_connector()));
-    click(cx, "connector-pick-cancel");
+    click_at_end(&view, cx, "connector-pick-cancel");
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
-    click(cx, "preset-github");
+    click_at_end(&view, cx, "preset-github");
     assert!(view.read_with(cx, |view, _| !view.picks_connector()
         && view.connector_form.is_some()));
     let _ = std::fs::remove_dir_all(&root);
@@ -3837,7 +3859,7 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     click(cx, "section-connectors");
-    click(cx, "connector-own");
+    click_at_end(&view, cx, "connector-own");
     for width in [880., 720.] {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
