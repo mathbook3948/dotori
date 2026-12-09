@@ -4404,15 +4404,28 @@ impl SettingsView {
             let half = |side: Theme| {
                 div()
                     .flex_1()
+                    .min_w_0()
                     .h_full()
                     .bg(side.canvas)
                     .flex()
                     .flex_col()
                     .justify_end()
                     .gap(px(4.))
-                    .p(px(8.))
-                    .child(div().w(px(22.)).h(px(4.)).rounded_full().bg(side.line))
-                    .child(div().w(px(14.)).h(px(4.)).rounded_full().bg(side.primary))
+                    .p(px(6.))
+                    .child(
+                        div()
+                            .w(relative(0.7))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(side.line),
+                    )
+                    .child(
+                        div()
+                            .w(relative(0.45))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(side.primary),
+                    )
             };
             div()
                 .id(SharedString::from(format!("theme-{name}")))

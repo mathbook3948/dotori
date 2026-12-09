@@ -9,6 +9,8 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::window::theme::Theme;
+use crate::window::tokens::GROUP_INSET;
+use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::LABEL;
 use crate::window::tokens::PAGE;
 
@@ -52,8 +54,6 @@ fn name(label: impl IntoElement) -> Div {
 
 /// The room between two groups of a settings page.
 pub(super) const GROUP_GAP: f32 = 24.;
-const GROUP_INSET: f32 = 20.;
-const GROUP_RADIUS: f32 = 12.;
 
 /// Draws `block` as a part of a group card: the card's top edge when `opens` and its bottom edge
 /// when `closes`, so parts that follow each other join into one card.

@@ -465,7 +465,7 @@ These parts are shared by every window. Build a screen from them before making a
 - Don't show status with colored dots.
 - Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
 - Don't stretch a switch, a choice track or a picker across a wide window, and don't leave a settings section pinned to the left of a wide pane.
-- Don't put borders around cards or buttons. In the dark look the `rim` along a card's top edge is the one line they carry.
+- Don't put borders around cards or buttons. A group card and a table are the exception: they sit on a `surface` pane, where a shadow would not show them, so a `line` draws their edge. In the dark look the `rim` along a card's top edge is the one line they carry.
 - Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
 - Don't fill large areas with `primary`, not even the owner's bubbles.
 - Don't let anything jump, flicker or wait for the network before it answers the owner.

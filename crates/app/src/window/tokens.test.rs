@@ -69,6 +69,8 @@ fn the_sizes_match_design_md() {
     }
     assert_eq!(token("rounded", "composer"), format!("{COMPOSER_RADIUS}px"));
     assert_eq!(token("rounded", "md"), format!("{RING_RADIUS}px"));
+    assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
+    assert_eq!(token("spacing", "xl"), format!("{GROUP_INSET}px"));
     assert_eq!(token("spacing", "ring"), format!("{RING}px"));
 }
 
