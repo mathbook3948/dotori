@@ -85,6 +85,7 @@ pub(crate) struct Row {
     leaves: bool,
     below: Option<AnyElement>,
     folded_out: Option<bool>,
+    room_below: bool,
 }
 
 impl Row {
@@ -97,6 +98,7 @@ impl Row {
             leaves: false,
             below: None,
             folded_out: None,
+            room_below: true,
         }
     }
 
@@ -134,6 +136,15 @@ impl Row {
     /// Shows `below` across the row's whole width, under its cells.
     pub(crate) fn below(mut self, below: Option<AnyElement>) -> Self {
         self.below = below;
+        self
+    }
+
+    /// Like `below`, for what folds out of the row and back in: it keeps the room under it
+    /// itself, so that room folds with it, and the row's mark points up while it is `open`.
+    pub(crate) fn folds(mut self, open: bool, below: Option<AnyElement>) -> Self {
+        self.below = below;
+        self.room_below = false;
+        self.folded_out = Some(open);
         self
     }
 }
@@ -213,7 +224,12 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
             .border_t_1()
             .border_color(theme.line)
             .child(cells)
-            .children(row.below.map(|below| div().px_4().pb_4().child(below)))
+            .children(row.below.map(|below| {
+                div()
+                    .px_4()
+                    .when(row.room_below, |room| room.pb_4())
+                    .child(below)
+            }))
             .into_any_element()
     });
     div()

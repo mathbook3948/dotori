@@ -2,6 +2,7 @@
 //! reads DESIGN.md, so a change there fails until it is made here too.
 
 use std::time::Duration;
+use std::time::Instant;
 
 use gpui::Animation;
 use gpui::ease_in_out;
@@ -76,6 +77,8 @@ impl Motion {
 pub(crate) const HOVER: Motion = Motion::new("hover", 120, Curve::EaseOut);
 /// A reply, a tool line or a card arriving.
 pub(crate) const MESSAGE_ENTER: Motion = Motion::new("message-enter", 180, Curve::EaseOut);
+/// Something opening or closing in place, its height and opacity changing together.
+pub(crate) const EXPAND: Motion = Motion::new("expand", 180, Curve::EaseInOut);
 /// The assistant's picture settling in as the onboarding window greets the owner.
 pub(crate) const GREET: Motion = Motion::new("greet", 260, Curve::EaseOut);
 /// One onboarding step giving way to the next as the whole screen slides in.
@@ -135,6 +138,77 @@ impl Motion {
             let going = curve.ease((end - elapsed) / length);
             coming.min(going).max(0.0)
         })
+    }
+}
+
+/// How far something that opens and closes in place is open, from 0 shut to 1 open, as it
+/// moves with `motion.expand`. Turning back partway starts from where it is, so it never jumps,
+/// and takes the part of the token's time that the way left takes, so it keeps its pace.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fold {
+    from: f32,
+    to: f32,
+    since: Instant,
+}
+
+impl Fold {
+    /// Shut, and starting to open.
+    pub(crate) fn opening() -> Self {
+        Self {
+            from: 0.0,
+            to: 1.0,
+            since: Instant::now(),
+        }
+    }
+
+    /// Turns toward open or shut from where it is now.
+    pub(crate) fn turn(&mut self, open: bool) {
+        let now = Instant::now();
+        self.from = self.shown_at(now);
+        self.to = if open { 1.0 } else { 0.0 };
+        self.since = now;
+    }
+
+    /// Whether it is opening or open, rather than closing or shut.
+    pub(crate) fn opens(&self) -> bool {
+        self.to > 0.5
+    }
+
+    pub(crate) fn shown(&self) -> f32 {
+        self.shown_at(Instant::now())
+    }
+
+    pub(crate) fn moving(&self) -> bool {
+        self.since.elapsed() < self.length()
+    }
+
+    /// Whether it closed all the way.
+    pub(crate) fn shut(&self) -> bool {
+        !self.opens() && !self.moving()
+    }
+
+    /// Notes a frame drawn while it moves, for the tests that look at what moved.
+    pub(crate) fn seen(&self) {
+        seen::moving(EXPAND.name, self.along(self.since.elapsed()));
+    }
+
+    fn length(&self) -> Duration {
+        EXPAND.duration.mul_f32((self.to - self.from).abs())
+    }
+
+    fn along(&self, elapsed: Duration) -> f32 {
+        let length = self.length();
+        if length.is_zero() {
+            return 1.0;
+        }
+        elapsed.as_secs_f32() / length.as_secs_f32()
+    }
+
+    fn shown_at(&self, now: Instant) -> f32 {
+        let along = EXPAND
+            .curve
+            .ease(self.along(now.saturating_duration_since(self.since)));
+        self.from + (self.to - self.from) * along
     }
 }
 

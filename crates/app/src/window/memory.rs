@@ -15,7 +15,6 @@ use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
 use dotori_memory::MemoryOverview;
-use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -38,7 +37,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
-use crate::window::motion::MESSAGE_ENTER;
+use crate::window::motion::Fold;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
@@ -72,22 +71,51 @@ pub(crate) struct MemoryView {
     can_forget: bool,
     overview: Option<MemoryOverview>,
     facts: Vec<FoundFact>,
-    chosen: Option<String>,
-    detail: Option<FactDetail>,
+    open: Option<Open>,
+    leaving: Option<Open>,
     query: Entity<TextInput>,
     searching: bool,
     loading: bool,
     failed: Option<SharedString>,
     load_seq: usize,
     detail_seq: usize,
-    detail_height: Rc<Cell<f32>>,
-    head_height: Rc<Cell<f32>>,
-    expanded_seq: usize,
-    closing: Option<String>,
-    close_task: Option<Task<()>>,
     shown: bool,
     expand_first: bool,
     _refresh: Task<()>,
+}
+
+struct Open {
+    id: String,
+    detail: Option<FactDetail>,
+    head: Rc<Cell<f32>>,
+    body: Rc<Cell<f32>>,
+    fold: Option<Fold>,
+}
+
+impl Open {
+    fn new(id: String) -> Self {
+        Self {
+            id,
+            detail: None,
+            head: Rc::new(Cell::new(0.)),
+            body: Rc::new(Cell::new(0.)),
+            fold: None,
+        }
+    }
+
+    fn shown(&self) -> f32 {
+        self.fold.map_or(0., |fold| fold.shown())
+    }
+
+    fn opens(&self) -> bool {
+        self.fold.is_none_or(|fold| fold.opens())
+    }
+
+    fn unfold(&mut self) {
+        if self.fold.is_none() {
+            self.fold = Some(Fold::opening());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -125,7 +153,7 @@ impl MemoryView {
             loop {
                 cx.background_executor().timer(REFRESH).await;
                 let keep = view.update(cx, |view, cx| {
-                    if view.shown && !view.loading && view.closing.is_none() {
+                    if view.shown && !view.loading {
                         view.reload(cx);
                     }
                 });
@@ -139,19 +167,14 @@ impl MemoryView {
             can_forget,
             overview: None,
             facts: Vec::new(),
-            chosen: None,
-            detail: None,
+            open: None,
+            leaving: None,
             query,
             searching: false,
             loading: false,
             failed: None,
             load_seq: 0,
             detail_seq: 0,
-            detail_height: Rc::new(Cell::new(0.)),
-            head_height: Rc::new(Cell::new(0.)),
-            expanded_seq: 0,
-            closing: None,
-            close_task: None,
             shown: true,
             expand_first,
             _refresh: refresh,
@@ -161,12 +184,9 @@ impl MemoryView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        self.closing = None;
-        self.close_task = None;
         self.load_seq += 1;
         let seq = self.load_seq;
         let memory = Arc::clone(&self.memory);
-        let chosen = self.chosen.clone();
         let query = self.query.read(cx).text().trim().to_owned();
         let searching = !query.is_empty();
         self.searching = searching;
@@ -194,19 +214,18 @@ impl MemoryView {
                 match loaded {
                     (Ok(overview), Ok(facts)) => {
                         view.overview = Some(overview);
-                        let kept = chosen.filter(|id| facts.iter().any(|fact| &fact.id == id));
-                        view.chosen = kept;
+                        let listed = |open: &Open| facts.iter().any(|fact| fact.id == open.id);
+                        view.open = view.open.take().filter(listed);
+                        view.leaving = view.leaving.take().filter(listed);
                         view.facts = facts;
                         if view.expand_first {
                             view.expand_first = false;
-                            if view.chosen.is_none() {
-                                view.chosen = view.facts.first().map(|fact| fact.id.clone());
+                            if view.open.is_none() {
+                                view.open =
+                                    view.facts.first().map(|fact| Open::new(fact.id.clone()));
                             }
                         }
-                        if view.chosen.is_none() {
-                            view.detail = None;
-                        }
-                        if let Some(id) = view.chosen.clone() {
+                        if let Some(id) = view.open.as_ref().map(|open| open.id.clone()) {
                             view.load_detail(id, cx);
                         }
                     }
@@ -215,8 +234,8 @@ impl MemoryView {
                         view.failed = Some(SharedString::from(words().memory.failed));
                         view.overview = None;
                         view.facts.clear();
-                        view.chosen = None;
-                        view.detail = None;
+                        view.open = None;
+                        view.leaving = None;
                     }
                 }
                 cx.notify();
@@ -226,42 +245,52 @@ impl MemoryView {
     }
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.chosen.as_deref() == Some(id.as_str()) {
-            if self.closing.is_none() {
-                self.close(cx);
+        if let Some(open) = self.open.as_mut().filter(|open| open.id == id) {
+            match &mut open.fold {
+                Some(fold) => {
+                    let opens = fold.opens();
+                    fold.turn(!opens);
+                }
+                None => self.open = None,
             }
+            cx.notify();
             return;
         }
-        self.closing = None;
-        self.close_task = None;
-        self.expanded_seq += 1;
-        self.detail_height.set(0.);
-        self.head_height.set(0.);
-        self.chosen = Some(id.clone());
+        let was = self.open.take().filter(|was| was.fold.is_some());
+        let mut open = match self.leaving.take() {
+            Some(leaving) if leaving.id == id => leaving,
+            _ => Open::new(id.clone()),
+        };
+        if let Some(fold) = &mut open.fold {
+            fold.turn(true);
+        }
+        self.leaving = was.map(|mut was| {
+            if let Some(fold) = &mut was.fold {
+                fold.turn(false);
+            }
+            was
+        });
+        let loaded = open.detail.is_some();
+        self.open = Some(open);
         self.failed = None;
-        self.load_detail(id, cx);
+        if !loaded {
+            self.load_detail(id, cx);
+        }
         cx.notify();
     }
 
-    fn close(&mut self, cx: &mut Context<Self>) {
-        if self.chosen.is_none() {
-            return;
+    fn settle(&mut self, window: &mut Window) {
+        for slot in [&mut self.open, &mut self.leaving] {
+            let Some(fold) = slot.as_ref().and_then(|open| open.fold) else {
+                continue;
+            };
+            if fold.shut() {
+                *slot = None;
+            } else if fold.moving() {
+                fold.seen();
+                window.request_animation_frame();
+            }
         }
-        self.expanded_seq += 1;
-        self.closing = self.chosen.clone();
-        let wait = MESSAGE_ENTER.duration;
-        self.close_task = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(wait).await;
-            let _ = view.update(cx, |view, cx| {
-                view.chosen = None;
-                view.detail = None;
-                view.closing = None;
-                view.detail_height.set(0.);
-                view.head_height.set(0.);
-                cx.notify();
-            });
-        }));
-        cx.notify();
     }
 
     fn load_detail(&mut self, id: String, cx: &mut Context<Self>) {
@@ -274,20 +303,26 @@ impl MemoryView {
                 .background_spawn(async move { memory.fact_detail(&wanted) })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                if view.detail_seq != seq || view.chosen.as_deref() != Some(id.as_str()) {
+                if view.detail_seq != seq {
                     return;
                 }
+                let Some(open) = view.open.as_mut().filter(|open| open.id == id) else {
+                    return;
+                };
                 match loaded {
-                    Ok(Some(detail)) => view.detail = Some(detail),
+                    Ok(Some(detail)) => {
+                        open.detail = Some(detail);
+                        open.unfold();
+                    }
                     Ok(None) => {
                         view.failed = Some(SharedString::from(words().memory.no_match));
-                        view.chosen = None;
-                        view.detail = None;
+                        view.open = None;
                     }
                     Err(error) => {
                         eprintln!("dotori: memory detail: {error}");
                         view.failed = Some(SharedString::from(words().memory.failed));
-                        view.detail = None;
+                        open.detail = None;
+                        open.unfold();
                     }
                 }
                 cx.notify();
@@ -322,15 +357,18 @@ impl MemoryView {
     fn fact_row(&self, theme: &Theme, fact: &FoundFact, cx: &mut Context<Self>) -> Row {
         let said = &words().memory;
         let id = fact.id.clone();
-        let chosen = self.chosen.as_deref() == Some(fact.id.as_str());
+        let open = [&self.open, &self.leaving]
+            .into_iter()
+            .flatten()
+            .find(|open| open.id == fact.id);
         let text = div()
             .flex_1()
             .min_w_0()
             .text_size(px(15.))
             .line_height(px(LINE))
             .map(|text| {
-                if chosen {
-                    text.child(self.whole_text(&fact.text))
+                if let Some(open) = open {
+                    text.child(whole_text(open, &fact.text))
                 } else {
                     text.child(line(fact.text.clone()))
                 }
@@ -347,7 +385,10 @@ impl MemoryView {
             let id = id.clone();
             move |view, _, _, cx| view.choose(id.clone(), cx)
         }))
-        .below(chosen.then(|| self.expanded(theme, cx)));
+        .folds(
+            open.is_some_and(Open::opens),
+            open.map(|open| expanded(theme, open, self.failed.is_some(), cx)),
+        );
         if !self.can_forget {
             return row;
         }
@@ -368,100 +409,11 @@ impl MemoryView {
             })),
         )
     }
-
-    fn whole_text(&self, text: &str) -> AnyElement {
-        let measured = self.head_height.get().max(LINE);
-        let whole = measured_by(
-            &self.head_height,
-            div().font_weight(FontWeight::MEDIUM).child(prose(text)),
-        );
-        if cfg!(test) {
-            return self.unfolding("memory-head", whole, |head, _| head);
-        }
-        let first = self.unfolding(
-            "memory-head-line",
-            div().h(px(LINE)).child(line(text.to_owned())),
-            |first, t| first.opacity(1. - t),
-        );
-        let whole = self.unfolding(
-            "memory-head-whole",
-            div().mt(px(-LINE)).child(whole),
-            |whole, t| whole.opacity(t),
-        );
-        self.unfolding(
-            "memory-head",
-            div()
-                .h(px(LINE))
-                .overflow_hidden()
-                .child(first)
-                .child(whole),
-            move |head, t| head.h(px(LINE + (measured - LINE) * t)),
-        )
-    }
-
-    fn unfolding(
-        &self,
-        name: &'static str,
-        element: Div,
-        style: impl Fn(Div, f32) -> Div + 'static,
-    ) -> AnyElement {
-        let seq = self.expanded_seq;
-        if self.closing.is_some() {
-            element
-                .with_animation((name, seq), MESSAGE_ENTER.animation(), move |element, t| {
-                    style(element, 1. - t)
-                })
-                .into_any_element()
-        } else {
-            element
-                .with_animation((name, seq), MESSAGE_ENTER.animation(), style)
-                .into_any_element()
-        }
-    }
-
-    fn expanded(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let said = &words().memory;
-        let Some(detail) = &self.detail else {
-            let notice = if self.failed.is_some() {
-                said.failed
-            } else {
-                said.loading
-            };
-            return div()
-                .text_xs()
-                .text_color(if self.failed.is_some() {
-                    theme.danger
-                } else {
-                    theme.muted
-                })
-                .child(notice)
-                .into_any_element();
-        };
-        let mut content = div().flex().flex_col().gap_4();
-        for record in &detail.records {
-            content = content.child(evidence_block(theme, record));
-        }
-        if let Some(previous) = &detail.previous {
-            content = content.child(related_row(theme, said.previous, previous, cx));
-        }
-        if let Some(next) = &detail.next {
-            content = content.child(related_row(theme, said.next, next, cx));
-        }
-        let measured = self.detail_height.get();
-        let body = measured_by(&self.detail_height, content);
-        if cfg!(test) {
-            return self.unfolding("memory-body", body, |body, _| body);
-        }
-        self.unfolding(
-            "memory-body",
-            div().h(px(0.)).overflow_hidden().child(body),
-            move |body, t| body.h(px(measured * t)).opacity(t),
-        )
-    }
 }
 
 impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle(window);
         let theme = Theme::of(window);
         let said = &words().memory;
         if self.remembers_nothing() {
@@ -532,6 +484,57 @@ impl Render for MemoryView {
         }
         part.into_any_element()
     }
+}
+
+fn whole_text(open: &Open, text: &str) -> AnyElement {
+    let measured = open.head.get().max(LINE);
+    let shown = if measured > LINE + 0.5 {
+        open.shown()
+    } else {
+        0.
+    };
+    let whole = measured_by(&open.head, div().child(prose(text)));
+    div()
+        .h(px(LINE + (measured - LINE) * shown))
+        .overflow_hidden()
+        .child(
+            div()
+                .h(px(LINE))
+                .opacity(1. - shown)
+                .child(line(text.to_owned())),
+        )
+        .child(div().mt(px(-LINE)).opacity(shown).child(whole))
+        .into_any_element()
+}
+
+fn expanded(theme: &Theme, open: &Open, failed: bool, cx: &mut Context<MemoryView>) -> AnyElement {
+    let said = &words().memory;
+    let content = match &open.detail {
+        Some(detail) => {
+            let mut content = div().flex().flex_col().gap_4();
+            for record in &detail.records {
+                content = content.child(evidence_block(theme, record));
+            }
+            if let Some(previous) = &detail.previous {
+                content = content.child(related_row(theme, said.previous, previous, cx));
+            }
+            if let Some(next) = &detail.next {
+                content = content.child(related_row(theme, said.next, next, cx));
+            }
+            content
+        }
+        None => div()
+            .text_xs()
+            .text_color(if failed { theme.danger } else { theme.muted })
+            .child(if failed { said.failed } else { said.loading }),
+    };
+    let shown = open.shown();
+    div()
+        .h(px(open.body.get() * shown))
+        .overflow_hidden()
+        .opacity(shown)
+        .child(measured_by(&open.body, content.pb_4()))
+        .into_any_element()
 }
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {
