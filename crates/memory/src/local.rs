@@ -157,7 +157,9 @@ impl Input {
     }
 }
 
-struct Asking(Arc<AtomicUsize>);
+/// A query on its way. While one is, making vectors for records waits between texts.
+#[derive(Debug)]
+pub(crate) struct Asking(Arc<AtomicUsize>);
 
 impl Asking {
     fn new(queries: &Arc<AtomicUsize>) -> Self {
@@ -284,15 +286,35 @@ impl Local {
         tokio::task::spawn_blocking(move || {
             let made = work(&held);
             dotori_native::return_unused_memory();
-            let mut state = lock(&held);
-            if !state.sweeping && state.loaded.is_some() {
-                state.sweeping = true;
-                runtime.spawn(unload_when_idle(Arc::clone(&held)));
-            }
+            unload_later(&held, &runtime);
             made
         })
         .await
         .map_err(|error| Refused::from(error.to_string()))?
+    }
+
+    /// Loads the model unless it is loaded, for a query to come. Records wait while the returned
+    /// query is held, so the query finds the model loaded and free.
+    pub(crate) async fn ready_for_query(&self) -> Result<Asking, Refused> {
+        let asking = Asking::new(&self.queries);
+        let model = self.model;
+        let folder = self.folder.clone();
+        self.on_model(move |held| {
+            let mut held = lock(held);
+            loaded(&mut held, model, &folder)?;
+            held.used = Some(Instant::now());
+            Ok(())
+        })
+        .await?;
+        Ok(asking)
+    }
+}
+
+fn unload_later(held: &Arc<Mutex<Held>>, runtime: &tokio::runtime::Handle) {
+    let mut state = lock(held);
+    if !state.sweeping && state.loaded.is_some() {
+        state.sweeping = true;
+        runtime.spawn(unload_when_idle(Arc::clone(held)));
     }
 }
 

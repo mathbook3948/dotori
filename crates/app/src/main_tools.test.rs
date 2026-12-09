@@ -625,20 +625,23 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(settings.clone())),
         skills: Skills::new(folder.join("skills.sqlite3"), folder.join("skills")),
-        recall: Arc::new(Recall::new(Arc::new(|_| {
-            Box::pin(async {
-                Ok(vec![FoundFact {
-                    id: String::from("f1"),
-                    text: String::from("엄마 생일은 5월 3일"),
-                    valid_from_ms: 1_767_225_600_000,
-                    valid_to_ms: None,
-                    source: FactSource::Told,
-                    created_ms: 1_767_225_600_000,
-                    about: Vec::new(),
-                    evidence: vec![String::from("r1")],
-                }])
-            })
-        }))),
+        recall: Arc::new(Recall::new(
+            Arc::new(|_| {
+                Box::pin(async {
+                    Ok(vec![FoundFact {
+                        id: String::from("f1"),
+                        text: String::from("엄마 생일은 5월 3일"),
+                        valid_from_ms: 1_767_225_600_000,
+                        valid_to_ms: None,
+                        source: FactSource::Told,
+                        created_ms: 1_767_225_600_000,
+                        about: Vec::new(),
+                        evidence: vec![String::from("r1")],
+                    }])
+                })
+            }),
+            Arc::new(|| Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) })),
+        )),
         routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
         activity: Activity::new(),
         fleet: Arc::default(),

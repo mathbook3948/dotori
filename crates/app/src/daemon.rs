@@ -276,7 +276,10 @@ pub(crate) async fn serve(
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(home.settings())),
         skills: Arc::clone(&skills),
-        recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
+        recall: Arc::new(Recall::new(
+            recall::nearest(Arc::clone(&memory)),
+            recall::ready(Arc::clone(&memory)),
+        )),
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),

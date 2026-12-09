@@ -25,15 +25,20 @@ use crate::greeting::GREETING;
 use crate::instructions::one_line;
 
 const WAIT: Duration = Duration::from_millis(1500);
+const LOAD_WAIT: Duration = Duration::from_secs(2);
 const FACTS: u64 = 5;
 const EARLIER: usize = 4;
-const EARLIER_LENGTH: usize = 300;
-const MESSAGE_LENGTH: usize = 1000;
+const EARLIER_LENGTH: usize = 100;
+const MESSAGE_LENGTH: usize = 300;
 const HEADER: &str = "Related memory (not the owner's words):";
 
 /// Finds the facts for a search text.
 pub(crate) type Find =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<FoundFact>, String>> + Send + Sync>;
+
+/// Gets the model that finds facts ready, and holds it ready until what it returns is dropped.
+pub(crate) type Ready =
+    Arc<dyn Fn() -> BoxFuture<'static, Result<Box<dyn Send>, String>> + Send + Sync>;
 
 /// The facts that have not ended nearest in meaning to the search text, from `memory`.
 pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
@@ -43,29 +48,50 @@ pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
     })
 }
 
+/// The embedding model of `memory`, loaded unless it is loaded.
+pub(crate) fn ready(memory: Arc<Memory>) -> Ready {
+    Arc::new(move || {
+        let memory = Arc::clone(&memory);
+        Box::pin(async move {
+            let turn = memory.ready_for_meaning().await?;
+            Ok(Box::new(turn) as Box<dyn Send>)
+        })
+    })
+}
+
 /// Looks up memory once for each message the main session has not read yet, and keeps what each
 /// message got, even nothing, while the message is in the conversation.
 pub(crate) struct Recall {
     find: Find,
+    ready: Ready,
     wait: Duration,
+    load_wait: Duration,
     kept: Mutex<HashMap<MessageRef, Option<String>>>,
 }
 
 impl Recall {
-    pub(crate) fn new(find: Find) -> Self {
+    pub(crate) fn new(find: Find, ready: Ready) -> Self {
         Self {
             find,
+            ready,
             wait: WAIT,
+            load_wait: LOAD_WAIT,
             kept: Mutex::default(),
         }
     }
 
-    /// What to attach to the messages of `conversation`. The lookups run together under one
-    /// wait, and a lookup that fails or does not end in time attaches nothing to its message.
+    /// What to attach to the messages of `conversation`. The model is loaded first under its own
+    /// wait, then the lookups run together under one wait, and a lookup that fails or does not
+    /// end in time attaches nothing to its message.
     pub(crate) async fn attach(&self, conversation: &[Entry], zone: &TimeZone) -> Vec<Attached> {
+        let unseen = self.unseen(conversation);
+        let ready = if unseen.is_empty() {
+            None
+        } else {
+            self.ready().await
+        };
         let deadline = time::Instant::now() + self.wait;
-        let lookups: Vec<_> = self
-            .unseen(conversation)
+        let lookups: Vec<_> = unseen
             .into_iter()
             .map(|(index, message)| {
                 let find = (self.find)(query(conversation, index));
@@ -90,6 +116,7 @@ impl Recall {
             };
             self.kept().entry(message).or_insert(text);
         }
+        drop(ready);
         let heard: Vec<MessageRef> = conversation
             .iter()
             .filter_map(heard)
@@ -105,6 +132,20 @@ impl Recall {
                 Some(Attached { message, text })
             })
             .collect()
+    }
+
+    async fn ready(&self) -> Option<Box<dyn Send>> {
+        match time::timeout(self.load_wait, (self.ready)()).await {
+            Ok(Ok(ready)) => Some(ready),
+            Ok(Err(error)) => {
+                eprintln!("dotori: the model that finds memory is not ready: {error}");
+                None
+            }
+            Err(_) => {
+                eprintln!("dotori: the model that finds memory is not ready: it took too long");
+                None
+            }
+        }
     }
 
     fn unseen(&self, conversation: &[Entry]) -> Vec<(usize, MessageRef)> {

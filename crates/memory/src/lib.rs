@@ -48,6 +48,7 @@ pub use facts::FoundFact;
 pub use facts::FoundFacts;
 pub use facts::MemoryOverview;
 pub use facts::NewFact;
+pub use facts::QueryTurn;
 use graph::Graph;
 use graph::Hit;
 pub use local::LocalModel;
