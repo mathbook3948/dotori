@@ -11,12 +11,16 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
+use std::time::Instant;
 
 use dotori_document::Answer;
 use dotori_document::Format;
 
 use super::Parser;
 use crate::process::Tree;
+
+const EOF_GRACE: Duration = Duration::from_secs(1);
+const EOF_POLL: Duration = Duration::from_millis(10);
 
 /// One parser process reading one file, which is ended when this is dropped or when its time
 /// runs out.
@@ -120,7 +124,12 @@ impl Session {
     }
 
     fn stopped(&self, error: &std::io::Error) -> String {
-        let ended = self.end();
+        let grace = if error.kind() == std::io::ErrorKind::UnexpectedEof {
+            EOF_GRACE
+        } else {
+            Duration::ZERO
+        };
+        let ended = self.end(grace);
         if self.timed_out.load(Ordering::SeqCst) {
             return format!(
                 "reading it took longer than {:?}, so it was stopped",
@@ -139,9 +148,14 @@ impl Session {
         }
     }
 
-    fn end(&self) -> Option<std::process::ExitStatus> {
+    fn end(&self, grace: Duration) -> Option<std::process::ExitStatus> {
         let mut child = lock(&self.child).take()?;
-        let ended = child.try_wait().ok().flatten();
+        let until = Instant::now() + grace;
+        let mut ended = child.try_wait().ok().flatten();
+        while ended.is_none() && Instant::now() < until {
+            std::thread::sleep(EOF_POLL);
+            ended = child.try_wait().ok().flatten();
+        }
         if ended.is_none() {
             drop(Tree(Some(child.id())));
         }
@@ -154,7 +168,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.input = None;
         self.stop = None;
-        self.end();
+        self.end(Duration::ZERO);
     }
 }
 
