@@ -15,6 +15,7 @@ use crate::agent::AgentState;
 use crate::agent::CallId;
 use crate::agent::Effect;
 use crate::agent::Event;
+use crate::agent::SummaryId;
 use crate::agent::step;
 use crate::channel::AppWindow;
 use crate::channel::Channel;
@@ -62,6 +63,7 @@ pub(crate) struct Shell {
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
+    summaries: HashMap<SummaryId, AbortHandle>,
     sent: Option<Instant>,
     quiet: Option<AbortHandle>,
 }
@@ -116,6 +118,7 @@ impl Shell {
             tasks,
             senders,
             model_calls: HashMap::new(),
+            summaries: HashMap::new(),
             sent: None,
             quiet: None,
         }
@@ -123,8 +126,15 @@ impl Shell {
 
     pub(crate) async fn run(mut self, mut state: AgentState) {
         'events: while let Some(event) = self.rx.recv().await {
-            if let Event::ModelDone { call, .. } = &event {
-                self.model_calls.remove(call);
+            match &event {
+                Event::ModelDone { call, .. } => {
+                    self.model_calls.remove(call);
+                }
+                Event::SummaryDone { summary, .. } => {
+                    self.summaries.remove(summary);
+                }
+                Event::Quiet => self.sent = None,
+                _ => {}
             }
             let recorded = state.conversation.len();
             state.room = self.model.room();
@@ -162,10 +172,12 @@ impl Shell {
             }
             return;
         }
+        if self.quiet.is_some() {
+            return;
+        }
         let (Some(sent), Some(cache)) = (self.sent, self.model.cache()) else {
             return;
         };
-        self.sent = None;
         let ends = sent + cache;
         if Instant::now() >= ends {
             return;
@@ -245,12 +257,18 @@ impl Shell {
                 }
                 let model = Arc::clone(&self.model);
                 let tx = self.tx.clone();
-                self.tasks.spawn(async move {
+                let handle = self.tasks.spawn(async move {
                     let result = caught(|| model.summarize(request))
                         .await
                         .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::SummaryDone { summary, result }).await;
                 });
+                self.summaries.insert(summary, handle);
+            }
+            Effect::CancelSummary(summary) => {
+                if let Some(handle) = self.summaries.remove(&summary) {
+                    handle.abort();
+                }
             }
             Effect::CancelModel(call) => {
                 if let Some(handle) = self.model_calls.remove(&call) {

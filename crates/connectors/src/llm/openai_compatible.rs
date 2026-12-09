@@ -85,6 +85,7 @@ pub struct OpenAiCompatible {
     retry: Retry,
     parallel: AtomicBool,
     cache_control: AtomicBool,
+    caches: AtomicBool,
 }
 
 #[derive(Clone, Copy)]
@@ -113,6 +114,7 @@ impl OpenAiCompatible {
             retry: http::RETRY,
             parallel: AtomicBool::new(true),
             cache_control: AtomicBool::new(true),
+            caches: AtomicBool::new(false),
         })
     }
 
@@ -140,7 +142,13 @@ impl OpenAiCompatible {
     ) -> Result<String, ModelError> {
         let mut extras = self.extras();
         loop {
-            match self.post(write(extras)?).await {
+            let answer = self.post(write(extras)?).await;
+            if let Ok(text) = &answer
+                && shows_a_cache(text)
+            {
+                self.caches.store(true, Ordering::Relaxed);
+            }
+            match answer {
                 Err(error) => match extras.without_refused(&error) {
                     Some(left) => {
                         self.parallel.store(left.parallel, Ordering::Relaxed);
@@ -220,7 +228,7 @@ impl Model for OpenAiCompatible {
     }
 
     fn cache(&self) -> Option<Duration> {
-        Some(CACHE)
+        self.caches.load(Ordering::Relaxed).then_some(CACHE)
     }
 
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
@@ -490,6 +498,15 @@ struct Usage {
 struct PromptDetails {
     #[serde(default)]
     cached_tokens: u64,
+    #[serde(default)]
+    cache_write_tokens: u64,
+}
+
+fn shows_a_cache(text: &str) -> bool {
+    serde_json::from_str::<Counted>(text)
+        .ok()
+        .and_then(|counted| counted.usage.prompt_tokens_details)
+        .is_some_and(|details| details.cached_tokens > 0 || details.cache_write_tokens > 0)
 }
 
 fn cache_line(text: &str) -> Option<String> {

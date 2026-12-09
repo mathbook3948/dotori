@@ -308,6 +308,10 @@ impl Harness {
     }
 }
 
+fn quiet_text() -> String {
+    "가".repeat(120_000)
+}
+
 fn long_text(n: usize) -> String {
     format!("{n}{}", "가".repeat(90_000))
 }
@@ -1665,7 +1669,8 @@ fn a_summary_is_asked_as_the_next_turn_of_the_conversation_it_covers() {
 #[test]
 fn a_quiet_conversation_worth_summarizing_is_summarized_as_its_next_turn() {
     let mut h = Harness::new();
-    h.long_talk(1);
+    h.owner_says(&quiet_text());
+    h.model_answers(Vec::new());
     h.owner_says("short");
     h.model_answers(Vec::new());
     assert!(h.summaries().is_empty());
@@ -1673,7 +1678,7 @@ fn a_quiet_conversation_worth_summarizing_is_summarized_as_its_next_turn() {
     h.feed(Event::Quiet);
 
     let (_, request) = h.the_summary();
-    assert_eq!(heard(&request.conversation), vec![long_text(0)]);
+    assert_eq!(heard(&request.conversation), vec![quiet_text()]);
     assert_eq!(
         request
             .branch
@@ -1708,7 +1713,8 @@ fn a_quiet_conversation_too_short_to_pay_for_a_summary_is_left_alone() {
 #[test]
 fn quiet_while_the_model_thinks_starts_no_summary() {
     let mut h = Harness::new();
-    h.long_talk(1);
+    h.owner_says(&quiet_text());
+    h.model_answers(Vec::new());
     h.owner_says("short");
 
     h.feed(Event::Quiet);
@@ -1719,7 +1725,8 @@ fn quiet_while_the_model_thinks_starts_no_summary() {
 #[test]
 fn a_quiet_summary_is_dropped_when_a_reply_is_asked_before_it_returns() {
     let mut h = Harness::new();
-    h.long_talk(1);
+    h.owner_says(&quiet_text());
+    h.model_answers(Vec::new());
     h.owner_says("short");
     h.model_answers(Vec::new());
     h.feed(Event::Quiet);
@@ -1742,4 +1749,24 @@ fn a_summary_for_a_full_conversation_is_kept_when_a_reply_is_asked_before_it_ret
     h.summary_done(summary, "earlier things");
 
     assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
+}
+
+#[test]
+fn a_dropped_quiet_summary_is_stopped_too() {
+    let mut h = Harness::new();
+    h.owner_says(&quiet_text());
+    h.model_answers(Vec::new());
+    h.owner_says("short");
+    h.model_answers(Vec::new());
+    h.feed(Event::Quiet);
+    let (summary, _) = h.the_summary();
+
+    h.owner_types("back again");
+    h.gather_fires();
+
+    assert!(
+        h.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::CancelSummary(stopped) if *stopped == summary))
+    );
 }

@@ -201,7 +201,7 @@ fn on_model_done(
                 detail: error.detail.clone(),
             });
             if after == AfterReply::CallAgain {
-                return vec![call_model(state)];
+                return call_model(state);
             }
             state.phase = Phase::Idle;
             let mut effects = vec![Effect::Failed {
@@ -225,17 +225,17 @@ fn on_model_done(
             call_again: after == AfterReply::CallAgain,
         };
     } else if after == AfterReply::CallAgain {
-        effects.push(call_model(state));
+        effects.extend(call_model(state));
     } else if let Some(text) = reply
         .unsent
         .filter(|text| !reminded && worth_asking(&state.conversation, text))
     {
         state.conversation.push(Entry::Unsent { text });
-        let effect = call_model(state);
+        let called = call_model(state);
         if let Phase::Thinking { reminded, .. } = &mut state.phase {
             *reminded = true;
         }
-        effects.push(effect);
+        effects.extend(called);
     } else {
         state.phase = Phase::Idle;
         effects.extend(summarize(state, Reason::Full));
@@ -263,7 +263,9 @@ fn on_retry(state: &mut AgentState) -> Vec<Effect> {
     if !matches!(state.phase, Phase::Idle) || !retryable(&state.conversation) {
         return Vec::new();
     }
-    vec![Effect::Retried, call_model(state)]
+    std::iter::once(Effect::Retried)
+        .chain(call_model(state))
+        .collect()
 }
 
 fn retryable(conversation: &[Entry]) -> bool {
@@ -280,7 +282,7 @@ fn retryable(conversation: &[Entry]) -> bool {
 
 fn on_gathered(state: &mut AgentState, gather: GatherId) -> Vec<Effect> {
     match state.phase {
-        Phase::Gathering { gather: current } if current == gather => vec![call_model(state)],
+        Phase::Gathering { gather: current } if current == gather => call_model(state),
         _ => Vec::new(),
     }
 }
@@ -380,7 +382,7 @@ fn on_tool_done(
                 call_again: true, ..
             },
             true,
-        ) => vec![call_model(state)],
+        ) => call_model(state),
         (Phase::UsingTools { .. }, true) => {
             state.phase = Phase::Idle;
             summarize(state, Reason::Full).into_iter().collect()
@@ -555,7 +557,7 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
 
 fn absorb(state: &mut AgentState, arrival: Arrival) -> Vec<Effect> {
     match (&mut state.phase, arrival) {
-        (Phase::Idle, Arrival::Joins) => vec![call_model(state)],
+        (Phase::Idle, Arrival::Joins) => call_model(state),
         (Phase::Idle | Phase::Gathering { .. }, Arrival::Interrupts) => vec![gather(state)],
         (Phase::Gathering { .. }, Arrival::Joins) => Vec::new(),
         (Phase::Thinking { call, .. }, Arrival::Interrupts) => {
@@ -650,15 +652,16 @@ fn gather(state: &mut AgentState) -> Effect {
     Effect::Gather(gather)
 }
 
-fn call_model(state: &mut AgentState) -> Effect {
-    if matches!(
-        state.summarizing,
-        Summarizing::Running {
-            reason: Reason::Quiet,
-            ..
-        }
-    ) {
+fn call_model(state: &mut AgentState) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    if let Summarizing::Running {
+        summary,
+        reason: Reason::Quiet,
+        ..
+    } = state.summarizing
+    {
         state.summarizing = Summarizing::Idle;
+        effects.push(Effect::CancelSummary(summary));
     }
     let call = state.ids.next_call();
     state.phase = Phase::Thinking {
@@ -667,10 +670,11 @@ fn call_model(state: &mut AgentState) -> Effect {
         answered: state.conversation.len(),
         reminded: false,
     };
-    Effect::CallModel {
+    effects.push(Effect::CallModel {
         call,
         conversation: state.conversation.clone(),
-    }
+    });
+    effects
 }
 
 #[cfg(test)]

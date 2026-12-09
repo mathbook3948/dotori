@@ -794,9 +794,26 @@ async fn a_server_that_turns_down_the_cache_mark_is_asked_again_without_it_from_
     assert!(bodies[2].get("cache_control").is_none());
 }
 
-#[test]
-fn a_server_is_taken_to_keep_a_request_cached_for_five_minutes() {
-    let model = OpenAiCompatible::new(config()).expect("client");
+const CACHED_REPLY: &str = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":900}}}"#;
 
-    assert_eq!(model.cache(), Some(Duration::from_secs(300)));
+#[tokio::test]
+async fn a_server_is_taken_to_cache_for_five_minutes_once_its_usage_shows_a_cache() {
+    let (base_url, _requests) = mock::serve(vec![(200, TOOL_REPLY), (200, CACHED_REPLY)]).await;
+    let connector = OpenAiCompatible::new(OpenAiCompatibleConfig::new(
+        format!("{base_url}/v1"),
+        "qwen",
+    ))
+    .expect("client");
+
+    connector
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect("reply");
+    assert_eq!(connector.cache(), None);
+    connector
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect("reply");
+
+    assert_eq!(connector.cache(), Some(Duration::from_secs(300)));
 }

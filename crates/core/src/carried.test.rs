@@ -400,8 +400,14 @@ fn a_quiet_conversation_too_short_to_pay_for_a_summary_gets_none() {
 }
 
 #[test]
+fn a_quiet_summary_must_save_twice_what_it_costs_as_the_owner_may_not_come_back() {
+    assert_eq!(plan(&long(8), Room::DEFAULT, Reason::Quiet), None);
+    assert!(plan(&long(11), Room::DEFAULT, Reason::Quiet).is_some());
+}
+
+#[test]
 fn a_quiet_conversation_worth_summarizing_keeps_only_a_short_tail() {
-    let conversation = long(8);
+    let conversation = long(12);
 
     let plan = plan(&conversation, Room::DEFAULT, Reason::Quiet).expect("a summary is worth it");
 
@@ -412,7 +418,7 @@ fn a_quiet_conversation_worth_summarizing_keeps_only_a_short_tail() {
 
 #[test]
 fn a_quiet_summary_counts_only_what_follows_the_latest_summarys_message() {
-    let mut conversation = long(8);
+    let mut conversation = long(12);
     let anchor = id_of(&conversation[12]).to_owned();
     conversation.push(summary(&anchor, "earlier things"));
 
