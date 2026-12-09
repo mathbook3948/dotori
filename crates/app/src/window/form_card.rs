@@ -21,7 +21,6 @@ use crate::window::parts::Value;
 use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::sign_in;
-use dotori_mcp::fetch::Url;
 
 /// A form card as this window holds it: what it asks, the fields the owner types into, and how
 /// far it got.
@@ -154,29 +153,8 @@ fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
             .iter()
             .map(|lent| SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", "))))
             .collect(),
-        Form::Connector { address, .. } => vec![SharedString::from(shown_address(address))],
+        Form::Connector { address, .. } => vec![SharedString::from(short_url(address))],
     }
-}
-
-/// `address` with its host always whole, so the owner sees where the connector goes; only a
-/// long path is cut.
-pub(super) fn shown_address(address: &str) -> String {
-    const SHOWN: usize = 56;
-    let Ok(url) = Url::parse(address) else {
-        return address.to_owned();
-    };
-    let origin = url.origin().ascii_serialization();
-    let mut rest = url.path().to_owned();
-    if let Some(query) = url.query() {
-        rest.push('?');
-        rest.push_str(query);
-    }
-    let room = SHOWN.saturating_sub(origin.chars().count()).max(2);
-    if rest.chars().count() <= room {
-        return format!("{origin}{rest}");
-    }
-    let cut: String = rest.chars().take(room - 1).collect();
-    format!("{origin}{cut}…")
 }
 
 impl ChatView {

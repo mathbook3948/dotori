@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_mcp::fetch::Url;
 use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -288,15 +289,25 @@ pub(crate) fn value_field<V: 'static>(
         }))
 }
 
-/// `url` cut to fit one line of a field.
-pub(crate) fn short_url(url: &str) -> String {
+/// `address` cut to fit one line of a field. Its scheme and host are always whole, so the owner
+/// sees where it goes; only a long path is cut.
+pub(crate) fn short_url(address: &str) -> String {
     const SHOWN: usize = 56;
-    if url.chars().count() <= SHOWN {
-        return url.to_owned();
+    let Ok(url) = Url::parse(address) else {
+        return address.to_owned();
+    };
+    let origin = url.origin().ascii_serialization();
+    let mut rest = url.path().to_owned();
+    if let Some(query) = url.query() {
+        rest.push('?');
+        rest.push_str(query);
     }
-    let mut short: String = url.chars().take(SHOWN).collect();
-    short.push('…');
-    short
+    let room = SHOWN.saturating_sub(origin.chars().count()).max(2);
+    if rest.chars().count() <= room {
+        return format!("{origin}{rest}");
+    }
+    let cut: String = rest.chars().take(room - 1).collect();
+    format!("{origin}{cut}…")
 }
 
 /// Which copy button of a view shows its check, and which one has turned since it was drawn,

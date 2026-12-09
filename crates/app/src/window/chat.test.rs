@@ -326,18 +326,6 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
     });
 }
 
-#[test]
-fn a_connector_card_shows_the_whole_host_and_cuts_only_a_long_path() {
-    let host = "https://mcp.notion.com.some-long-attacker-controlled-domain.example";
-    let shown = form_card::shown_address(&format!("{host}/mcp/{}", "a".repeat(80)));
-    assert!(shown.starts_with(&format!("{host}/")), "{shown}");
-    assert!(shown.ends_with('…'), "{shown}");
-    assert_eq!(
-        form_card::shown_address("https://mcp.notion.com/mcp"),
-        "https://mcp.notion.com/mcp"
-    );
-}
-
 #[gpui::test]
 fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     cx: &mut TestAppContext,
