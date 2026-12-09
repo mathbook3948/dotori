@@ -61,6 +61,8 @@ fn the_sizes_match_design_md() {
         ("form", FORM),
         ("label", LABEL),
         ("choice", CHOICE),
+        ("page", PAGE),
+        ("picker", PICKER),
         ("field-tall", FIELD_TALL),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");

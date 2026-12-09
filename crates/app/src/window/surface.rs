@@ -70,18 +70,6 @@ pub(crate) trait SurfaceExt: Styled + Sized {
         self.shadow(soft(theme, 1.))
     }
 
-    /// A small round mark whose fill can match what it sits on, such as a theme's canvas color:
-    /// a soft shade all around it sets it apart. A line around something this small breaks into
-    /// steps.
-    fn set_apart(self, theme: &Theme) -> Self {
-        self.shadow(vec![BoxShadow {
-            color: shade(if theme.is_dark() { 0.6 } else { 0.22 }),
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(2.),
-            spread_radius: px(0.),
-        }])
-    }
-
     /// The main button: the text color filled in, with the canvas color for its words.
     fn main_button(self, theme: &Theme) -> Self {
         self.bg(theme.text).text_color(theme.canvas)

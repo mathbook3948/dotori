@@ -28,7 +28,6 @@ use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
-use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 
 const MARK: f32 = 32.;
@@ -216,11 +215,9 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
             .children(row.below.map(|below| div().px_4().pb_4().child(below)))
             .into_any_element()
     });
-    div()
+    crate::window::form::card(theme)
         .flex()
         .flex_col()
-        .rounded_xl()
-        .card(theme)
         .overflow_hidden()
         .child(header)
         .children(rows)

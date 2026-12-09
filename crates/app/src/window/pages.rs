@@ -11,6 +11,8 @@ use gpui::px;
 use gpui::svg;
 
 use crate::window::parts::BACK_ICON;
+use crate::window::parts::ICON_BUTTON_ICON;
+use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -57,6 +59,14 @@ pub(crate) fn about_line(theme: &Theme, words: &str) -> Div {
 /// name, and what the page is for under it.
 pub(crate) fn page_head(title: &str, about: Option<Div>, action: Option<impl IntoElement>) -> Div {
     head(None, title, about, action)
+}
+
+/// Sets an icon button left of a part's name so that its icon, not its hover square, lines up
+/// with the page's edge.
+pub(crate) fn tucked(button: impl IntoElement) -> Div {
+    div()
+        .ml(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
+        .child(button)
 }
 
 /// The head of a part of a page that has a way back to the page: `back` sits left of the part's

@@ -115,13 +115,15 @@ use crate::window::motion::GLIDE;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
+use crate::window::pages;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
+use crate::window::pages::back_head;
 use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
+use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
-use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -141,6 +143,7 @@ use crate::window::parts::SPINNER_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::add_button;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::short_url;
@@ -166,7 +169,8 @@ use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::CHOICE;
-use crate::window::tokens::COLUMN;
+use crate::window::tokens::PAGE;
+use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -587,6 +591,33 @@ impl Part {
         Self::Pcs,
         Self::Vault,
     ];
+
+    fn is_rows(self) -> bool {
+        matches!(
+            self,
+            Self::Identity
+                | Self::Instructions
+                | Self::Look
+                | Self::Language
+                | Self::Zone
+                | Self::Browser
+                | Self::Slack
+                | Self::Telegram
+                | Self::Discord
+        )
+    }
+
+    fn draws_own(self) -> bool {
+        matches!(
+            self,
+            Self::Model
+                | Self::Search
+                | Self::SubSessions
+                | Self::Connectors
+                | Self::Pcs
+                | Self::Vault
+        )
+    }
 
     fn section(self) -> Section {
         match self {
@@ -1715,6 +1746,9 @@ impl Render for SettingsView {
                     .child(prose(&words)),
             )
         });
+        let parts = self.shown_parts();
+        let joined =
+            |n: usize| n > 0 && n < parts.len() && parts[n].is_rows() && parts[n - 1].is_rows();
         let blocks = self
             .section_blocks(&theme, window, cx)
             .into_iter()
@@ -1722,12 +1756,11 @@ impl Render for SettingsView {
             .flat_map(|(n, block)| {
                 [
                     (n > 0).then(|| {
-                        div()
-                            .max_w(px(COLUMN))
-                            .my(px(28.))
-                            .h(px(1.))
-                            .bg(theme.line)
-                            .into_any_element()
+                        if joined(n) {
+                            form::seam(&theme).into_any_element()
+                        } else {
+                            div().w_full().h(px(form::GROUP_GAP)).into_any_element()
+                        }
                     }),
                     Some(block),
                 ]
@@ -1758,13 +1791,22 @@ impl Render for SettingsView {
                             .flex_col()
                             .rounded_tl(px(16.))
                             .bg(theme.surface)
-                            .child(self.section_head(&theme, cx))
+                            .child(
+                                div().flex().justify_center().child(
+                                    self.section_head(&theme, cx)
+                                        .w_full()
+                                        .max_w(px(PAGE + 2. * PANE_EDGE)),
+                                ),
+                            )
                             .child(
                                 div()
                                     .id("settings")
                                     .flex_1()
                                     .overflow_y_scroll()
                                     .track_scroll(&self.scroll)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
                                     .px(px(PANE_EDGE))
                                     .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
@@ -1780,6 +1822,35 @@ impl Render for SettingsView {
 impl SettingsView {
     fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
+        if self.section == Section::Connectors {
+            let adding = self
+                .connector_form
+                .as_ref()
+                .filter(|form| form.editing.is_none());
+            let title = match adding {
+                Some(form) => Some(match form.preset() {
+                    Some(preset) => (said.connector_add_named)(preset.title),
+                    None => said.add_connector.to_owned(),
+                }),
+                None => (self.connector_picking && !self.connectors.is_empty())
+                    .then(|| said.add_connector.to_owned()),
+            };
+            if let Some(title) = title {
+                let back = pages::tucked(
+                    icon_button("connector-back", BACK_ICON, said.back, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            if view.connector_form.is_some() {
+                                view.cancel_connector(cx);
+                                view.pick_connector(window, cx);
+                            } else {
+                                view.stop_picking_connector(cx);
+                            }
+                        })),
+                );
+                return back_head(back, &title, None::<Div>);
+            }
+        }
         let (about, action) = match self.section {
             Section::Messengers => (Some(about_line(theme, &(said.elsewhere_about)())), None),
             Section::Vault => (Some(about_line(theme, said.vault_about)), None),
@@ -1818,9 +1889,14 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.shown_parts()
-            .into_iter()
-            .map(|part| {
+        let parts = self.shown_parts();
+        let joined =
+            |n: usize| n > 0 && n < parts.len() && parts[n].is_rows() && parts[n - 1].is_rows();
+        parts
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(n, part)| {
                 let block = match part {
                     Part::Identity => self.identity_card(theme, window, cx).into_any_element(),
                     Part::Look => self.look_card(theme, window, cx).into_any_element(),
@@ -1844,7 +1920,11 @@ impl SettingsView {
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
-                    .max_w(px(COLUMN))
+                    .w_full()
+                    .max_w(px(PAGE))
+                    .when(!part.draws_own(), |wrap| {
+                        form::group(theme, wrap, !joined(n), !joined(n + 1))
+                    })
                     .child(block)
                     .into_any_element()
             })
@@ -2064,46 +2144,38 @@ impl SettingsView {
                 .child(effort)
                 .child(capacity)
         };
-        div()
+        let body = div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.model_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((words.model_about)()),
-                    ),
-            )
-            .child(self.track(
-                theme,
-                window,
-                PROVIDER,
-                self.provider.place(),
-                vec![
-                    provider("anthropic", "Anthropic", Provider::Anthropic, cx),
-                    provider("openai", "OpenAI", Provider::Openai, cx),
-                    provider(
-                        "openai-compatible",
-                        words.openai_compatible,
-                        Provider::OpenaiCompatible,
-                        cx,
-                    ),
-                ],
+            .child(form::row_beside(
+                words.provider,
+                self.track(
+                    theme,
+                    window,
+                    PROVIDER,
+                    self.provider.place(),
+                    vec![
+                        provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                        provider("openai", "OpenAI", Provider::Openai, cx),
+                        provider(
+                            "openai-compatible",
+                            words.openai_compatible,
+                            Provider::OpenaiCompatible,
+                            cx,
+                        ),
+                    ],
+                ),
             ))
             .child(fields)
-            .children(self.missing_line(theme, "model"))
+            .children(self.missing_line(theme, "model"));
+        form::titled(
+            theme,
+            words.model_title,
+            Some((words.model_about)()),
+            None::<Div>,
+            form::filled(theme, body),
+        )
     }
 
     fn sub_sessions_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -2132,7 +2204,7 @@ impl SettingsView {
                 rows,
             )
         } else {
-            div().card(theme).rounded_xl().p_1().flex().flex_col()
+            form::card(theme).p_1().flex().flex_col()
         };
         let mine = mine
             .children(
@@ -2140,29 +2212,13 @@ impl SettingsView {
                     .map(|form| self.provider_new_block(theme, window, cx, form, listed)),
             )
             .child(self.provider_add_block(theme, window, cx, listed));
-        div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.sub_sessions_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.sub_sessions_about),
-                    ),
-            )
-            .child(mine)
+        form::titled(
+            theme,
+            words.sub_sessions_title,
+            Some(words.sub_sessions_about),
+            None::<Div>,
+            mine,
+        )
     }
 
     fn provider_row(
@@ -3964,11 +4020,7 @@ impl SettingsView {
     fn vault_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
         if self.sites.is_empty() && self.named.is_empty() {
-            return div()
-                .py_1p5()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(said.vault_empty);
+            return form::empty(theme, said.vault_empty);
         }
         let columns = [
             Column {
@@ -4293,33 +4345,20 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let words = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words.identity_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.identity_about),
-                    ),
-            )
-            .child(field(theme, window, cx, words.name, "", &self.name))
-            .child(form::row_beside(
-                words.picture,
-                self.avatar(theme, window, cx),
-            ))
+        form::rows(
+            theme,
+            [
+                field(
+                    theme,
+                    window,
+                    cx,
+                    words.name,
+                    words.identity_about,
+                    &self.name,
+                ),
+                form::row_beside(words.picture, self.avatar(theme, window, cx)),
+            ],
+        )
     }
 
     fn drop_icon(&mut self, cx: &mut Context<Self>) {
@@ -4331,32 +4370,29 @@ impl SettingsView {
     }
 
     fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
+        let said = &words().settings;
+        let list = div().w_full().child(self.theme_list(theme, cx));
+        let theme_row = form::row(
+            said.theme,
+            div().flex().flex_col().gap_1p5().child(list).when(
+                crate::window::theme::overridden(),
+                |row| {
+                    row.child(
                         div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words().settings.theme),
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(said.theme_overridden),
                     )
-                    .when(crate::window::theme::overridden(), |title| {
-                        title.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(words().settings.theme_overridden),
-                        )
-                    }),
-            )
-            .child(self.theme_list(theme, cx))
-            .child(self.look_switch(theme, window, cx))
+                },
+            ),
+        );
+        form::rows(
+            theme,
+            [
+                theme_row,
+                form::row_beside(said.look, self.look_switch(theme, window, cx)),
+            ],
+        )
     }
 
     fn theme_list(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -4365,47 +4401,53 @@ impl SettingsView {
         let themes = crate::window::theme::names().map(|name| {
             let chosen = name == current;
             let (light, dark) = crate::window::theme::named(name).unwrap_or((*theme, *theme));
-            let swatch = |color| {
+            let half = |side: Theme| {
                 div()
-                    .size(px(10.))
-                    .rounded_full()
-                    .set_apart(theme)
-                    .bg(color)
+                    .flex_1()
+                    .h_full()
+                    .bg(side.canvas)
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .gap(px(4.))
+                    .p(px(8.))
+                    .child(div().w(px(22.)).h(px(4.)).rounded_full().bg(side.line))
+                    .child(div().w(px(14.)).h(px(4.)).rounded_full().bg(side.primary))
             };
             div()
                 .id(SharedString::from(format!("theme-{name}")))
                 .debug_selector(move || format!("theme-{name}"))
                 .flex()
-                .items_center()
-                .gap_2p5()
-                .h(px(34.))
-                .px_3p5()
-                .rounded(px(10.))
+                .flex_col()
+                .gap_1p5()
                 .cursor_pointer()
-                .hover(|row| row.bg(theme.bubble))
-                .when(chosen, |row| row.font_weight(FontWeight::SEMIBOLD))
-                .child(div().flex_1().child(theme_label(name)))
                 .child(
                     div()
-                        .flex()
-                        .gap(px(3.))
-                        .child(swatch(light.canvas))
-                        .child(swatch(light.primary))
-                        .child(swatch(dark.canvas))
-                        .child(swatch(dark.primary)),
+                        .h(px(52.))
+                        .rounded(px(10.))
+                        .p(px(2.))
+                        .bg(if chosen { theme.primary } else { theme.line })
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(8.))
+                                .overflow_hidden()
+                                .flex()
+                                .child(half(light))
+                                .child(half(dark)),
+                        ),
                 )
-                .child(div().w(px(16.)).flex().justify_end().when(chosen, |mark| {
-                    mark.child(
-                        svg()
-                            .path(CHECK_ICON)
-                            .size(px(14.))
-                            .text_color(theme.primary),
-                    )
-                }))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(if chosen { theme.text } else { theme.muted })
+                        .when(chosen, |name| name.font_weight(FontWeight::SEMIBOLD))
+                        .child(theme_label(name)),
+                )
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.set_look(name, look, cx)))
         });
-        div().flex().flex_col().children(themes)
+        div().grid().grid_cols(5).gap_2p5().children(themes)
     }
 
     fn look_switch(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -4498,103 +4540,73 @@ impl SettingsView {
     }
 
     fn language_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words().common.language),
-            )
-            .child(self.language_picker(theme, window, cx))
+        form::row_beside(
+            words().common.language,
+            div()
+                .w(px(PICKER))
+                .child(self.language_picker(theme, window, cx)),
+        )
     }
 
     fn zone_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.zone_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(said.zone_about),
-                    ),
-            )
-            .child(self.zone_picker(theme, window, cx))
+        form::row_about(
+            theme,
+            said.zone_title,
+            said.zone_about,
+            div()
+                .w(px(PICKER))
+                .child(self.zone_picker(theme, window, cx)),
+        )
     }
 
     fn browser_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(said.browser_title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child((said.browser_about)()),
-                    ),
-            )
-            .child(form::row(
-                said.browser_path,
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().child(field_box(
-                        theme,
-                        window,
-                        cx,
-                        "",
-                        &self.browser_path,
-                        self.alarmed(&self.browser_path),
-                    )))
-                    .child(
-                        div()
-                            .id("browser-choose")
-                            .debug_selector(|| "browser-choose".to_owned())
-                            .flex_none()
-                            .px_4()
-                            .py_1p5()
-                            .rounded_lg()
-                            .cursor_pointer()
-                            .font_weight(FontWeight::MEDIUM)
-                            .bg(theme.canvas)
-                            .text_color(theme.text)
-                            .hover(|button| button.bg(theme.bubble))
-                            .child(said.browser_choose)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
-                    ),
-            ))
-            .children(self.missing_line(theme, "browser"))
+        div().flex().flex_col().gap_1p5().child(form::row(
+            said.browser_title,
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(div().flex_1().min_w_0().child(field_box(
+                            theme,
+                            window,
+                            cx,
+                            "",
+                            &self.browser_path,
+                            self.alarmed(&self.browser_path),
+                        )))
+                        .child(
+                            div()
+                                .id("browser-choose")
+                                .debug_selector(|| "browser-choose".to_owned())
+                                .flex_none()
+                                .px_4()
+                                .py_1p5()
+                                .rounded_lg()
+                                .cursor_pointer()
+                                .font_weight(FontWeight::MEDIUM)
+                                .bg(theme.canvas)
+                                .text_color(theme.text)
+                                .hover(|button| button.bg(theme.bubble))
+                                .child(said.browser_choose)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child((said.browser_about)()),
+                )
+                .children(self.missing_line(theme, "browser")),
+        ))
     }
 
     fn pick_browser(&mut self, cx: &mut Context<Self>) {
@@ -5730,46 +5742,7 @@ impl SettingsView {
             .as_ref()
             .filter(|form| form.editing.is_none())
         {
-            let (icon, title) = match form.preset() {
-                Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
-                None => (PLUG_ICON, said.add_connector.to_owned()),
-            };
-            return div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(table::mark_tile(theme, &Mark::Icon(icon)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(line(title)),
-                        )
-                        .child(
-                            div()
-                                .id("connector-close")
-                                .debug_selector(|| String::from("connector-close"))
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .size(px(30.))
-                                .rounded_md()
-                                .cursor_pointer()
-                                .hover(|close| close.bg(theme.bubble))
-                                .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
-                        ),
-                )
-                .child(self.connector_form(theme, window, cx, form));
+            return form::filled(theme, self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
             return self.connector_picker(theme, window, cx);
@@ -6075,17 +6048,6 @@ impl SettingsView {
                 }],
                 rows,
             ))
-            .when(!self.connectors.is_empty(), |picker| {
-                picker.child(
-                    div().flex().justify_end().child(
-                        text_button(theme, "connector-pick-cancel", said.connector_cancel)
-                            .in_tab_order(theme)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.stop_picking_connector(cx)),
-                            ),
-                    ),
-                )
-            })
     }
 }
 

@@ -494,11 +494,7 @@ impl PcsView {
     fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
         if self.book.peers.is_empty() {
-            return div()
-                .py_2()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(words.no_pcs);
+            return form::empty(theme, words.no_pcs);
         }
         let columns = [
             Column {
@@ -570,12 +566,7 @@ impl PcsView {
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
         );
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(name_row)
-            .child(reach_row)
+        form::filled(theme, form::rows(theme, [name_row, reach_row]))
     }
 }
 
@@ -583,20 +574,6 @@ impl Render for PcsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let words = &words().pcs;
-        let section = |title: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .min_h(px(30.))
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-        };
         let invite = self.invite.is_none().then(|| {
             add_button(&theme, "invite", words.make_invite)
                 .in_tab_order(&theme)
@@ -605,24 +582,26 @@ impl Render for PcsView {
         div()
             .flex()
             .flex_col()
-            .gap_6()
-            .child(
+            .gap(px(form::GROUP_GAP))
+            .child(form::titled(
+                &theme,
+                words.this_pc_section,
+                None::<gpui::Div>,
+                None::<gpui::Div>,
+                self.this_pc(&theme, window, cx),
+            ))
+            .child(form::titled(
+                &theme,
+                words.linked_section,
+                None::<gpui::Div>,
+                invite,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(section(words.this_pc_section))
-                    .child(self.this_pc(&theme, window, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(section(words.linked_section).children(invite))
+                    .gap_3()
                     .children(self.new_pc(&theme, cx))
                     .child(self.linked(&theme, cx)),
-            )
+            ))
     }
 }
 
