@@ -19,6 +19,8 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_document::Kind;
+use dotori_document::MAX_FILE;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -30,6 +32,8 @@ use tokio::time;
 
 use crate::process::Tree;
 use crate::sandbox::Sandbox;
+use crate::tool::document::Opened;
+use crate::tool::document::READ_DOCUMENT;
 
 /// The name of the tool that reads a text file.
 pub const READ_FILE: &str = "read_file";
@@ -90,6 +94,118 @@ impl Private {
     }
 }
 
+/// Where the file tools work: relative paths start in `folder`, and `private` is the folder they
+/// leave alone apart from its work folder.
+#[derive(Clone, Debug)]
+pub struct Files {
+    pub folder: PathBuf,
+    pub private: Option<Private>,
+}
+
+impl Files {
+    pub(crate) fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        if path.trim().is_empty() {
+            return Err(String::from("the path is empty"));
+        }
+        let path = Path::new(path);
+        Ok(if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.folder.join(path)
+        })
+    }
+
+    pub(crate) fn file(&self, path: &str) -> Result<(PathBuf, PathBuf), String> {
+        let path = self.resolve(path)?;
+        if let Some(private) = &self.private
+            && !private.plain_work()
+        {
+            return Err(String::from(
+                "dotori's work folder is not a plain folder inside dotori's folder, so these \
+                 tools wait until it is one again",
+            ));
+        }
+        let real = followed(&path, &mut HOPS.clone());
+        self.allowed(&real, &path)?;
+        Ok((path, real))
+    }
+
+    fn allowed(&self, real: &Path, shown: &Path) -> Result<(), String> {
+        let Some(private) = &self.private else {
+            return Ok(());
+        };
+        let open = followed(&private.open, &mut HOPS.clone());
+        let folder = followed(&private.folder, &mut HOPS.clone());
+        let inside = real.starts_with(&folder) || same_within(real, &folder);
+        let work = real.starts_with(&open) || same_within(real, &open);
+        if (inside && !work) || elsewhere_spelled(real) {
+            return Err(format!(
+                "{} is dotori's own; these tools work only in its work folder there",
+                shown.display()
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn held(&self, opened: &File, real: &Path, shown: &Path) -> Result<(), String> {
+        if self.private.is_none() {
+            return Ok(());
+        }
+        let at =
+            opened_at(opened, real).map_err(|error| format!("{}: {error}", shown.display()))?;
+        self.allowed(&at, shown)
+    }
+
+    pub(crate) fn open_document(&self, path: &str) -> Result<Opened, String> {
+        let (path, real) = self.file(path)?;
+        let shown = path.display().to_string();
+        let fail = |error: std::io::Error| format!("{shown}: {error}");
+        if !std::fs::metadata(&real).map_err(fail)?.is_file() {
+            return Err(format!("{shown} is not a file"));
+        }
+        let mut file = opening(&real).map_err(fail)?;
+        self.held(&file, &real, &path)?;
+        let meta = file.metadata().map_err(fail)?;
+        if !meta.is_file() {
+            return Err(format!("{shown} is not a file"));
+        }
+        let format = match dotori_document::sniff(&mut file).map_err(fail)? {
+            Kind::Document(format) => format,
+            Kind::Other(what) => {
+                return Err(format!(
+                    "{shown} is {what}; {READ_DOCUMENT} reads PDF and DOCX documents"
+                ));
+            }
+            Kind::Unknown => {
+                return Err(format!(
+                    "{shown} is not a PDF or DOCX document; read a text file with {READ_FILE}"
+                ));
+            }
+        };
+        if meta.len() > MAX_FILE {
+            return Err(format!(
+                "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
+                MAX_FILE / 1024 / 1024
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(fail)?;
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(format!(
+                "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
+                MAX_FILE / 1024 / 1024
+            ));
+        }
+        Ok(Opened {
+            shown,
+            format,
+            bytes,
+        })
+    }
+}
+
 /// The basic tools in front of `rest`, which gets every other call.
 #[derive(Clone)]
 pub struct WithBasic {
@@ -147,24 +263,24 @@ impl BasicTools {
             description: description.to_owned(),
             input_schema: schema.to_string(),
         };
-        vec![
-            spec(
-                READ_FILE,
-                &format!(
-                    "Read a text file on the owner's PC. Lines come numbered from 1. A relative \
+        let mut specs = vec![spec(
+            READ_FILE,
+            &format!(
+                "Read a text file on the owner's PC. Lines come numbered from 1. A relative \
                      path starts in {folder}."
-                ),
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string" },
-                        "offset": { "type": "integer", "minimum": 1, "description": "The first line to read." },
-                        "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read." }
-                    },
-                    "required": ["path"],
-                    "additionalProperties": false
-                }),
             ),
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 1, "description": "The first line to read." },
+                    "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read." }
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            }),
+        )];
+        specs.extend([
             spec(
                 WRITE_FILE,
                 &format!(
@@ -223,10 +339,11 @@ impl BasicTools {
                     "additionalProperties": false
                 }),
             ),
-        ]
+        ]);
+        specs
     }
 
-    fn handles(name: &str) -> bool {
+    fn handles(&self, name: &str) -> bool {
         matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
     }
 
@@ -243,16 +360,23 @@ impl BasicTools {
         }
     }
 
-    fn resolve(&self, path: &str) -> Result<PathBuf, String> {
-        if path.trim().is_empty() {
-            return Err(String::from("the path is empty"));
+    fn files(&self) -> Files {
+        Files {
+            folder: self.folder.clone(),
+            private: self.private.clone(),
         }
-        let path = Path::new(path);
-        Ok(if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            self.folder.join(path)
-        })
+    }
+
+    fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        self.files().resolve(path)
+    }
+
+    fn file(&self, path: &str) -> Result<(PathBuf, PathBuf), String> {
+        self.files().file(path)
+    }
+
+    fn held(&self, opened: &File, real: &Path, shown: &Path) -> Result<(), String> {
+        self.files().held(opened, real, shown)
     }
 
     fn file_call(&self, call: &ToolCall) -> Result<String, String> {
@@ -263,47 +387,6 @@ impl BasicTools {
         }
     }
 
-    fn file(&self, path: &str) -> Result<(PathBuf, PathBuf), String> {
-        let path = self.resolve(path)?;
-        if let Some(private) = &self.private
-            && !private.plain_work()
-        {
-            return Err(String::from(
-                "dotori's work folder is not a plain folder inside dotori's folder, so these \
-                 tools wait until it is one again",
-            ));
-        }
-        let real = followed(&path, &mut HOPS.clone());
-        self.allowed(&real, &path)?;
-        Ok((path, real))
-    }
-
-    fn allowed(&self, real: &Path, shown: &Path) -> Result<(), String> {
-        let Some(private) = &self.private else {
-            return Ok(());
-        };
-        let open = followed(&private.open, &mut HOPS.clone());
-        let folder = followed(&private.folder, &mut HOPS.clone());
-        let inside = real.starts_with(&folder) || same_within(real, &folder);
-        let work = real.starts_with(&open) || same_within(real, &open);
-        if (inside && !work) || elsewhere_spelled(real) {
-            return Err(format!(
-                "{} is dotori's own; these tools work only in its work folder there",
-                shown.display()
-            ));
-        }
-        Ok(())
-    }
-
-    fn held(&self, opened: &File, real: &Path, shown: &Path) -> Result<(), String> {
-        if self.private.is_none() {
-            return Ok(());
-        }
-        let at =
-            opened_at(opened, real).map_err(|error| format!("{}: {error}", shown.display()))?;
-        self.allowed(&at, shown)
-    }
-
     fn read(&self, input: ReadInput) -> Result<String, String> {
         let (path, real) = self.file(&input.path)?;
         let shown = path.display();
@@ -311,10 +394,21 @@ impl BasicTools {
         if !std::fs::metadata(&real).map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
         }
-        let file = opening(&real).map_err(fail)?;
+        let mut file = opening(&real).map_err(fail)?;
         self.held(&file, &real, &path)?;
         if !file.metadata().map_err(fail)?.is_file() {
             return Err(format!("{shown} is not a file"));
+        }
+        let mut known = None;
+        match dotori_document::sniff(&mut file).map_err(fail)? {
+            Kind::Document(format) => {
+                return Err(format!(
+                    "{shown} is a {} document, not a text file; read it with {READ_DOCUMENT}",
+                    format.name()
+                ));
+            }
+            Kind::Other(what) => known = Some(what),
+            Kind::Unknown => {}
         }
         let mut bytes = Vec::new();
         file.take(READ_BYTES + 1)
@@ -326,7 +420,10 @@ impl BasicTools {
             ));
         }
         if bytes.contains(&0) {
-            return Err(format!("{shown} is not a text file"));
+            return Err(match known {
+                Some(what) => format!("{shown} is {what}, not a text file"),
+                None => format!("{shown} is not a text file"),
+            });
         }
         let text = String::from_utf8_lossy(&bytes);
         let start = input.offset.unwrap_or(1).max(1);
@@ -781,13 +878,13 @@ impl Toolbox for WithBasic {
             self.rest
                 .specs()
                 .into_iter()
-                .filter(|spec| !BasicTools::handles(&spec.name)),
+                .filter(|spec| !self.basic.handles(&spec.name)),
         );
         specs
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if !BasicTools::handles(&call.name) {
+        if !self.basic.handles(&call.name) {
             return self.rest.run(call);
         }
         Box::pin(async move {

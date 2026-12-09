@@ -1,9 +1,11 @@
+use std::io::Cursor;
 use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_document::Kind;
 use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::Method;
@@ -19,6 +21,7 @@ use serde_json::json;
 
 use crate::Tool;
 use crate::ToolFuture;
+use crate::downloads;
 use crate::skills;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,6 +48,7 @@ pub struct WebFetch {
     client: Client,
     staying: Client,
     skills: Option<PathBuf>,
+    work: Option<PathBuf>,
 }
 
 impl WebFetch {
@@ -53,7 +57,16 @@ impl WebFetch {
             client: public_client(TIMEOUT)?,
             staying: client(TIMEOUT, redirect::Policy::none())?,
             skills: None,
+            work: None,
         })
+    }
+
+    /// Saves a document the model fetches, such as a PDF, in the `downloads` folder of `work`
+    /// for `read_document`, instead of refusing it as not text.
+    #[must_use]
+    pub fn with_downloads(mut self, work: PathBuf) -> Self {
+        self.work = Some(work);
+        self
     }
 
     /// Names the skill of the site in front of a page whose address has one in the skills folder.
@@ -100,6 +113,26 @@ impl WebFetch {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let body = body(&mut response, MAX_DOWNLOAD).await?;
+        if let Some(work) = self.work.clone()
+            && let Ok(Kind::Document(format)) = dotori_document::sniff(&mut Cursor::new(&body))
+        {
+            let from = response.url().clone();
+            let saved =
+                tokio::task::spawn_blocking(move || downloads::save(&work, &from, format, &body))
+                    .await
+                    .map_err(|error| error.to_string())??;
+            let note = format!(
+                "This address answered with a {} document, saved as {}. Read it with \
+                 read_document.",
+                format.name(),
+                saved.display()
+            );
+            return if status.is_success() {
+                Ok(self.told(&reached, note))
+            } else {
+                Err(self.told(&reached, format!("the server answered {status}\n\n{note}")))
+            };
+        }
         let text = tokio::task::spawn_blocking(move || read(&kind, &body, raw))
             .await
             .map_err(|error| error.to_string())??;
@@ -193,7 +226,7 @@ impl Tool for WebFetch {
         "Fetches a public web page that needs no login and returns it as Markdown (or as raw \
          text with `raw`). Try it before the browser for any page: it is quicker and needs nothing \
          from the owner. Long pages come in parts: call again with the `start_index` the reply \
-         names."
+         names. A PDF or Word (DOCX) document is saved to a file instead, for read_document."
     }
 
     fn input_schema(&self) -> Value {

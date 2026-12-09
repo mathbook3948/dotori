@@ -9,6 +9,7 @@ pub mod card;
 mod cdp;
 mod chrome;
 pub mod daemon_channel;
+mod downloads;
 pub mod fetch;
 mod held;
 mod installed;

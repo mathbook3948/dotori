@@ -548,3 +548,28 @@ fn a_file_is_checked_where_its_handle_really_is() {
         .expect("the work folder");
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[tokio::test]
+async fn read_file_names_a_file_that_is_not_text_by_its_content() {
+    let (tools, folder) = tools();
+    let work = folder.join("work");
+    std::fs::create_dir_all(&work).expect("made");
+    std::fs::write(work.join("a.txt"), b"%PDF-1.7\n%\xE2\xE3\n").expect("written");
+    std::fs::write(work.join("b.bin"), b"\x89PNG\r\n\x1a\n\0\0").expect("written");
+    std::fs::write(work.join("c.txt"), b"MZ is how this note starts").expect("written");
+    let pdf = run(&tools, READ_FILE, json!({ "path": "a.txt" }))
+        .await
+        .expect_err("refused");
+    assert!(
+        pdf.ends_with("is a PDF document, not a text file; read it with read_document"),
+        "{pdf}"
+    );
+    let png = run(&tools, READ_FILE, json!({ "path": "b.bin" }))
+        .await
+        .expect_err("refused");
+    assert!(png.ends_with("is a PNG image, not a text file"), "{png}");
+    let text = run(&tools, READ_FILE, json!({ "path": "c.txt" }))
+        .await
+        .expect("read");
+    assert!(text.contains("MZ is how this note starts"), "{text}");
+}
