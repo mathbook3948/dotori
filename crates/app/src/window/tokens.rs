@@ -17,6 +17,8 @@ pub(crate) const COLUMN: f32 = 720.;
 pub(crate) const WALK: f32 = 560.;
 /// `size.form`: the widest a card that asks the owner to fill something in grows.
 pub(crate) const FORM: f32 = 420.;
+/// `size.choice`: the least width of one choice in a choice track that has the room.
+pub(crate) const CHOICE: f32 = 136.;
 /// `size.label`: the column of a settings form's labels.
 pub(crate) const LABEL: f32 = 160.;
 /// `size.greet-text`: the column of the greeting on the left of the first screen.

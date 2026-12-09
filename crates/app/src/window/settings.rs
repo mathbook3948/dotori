@@ -72,7 +72,6 @@ use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
-use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
@@ -82,10 +81,10 @@ use crate::settings::DiscordForm;
 use crate::settings::Form;
 use crate::settings::LARGEST_CONTEXT_WINDOW;
 use crate::settings::LARGEST_MAX_TOKENS;
-use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
+use crate::settings::Provider;
 use crate::settings::ProviderSettings;
 use crate::settings::RelaySettings;
 use crate::settings::RunnerKind;
@@ -166,6 +165,7 @@ use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
+use crate::window::tokens::CHOICE;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
@@ -178,7 +178,7 @@ pub(crate) struct SettingsView {
     home: Home,
     title: Option<Title>,
     earlier: Settings,
-    openai_compatible: bool,
+    provider: Provider,
     model: Entity<TextInput>,
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
@@ -199,7 +199,7 @@ pub(crate) struct SettingsView {
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
     provider_form: Option<ProviderForm>,
-    other: Form,
+    hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
     slack_app_token: Entity<TextInput>,
@@ -721,10 +721,19 @@ impl SettingsView {
             input
         };
         let api_key = secret(cx);
-        let other = Form {
-            openai_compatible: !form.openai_compatible,
-            ..Form::default()
-        };
+        let hidden = Provider::ALL
+            .into_iter()
+            .filter(|provider| *provider != form.provider)
+            .map(|provider| {
+                (
+                    provider,
+                    Form {
+                        provider,
+                        ..Form::default()
+                    },
+                )
+            })
+            .collect();
         let pcs = {
             let home = home.clone();
             let settings = settings.clone();
@@ -850,7 +859,7 @@ impl SettingsView {
             instructions,
             home,
             earlier: settings,
-            openai_compatible: form.openai_compatible,
+            provider: form.provider,
             model: field("", form.model, cx),
             base_url: field("", form.base_url, cx),
             api_key,
@@ -871,7 +880,7 @@ impl SettingsView {
             provider_closing: None,
             provider_close_task: None,
             provider_form: None,
-            other,
+            hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
             slack_app_token,
@@ -960,13 +969,17 @@ impl SettingsView {
         }
     }
 
-    fn choose(&mut self, openai_compatible: bool, cx: &mut Context<Self>) {
-        if self.openai_compatible == openai_compatible || self.checking() {
+    fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        if self.provider == provider || self.checking() {
             return;
         }
-        self.slid(PROVIDER, usize::from(self.openai_compatible));
+        self.slid(PROVIDER, self.provider.place());
         let shown = self.form(cx);
-        let next = mem::replace(&mut self.other, shown);
+        self.hidden.insert(self.provider, shown);
+        let next = self.hidden.remove(&provider).unwrap_or(Form {
+            provider,
+            ..Form::default()
+        });
         let fill = |field: &Entity<TextInput>, text: Option<String>, cx: &mut Context<Self>| {
             field.update(cx, |input, cx| {
                 input.set_text(text.as_deref().unwrap_or(""), cx)
@@ -986,7 +999,7 @@ impl SettingsView {
             next.max_tokens.map(|tokens| tokens.to_string()),
             cx,
         );
-        self.openai_compatible = openai_compatible;
+        self.provider = provider;
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
@@ -1002,7 +1015,7 @@ impl SettingsView {
             (!text.is_empty()).then_some(text)
         };
         Form {
-            openai_compatible: self.openai_compatible,
+            provider: self.provider,
             model: read(&self.model),
             base_url: read(&self.base_url),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
@@ -1011,7 +1024,9 @@ impl SettingsView {
             max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
                 .ok()
                 .flatten(),
-            effort: (!self.openai_compatible)
+            effort: self
+                .provider
+                .has_effort()
                 .then(|| read(&self.effort))
                 .flatten(),
         }
@@ -1079,8 +1094,8 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                self.openai_compatible,
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}",
+                self.provider,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
@@ -1135,7 +1150,8 @@ impl SettingsView {
         if self.walk.is_some() || self.saved.get(part) == Some(&shown) {
             return;
         }
-        let unpicked = self.openai_compatible && self.model.read(cx).text().trim().is_empty();
+        let unpicked =
+            !self.provider.knows_models() && self.model.read(cx).text().trim().is_empty();
         if part == "model" && unpicked {
             return;
         }
@@ -1428,7 +1444,7 @@ impl SettingsView {
                 Ok(checked) => {
                     self.note = None;
                     self.lock_model_fields(true, cx);
-                    let anthropic = !model.form.openai_compatible;
+                    let provider = model.form.provider;
                     let moves = self.moves;
                     self.checking = Some(cx.spawn_in(window, async move |view, cx| {
                         let checked = checked.await.unwrap_or(Err(CheckError::NoAnswer));
@@ -1439,7 +1455,7 @@ impl SettingsView {
                                 return;
                             }
                             let passed = checked
-                                .map_err(|error| check_failed(&error, anthropic))
+                                .map_err(|error| check_failed(&error, provider))
                                 .and_then(|()| view.leave(step, Some(&model), cx));
                             match passed {
                                 Ok(()) => view.step_on(step, window, cx),
@@ -1614,11 +1630,7 @@ struct ModelForm {
 
 impl ModelForm {
     fn key_name(&self) -> &'static str {
-        if self.form.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.form.provider.key_name()
     }
 }
 
@@ -1689,7 +1701,7 @@ impl Render for SettingsView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(px(form::LINE))
             .child(
                 div()
                     .flex_1()
@@ -1769,7 +1781,7 @@ impl SettingsView {
             .map(|part| {
                 let block = match part {
                     Part::Identity => self.identity_card(theme, window, cx).into_any_element(),
-                    Part::Look => self.look_card(theme, cx).into_any_element(),
+                    Part::Look => self.look_card(theme, window, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
@@ -1917,15 +1929,18 @@ impl SettingsView {
 
     fn model_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let provider =
-            |id: &'static str, label: &'static str, openai: bool, cx: &mut Context<Self>| {
-                segment(
-                    theme,
-                    id.to_owned(),
-                    SharedString::new_static(label),
-                    self.openai_compatible == openai,
+            |id: &'static str, label: &'static str, provider: Provider, cx: &mut Context<Self>| {
+                (
+                    label.into(),
+                    segment(
+                        theme,
+                        id.to_owned(),
+                        SharedString::new_static(label),
+                        self.provider == provider,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx))),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx)))
             };
         let words = &words().settings;
         let served = self.served_line(cx).map(|(line, warn)| {
@@ -1948,7 +1963,7 @@ impl SettingsView {
             window,
             cx,
             words.base_url,
-            if self.openai_compatible {
+            if self.provider.needs_address() {
                 crate::words::words().onboarding.server_hint
             } else {
                 ""
@@ -1986,7 +2001,7 @@ impl SettingsView {
                 self.alarmed(&self.max_tokens),
             ));
         let fields = div().flex().flex_col().gap_4();
-        let fields = if self.openai_compatible {
+        let fields = if !self.provider.has_effort() {
             fields
                 .child(address)
                 .child(model)
@@ -2038,11 +2053,18 @@ impl SettingsView {
             )
             .child(self.track(
                 theme,
+                window,
                 PROVIDER,
-                usize::from(self.openai_compatible),
+                self.provider.place(),
                 vec![
-                    provider("anthropic", "Anthropic", false, cx),
-                    provider("openai", words.openai_compatible, true, cx),
+                    provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                    provider("openai", "OpenAI", Provider::Openai, cx),
+                    provider(
+                        "openai-compatible",
+                        words.openai_compatible,
+                        Provider::OpenaiCompatible,
+                        cx,
+                    ),
                 ],
             ))
             .child(fields)
@@ -3465,11 +3487,7 @@ impl SettingsView {
     }
 
     fn api_key_name(&self) -> &'static str {
-        if self.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.provider.key_name()
     }
 
     fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Typed> {
@@ -4263,7 +4281,7 @@ impl SettingsView {
         cx.refresh_windows();
     }
 
-    fn look_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         div()
             .flex()
             .flex_col()
@@ -4289,7 +4307,7 @@ impl SettingsView {
                     }),
             )
             .child(self.theme_list(theme, cx))
-            .child(self.look_switch(theme, cx))
+            .child(self.look_switch(theme, window, cx))
     }
 
     fn theme_list(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -4341,7 +4359,7 @@ impl SettingsView {
         div().flex().flex_col().children(themes)
     }
 
-    fn look_switch(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn look_switch(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let (index, look) = crate::window::theme::saved();
         let current = crate::window::theme::names().nth(index).unwrap_or_default();
         let looks = [Look::System, Look::Light, Look::Dark].map(|option| {
@@ -4352,20 +4370,23 @@ impl SettingsView {
                 Look::Light => common.light,
                 Look::Dark => common.dark,
             };
-            segment(
-                theme,
-                format!("look-{}", option.name()),
+            (
                 SharedString::new_static(label),
-                chosen,
+                segment(
+                    theme,
+                    format!("look-{}", option.name()),
+                    SharedString::new_static(label),
+                    chosen,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx))),
             )
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| view.set_look(current, option, cx)))
         });
         let at = [Look::System, Look::Light, Look::Dark]
             .iter()
             .position(|option| *option == look)
             .unwrap_or(0);
-        self.track(theme, LOOK, at, looks.into_iter().collect())
+        self.track(theme, window, LOOK, at, looks.into_iter().collect())
     }
 
     fn flipped(&self, switch: &'static str) -> Option<usize> {
@@ -4380,11 +4401,14 @@ impl SettingsView {
     fn track(
         &self,
         theme: &Theme,
+        window: &Window,
         switch: &'static str,
         chosen: usize,
-        options: Vec<gpui::Stateful<Div>>,
+        options: Vec<(SharedString, gpui::Stateful<Div>)>,
     ) -> Div {
         let count = options.len().max(1) as f32;
+        let choice = choice_width(window, options.iter().map(|(label, _)| label.clone()));
+        let options = options.into_iter().map(|(_, option)| option);
         let to = chosen as f32;
         let thumb = div()
             .absolute()
@@ -4405,15 +4429,22 @@ impl SettingsView {
             }
             None => thumb.into_any_element(),
         };
-        div().flex().child(
-            div().p(px(3.)).rounded(px(11.)).bg(theme.bubble).child(
-                div()
-                    .relative()
-                    .grid()
-                    .grid_cols(options.len().max(1) as u16)
-                    .child(thumb)
-                    .children(options),
-            ),
+        div().flex().min_w_0().child(
+            div()
+                .w(px(choice * count + 2. * TRACK_PADDING))
+                .max_w_full()
+                .min_w_0()
+                .p(px(TRACK_PADDING))
+                .rounded(px(11.))
+                .bg(theme.bubble)
+                .child(
+                    div()
+                        .relative()
+                        .grid()
+                        .grid_cols(options.len().max(1) as u16)
+                        .child(thumb)
+                        .children(options),
+                ),
         )
     }
 
@@ -5816,7 +5847,16 @@ impl SettingsView {
             .children((form.asks_token() && !parts).then(|| {
                 form::row_beside(
                     said.connector_kind,
-                    self.track(theme, CONNECTOR_KIND, kind, vec![address, program]),
+                    self.track(
+                        theme,
+                        window,
+                        CONNECTOR_KIND,
+                        kind,
+                        vec![
+                            (said.connector_address.into(), address),
+                            (said.connector_program.into(), program),
+                        ],
+                    ),
                 )
             }))
             .children((!parts).then_some(where_))
@@ -6161,6 +6201,29 @@ pub(super) fn switch(
 
 const KNOB_TRAVEL: f32 = 18.;
 
+const TRACK_PADDING: f32 = 3.;
+
+const SEGMENT_PADDING: f32 = 20.;
+
+const SEGMENT_TEXT: f32 = 13.;
+
+fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::SEMIBOLD;
+    let widest = labels
+        .map(|label| {
+            let run = style.to_run(label.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(label, px(SEGMENT_TEXT), &[run], None)
+                    .width,
+            )
+        })
+        .fold(0., f32::max);
+    (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
+}
+
 fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
     div()
         .flex()
@@ -6333,7 +6396,7 @@ fn field_box(
             div()
                 .id(gpui::ElementId::View(input.entity_id()))
                 .px_3()
-                .py_2()
+                .py(px(form::FIELD_PADDING))
                 .rounded(px(FIELD_RADIUS - width))
                 .bg(theme.canvas)
                 .cursor_text()
@@ -6387,12 +6450,13 @@ fn check_model(
     told
 }
 
-fn check_failed(error: &CheckError, anthropic: bool) -> String {
+fn check_failed(error: &CheckError, provider: Provider) -> String {
     let words = &words().onboarding;
-    match error {
-        CheckError::KeyRefused => words.key_refused.to_owned(),
-        CheckError::NoAnswer if anthropic => words.no_anthropic.to_owned(),
-        CheckError::NoAnswer => words.no_server.to_owned(),
+    match (error, provider) {
+        (CheckError::KeyRefused, _) => words.key_refused.to_owned(),
+        (CheckError::NoAnswer, Provider::Anthropic) => words.no_anthropic.to_owned(),
+        (CheckError::NoAnswer, Provider::Openai) => words.no_openai.to_owned(),
+        (CheckError::NoAnswer, Provider::OpenaiCompatible) => words.no_server.to_owned(),
     }
 }
 
@@ -6629,12 +6693,13 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
         .flex_1()
-        .px_5()
+        .min_w_0()
+        .px(px(SEGMENT_PADDING))
         .py_1()
         .rounded(px(8.))
         .flex()
         .justify_center()
-        .text_size(px(13.))
+        .text_size(px(SEGMENT_TEXT))
         .cursor_pointer()
         .when(chosen, |segment| {
             segment

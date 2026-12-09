@@ -82,6 +82,7 @@ pub(crate) struct Settings {
     pub(crate) zone_title: &'static str,
     pub(crate) zone_about: &'static str,
     pub(crate) models_need_address: &'static str,
+    pub(crate) models_need_key: &'static str,
     pub(crate) models_asking: &'static str,
     pub(crate) models_none: &'static str,
     pub(crate) models_failed: &'static str,
@@ -151,6 +152,7 @@ pub(crate) struct Settings {
     pub(crate) discord_owner_hint: &'static str,
     pub(crate) discord_owner_shape: &'static str,
     pub(crate) openai_needs_address: &'static str,
+    pub(crate) openai_needs_model: &'static str,
     pub(crate) search_title: &'static str,
     /// The caption under the search card's title, which calls the assistant by its name.
     pub(crate) search_about: fn() -> String,
@@ -342,6 +344,7 @@ pub(crate) const KOREAN: Settings = Settings {
     zone_title: "시간대",
     zone_about: "루틴의 시간을 이 시간대로 읽어요.",
     models_need_address: "주소를 넣으면 서버의 모델을 불러와요.",
+    models_need_key: "키를 넣으면 모델을 불러와요.",
     models_asking: "서버에서 모델을 불러오고 있어요.",
     models_none: "서버에 쓸 수 있는 모델이 없어요.",
     models_failed: "서버에서 모델을 불러오지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
@@ -419,6 +422,7 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
+    openai_needs_model: "모델을 골라 주세요",
     search_title: "임베딩 모델",
     search_about: || {
         format!(
@@ -587,6 +591,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     zone_title: "Time zone",
     zone_about: "Routine times are read in this zone.",
     models_need_address: "Enter the address and I'll load the server's models.",
+    models_need_key: "Enter the key and I'll load the models.",
     models_asking: "Loading the server's models.",
     models_none: "The server has no models to use.",
     models_failed: "I couldn't load the server's models. Check the address and that it's running.",
@@ -664,6 +669,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". I only listen to this person.",
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
+    openai_needs_model: "Choose a model.",
     search_title: "Embedding model",
     search_about: || {
         format!(
