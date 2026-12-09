@@ -103,11 +103,7 @@ impl Element for Hug {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        PLACED.with_borrow_mut(|placed| placed.push(Vec::new()));
-        let child = self.child.request_layout(window, cx);
-        let placed = PLACED
-            .with_borrow_mut(Vec::pop)
-            .expect("a hug's list is open while its child asks for layout");
+        let (child, placed) = placing(|| self.child.request_layout(window, cx));
         let mut style = Style::default();
         style.refine(&self.style);
         (window.request_layout(style, [child], cx), placed)
@@ -266,6 +262,17 @@ impl Element for Placed {
     ) {
         self.child.paint(window, cx);
     }
+}
+
+/// Lays out what `layout` asks for and gives the pieces [`placed`] in it, for an element that
+/// reads where the words of its child landed.
+pub(crate) fn placing(layout: impl FnOnce() -> LayoutId) -> (LayoutId, Vec<LayoutId>) {
+    PLACED.with_borrow_mut(|placed| placed.push(Vec::new()));
+    let id = layout();
+    let placed = PLACED
+        .with_borrow_mut(Vec::pop)
+        .expect("the list is open while the child asks for layout");
+    (id, placed)
 }
 
 thread_local! {

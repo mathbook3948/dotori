@@ -1009,7 +1009,7 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
         }))
 }
 
-fn words_keeping_spaces(paragraph: &str) -> Vec<String> {
+pub(in crate::window) fn words_keeping_spaces(paragraph: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut spaces = 0;
     for piece in paragraph.trim_end().split(' ') {
