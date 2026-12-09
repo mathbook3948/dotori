@@ -833,14 +833,17 @@ impl SettingsView {
                         label: &'static str,
                         provider: Provider,
                         cx: &mut gpui::Context<Self>| {
-            super::segment(
-                theme,
-                id.to_owned(),
-                SharedString::new_static(label),
-                chosen == provider,
+            (
+                label.into(),
+                super::segment(
+                    theme,
+                    id.to_owned(),
+                    SharedString::new_static(label),
+                    chosen == provider,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx))),
             )
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx)))
         };
         let head = div()
             .flex()
@@ -849,6 +852,7 @@ impl SettingsView {
             .child(
                 self.track(
                     theme,
+                    window,
                     super::PROVIDER,
                     chosen.place(),
                     vec![
@@ -1104,7 +1108,7 @@ impl SettingsView {
                     .bg(theme.canvas)
                     .child(self.theme_list(theme, cx)),
             )
-            .child(div().mt_2p5().child(self.look_switch(theme, cx)))
+            .child(div().mt_2p5().child(self.look_switch(theme, window, cx)))
     }
 
     fn elsewhere_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {

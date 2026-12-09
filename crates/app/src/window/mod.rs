@@ -4,6 +4,7 @@ mod chat;
 mod chrome;
 mod event_loop;
 mod focus;
+mod form;
 mod front;
 mod hug;
 pub(crate) mod identity;

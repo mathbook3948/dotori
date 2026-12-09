@@ -256,6 +256,8 @@ size:
   column: 720px
   walk: 560px
   form: 420px
+  label: 160px
+  choice: 136px
   greet-text: 380px
   sidebar: 220px
   tooltip: 320px
@@ -343,7 +345,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
-- What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, and each onboarding step in a column of `size.walk`.
+- What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section sits in one as wide at the left of its pane, and each onboarding step sits in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
 - A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top as well. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
@@ -356,6 +358,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
 - A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
+- A settings form has two columns: each label sits in a column `size.label` wide on the left, on the line of its field's text, and the field or picker fills the rest. A control that keeps its own size, such as a switch or a choice track, stays that size beside its label, centered on a field's height, and never stretches across the form. Every choice in a track is as wide as the others: `size.choice`, or the widest label with its padding where that is wider. The track narrows to fit where the form is narrower. Forms in the onboarding and in the chat keep their labels above their fields, since their columns are narrow.
 - A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, sits under that field as its caption, not as a row of its own.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
@@ -438,7 +441,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 These parts are shared by every window. Build a screen from them before making a new one.
 
 - **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
-- **Field**: a `canvas` fill on a `surface` card, a label above and at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
+- **Field**: a `canvas` fill on a `surface` card, a label beside it in a settings form or above it elsewhere, and at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Picker**: a field that names its choice with a `muted` chevron, opening its list right under or above it.
 - **Switch**: a raised segment or a knob that slides with `motion.switch`.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field (`canvas`, `rounded.md`), code in the fixed-width font. Its buttons sit inside the field at its right: copy, and open for an address. They are icon buttons named in a tooltip, never words such as 복사 or 열기. After a copy the icon turns into a check in `text` for a moment and back, the two cross-fading with `motion.cross-fade`.
@@ -457,6 +460,7 @@ These parts are shared by every window. Build a screen from them before making a
 - Do keep a remove button out of sight until the pointer rests on its row, in a place kept for it so nothing moves.
 - Don't show status with colored dots.
 - Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
+- Don't stretch a switch, a choice track or a form across a wide window.
 - Don't put borders around cards or buttons. In the dark look the `rim` along a card's top edge is the one line they carry.
 - Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
 - Don't fill large areas with `primary`, not even the owner's bubbles.
