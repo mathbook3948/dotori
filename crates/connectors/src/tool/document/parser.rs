@@ -21,7 +21,7 @@ use crate::process::Tree;
 /// One parser process reading one file, which is ended when this is dropped or when its time
 /// runs out.
 pub(crate) struct Session {
-    child: Arc<Mutex<Child>>,
+    child: Arc<Mutex<Option<Child>>>,
     input: Option<BufWriter<ChildStdin>>,
     output: BufReader<ChildStdout>,
     pages: u32,
@@ -53,17 +53,18 @@ impl Session {
             let _ = child.wait();
             return Err(String::from("the document parser has no input or output"));
         };
-        let child = Arc::new(Mutex::new(child));
+        let child = Arc::new(Mutex::new(Some(child)));
         let timed_out = Arc::new(AtomicBool::new(false));
         let (stop, stopped) = mpsc::channel::<()>();
         {
             let (child, timed_out, limit) =
                 (Arc::clone(&child), Arc::clone(&timed_out), parser.limit);
             std::thread::spawn(move || {
-                if stopped.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
+                if stopped.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout)
+                    && let Some(running) = lock(&child).as_ref()
+                {
                     timed_out.store(true, Ordering::SeqCst);
-                    let id = lock(&child).id();
-                    drop(Tree(Some(id)));
+                    drop(Tree(Some(running.id())));
                 }
             });
         }
@@ -119,20 +120,33 @@ impl Session {
     }
 
     fn stopped(&self, error: &std::io::Error) -> String {
+        let ended = self.end();
         if self.timed_out.load(Ordering::SeqCst) {
             return format!(
                 "reading it took longer than {:?}, so it was stopped",
                 self.limit
             );
         }
-        let status = lock(&self.child).wait();
-        match status {
-            Ok(status) if !status.success() => format!(
+        match ended {
+            Some(status) if !status.success() => format!(
                 "the document parser ended before it finished ({status}), as it does when a file \
                  needs more memory than reading a document may take"
             ),
-            _ => format!("the document parser stopped answering: {error}"),
+            Some(_) => format!("the document parser stopped answering: {error}"),
+            None => format!(
+                "the document parser sent what could not be read, so it was stopped: {error}"
+            ),
         }
+    }
+
+    fn end(&self) -> Option<std::process::ExitStatus> {
+        let mut child = lock(&self.child).take()?;
+        let ended = child.try_wait().ok().flatten();
+        if ended.is_none() {
+            drop(Tree(Some(child.id())));
+        }
+        let _ = child.wait();
+        ended
     }
 }
 
@@ -140,15 +154,11 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.input = None;
         self.stop = None;
-        let mut child = lock(&self.child);
-        if matches!(child.try_wait(), Ok(None)) {
-            drop(Tree(Some(child.id())));
-        }
-        let _ = child.wait();
+        self.end();
     }
 }
 
-fn lock(child: &Mutex<Child>) -> std::sync::MutexGuard<'_, Child> {
+fn lock(child: &Mutex<Option<Child>>) -> std::sync::MutexGuard<'_, Option<Child>> {
     child
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

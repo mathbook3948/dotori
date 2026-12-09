@@ -1,29 +1,31 @@
 //! `read_document`: reads a PDF or DOCX file as Markdown, by lines like `read_file`, with a
-//! marker where each page starts. A parser process parses only the pages a read needs, and the
-//! document cache keeps each parsed page.
+//! marker where each page starts, or finds the lines that match a pattern. A parser process
+//! parses only the pages a read needs, and the document cache keeps each parsed page.
 
 mod cache;
+mod find;
+mod pages;
 mod parser;
+mod window;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use dotori_document::Format;
 use serde::Deserialize;
-use sha2::Digest;
-use sha2::Sha256;
+use serde_json::Value;
+use serde_json::json;
 
 use self::cache::Cache;
-use self::parser::Session;
+use self::pages::Pages;
+use self::pages::Source;
+use crate::tool::basic::Files;
 
 /// The name of the tool that reads a document file.
 pub const READ_DOCUMENT: &str = "read_document";
-const LINES: usize = 2000;
-const SHOWN: usize = 256 * 1024;
 const LINE: usize = 4000;
+const SHOWN: usize = 256 * 1024;
 
 /// Where read documents are kept and how their parser runs.
 #[derive(Clone, Debug)]
@@ -43,7 +45,15 @@ pub struct Parser {
     pub memory: u64,
 }
 
-#[derive(Debug, Deserialize)]
+/// The `read_document` tool: documents opened where `files` allows, read through `documents`.
+#[derive(Clone, Debug)]
+pub struct ReadDocument {
+    pub files: Files,
+    pub documents: Documents,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DocumentInput {
     pub(crate) path: String,
     #[serde(default)]
@@ -52,6 +62,14 @@ pub(crate) struct DocumentInput {
     offset: Option<usize>,
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    find: Option<String>,
+    #[serde(default)]
+    literal: bool,
+    #[serde(default)]
+    ignore_case: bool,
+    #[serde(default)]
+    context: Option<usize>,
 }
 
 /// A document file opened for reading: the path the model gave, its format, and its bytes.
@@ -61,33 +79,78 @@ pub(crate) struct Opened {
     pub(crate) bytes: Vec<u8>,
 }
 
-struct Pages<'a> {
-    documents: &'a Documents,
-    opened: &'a Opened,
-    hash: String,
-    cache: Option<Cache>,
-    session: Option<Session>,
-    count: Option<u32>,
-    parsed: BTreeMap<u32, String>,
-    now_ms: i64,
-    kept: bool,
+struct Start {
+    count: u32,
+    page: u32,
+    offset: usize,
+}
+
+impl ReadDocument {
+    /// What the model is told about the tool. A relative path starts in `files`' folder, named
+    /// as `folder`.
+    #[must_use]
+    pub fn description(folder: &str) -> String {
+        format!(
+            "Read a PDF or Word (DOCX) document as Markdown, such as a file fetch_url saved or one \
+             the owner sent. Lines are counted from the first line of `page`, and a `--- N쪽 ---` \
+             line marks where each page starts. With `find`, it returns the lines that match \
+             instead, as `N쪽 L줄: text`, so you can read around one with `page` N and `offset` \
+             L. Use an absolute path; a relative one starts in {folder}."
+        )
+    }
+
+    /// The tool's input, as JSON Schema.
+    #[must_use]
+    pub fn input_schema() -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "page": { "type": "integer", "minimum": 1, "description": "The page to start from. Default 1." },
+                "offset": { "type": "integer", "minimum": 1, "description": "The first line to read or search, counted from the start of `page`." },
+                "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read (default 2000), or with `find` how many matches to return (default 100)." },
+                "find": { "type": "string", "description": "A regular expression to search the document for, from `page` to the end." },
+                "literal": { "type": "boolean", "description": "Search for `find` as plain text, not a regular expression." },
+                "ignore_case": { "type": "boolean", "description": "Match `find` without regard to case." },
+                "context": { "type": "integer", "minimum": 0, "description": "Lines to show before and after each match. Default 0." }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        })
+    }
+
+    /// Reads or searches the document `arguments` names.
+    pub async fn call(&self, arguments: Value) -> Result<String, String> {
+        let input: DocumentInput = serde_json::from_value(arguments)
+            .map_err(|error| format!("the input does not fit: {error}"))?;
+        let tool = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let opened = tool.files.open_document(&input.path)?;
+            tool.documents.read(&opened, &input)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
 }
 
 impl Documents {
-    /// Reads the lines `input` asks for from `opened`.
+    /// Reads the lines `input` asks for from `opened`, or the lines that match its `find`.
     pub(crate) fn read(&self, opened: &Opened, input: &DocumentInput) -> Result<String, String> {
         let mut pages = Pages {
             documents: self,
             opened,
-            hash: hash(&opened.bytes),
+            hash: pages::hash(&opened.bytes),
             cache: Cache::open(&self.cache).ok(),
             session: None,
             count: None,
             parsed: BTreeMap::new(),
-            now_ms: now_ms(),
+            now_ms: pages::now_ms(),
             kept: false,
         };
-        let read = window(&mut pages, &opened.shown, input);
+        let read = match &input.find {
+            Some(pattern) => find::find(&mut pages, &opened.shown, pattern, input),
+            None => window::window(&mut pages, &opened.shown, input),
+        };
         if pages.kept
             && let Some(cache) = &pages.cache
         {
@@ -97,184 +160,29 @@ impl Documents {
     }
 }
 
-trait Source {
-    fn count(&mut self) -> Result<u32, String>;
-    fn page(&mut self, number: u32) -> Result<String, String>;
-}
-
-impl Source for Pages<'_> {
-    fn count(&mut self) -> Result<u32, String> {
-        if let Some(count) = self.count {
-            return Ok(count);
+impl Start {
+    fn of(
+        pages: &mut impl Source,
+        shown: &str,
+        input: &DocumentInput,
+    ) -> Result<Result<Self, String>, String> {
+        let count = pages.count()?;
+        if count == 0 {
+            return Ok(Err(format!("{shown} has no pages, so it has no text")));
         }
-        let cached = self
-            .cache
-            .as_ref()
-            .and_then(|cache| cache.pages(&self.hash));
-        let count = match cached {
-            Some(count) => count,
-            None => self.session()?.pages(),
-        };
-        if let Some(cache) = &self.cache {
-            cache.opened(&self.hash, self.opened.format.name(), count, self.now_ms);
-        }
-        self.count = Some(count);
-        Ok(count)
-    }
-
-    fn page(&mut self, number: u32) -> Result<String, String> {
-        if let Some(text) = self.parsed.remove(&number) {
-            return Ok(text);
-        }
-        if let Some(text) = self
-            .cache
-            .as_ref()
-            .and_then(|cache| cache.page(&self.hash, number))
-        {
-            return Ok(text);
-        }
-        if !self.opened.format.whole() {
-            return self.parse(number);
-        }
-        let count = self.count()?;
-        let mut asked = None;
-        for each in 1..=count {
-            let text = self.parse(each)?;
-            if each == number {
-                asked = Some(text);
-            } else if each > number {
-                self.parsed.insert(each, text);
-            }
-        }
-        asked.ok_or_else(|| format!("there is no page {number}"))
-    }
-}
-
-impl Pages<'_> {
-    fn parse(&mut self, number: u32) -> Result<String, String> {
-        let text = self.session()?.page(number)?;
-        if let Some(cache) = &self.cache {
-            cache.keep(&self.hash, number, &text);
-            self.kept = true;
-        }
-        Ok(text)
-    }
-
-    fn session(&mut self) -> Result<&mut Session, String> {
-        if self.session.is_none() {
-            self.session = Some(Session::start(
-                &self.documents.parser,
-                self.opened.format,
-                &self.opened.bytes,
-            )?);
-        }
-        self.session
-            .as_mut()
-            .ok_or_else(|| String::from("the document parser did not start"))
-    }
-}
-
-fn window(pages: &mut impl Source, shown: &str, input: &DocumentInput) -> Result<String, String> {
-    let count = pages.count()?;
-    if count == 0 {
-        return Ok(format!("{shown} has no pages, so it has no text"));
-    }
-    let start_page = u32::try_from(input.page.unwrap_or(1).max(1)).unwrap_or(u32::MAX);
-    if start_page > count {
-        return Err(format!(
-            "it has {}; there is no page {start_page}",
-            pages_in(count)
-        ));
-    }
-    let offset = input.offset.unwrap_or(1).max(1);
-    let limit = input.limit.unwrap_or(LINES).clamp(1, LINES);
-    let mut out = String::new();
-    let mut lines_shown = 0;
-    let mut written = false;
-    let mut counted = 0usize;
-    let mut next = None;
-    let mut stopped = None;
-    'pages: for number in start_page..=count {
-        let text = match pages.page(number) {
-            Ok(text) => text,
-            Err(why) if lines_shown > 0 => {
-                stopped = Some((number, why));
-                break;
-            }
-            Err(why) => return Err(why),
-        };
-        if counted + 1 >= offset {
-            if lines_shown >= limit || out.len() >= SHOWN {
-                next = Some((number, 1));
-                break;
-            }
-            out.push_str(&format!("--- {number}쪽 ---\n"));
-        }
-        for (at, line) in lines(&text).enumerate() {
-            counted += 1;
-            if counted < offset {
-                continue;
-            }
-            if lines_shown >= limit || (lines_shown > 0 && out.len() + line.len() >= SHOWN) {
-                next = Some((number, at + 1));
-                break 'pages;
-            }
-            out.push_str(line);
-            out.push('\n');
-            lines_shown += 1;
-            written |= !line.trim().is_empty();
-        }
-    }
-    if !written && next.is_none() && stopped.is_none() {
-        return Ok(if start_page == 1 && offset == 1 {
-            format!(
-                "{shown} has no text in its {}, as when its pages are scanned pictures",
+        let page = u32::try_from(input.page.unwrap_or(1).max(1)).unwrap_or(u32::MAX);
+        if page > count {
+            return Err(format!(
+                "it has {}; there is no page {page}",
                 pages_in(count)
-            )
-        } else {
-            format!(
-                "{shown} has no text from line {offset} of page {start_page} on; it has {}",
-                pages_in(count)
-            )
-        });
+            ));
+        }
+        Ok(Ok(Self {
+            count,
+            page,
+            offset: input.offset.unwrap_or(1).max(1),
+        }))
     }
-    out.push_str(&match (next, stopped) {
-        (_, Some((number, why))) => format!(
-            "(reading stopped at page {number}: {why}; {} in all)\n",
-            pages_in(count)
-        ),
-        (Some((number, 1)), None) => {
-            format!("({} in all; read on with page {number})\n", pages_in(count))
-        }
-        (Some((number, line)), None) => {
-            format!(
-                "({} in all; read on with page {number}, offset {line})\n",
-                pages_in(count)
-            )
-        }
-        (None, None) => format!("(the end; {} in all)\n", pages_in(count)),
-    });
-    Ok(out)
-}
-
-fn lines(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().flat_map(|line| {
-        let mut rest = line;
-        let mut first = true;
-        std::iter::from_fn(move || {
-            if rest.is_empty() && !first {
-                return None;
-            }
-            first = false;
-            let cut = rest
-                .char_indices()
-                .nth(LINE)
-                .map_or(rest.len(), |(at, _)| at);
-            let (part, after) = rest.split_at(cut);
-            rest = after;
-            Some(part)
-        })
-    })
 }
 
 fn pages_in(count: u32) -> String {
@@ -285,26 +193,6 @@ fn pages_in(count: u32) -> String {
     }
 }
 
-fn hash(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(dotori_document::PARSERS.as_bytes());
-    hasher.update([0]);
-    hasher.update(bytes);
-    hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|since| i64::try_from(since.as_millis()).ok())
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
-#[path = "mod.test.rs"]
-mod tests;
+#[path = "fake.test.rs"]
+mod fake;

@@ -8,7 +8,6 @@ use crate::Format;
 const HEAD: usize = 1024;
 const PDF: &[u8] = b"%PDF-";
 const ZIP_ENTRY: &[u8] = b"PK\x03\x04";
-const ZIP_EMPTY: &[u8] = b"PK\x05\x06";
 const ZIP_END: &[u8] = b"PK\x05\x06";
 const ZIP_CENTRAL: &[u8] = b"PK\x01\x02";
 const ZIP_END_LEN: usize = 22;
@@ -40,7 +39,7 @@ pub fn sniff<R: Read + Seek>(from: &mut R) -> io::Result<Kind> {
     let head = read_up_to(from, HEAD)?;
     let kind = if pdf(&head) {
         Kind::Document(Format::Pdf)
-    } else if head.starts_with(ZIP_ENTRY) || head.starts_with(ZIP_EMPTY) {
+    } else if head.starts_with(ZIP_ENTRY) || head.starts_with(ZIP_END) {
         zip(from, &head)?
     } else if head.starts_with(OLE) {
         ole(from, &head)?

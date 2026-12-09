@@ -1,43 +1,8 @@
 use super::*;
-
-struct Fake {
-    pages: Vec<String>,
-    asked: Vec<u32>,
-    failing: Option<u32>,
-}
-
-impl Fake {
-    fn new(pages: &[&str]) -> Self {
-        Self {
-            pages: pages.iter().map(|page| (*page).to_owned()).collect(),
-            asked: Vec::new(),
-            failing: None,
-        }
-    }
-}
-
-impl Source for Fake {
-    fn count(&mut self) -> Result<u32, String> {
-        Ok(u32::try_from(self.pages.len()).expect("small"))
-    }
-
-    fn page(&mut self, number: u32) -> Result<String, String> {
-        self.asked.push(number);
-        if self.failing == Some(number) {
-            return Err(String::from("damaged"));
-        }
-        Ok(self.pages[usize::try_from(number - 1).expect("small")].clone())
-    }
-}
-
-fn input(page: Option<usize>, offset: Option<usize>, limit: Option<usize>) -> DocumentInput {
-    DocumentInput {
-        path: String::from("a.pdf"),
-        page,
-        offset,
-        limit,
-    }
-}
+use crate::tool::document::LINE;
+use crate::tool::document::SHOWN;
+use crate::tool::document::fake::Fake;
+use crate::tool::document::fake::input;
 
 #[test]
 fn each_page_starts_with_its_marker_and_the_end_is_named() {
@@ -63,7 +28,7 @@ fn lines_count_from_the_page_asked_for_and_run_into_the_next() {
     let mut fake = Fake::new(&["a", "b\nc", "d\ne"]);
     assert_eq!(
         window(&mut fake, "a.pdf", &input(Some(2), Some(2), Some(2))).expect("read"),
-        "c\n--- 3쪽 ---\nd\n(3 pages in all; read on with page 3, offset 2)\n"
+        "--- 2쪽 2줄부터 ---\nc\n--- 3쪽 ---\nd\n(3 pages in all; read on with page 3, offset 2)\n"
     );
     assert_eq!(fake.asked, [2, 3]);
 }
@@ -130,11 +95,4 @@ fn the_output_stops_short_of_its_size_and_says_where_to_go_on() {
         "{}",
         &read[read.len() - 80..]
     );
-}
-
-#[test]
-fn the_hash_names_the_parsers_and_the_bytes() {
-    assert_ne!(hash(b"a"), hash(b"b"));
-    assert_eq!(hash(b"a"), hash(b"a"));
-    assert_eq!(hash(b"a").len(), 64);
 }

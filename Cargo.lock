@@ -1845,9 +1845,9 @@ dependencies = [
 
 [[package]]
 name = "docxleaf"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fb74a10b4c6b82c4f4f8319338378c8b077641d53ffb837fcc96940e0dcc1ca"
+checksum = "2ac1cdddec835256f5e07722aa09c28e3e36e17aea3252201763046c5cdbf03e"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -1900,6 +1900,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "jiff 1.0.2",
+ "regex",
  "reqwest",
  "rusqlite",
  "rustix 1.1.6",
