@@ -37,7 +37,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
 
@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq IN
 const DEVICE: &str = "device";
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
-    if found < 3 {
+    if found < 4 {
         connection.execute_batch(
             "DROP TABLE connector_states;
              CREATE TABLE connector_states (
