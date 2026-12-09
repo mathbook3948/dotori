@@ -1,6 +1,6 @@
-//! Adding a connector, from the settings window's form or from a card in the conversation. Its
-//! token, client secret and login go to the vault, and the connector to the settings, where the
-//! daemon picks it up.
+//! Adding a connector, from the settings window's form or from a card in the conversation, and
+//! changing one the owner kept. Its token, client secret and login go to the vault, and the
+//! connector to the settings, where the daemon picks it up.
 
 use std::net::IpAddr;
 use std::path::Path;
@@ -43,6 +43,8 @@ impl Draft {
 pub(crate) enum Refused {
     /// The settings already have a connector of that name.
     Taken,
+    /// The settings no longer have the connector being changed.
+    Gone,
     /// The vault refused what it signs in with.
     Vault(String),
     /// The settings could not be read or written.
@@ -144,6 +146,136 @@ pub(crate) fn keep(
             let _ = vault.remove(name, now_ms());
         }
         return Err(refused);
+    }
+    Ok(fresh.mcp)
+}
+
+/// Whether `changed` still reaches what the kept connector `was` reached: the same origin, or
+/// the same program with the same arguments, since a runner such as `npx` starts whatever they
+/// name. Only then does what `was` kept go on to it, since a token or a client secret
+/// is the owner's for the place it was given to, not for wherever the connector moves.
+pub(crate) fn same_place(was: &RelaySettings, changed: &RelaySettings) -> bool {
+    if !was.parts.is_empty() {
+        return true;
+    }
+    let origin = |url: Option<&str>| {
+        url.and_then(|url| Url::parse(url).ok())
+            .map(|url| url.origin().ascii_serialization())
+    };
+    was.command == changed.command
+        && (was.command.is_none() || was.args == changed.args)
+        && origin(was.url.as_deref()) == origin(changed.url.as_deref())
+}
+
+/// Whether the kept connector `was` must sign in through the browser again before `draft`
+/// replaces it: it has no token to go on with, and the owner moved it to other addresses or gave
+/// it another client, which its login was not for.
+pub(crate) fn signs_in_again(was: &RelaySettings, draft: &Draft) -> bool {
+    let addresses = draft.server.addresses();
+    let token =
+        draft.token.is_some() || (was.token_name.is_some() && same_place(was, &draft.server));
+    !token
+        && !addresses.is_empty()
+        && (was.addresses() != addresses
+            || was.client_id != draft.server.client_id
+            || draft.client_secret.is_some())
+}
+
+/// Replaces the connector named `was` in the settings at `settings` with `draft`, and gives every
+/// connector the settings then hold. What the owner typed anew goes to the vault under fresh
+/// names; what they left empty stays as it was kept while it reaches the same place, and is
+/// dropped once it moves. When it signs in again, `login` is the new
+/// login, and the old one is dropped. What the old connector kept and the new one no longer
+/// uses leaves the vault once the settings hold the new one, and nothing new stays in the vault
+/// when it is refused.
+pub(crate) fn change(
+    settings: &Path,
+    vault: &Vault,
+    was: &str,
+    draft: Draft,
+    login: Option<Credential>,
+) -> Result<Vec<RelaySettings>, Refused> {
+    let mut fresh = Settings::load(settings).map_err(Refused::Settings)?;
+    let at = fresh
+        .mcp
+        .iter()
+        .position(|kept| kept.name == was)
+        .ok_or(Refused::Gone)?;
+    if draft.server.name != was && fresh.mcp.iter().any(|kept| kept.name == draft.server.name) {
+        return Err(Refused::Taken);
+    }
+    let old = fresh.mcp[at].clone();
+    let again = signs_in_again(&old, &draft);
+    let Draft {
+        server: changed,
+        token,
+        client_secret,
+    } = draft;
+    let stays = same_place(&old, &changed);
+    let keeps_login = stays
+        && token.is_none()
+        && client_secret.is_none()
+        && old.addresses() == changed.addresses()
+        && old.client_id == changed.client_id;
+    let same_client = stays && changed.client_id.is_some() && changed.client_id == old.client_id;
+    let mut stored: Vec<String> = Vec::new();
+    let mut store = |text: Option<Secret<String>>| -> Result<Option<String>, Refused> {
+        let Some(text) = text else {
+            return Ok(None);
+        };
+        let name = vault_name(&changed.name).map_err(Refused::Settings)?;
+        vault
+            .set(&name, text.expose(), now_ms())
+            .map_err(Refused::Vault)?;
+        stored.push(name.clone());
+        Ok(Some(name))
+    };
+    let kept = store(token).and_then(|token_name| {
+        Ok((
+            token_name,
+            store(client_secret)?,
+            store(
+                login
+                    .filter(|_| again)
+                    .map(|login| Secret::new(login.text())),
+            )?,
+        ))
+    });
+    let server = kept.map(|(token_name, client_secret_name, login)| RelaySettings {
+        name: changed.name.clone(),
+        url: changed.url.clone(),
+        command: changed.command.clone(),
+        args: changed.args.clone(),
+        ask: changed.ask,
+        client_id: changed.client_id.clone(),
+        token_name: token_name.or_else(|| stays.then(|| old.token_name.clone()).flatten()),
+        client_secret_name: client_secret_name.or_else(|| {
+            same_client
+                .then(|| old.client_secret_name.clone())
+                .flatten()
+        }),
+        login: if again {
+            login
+        } else {
+            keeps_login.then(|| old.login.clone()).flatten()
+        },
+        ..old.clone()
+    });
+    let saved = server.and_then(|server| {
+        fresh.mcp[at] = server;
+        save(settings, &fresh.mcp).map_err(Refused::Settings)
+    });
+    if let Err(refused) = saved {
+        for name in &stored {
+            let _ = vault.remove(name, now_ms());
+        }
+        return Err(refused);
+    }
+    let used: Vec<&str> = fresh.mcp[at].vault_names().collect();
+    for name in old.vault_names().filter(|name| !used.contains(name)) {
+        if let Err(error) = vault.remove(name, now_ms()) {
+            eprintln!("dotori: {name} stays in the vault though nothing uses it: {error}");
+        }
     }
     Ok(fresh.mcp)
 }

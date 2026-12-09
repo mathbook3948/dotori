@@ -323,3 +323,91 @@ fn no_card_keeps_an_account_the_vault_has_no_room_or_name_for() {
             .contains("full")
     );
 }
+
+#[test]
+fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_account() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    accounts.keep(&coupang()).expect("kept");
+    accounts
+        .keep(&Account {
+            trusted: true,
+            ..second()
+        })
+        .expect("kept");
+    let name = sites(&accounts.vault).expect("sites")[1].name.clone();
+    assert_eq!(
+        sites(&accounts.vault).expect("sites")[1].id.as_deref(),
+        Some("minji.example@mail.com")
+    );
+
+    change(&accounts.vault, &name, "minji@mail.com", "", true).expect("changed");
+
+    let found = accounts.find("https://www.coupang.com").expect("found");
+    let minji = found
+        .iter()
+        .find(|account| account.id.as_deref() == Some("minji@mail.com"))
+        .expect("the changed account");
+    assert_eq!(minji.password.expose(), "hunter22!");
+    assert!(minji.trusted);
+    assert_eq!(found.len(), 2);
+    assert!(
+        found.iter().filter(|account| account.trusted).count() == 1,
+        "one account of a site logs in without asking at a time"
+    );
+    assert!(
+        found
+            .iter()
+            .all(|account| account.id.as_deref() != Some("minji.example@mail.com"))
+    );
+
+    change(&accounts.vault, &name, "minji@mail.com", "new-pass", false).expect("changed");
+    let found = accounts.find("https://www.coupang.com").expect("found");
+    assert!(
+        found
+            .iter()
+            .any(|account| account.password.expose() == "new-pass")
+    );
+
+    assert_eq!(
+        change(&accounts.vault, &name, "family@mail.com", "", false),
+        Err(Unchanged::Taken)
+    );
+    assert_eq!(
+        change(
+            &accounts.vault,
+            "site:https://gone.example#00",
+            "x",
+            "",
+            false
+        ),
+        Err(Unchanged::Gone)
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    accounts
+        .keep(&Account {
+            page: None,
+            ..coupang()
+        })
+        .expect("kept");
+    let site = &sites(&accounts.vault).expect("sites")[0];
+    assert!(!site.can_trust);
+
+    change(
+        &accounts.vault,
+        &site.name,
+        "minji.example@mail.com",
+        "",
+        true,
+    )
+    .expect("changed");
+
+    assert!(!sites(&accounts.vault).expect("sites")[0].trusted);
+    let _ = std::fs::remove_dir_all(folder);
+}

@@ -251,14 +251,7 @@ impl SettingsView {
                     "",
                     &self.embedding.model,
                 ))
-                .child(self.secret_field(
-                    theme,
-                    window,
-                    cx,
-                    said.api_key,
-                    &self.embedding.key,
-                    EMBEDDING_KEY,
-                ))
+                .child(self.secret_field(theme, window, cx, said.api_key, &self.embedding.key))
                 .child(field_ringed(
                     theme,
                     window,

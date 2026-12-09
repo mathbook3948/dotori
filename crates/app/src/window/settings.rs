@@ -51,6 +51,7 @@ use tokio::sync::oneshot;
 
 use crate::accounts;
 use crate::accounts::Site;
+use crate::accounts::Unchanged;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
@@ -211,6 +212,7 @@ pub(crate) struct SettingsView {
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
     connector_form: Option<ConnectorForm>,
+    vault_form: Option<VaultForm>,
     connector_picking: bool,
     connector_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
@@ -297,6 +299,42 @@ struct ConnectorSaid {
     alarm: bool,
 }
 
+enum VaultEdit {
+    Secret {
+        name: String,
+        hosts: Entity<TextInput>,
+        value: Entity<TextInput>,
+    },
+    Site {
+        name: String,
+        id: Entity<TextInput>,
+        password: Entity<TextInput>,
+        trusted: bool,
+    },
+}
+
+struct VaultForm {
+    edit: VaultEdit,
+    note: Option<SharedString>,
+    bad: Option<VaultBad>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VaultBad {
+    Hosts,
+    Value,
+    Id,
+}
+
+impl VaultForm {
+    fn edits(&self, row: &str) -> bool {
+        match &self.edit {
+            VaultEdit::Secret { name, .. } => row == format!("secret-{name}"),
+            VaultEdit::Site { name, .. } => row == name,
+        }
+    }
+}
+
 struct ConnectorForm {
     preset: Option<usize>,
     name: Entity<TextInput>,
@@ -310,9 +348,45 @@ struct ConnectorForm {
     ask: bool,
     asks_client: bool,
     signing: Option<FormSignIn>,
+    editing: Option<RelaySettings>,
 }
 
 impl ConnectorForm {
+    fn place(&self, cx: &App) -> RelaySettings {
+        let parts = self
+            .editing
+            .as_ref()
+            .is_some_and(|server| !server.parts.is_empty());
+        let read = |input: &Entity<TextInput>| input.read(cx).text().trim().to_owned();
+        RelaySettings {
+            url: (!parts && !self.by_program).then(|| read(&self.address)),
+            command: (!parts && self.by_program).then(|| read(&self.program)),
+            args: if !parts && self.by_program {
+                read(&self.args)
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            ..RelaySettings::default()
+        }
+    }
+
+    fn keeps_token(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.token_name.is_some() && connector_add::same_place(was, &self.place(cx))
+        })
+    }
+
+    fn keeps_client_secret(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.client_secret_name.is_some()
+                && connector_add::same_place(was, &self.place(cx))
+                && was.client_id.as_deref() == Some(self.client_id.read(cx).text().trim())
+        })
+    }
+
     fn preset(&self) -> Option<&'static Preset> {
         self.preset.map(|at| &PRESETS[at])
     }
@@ -861,6 +935,7 @@ impl SettingsView {
             discord_token,
             connectors,
             connector_form: None,
+            vault_form: None,
             connector_picking: false,
             connector_search,
             connector_note: None,
@@ -1708,16 +1783,23 @@ impl SettingsView {
         let (about, action) = match self.section {
             Section::Messengers => (Some(about_line(theme, &(said.elsewhere_about)())), None),
             Section::Vault => (Some(about_line(theme, said.vault_about)), None),
-            Section::Connectors if self.connector_form.is_none() => (
-                Some(about_line(theme, said.connectors_about)),
-                (!self.picks_connector()).then(|| {
-                    add_button(theme, "connector-new", said.add_connector)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.pick_connector(window, cx);
-                        }))
-                }),
-            ),
+            Section::Connectors
+                if self
+                    .connector_form
+                    .as_ref()
+                    .is_none_or(|form| form.editing.is_some()) =>
+            {
+                (
+                    Some(about_line(theme, said.connectors_about)),
+                    (!self.picks_connector()).then(|| {
+                        add_button(theme, "connector-new", said.add_connector)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.pick_connector(window, cx);
+                            }))
+                    }),
+                )
+            }
             _ => (None, None),
         };
         page_head(self.section.label(), about, action)
@@ -1758,7 +1840,7 @@ impl SettingsView {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }
                     Part::Pcs => self.pcs.clone().into_any_element(),
-                    Part::Vault => self.vault_card(theme, cx).into_any_element(),
+                    Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
@@ -1930,14 +2012,7 @@ impl SettingsView {
             },
             &self.base_url,
         );
-        let key = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.api_key,
-            &self.api_key,
-            self.api_key_name(),
-        );
+        let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
         let capacity = div()
             .flex()
             .flex_col()
@@ -3676,7 +3751,217 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn vault_card(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn edit_vault(&mut self, edit: VaultEdit, cx: &mut Context<Self>) {
+        self.vault_form = Some(VaultForm {
+            edit,
+            note: None,
+            bad: None,
+        });
+        self.slides.remove(VAULT_TRUSTED);
+        cx.notify();
+    }
+
+    fn edit_secret(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(named) = self.named.iter().find(|named| named.name == name) else {
+            return;
+        };
+        let hosts = Self::text_field("api.example.com", Some(named.hosts.join(", ")), cx);
+        let value = masked_field(cx);
+        let name = named.name.clone();
+        self.edit_vault(VaultEdit::Secret { name, hosts, value }, cx);
+    }
+
+    fn edit_site(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(site) = self.sites.iter().find(|site| site.name == name) else {
+            return;
+        };
+        let id = Self::text_field(words().settings.no_id, site.id.clone(), cx);
+        let password = masked_field(cx);
+        let (name, trusted) = (site.name.clone(), site.trusted);
+        self.edit_vault(
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            },
+            cx,
+        );
+    }
+
+    fn close_vault_edit(&mut self, cx: &mut Context<Self>) {
+        self.vault_form = None;
+        cx.notify();
+    }
+
+    fn keeps_value(&self, name: &str, hosts: &[String]) -> bool {
+        self.named
+            .iter()
+            .find(|named| named.name == name)
+            .is_some_and(|named| secrets::widens_none(&named.hosts, hosts))
+    }
+
+    fn save_vault_edit(&mut self, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let Some(form) = self.vault_form.as_ref() else {
+            return;
+        };
+        let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
+        let refused = match &form.edit {
+            VaultEdit::Secret { name, hosts, value } => {
+                let value = read(value);
+                match secrets::hosts_of(&typed_hosts(&read(hosts))) {
+                    Err(_) => Some((
+                        Some(VaultBad::Hosts),
+                        SharedString::from(said.vault_hosts_shape),
+                    )),
+                    Ok(hosts) if value.trim().is_empty() && !self.keeps_value(name, &hosts) => {
+                        Some((
+                            Some(VaultBad::Value),
+                            SharedString::from(said.vault_value_again),
+                        ))
+                    }
+                    Ok(hosts) => secrets::change(&self.vault, name, &value, &hosts)
+                        .err()
+                        .map(|error| (None, SharedString::from(vault_failed(true, &error)))),
+                }
+            }
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            } => {
+                let id = read(id);
+                match accounts::change(&self.vault, name, &id, &read(password), *trusted) {
+                    Ok(()) | Err(Unchanged::Gone) => None,
+                    Err(Unchanged::Taken) => Some((
+                        Some(VaultBad::Id),
+                        SharedString::from((said.vault_id_taken)(id.trim())),
+                    )),
+                    Err(Unchanged::Vault(error)) => {
+                        Some((None, SharedString::from(vault_failed(true, &error))))
+                    }
+                }
+            }
+        };
+        match refused {
+            Some((bad, note)) => {
+                if let Some(form) = self.vault_form.as_mut() {
+                    form.note = Some(note);
+                    form.bad = bad;
+                }
+                cx.notify();
+            }
+            None => {
+                self.vault_form = None;
+                self.refresh_vault(Ok(()), cx);
+            }
+        }
+    }
+
+    fn vault_edit_body(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &VaultForm,
+    ) -> Div {
+        let said = &words().settings;
+        let fields = match &form.edit {
+            VaultEdit::Secret { hosts, value, .. } => div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.vault_hosts,
+                    "",
+                    hosts,
+                    form.bad == Some(VaultBad::Hosts),
+                ))
+                .child(form::row(
+                    said.token,
+                    field_box(
+                        theme,
+                        window,
+                        cx,
+                        "",
+                        value,
+                        form.bad == Some(VaultBad::Value),
+                    ),
+                )),
+            VaultEdit::Site {
+                name,
+                id,
+                password,
+                trusted,
+            } => {
+                let can_trust = self
+                    .sites
+                    .iter()
+                    .any(|site| &site.name == name && (site.trusted || site.can_trust));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        words().chat.login_name,
+                        "",
+                        id,
+                        form.bad == Some(VaultBad::Id),
+                    ))
+                    .child(form::row(
+                        words().chat.login_secret,
+                        field_box(theme, window, cx, "", password, false),
+                    ))
+                    .children(can_trust.then(|| {
+                        form::row_beside(
+                            said.trusted,
+                            switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    if let Some(VaultForm {
+                                        edit: VaultEdit::Site { trusted, .. },
+                                        ..
+                                    }) = view.vault_form.as_mut()
+                                    {
+                                        *trusted = !*trusted;
+                                    }
+                                    view.slid(VAULT_TRUSTED, 0);
+                                    cx.notify();
+                                })),
+                        )
+                    }))
+            }
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pt_1()
+            .child(fields)
+            .children(
+                form.note
+                    .clone()
+                    .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+            )
+            .child(edit_actions(
+                text_button(theme, "vault-edit-cancel", said.connector_cancel)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| view.close_vault_edit(cx))),
+                save_button(theme, "vault-save", said.save)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| view.save_vault_edit(cx))),
+            ))
+    }
+
+    fn vault_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let said = &words().settings;
         if self.sites.is_empty() && self.named.is_empty() {
             return div()
@@ -3705,10 +3990,16 @@ impl SettingsView {
             .in_tab_order(theme)
             .on_click(cx.listener({
                 let name = name.clone();
-                move |view, _, _, cx| view.forget_secret(&name, cx)
+                move |view, _, _, cx| {
+                    view.forget_secret(&name, cx);
+                    cx.stop_propagation();
+                }
             }));
+            let key = format!("secret-{name}");
+            let form = self.vault_form.as_ref().filter(|form| form.edits(&key));
+            let open = form.is_some();
             Row::new(
-                format!("secret-{name}"),
+                key,
                 vec![
                     table::named(
                         theme,
@@ -3720,7 +4011,19 @@ impl SettingsView {
                 ],
             )
             .removed_by(forget)
+            .opens(cx.listener(move |view, _, _, cx| {
+                if open {
+                    view.close_vault_edit(cx);
+                } else {
+                    view.edit_secret(&name, cx);
+                }
+            }))
+            .below(form.map(|form| {
+                self.vault_edit_body(theme, window, cx, form)
+                    .into_any_element()
+            }))
         });
+        let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
             let mark = Mark::picture_or_letter(
@@ -3743,18 +4046,34 @@ impl SettingsView {
             .in_tab_order(theme)
             .on_click(cx.listener({
                 let name = name.clone();
-                move |view, _, _, cx| view.unlink(&name, cx)
+                move |view, _, _, cx| {
+                    view.unlink(&name, cx);
+                    cx.stop_propagation();
+                }
             }));
+            let form = self.vault_form.as_ref().filter(|form| form.edits(&name));
+            let open = form.is_some();
             Row::new(
-                name,
+                name.clone(),
                 vec![
                     table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
                     table::stacked(theme, id, login),
                 ],
             )
             .removed_by(unlink)
+            .opens(cx.listener(move |view, _, _, cx| {
+                if open {
+                    view.close_vault_edit(cx);
+                } else {
+                    view.edit_site(&name, cx);
+                }
+            }))
+            .below(form.map(|form| {
+                self.vault_edit_body(theme, window, cx, form)
+                    .into_any_element()
+            }))
         });
-        let rows = secrets.chain(sites).collect();
+        rows.extend(sites);
         table(theme, &columns, rows)
     }
 
@@ -3844,45 +4163,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
         label: &'static str,
         input: &Entity<TextInput>,
-        name: &str,
     ) -> impl IntoElement + use<> {
-        let typed = !input.read(cx).text().trim().is_empty();
-        let kept = self.kept.iter().any(|kept| kept == name);
-        let said = &words().settings;
-        let alarmed = self.alarmed(input);
-        let line = if alarmed {
-            None
-        } else if typed {
-            Some((theme.muted, false, said.key_on_save))
-        } else if kept {
-            Some((theme.text, true, said.key_kept))
-        } else if !optional_key(name) {
-            Some((theme.warn, false, said.key_missing))
-        } else {
-            None
-        };
-        let field = div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .child(field_box(theme, window, cx, "", input, alarmed))
-            .children(line.map(|(ink, checked, words)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .when(checked, |row| {
-                        row.child(
-                            svg()
-                                .path(CHECK_ICON)
-                                .flex_none()
-                                .size(px(13.))
-                                .text_color(theme.ok),
-                        )
-                    })
-                    .child(div().flex_1().text_xs().text_color(ink).child(words))
-            }));
-        form::row(label, field)
+        field_ringed(theme, window, cx, label, "", input, self.alarmed(input))
     }
 
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
@@ -4415,23 +4697,10 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, (_, app_name), (_, bot_name), _, _] = self.secrets();
-        let app_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.app_token,
-            &self.slack_app_token,
-            app_name,
-        );
-        let bot_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.slack_bot_token,
-            bot_name,
-        );
+        let app_token =
+            self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
+        let bot_token =
+            self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
         card.child(guide(theme, &words.slack_steps))
             .child(field_ringed(
                 theme,
@@ -4476,15 +4745,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, (_, name), _] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.telegram_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
         card.child(guide(theme, &words.telegram_steps))
             .child(field_ringed(
                 theme,
@@ -4525,15 +4786,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, _, (_, name)] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.discord_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
         card.child(guide(theme, &words.discord_steps))
             .child(field_ringed(
                 theme,
@@ -4549,6 +4802,13 @@ impl SettingsView {
     }
 }
 
+fn typed_hosts(text: &str) -> Vec<String> {
+    text.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn vault_failed(keeping: bool, error: &str) -> String {
     eprintln!("dotori: the vault: {error}");
     let words = &words().settings;
@@ -4560,6 +4820,7 @@ fn vault_failed(keeping: bool, error: &str) -> String {
     })
 }
 
+const VAULT_TRUSTED: &str = "vault-trusted";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
 const TOO_LARGE: &str = "the picture is larger than 20 MB";
 
@@ -4609,6 +4870,25 @@ impl SettingsView {
     }
 
     fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        self.open_connector_form(at, None, cx);
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+    }
+
+    fn edit_connector(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
+            return;
+        };
+        let server = server.clone();
+        let at = PRESETS.iter().position(|preset| preset.name == server.name);
+        self.open_connector_form(at, Some(server), cx);
+    }
+
+    fn open_connector_form(
+        &mut self,
+        at: Option<usize>,
+        editing: Option<RelaySettings>,
+        cx: &mut Context<Self>,
+    ) {
         self.connector_picking = false;
         let preset = at.map(|at| &PRESETS[at]);
         let field = |cx: &mut Context<Self>, placeholder: &'static str, text: Option<&str>| {
@@ -4620,31 +4900,47 @@ impl SettingsView {
                 input
             })
         };
-        let address = preset.map(|preset| preset.address);
-        let masked = |cx: &mut Context<Self>| {
-            let input = cx.new(|cx| TextInput::masked("", cx));
-            cx.observe(&input, |_, _, cx| cx.notify()).detach();
-            input
+        let address = match &editing {
+            Some(server) => server.url.as_deref(),
+            None => preset.map(|preset| preset.address),
         };
-        let token = masked(cx);
-        let client_secret = masked(cx);
+        let name = match &editing {
+            Some(server) => Some(server.name.as_str()),
+            None => preset.map(|preset| preset.name),
+        };
+        let program = editing
+            .as_ref()
+            .and_then(|server| server.command.as_deref());
+        let args = editing
+            .as_ref()
+            .map(|server| server.args.join(" "))
+            .filter(|args| !args.is_empty());
+        let client_id = editing
+            .as_ref()
+            .and_then(|server| server.client_id.as_deref());
+        let token = masked_field(cx);
+        let client_secret = masked_field(cx);
         self.connector_form = Some(ConnectorForm {
             preset: at,
-            name: field(cx, "", preset.map(|preset| preset.name)),
+            name: field(cx, "", name),
             address: field(cx, "https://example.com", address),
-            program: field(cx, "", None),
-            args: field(cx, "", None),
+            program: field(cx, "", program),
+            args: field(cx, "", args.as_deref()),
             token,
-            client_id: field(cx, "", None),
+            client_id: field(cx, "", client_id),
             client_secret,
-            by_program: false,
-            ask: preset.is_some_and(|preset| preset.asks),
-            asks_client: false,
+            by_program: program.is_some(),
+            ask: match &editing {
+                Some(server) => server.ask,
+                None => preset.is_some_and(|preset| preset.asks),
+            },
+            asks_client: client_id.is_some(),
             signing: None,
+            editing,
         });
         self.connector_note = None;
         self.connector_bad = None;
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.slides.remove(CONNECTOR_KIND);
         cx.notify();
     }
 
@@ -4667,7 +4963,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn add_connector(&mut self, cx: &mut Context<Self>) {
+    fn submit_connector(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
         let Some(form) = self
             .connector_form
@@ -4688,7 +4984,9 @@ impl SettingsView {
         let ask = form.ask;
         let asks_client = form.asks_client;
         let sign_in = form.sign_in();
-        let needs_token = matches!(sign_in, Some(SignIn::Token { .. }));
+        let was = form.editing.clone();
+        let needs_token = matches!(sign_in, Some(SignIn::Token { .. })) && !form.keeps_token(cx);
+        let parts = was.as_ref().is_some_and(|server| !server.parts.is_empty());
         if name.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Name),
@@ -4703,8 +5001,10 @@ impl SettingsView {
                 cx,
             );
         }
+        let same = was.as_ref().is_some_and(|server| server.name == name);
         match connector_add::taken(&self.home.settings(), &name) {
             Ok(false) => {}
+            Ok(true) if same => {}
             Ok(true) => {
                 return self.refuse_connector(
                     Some(ConnectorBad::Name),
@@ -4714,14 +5014,14 @@ impl SettingsView {
             }
             Err(error) => return self.refuse_connector(None, SharedString::from(error), cx),
         }
-        if by_program && program.is_empty() {
+        if !parts && by_program && program.is_empty() {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_needs_where),
                 cx,
             );
         }
-        if !by_program && !connector_add::address_fits(&address) {
+        if !parts && !by_program && !connector_add::address_fits(&address) {
             return self.refuse_connector(
                 Some(ConnectorBad::Where),
                 SharedString::from(said.connector_bad_address),
@@ -4745,9 +5045,9 @@ impl SettingsView {
         let draft = Draft {
             server: RelaySettings {
                 name,
-                url: (!by_program).then_some(address),
-                command: by_program.then_some(program),
-                args: if by_program {
+                url: (!parts && !by_program).then_some(address),
+                command: (!parts && by_program).then_some(program),
+                args: if !parts && by_program {
                     args.split_whitespace().map(str::to_owned).collect()
                 } else {
                     Vec::new()
@@ -4761,10 +5061,14 @@ impl SettingsView {
         };
         self.connector_note = None;
         self.connector_bad = None;
-        if draft.signs_in() {
+        let signs_in = match &was {
+            Some(was) => connector_add::signs_in_again(was, &draft),
+            None => draft.signs_in(),
+        };
+        if signs_in {
             self.sign_in_draft(draft, cx);
         } else {
-            self.keep_connector(draft, None, cx);
+            self.settle_connector(draft, None, cx);
         }
     }
 
@@ -4823,8 +5127,8 @@ impl SettingsView {
             return;
         };
         match done {
-            Ok(credential) => self.keep_connector(signing.draft, Some(credential), cx),
-            Err(NotStarted::NotNeeded) => self.keep_connector(signing.draft, None, cx),
+            Ok(credential) => self.settle_connector(signing.draft, Some(credential), cx),
+            Err(NotStarted::NotNeeded) => self.settle_connector(signing.draft, None, cx),
             Err(NotStarted::NeedsClientId) => {
                 if let Some(form) = &mut self.connector_form {
                     form.asks_client = true;
@@ -4846,13 +5150,33 @@ impl SettingsView {
         }
     }
 
-    fn keep_connector(&mut self, draft: Draft, login: Option<Credential>, cx: &mut Context<Self>) {
+    fn settle_connector(
+        &mut self,
+        draft: Draft,
+        login: Option<Credential>,
+        cx: &mut Context<Self>,
+    ) {
         let said = &words().settings;
         let name = draft.server.name.clone();
-        let kept = connector_add::keep(&self.home.settings(), &self.vault, draft, login);
+        let was = self
+            .connector_form
+            .as_ref()
+            .and_then(|form| form.editing.clone());
+        let kept = match &was {
+            Some(was) => {
+                connector_add::change(&self.home.settings(), &self.vault, &was.name, draft, login)
+            }
+            None => connector_add::keep(&self.home.settings(), &self.vault, draft, login),
+        };
         self.kept = self.vault.names().unwrap_or_default();
         let connectors = match kept {
             Ok(connectors) => connectors,
+            Err(Refused::Gone) => {
+                self.connectors = Settings::load(&self.home.settings())
+                    .map(|fresh| fresh.mcp)
+                    .unwrap_or_default();
+                return self.cancel_connector(cx);
+            }
             Err(Refused::Taken) => {
                 return self.refuse_connector(
                     Some(ConnectorBad::Name),
@@ -4871,12 +5195,18 @@ impl SettingsView {
                 return self.refuse_connector(None, SharedString::from(error), cx);
             }
         };
+        if let Some(was) = &was {
+            self.forget_states(was);
+            if self
+                .connector_said
+                .as_ref()
+                .is_some_and(|said| said.name == was.name)
+            {
+                self.connector_said = None;
+            }
+        }
         self.connectors = connectors;
-        self.connector_form = None;
-        self.connector_note = None;
-        self.connector_bad = None;
-        self.slides.remove(CONNECTOR_KIND);
-        cx.notify();
+        self.cancel_connector(cx);
     }
 
     fn remove_connector(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -5140,11 +5470,17 @@ impl SettingsView {
 
     fn connectors_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
+        let edited = self.connector_form.as_ref().filter(|form| {
+            form.editing
+                .as_ref()
+                .is_some_and(|was| self.connectors.contains(was))
+        });
         let mine_rows: Vec<Row> = self
             .connectors
             .iter()
             .map(|server| {
                 let name = server.name.clone();
+                let editing = edited.filter(|form| form.editing.as_ref() == Some(server));
                 let under = match (&server.command, &server.url) {
                     (Some(program), _) if !server.args.is_empty() => {
                         format!("{program} {}", server.args.join(" "))
@@ -5344,16 +5680,32 @@ impl SettingsView {
                 .in_tab_order(theme)
                 .on_click(cx.listener({
                     let name = name.clone();
-                    move |view, _, _, cx| view.remove_connector(&name, cx)
+                    move |view, _, _, cx| {
+                        view.remove_connector(&name, cx);
+                        cx.stop_propagation();
+                    }
                 }));
+                if let Some(form) = editing {
+                    has_below = true;
+                    below = below.child(self.connector_form(theme, window, cx, form));
+                }
+                let open = editing.is_some();
                 Row::new(
-                    name,
+                    format!("connector-{name}"),
                     vec![
                         table::named(theme, &mark, &server.name, ""),
                         table::said(under, theme.muted),
                     ],
                 )
                 .removed_by(forget)
+                .folded_out(open)
+                .opens(cx.listener(move |view, _, _, cx| {
+                    if open {
+                        view.cancel_connector(cx);
+                    } else {
+                        view.edit_connector(&name, cx);
+                    }
+                }))
                 .below(has_below.then(|| below.into_any_element()))
             })
             .collect();
@@ -5373,74 +5725,16 @@ impl SettingsView {
                 mine_rows,
             )
         });
-        let form = self.connector_form.as_ref().map(|form| {
+        if let Some(form) = self
+            .connector_form
+            .as_ref()
+            .filter(|form| form.editing.is_none())
+        {
             let (icon, title) = match form.preset() {
                 Some(preset) => (preset.icon, (said.connector_add_named)(preset.title)),
                 None => (PLUG_ICON, said.add_connector.to_owned()),
             };
-            let kind = usize::from(form.by_program);
-            let address = segment(
-                theme,
-                String::from("connector-kind-address"),
-                said.connector_address.into(),
-                !form.by_program,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(form) = &mut view.connector_form {
-                    form.by_program = false;
-                }
-                view.slid(CONNECTOR_KIND, 1);
-                cx.notify();
-            }));
-            let program = segment(
-                theme,
-                String::from("connector-kind-program"),
-                said.connector_program.into(),
-                form.by_program,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(form) = &mut view.connector_form {
-                    form.by_program = true;
-                }
-                view.slid(CONNECTOR_KIND, 0);
-                cx.notify();
-            }));
-            let where_ = if form.by_program {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_program,
-                        "",
-                        &form.program,
-                        self.connector_bad == Some(ConnectorBad::Where),
-                    ))
-                    .child(field(
-                        theme,
-                        window,
-                        cx,
-                        said.connector_args,
-                        "",
-                        &form.args,
-                    ))
-            } else {
-                div().child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.connector_address,
-                    "",
-                    &form.address,
-                    self.connector_bad == Some(ConnectorBad::Where),
-                ))
-            };
-            div()
+            return div()
                 .flex()
                 .flex_col()
                 .gap_4()
@@ -5475,108 +5769,7 @@ impl SettingsView {
                                 .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
                         ),
                 )
-                .child(field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.name,
-                    said.connector_name_hint,
-                    &form.name,
-                    self.connector_bad == Some(ConnectorBad::Name),
-                ))
-                .children(form.asks_token().then(|| {
-                    form::row_beside(
-                        said.connector_kind,
-                        self.track(
-                            theme,
-                            window,
-                            CONNECTOR_KIND,
-                            kind,
-                            vec![
-                                (said.connector_address.into(), address),
-                                (said.connector_program.into(), program),
-                            ],
-                        ),
-                    )
-                }))
-                .child(where_)
-                .children(self.connector_credentials(theme, window, cx, form))
-                .children(
-                    self.connector_note
-                        .clone()
-                        .map(|note| div().text_xs().text_color(theme.danger).child(note)),
-                )
-                .child(form::row_beside(
-                    said.connector_ask,
-                    switch(
-                        theme,
-                        "connector-ask",
-                        form.ask,
-                        self.flipped("connector-ask"),
-                    )
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(form) = &mut view.connector_form {
-                            form.ask = !form.ask;
-                        }
-                        view.slid("connector-ask", 0);
-                        cx.notify();
-                    })),
-                ))
-                .children(
-                    form.signing
-                        .as_ref()
-                        .and_then(|signing| signing.url.as_deref())
-                        .map(|url| self.login_url_box(theme, "", url, cx)),
-                )
-                .child(match &form.signing {
-                    Some(signing) => div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .debug_selector(|| String::from("connector-signing"))
-                                .child(spinner(theme, SharedString::from("connector-spin")))
-                                .child(div().text_xs().text_color(theme.muted).child(
-                                    if signing.url.is_some() {
-                                        said.connector_logging_in
-                                    } else {
-                                        said.connector_checking
-                                    },
-                                )),
-                        )
-                        .child(
-                            text_button(theme, "connector-signing-cancel", said.connector_cancel)
-                                .in_tab_order(theme)
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.cancel_draft_sign_in(cx)),
-                                ),
-                        ),
-                    None => div().flex().justify_end().pt_1().child(
-                        div()
-                            .id("connector-add")
-                            .debug_selector(|| String::from("connector-add"))
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .main_button(theme)
-                            .cursor_pointer()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .hover(|add| add.opacity(0.9))
-                            .child(said.connector_add)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| view.add_connector(cx))),
-                    ),
-                })
-        });
-        if let Some(form) = form {
-            return form;
+                .child(self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
             return self.connector_picker(theme, window, cx);
@@ -5586,6 +5779,181 @@ impl SettingsView {
                 .clone()
                 .map(|note| div().text_xs().text_color(theme.danger).child(note)),
         )
+    }
+
+    fn connector_form(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        form: &ConnectorForm,
+    ) -> Div {
+        let said = &words().settings;
+        let parts = form
+            .editing
+            .as_ref()
+            .is_some_and(|server| !server.parts.is_empty());
+        let kind = usize::from(form.by_program);
+        let address = segment(
+            theme,
+            String::from("connector-kind-address"),
+            said.connector_address.into(),
+            !form.by_program,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(form) = &mut view.connector_form {
+                form.by_program = false;
+            }
+            view.slid(CONNECTOR_KIND, 1);
+            cx.notify();
+        }));
+        let program = segment(
+            theme,
+            String::from("connector-kind-program"),
+            said.connector_program.into(),
+            form.by_program,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(form) = &mut view.connector_form {
+                form.by_program = true;
+            }
+            view.slid(CONNECTOR_KIND, 0);
+            cx.notify();
+        }));
+        let where_ = if form.by_program {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_program,
+                    "",
+                    &form.program,
+                    self.connector_bad == Some(ConnectorBad::Where),
+                ))
+                .child(field(
+                    theme,
+                    window,
+                    cx,
+                    said.connector_args,
+                    "",
+                    &form.args,
+                ))
+        } else {
+            div().child(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_address,
+                "",
+                &form.address,
+                self.connector_bad == Some(ConnectorBad::Where),
+            ))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
+                said.name,
+                said.connector_name_hint,
+                &form.name,
+                self.connector_bad == Some(ConnectorBad::Name),
+            ))
+            .children((form.asks_token() && !parts).then(|| {
+                form::row_beside(
+                    said.connector_kind,
+                    self.track(
+                        theme,
+                        window,
+                        CONNECTOR_KIND,
+                        kind,
+                        vec![
+                            (said.connector_address.into(), address),
+                            (said.connector_program.into(), program),
+                        ],
+                    ),
+                )
+            }))
+            .children((!parts).then_some(where_))
+            .children(self.connector_credentials(theme, window, cx, form))
+            .children(
+                self.connector_note
+                    .clone()
+                    .map(|note| div().text_xs().text_color(theme.danger).child(note)),
+            )
+            .child(form::row_beside(
+                said.connector_ask,
+                switch(
+                    theme,
+                    "connector-ask",
+                    form.ask,
+                    self.flipped("connector-ask"),
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(form) = &mut view.connector_form {
+                        form.ask = !form.ask;
+                    }
+                    view.slid("connector-ask", 0);
+                    cx.notify();
+                })),
+            ))
+            .children(
+                form.signing
+                    .as_ref()
+                    .and_then(|signing| signing.url.as_deref())
+                    .map(|url| self.login_url_box(theme, "", url, cx)),
+            )
+            .child(match &form.signing {
+                Some(signing) => div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .debug_selector(|| String::from("connector-signing"))
+                            .child(spinner(theme, SharedString::from("connector-spin")))
+                            .child(div().text_xs().text_color(theme.muted).child(
+                                if signing.url.is_some() {
+                                    said.connector_logging_in
+                                } else {
+                                    said.connector_checking
+                                },
+                            )),
+                    )
+                    .child(
+                        text_button(theme, "connector-signing-cancel", said.connector_cancel)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, _, cx| view.cancel_draft_sign_in(cx))),
+                    ),
+                None if form.editing.is_some() => edit_actions(
+                    text_button(theme, "connector-edit-cancel", said.connector_cancel)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.cancel_connector(cx))),
+                    save_button(theme, "connector-save", said.save)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.submit_connector(cx))),
+                ),
+                None => div().flex().justify_end().pt_1().child(
+                    save_button(theme, "connector-add", said.connector_add)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.submit_connector(cx))),
+                ),
+            })
     }
 
     fn connector_credentials(
@@ -5610,16 +5978,28 @@ impl SettingsView {
         }
         if form.asks_client {
             let bad = self.connector_bad == Some(ConnectorBad::Client);
-            for (label, hint, input) in [
-                (said.connector_client_id, "", &form.client_id),
-                (
-                    said.connector_client_secret,
-                    said.connector_client_secret_optional,
-                    &form.client_secret,
-                ),
-            ] {
-                fields.push(field_ringed(theme, window, cx, label, hint, input, bad));
-            }
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_client_id,
+                "",
+                &form.client_id,
+                bad,
+            ));
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_client_secret,
+                if form.keeps_client_secret(cx) {
+                    ""
+                } else {
+                    said.connector_client_secret_optional
+                },
+                &form.client_secret,
+                bad,
+            ));
         }
         let page = form.page().map(|page| {
             let shown = page
@@ -5922,6 +6302,37 @@ fn field_ringed(
     alarm: bool,
 ) -> Div {
     form::row(label, field_box(theme, window, cx, hint, input, alarm))
+}
+
+fn masked_field(cx: &mut Context<SettingsView>) -> Entity<TextInput> {
+    let input = cx.new(|cx| TextInput::masked("", cx));
+    cx.observe(&input, |_, _, cx| cx.notify()).detach();
+    input
+}
+
+fn save_button(theme: &Theme, id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || String::from(id))
+        .px_4()
+        .py_2()
+        .rounded_md()
+        .main_button(theme)
+        .cursor_pointer()
+        .font_weight(FontWeight::SEMIBOLD)
+        .hover(|button| button.opacity(0.9))
+        .child(label)
+}
+
+fn edit_actions(cancel: gpui::Stateful<Div>, save: gpui::Stateful<Div>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap_3()
+        .pt_1()
+        .child(cancel)
+        .child(save)
 }
 
 fn field_box(
