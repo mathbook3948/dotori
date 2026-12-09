@@ -8,6 +8,7 @@ mod confirm;
 mod connector_add;
 mod connector_states;
 mod daemon;
+mod document;
 mod door;
 mod episode;
 mod extraction;
@@ -76,6 +77,12 @@ fn main() -> ExitCode {
     let command = env::args().nth(1);
     if command.as_deref() == Some("sandbox") {
         return sandbox::run(env::args().nth(2).as_deref());
+    }
+    if command.as_deref() == Some(document::COMMAND) {
+        return match document::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
     }
     let home = match Home::find() {
         Ok(home) => home,

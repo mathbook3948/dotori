@@ -19,6 +19,7 @@ use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
 use tract_onnx::prelude::*;
 
+use super::chunks;
 use super::embedding::Refused;
 use super::embedding::Use;
 use super::embedding::unit;
@@ -221,22 +222,69 @@ impl Local {
         texts: &[String],
         wanted: Use,
     ) -> Result<Vec<Vec<f32>>, Refused> {
-        if !self.ready() {
-            return Err(Refused::from("the embedding model is not downloaded yet"));
-        }
         let prefix = match wanted {
             Use::Query => self.model.query,
             Use::Record => self.model.record,
         };
         let texts: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
-        let held = Arc::clone(&self.held);
-        let folder = self.folder.clone();
-        let model = self.model;
         let queries = Arc::clone(&self.queries);
         let asking = matches!(wanted, Use::Query).then(|| Asking::new(&queries));
+        let model = self.model;
+        let folder = self.folder.clone();
+        self.on_model(move |held| {
+            let mut made = Vec::with_capacity(texts.len());
+            for text in &texts {
+                if asking.is_none() {
+                    let_queries_first(&queries);
+                }
+                let mut held = lock(held);
+                made.push(loaded(&mut held, model, &folder)?.vector(text, model.pooling)?);
+                held.used = Some(Instant::now());
+            }
+            Ok(made)
+        })
+        .await
+    }
+
+    /// The vectors of each record text, one for each piece of it, in the same order. A query
+    /// goes first between any two pieces.
+    pub(crate) async fn embed_records(
+        &self,
+        texts: &[String],
+    ) -> Result<Vec<Vec<Vec<f32>>>, Refused> {
+        let texts = texts.to_vec();
+        let queries = Arc::clone(&self.queries);
+        let model = self.model;
+        let folder = self.folder.clone();
+        self.on_model(move |held| {
+            let mut made = Vec::with_capacity(texts.len());
+            for text in &texts {
+                let pieces = loaded(&mut lock(held), model, &folder)?.pieces(text, model.record);
+                let mut vectors = Vec::with_capacity(pieces.len());
+                for piece in &pieces {
+                    let_queries_first(&queries);
+                    let mut held = lock(held);
+                    vectors.push(loaded(&mut held, model, &folder)?.vector(piece, model.pooling)?);
+                    held.used = Some(Instant::now());
+                }
+                made.push(vectors);
+            }
+            Ok(made)
+        })
+        .await
+    }
+
+    async fn on_model<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Mutex<Held>) -> Result<T, Refused> + Send + 'static,
+    ) -> Result<T, Refused> {
+        if !self.ready() {
+            return Err(Refused::from("the embedding model is not downloaded yet"));
+        }
+        let held = Arc::clone(&self.held);
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let made = run(&held, &queries, asking.is_some(), model, &folder, &texts);
+            let made = work(&held);
             dotori_native::return_unused_memory();
             unload_later(&held, &runtime);
             made
@@ -248,27 +296,16 @@ impl Local {
     /// Loads the model unless it is loaded, for a query to come. Records wait while the returned
     /// query is held, so the query finds the model loaded and free.
     pub(crate) async fn ready_for_query(&self) -> Result<Asking, Refused> {
-        if !self.ready() {
-            return Err(Refused::from("the embedding model is not downloaded yet"));
-        }
         let asking = Asking::new(&self.queries);
-        let held = Arc::clone(&self.held);
-        let folder = self.folder.clone();
         let model = self.model;
-        let runtime = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || {
-            {
-                let mut state = lock(&held);
-                if state.loaded.is_none() {
-                    state.loaded = Some(load(model, &folder)?);
-                }
-                state.used = Some(Instant::now());
-            }
-            unload_later(&held, &runtime);
-            Ok::<(), Refused>(())
+        let folder = self.folder.clone();
+        self.on_model(move |held| {
+            let mut held = lock(held);
+            loaded(&mut held, model, &folder)?;
+            held.used = Some(Instant::now());
+            Ok(())
         })
-        .await
-        .map_err(|error| Refused::from(error.to_string()))??;
+        .await?;
         Ok(asking)
     }
 }
@@ -281,31 +318,33 @@ fn unload_later(held: &Arc<Mutex<Held>>, runtime: &tokio::runtime::Handle) {
     }
 }
 
-fn run(
-    held: &Mutex<Held>,
-    queries: &AtomicUsize,
-    is_query: bool,
-    model: &Model,
-    folder: &Path,
-    texts: &[String],
-) -> Result<Vec<Vec<f32>>, Refused> {
-    let mut made = Vec::with_capacity(texts.len());
-    for text in texts {
-        while !is_query && queries.load(Ordering::SeqCst) > 0 {
-            std::thread::sleep(QUERY_FIRST);
-        }
-        let mut held = lock(held);
-        let loaded = match &mut held.loaded {
-            Some(loaded) => loaded,
-            slot @ None => slot.insert(load(model, folder)?),
-        };
-        made.push(loaded.vector(text, model.pooling)?);
-        held.used = Some(Instant::now());
+fn let_queries_first(queries: &AtomicUsize) {
+    while queries.load(Ordering::SeqCst) > 0 {
+        std::thread::sleep(QUERY_FIRST);
     }
-    Ok(made)
+}
+
+fn loaded<'a>(held: &'a mut Held, model: &Model, folder: &Path) -> Result<&'a Loaded, Refused> {
+    Ok(match &mut held.loaded {
+        Some(loaded) => loaded,
+        slot @ None => slot.insert(load(model, folder)?),
+    })
 }
 
 impl Loaded {
+    fn pieces(&self, text: &str, prefix: &str) -> Vec<String> {
+        let count = |text: &str| {
+            self.tokenizer
+                .encode(text, false)
+                .map_or(0, |encoding| encoding.get_ids().len())
+        };
+        let budget = chunks::SIZE.saturating_sub(count(prefix) + 2);
+        chunks::pieces(text, budget, chunks::OVERLAP, &count)
+            .into_iter()
+            .map(|piece| format!("{prefix}{piece}"))
+            .collect()
+    }
+
     fn vector(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
         let encoding = self.tokenizer.encode(text, true).map_err(|error| Refused {
             detail: format!("the text cannot be split into tokens: {error}"),

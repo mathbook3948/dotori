@@ -46,6 +46,7 @@ use tokio::time;
 
 use crate::accounts::VaultAccounts;
 use crate::connector_states;
+use crate::document::DocumentTool;
 use crate::door;
 use crate::door::Door;
 use crate::home::Home;
@@ -130,8 +131,11 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     };
     store.open_door(door::SCREEN, &screen_door)?;
     tokio::spawn(screen.serve(shown, screen_door.token));
-    let mut base: Vec<Arc<dyn Tool>> =
-        vec![Arc::new(WebFetch::new()?.with_skills(home.skill_files()))];
+    let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(
+        WebFetch::new()?
+            .with_skills(home.skill_files())
+            .with_downloads(home.work()),
+    )];
     let jobs = store.clone();
     let here: Arc<dyn Fn() -> bool + Send + Sync> =
         Arc::new(move || holds_job(&jobs, "browser") || !holds_job(&jobs, "linked"));
@@ -144,6 +148,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     }));
     base.push(Arc::new(MemorySearch::new(daemon)));
     base.push(Arc::new(ReadSkill::new(home.skill_files())));
+    base.push(Arc::new(DocumentTool::new(&home)?));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();

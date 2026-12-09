@@ -32,13 +32,13 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::home::Home;
+use crate::window::cut::cut;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::fold::Folding;
 use crate::window::fold::measured;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
-use crate::window::line::line;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
@@ -311,13 +311,7 @@ impl MemoryView {
             .min_w_0()
             .text_size(px(15.))
             .line_height(px(LINE))
-            .map(|text| {
-                if let Some(open) = &open {
-                    text.child(whole_text(open, &fact.text))
-                } else {
-                    text.child(line(fact.text.clone()))
-                }
-            })
+            .child(fact_text(open.as_ref(), &fact.text))
             .into_any_element();
         let row = Row::new(
             format!("memory-fact-{}", fact.id),
@@ -430,21 +424,22 @@ impl Render for MemoryView {
     }
 }
 
-fn whole_text(open: &Folded<'_, Open>, text: &str) -> AnyElement {
+fn fact_text(open: Option<&Folded<'_, Open>>, text: &str) -> AnyElement {
+    let shown = open.map_or(0., Folded::shown);
+    let cut = cut(text, 1. - shown);
+    let Some(open) = open else {
+        return div()
+            .h(px(LINE))
+            .overflow_hidden()
+            .child(cut)
+            .into_any_element();
+    };
     let head = &open.item.head;
     let tall = head.get().max(LINE);
-    let shown = if tall > LINE + 0.5 { open.shown() } else { 0. };
-    let whole = measured(head, div().child(prose(text)));
     div()
         .h(px(LINE + (tall - LINE) * shown))
         .overflow_hidden()
-        .child(
-            div()
-                .h(px(LINE))
-                .opacity(1. - shown)
-                .child(line(text.to_owned())),
-        )
-        .child(div().mt(px(-LINE)).opacity(shown).child(whole))
+        .child(measured(head, div().child(cut)))
         .into_any_element()
 }
 

@@ -249,20 +249,21 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
     click(cx, "provider-preset-claude");
     settle(cx);
 
-    view.update(cx, |view, _| {
-        view.provider_form
-            .get_mut()
-            .expect("a provider form")
-            .models = vec![
-            provider_status::Model {
-                value: String::from("opus"),
-                label: String::from("Opus 5.5"),
-            },
-            provider_status::Model {
-                value: String::from("fable"),
-                label: String::from("Fable 5.2"),
-            },
-        ];
+    view.update(cx, |view, cx| {
+        let of = view.form_models_of(cx).expect("a provider form");
+        view.runner_models.insert(
+            of,
+            vec![
+                provider_status::Model {
+                    value: String::from("opus"),
+                    label: String::from("Opus 5.5"),
+                },
+                provider_status::Model {
+                    value: String::from("fable"),
+                    label: String::from("Fable 5.2"),
+                },
+            ],
+        );
     });
 
     click(cx, "runner-model-picker-toggle");
@@ -291,6 +292,76 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-row", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    view.update(cx, |view, cx| {
+        let of = view.form_models_of(cx).expect("a provider form");
+        view.runner_models.insert(
+            of,
+            vec![provider_status::Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            }],
+        );
+    });
+    click(cx, "runner-model-picker-toggle");
+    click(cx, "runner-model-picker-opus");
+    click(cx, "provider-save");
+    settle(cx);
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let section = saved.sub_sessions.expect("a section");
+    assert_eq!(section.providers[0].model.as_deref(), Some("opus"));
+    let row = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        row, "Opus 5.5",
+        "the row shows the agent's name, not its value"
+    );
+
+    click(cx, "provider-0");
+    settle(cx);
+    click(cx, "runner-model-picker-toggle");
+    let picked = view.read_with(cx, |view, cx| {
+        view.shown_picks(cx)
+            .expect("open")
+            .1
+            .into_iter()
+            .find(|pick| pick.value == "opus")
+            .expect("listed")
+            .label
+    });
+    assert_eq!(row, picked, "the row and the picker name the model alike");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_runner_model_goes_by_its_agents_name_the_default_or_as_typed() {
+    let models = [provider_status::Model {
+        value: String::from("opus"),
+        label: String::from("Opus 5.5"),
+    }];
+    assert_eq!(runner_model_name(&models, "opus"), "Opus 5.5");
+    assert_eq!(
+        runner_model_name(&models, " "),
+        words().settings.provider_default_model
+    );
+    assert_eq!(
+        runner_model_name(&models, "claude-sonnet-5-5-20260101"),
+        "claude-sonnet-5-5-20260101"
+    );
+    assert_eq!(runner_model_name(&[], "opus"), "opus");
+}
+
+#[gpui::test]
 fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-search", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -303,11 +374,9 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
     click(cx, "provider-preset-opencode");
     settle(cx);
 
-    view.update(cx, |view, _| {
-        view.provider_form
-            .get_mut()
-            .expect("a provider form")
-            .models = (0..12)
+    view.update(cx, |view, cx| {
+        let of = view.form_models_of(cx).expect("a provider form");
+        let models = (0..12)
             .map(|n| provider_status::Model {
                 value: format!("opencode-go/model-{n}"),
                 label: format!("Model {n}"),
@@ -317,6 +386,7 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
                 label: String::from("DeepSeek V4.1 Flash"),
             }])
             .collect();
+        view.runner_models.insert(of, models);
     });
 
     click(cx, "runner-model-picker-toggle");

@@ -12,6 +12,7 @@ categories.workspace = true
 publish = false
 
 [dependencies]
+dotori-document = { path = "../document" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 htmd = "0.6.0"

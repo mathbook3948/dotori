@@ -2,6 +2,7 @@ pub(crate) mod app_icon;
 mod browser;
 mod chat;
 mod chrome;
+mod cut;
 mod event_loop;
 mod focus;
 mod fold;
