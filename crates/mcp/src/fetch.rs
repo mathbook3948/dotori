@@ -1,12 +1,13 @@
 use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::Method;
-use reqwest::Url;
+pub use reqwest::Url;
 use reqwest::dns::Addrs;
 use reqwest::dns::Name;
 use reqwest::dns::Resolve;
@@ -18,6 +19,7 @@ use serde_json::json;
 
 use crate::Tool;
 use crate::ToolFuture;
+use crate::skills;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
@@ -42,6 +44,7 @@ const AGENT: &str = concat!("dotori/", env!("CARGO_PKG_VERSION"));
 pub struct WebFetch {
     client: Client,
     staying: Client,
+    skills: Option<PathBuf>,
 }
 
 impl WebFetch {
@@ -49,7 +52,22 @@ impl WebFetch {
         Ok(Self {
             client: public_client(TIMEOUT)?,
             staying: client(TIMEOUT, redirect::Policy::none())?,
+            skills: None,
         })
+    }
+
+    /// Names the skill of the site in front of a page whose address has one in the skills folder.
+    #[must_use]
+    pub fn with_skills(mut self, folder: PathBuf) -> Self {
+        self.skills = Some(folder);
+        self
+    }
+
+    fn told(&self, reached: &str, text: String) -> String {
+        match &self.skills {
+            Some(folder) => skills::with_header(folder, Some(reached), text),
+            None => text,
+        }
     }
 
     async fn fetch(&self, arguments: Value) -> Result<String, String> {
@@ -74,6 +92,7 @@ impl WebFetch {
             .await
             .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status();
+        let reached = response.url().to_string();
         let kind = response
             .headers()
             .get(CONTENT_TYPE)
@@ -86,9 +105,9 @@ impl WebFetch {
             .map_err(|error| error.to_string())??;
         let page = window(&text, start, length);
         if status.is_success() {
-            Ok(page)
+            Ok(self.told(&reached, page))
         } else {
-            Err(format!("the server answered {status}\n\n{page}"))
+            Err(self.told(&reached, format!("the server answered {status}\n\n{page}")))
         }
     }
 }
@@ -287,7 +306,7 @@ async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8
 }
 
 /// Only http and https to a host that is not written as a private address.
-pub(crate) fn allowed(url: &Url) -> Result<(), String> {
+pub fn allowed(url: &Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("`{}` URLs are not fetched", url.scheme()));
     }

@@ -97,8 +97,6 @@ pub(crate) struct Onboarding {
     /// Why setting the sandbox up failed.
     pub(crate) sandbox_failure: fn(Failure) -> String,
     pub(crate) sandbox_by_hand: &'static str,
-    pub(crate) sandbox_copy: &'static str,
-    pub(crate) sandbox_copied: &'static str,
     pub(crate) sandbox_retry: &'static str,
     pub(crate) sandbox_blocked: &'static str,
     /// Why the commands are refused, and what brings them back.
@@ -211,8 +209,6 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
         Failure::Other => String::from("설치하는 중에 문제가 생겼어요."),
     },
     sandbox_by_hand: "다시 해 보거나, 터미널에서 아래 명령을 직접 실행해 보세요.",
-    sandbox_copy: "명령 복사",
-    sandbox_copied: "복사했어요",
     sandbox_retry: "다시 해 보기",
     sandbox_blocked: "명령을 실행하지 않고 있어요",
     sandbox_blocked_why: |blocked| match blocked {
@@ -327,8 +323,6 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
         Failure::Other => String::from("Something went wrong while installing."),
     },
     sandbox_by_hand: "Try again, or run this command in a terminal.",
-    sandbox_copy: "Copy command",
-    sandbox_copied: "Copied",
     sandbox_retry: "Try again",
     sandbox_blocked: "I'm not running commands",
     sandbox_blocked_why: |blocked| match blocked {

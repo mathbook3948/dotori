@@ -15,7 +15,6 @@ use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
 use dotori_secret::Secret;
 use gpui::App;
-use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Focusable;
@@ -37,13 +36,13 @@ use crate::peers::Route;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
-use crate::window::line::line;
-use crate::window::parts::COPIED_FOR;
+use crate::window::parts::Copied;
 use crate::window::parts::MONO;
 use crate::window::parts::SCREEN_ICON;
+use crate::window::parts::Value;
 use crate::window::parts::add_button;
-use crate::window::parts::copy_mark;
 use crate::window::parts::prose;
+use crate::window::parts::value_field;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -55,6 +54,8 @@ use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::words::words;
+
+const INVITE: &str = "invite";
 
 const INVITE_OPEN: u64 = 10 * 60;
 const REFRESH: Duration = Duration::from_secs(2);
@@ -71,10 +72,9 @@ pub(crate) struct PcsView {
     invited_at: Option<u64>,
     opened_by_code: bool,
     flips: Option<usize>,
-    copied: bool,
+    copied: Copied,
     pub(super) note: Option<Result<SharedString, SharedString>>,
     _refresh: Task<()>,
-    _uncopy: Option<Task<()>>,
 }
 
 impl PcsView {
@@ -107,10 +107,9 @@ impl PcsView {
             invited_at: None,
             opened_by_code: false,
             flips: None,
-            copied: false,
+            copied: Copied::default(),
             note: None,
             _refresh: refresh,
-            _uncopy: None,
         };
         view.reload(cx);
         view
@@ -161,10 +160,16 @@ impl PcsView {
     fn make_invite(&mut self, cx: &mut Context<Self>) {
         match self.issue() {
             Ok(invite) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(invite.0.expose().clone()));
+                let code = invite.0.expose().clone();
                 self.invite = Some(invite);
                 self.note = None;
-                self.show_copied(cx);
+                Copied::copy(
+                    self,
+                    |view| &mut view.copied,
+                    format!("{INVITE}-copy"),
+                    code,
+                    cx,
+                );
             }
             Err(error) => self.note = Some(Err(SharedString::from(error))),
         }
@@ -242,25 +247,6 @@ impl PcsView {
     fn revoke(&mut self, cx: &mut Context<Self>) {
         PcStore::new(&self.home).close_invite();
         self.close_invite();
-        cx.notify();
-    }
-
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        if let Some((code, _)) = &self.invite {
-            cx.write_to_clipboard(ClipboardItem::new_string(code.expose().clone()));
-            self.show_copied(cx);
-        }
-    }
-
-    fn show_copied(&mut self, cx: &mut Context<Self>) {
-        self.copied = true;
-        self._uncopy = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _ = view.update(cx, |view, cx| {
-                view.copied = false;
-                cx.notify();
-            });
-        }));
         cx.notify();
     }
 
@@ -466,31 +452,18 @@ impl PcsView {
                 };
                 Some(
                     panel
-                        .child(
-                            div()
-                                .id("copy")
-                                .debug_selector(|| "copy".to_owned())
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .px_3()
-                                .py_2p5()
-                                .rounded_lg()
-                                .cursor_pointer()
-                                .raised(theme)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .font_family(MONO)
-                                        .text_xs()
-                                        .text_color(theme.text)
-                                        .child(line(code.expose().clone())),
-                                )
-                                .child(copy_mark(theme, self.copied, 16.))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
-                        )
+                        .child(value_field(
+                            theme,
+                            Value {
+                                id: INVITE,
+                                text: code.expose(),
+                                shown: None,
+                                opens: false,
+                                mono: true,
+                            },
+                            (&self.copied, |view: &mut Self| &mut view.copied),
+                            cx,
+                        ))
                         .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
                         .children(self.ways(theme, cx))
                         .children(note)

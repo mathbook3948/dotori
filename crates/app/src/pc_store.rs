@@ -22,6 +22,10 @@ use dotori_connectors::peer::hub::SeenPeer;
 use dotori_mcp::browser::LoginCopy;
 use dotori_mcp::browser::Logins;
 use dotori_mcp::relay::State;
+use dotori_mcp::relay::Trouble;
+use dotori_mcp::trail::Footprint;
+use dotori_mcp::trail::KEPT_FOR_MS;
+use dotori_mcp::trail::Trail;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -33,7 +37,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 3;
 
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
 
@@ -65,7 +69,8 @@ CREATE TABLE IF NOT EXISTS connector_states (
     name TEXT NOT NULL,
     state TEXT NOT NULL,
     tools INTEGER,
-    why TEXT,
+    status INTEGER,
+    icon TEXT,
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
@@ -75,9 +80,39 @@ CREATE TABLE IF NOT EXISTS accounts (
     email TEXT,
     plan TEXT
 );
+CREATE TABLE IF NOT EXISTS footprints (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    tool TEXT NOT NULL,
+    input TEXT,
+    ok INTEGER NOT NULL,
+    result TEXT,
+    skilled INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS footprints_origin ON footprints (origin, seq);
+CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq INTEGER NOT NULL);
 ";
 
 const DEVICE: &str = "device";
+
+fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
+    if found < 3 {
+        connection.execute_batch(
+            "DROP TABLE connector_states;
+             CREATE TABLE connector_states (
+                 relay TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 state TEXT NOT NULL,
+                 tools INTEGER,
+                 status INTEGER,
+                 icon TEXT,
+                 PRIMARY KEY (relay, name)
+             );",
+        )?;
+    }
+    Ok(())
+}
 const PEER_KEY: &str = "peer_key";
 const FIRST_RUN: &str = "first_run";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -111,6 +146,20 @@ pub(crate) struct AccountCard {
     pub(crate) plan: Option<String>,
 }
 
+/// A footprint as the store numbers it, in the order the browser left them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stored {
+    pub(crate) seq: i64,
+    pub(crate) footprint: Footprint,
+}
+
+/// A site that has footprints the daemon has not read, and when the newest was left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unread {
+    pub(crate) origin: String,
+    pub(crate) newest_ms: i64,
+}
+
 /// The store of the dotori home it was made for. Every process keeps one connection to it.
 #[derive(Clone, Debug)]
 pub(crate) struct PcStore {
@@ -141,7 +190,9 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
+            *connection = Some(versioned::upgrading(
+                &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
+            )?);
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
@@ -287,22 +338,32 @@ impl PcStore {
                     [relayer.code()],
                 )?;
                 let mut insert = connection.prepare(
-                    "INSERT INTO connector_states (relay, name, state, tools, why) \
-                     VALUES (?1, ?2, ?3, ?4, ?5) \
+                    "INSERT INTO connector_states (relay, name, state, tools, status, icon) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
                      ON CONFLICT (relay, name) DO UPDATE SET state = excluded.state, \
-                     tools = excluded.tools, why = excluded.why",
+                     tools = excluded.tools, status = excluded.status, icon = excluded.icon",
                 )?;
                 for (name, state) in states {
-                    let (code, tools, why) = match state {
-                        State::Connected { tools } => (
+                    let icon = match state {
+                        State::Connected { icon, .. } => icon.as_deref(),
+                        _ => None,
+                    };
+                    let (code, tools, status) = match state {
+                        State::Connected { tools, .. } => (
                             "connected",
                             Some(i64::try_from(*tools).unwrap_or(i64::MAX)),
                             None,
                         ),
                         State::NeedsLogin => ("needs_login", None, None),
-                        State::Failed(why) => ("failed", None, Some(why.as_str())),
+                        State::Failed(Trouble::Unreached) => ("unreached", None, None),
+                        State::Failed(Trouble::Refused(status)) => {
+                            ("refused", None, Some(i64::from(*status)))
+                        }
+                        State::Failed(Trouble::Late) => ("late", None, None),
+                        State::Failed(Trouble::Unspoken) => ("unspoken", None, None),
+                        State::Failed(Trouble::Other) => ("failed", None, None),
                     };
-                    insert.execute(params![relayer.code(), name, code, tools, why])?;
+                    insert.execute(params![relayer.code(), name, code, tools, status, icon])?;
                 }
                 Ok(())
             })
@@ -313,26 +374,36 @@ impl PcStore {
     /// kept it.
     pub(crate) fn connector_states(&self) -> Result<BTreeMap<String, State>, String> {
         self.with(|connection| {
-            let mut select =
-                connection.prepare("SELECT name, state, tools, why FROM connector_states")?;
+            let mut select = connection
+                .prepare("SELECT name, state, tools, status, icon FROM connector_states")?;
             let rows = select.query_map([], |row| {
                 let name: String = row.get(0)?;
                 let code: String = row.get(1)?;
                 let tools: Option<i64> = row.get(2)?;
-                let why: Option<String> = row.get(3)?;
-                Ok((name, code, tools, why))
+                let status: Option<i64> = row.get(3)?;
+                let icon: Option<String> = row.get(4)?;
+                Ok((name, code, tools, status, icon))
             })?;
             let mut states = BTreeMap::new();
             for row in rows {
-                let (name, code, tools, why) = row?;
+                let (name, code, tools, status, icon) = row?;
                 let state = match code.as_str() {
                     "connected" => State::Connected {
                         tools: tools
                             .and_then(|tools| usize::try_from(tools).ok())
                             .unwrap_or(0),
+                        icon,
                     },
                     "needs_login" => State::NeedsLogin,
-                    "failed" => State::Failed(why.unwrap_or_default()),
+                    "unreached" => State::Failed(Trouble::Unreached),
+                    "refused" => State::Failed(Trouble::Refused(
+                        status
+                            .and_then(|status| u16::try_from(status).ok())
+                            .unwrap_or(0),
+                    )),
+                    "late" => State::Failed(Trouble::Late),
+                    "unspoken" => State::Failed(Trouble::Unspoken),
+                    "failed" => State::Failed(Trouble::Other),
                     _ => continue,
                 };
                 states.insert(name, state);
@@ -455,6 +526,75 @@ impl PcStore {
         })
     }
 
+    /// The sites with footprints after the point the daemon read each up to, with the time of the
+    /// newest, oldest site first.
+    pub(crate) fn unread(&self) -> Result<Vec<Unread>, String> {
+        self.with(|connection| {
+            let mut select = connection.prepare(
+                "SELECT f.origin, MAX(f.at_ms) FROM footprints f \
+                 LEFT JOIN footprint_reads r ON r.origin = f.origin \
+                 WHERE f.seq > COALESCE(r.read_seq, 0) \
+                 GROUP BY f.origin ORDER BY MIN(f.seq)",
+            )?;
+            select
+                .query_map([], |row| {
+                    Ok(Unread {
+                        origin: row.get(0)?,
+                        newest_ms: row.get(1)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    /// The footprints of `origin` after the point the daemon read it up to, in order.
+    pub(crate) fn footprints(&self, origin: &str) -> Result<Vec<Stored>, String> {
+        self.with(|connection| {
+            let mut select = connection.prepare(
+                "SELECT f.seq, f.at_ms, f.tool, f.input, f.ok, f.result, f.skilled \
+                 FROM footprints f LEFT JOIN footprint_reads r ON r.origin = f.origin \
+                 WHERE f.origin = ?1 AND f.seq > COALESCE(r.read_seq, 0) ORDER BY f.seq",
+            )?;
+            select
+                .query_map([origin], |row| {
+                    Ok(Stored {
+                        seq: row.get(0)?,
+                        footprint: Footprint {
+                            origin: origin.to_owned(),
+                            at_ms: row.get(1)?,
+                            tool: row.get(2)?,
+                            input: row.get(3)?,
+                            ok: row.get(4)?,
+                            result: row.get(5)?,
+                            skilled: row.get(6)?,
+                        },
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    /// Marks the footprints of `origin` up to number `seq` as read, and drops the marks of sites
+    /// that have no footprints left.
+    pub(crate) fn mark_read(&self, origin: &str, seq: i64) -> Result<(), String> {
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                connection.execute(
+                    "INSERT INTO footprint_reads (origin, read_seq) VALUES (?1, ?2) \
+                     ON CONFLICT (origin) DO UPDATE SET \
+                     read_seq = MAX(read_seq, excluded.read_seq)",
+                    params![origin, seq],
+                )?;
+                connection.execute(
+                    "DELETE FROM footprint_reads WHERE origin NOT IN \
+                     (SELECT origin FROM footprints)",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+    }
+
     fn read_book(connection: &Connection) -> rusqlite::Result<Book> {
         let mut peers = connection.prepare(
             "SELECT key, device, name, address, since_ms FROM peers ORDER BY since_ms, key",
@@ -503,6 +643,33 @@ impl PcStore {
             removed.execute(params![kept.public_key, ms(kept.at)])?;
         }
         Ok(())
+    }
+}
+
+impl Trail for PcStore {
+    fn step(&self, footprint: &Footprint) -> Result<(), String> {
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                connection.execute(
+                    "INSERT INTO footprints (origin, at_ms, tool, input, ok, result, skilled) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        footprint.origin,
+                        footprint.at_ms,
+                        footprint.tool,
+                        footprint.input,
+                        footprint.ok,
+                        footprint.result,
+                        footprint.skilled
+                    ],
+                )?;
+                connection.execute(
+                    "DELETE FROM footprints WHERE at_ms < ?1",
+                    [footprint.at_ms.saturating_sub(KEPT_FOR_MS)],
+                )?;
+                Ok(())
+            })
+        })
     }
 }
 

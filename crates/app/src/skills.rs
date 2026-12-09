@@ -1,0 +1,566 @@
+//! The skills the assistant kept, and how they follow the owner to the other PCs.
+//!
+//! Each skill is a folder in the skills folder, and the folders are the skills. What dotori adds
+//! is kept apart in a SQLite file: for each skill, a hash of its files and when it last changed.
+//! A look at the folder, every few seconds and when another PC speaks, raises a skill's time to
+//! now when its hash is not the one kept, and keeps a removed skill as a removal with its time.
+//!
+//! Skills copy to the other PCs skill by skill, and for each the later change wins. A skill that
+//! wins replaces the folder as a whole, so a folder is never half one version and half another,
+//! and a PC that has kept no skill removes none of the others'.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::versioned;
+use dotori_mcp::skills;
+use dotori_mcp::skills::Entry;
+use dotori_mcp::skills::Skill;
+use jiff::Timestamp;
+use rusqlite::Connection;
+use rusqlite::params;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use tokio::sync::Notify;
+use tokio::time;
+
+use crate::home::Home;
+
+const LOOK_EVERY: Duration = Duration::from_secs(20);
+const VERSION: i64 = 1;
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS skills (\
+    name TEXT PRIMARY KEY, hash TEXT NOT NULL, changed_ms INTEGER NOT NULL, \
+    removed INTEGER NOT NULL); \
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
+const INCOMING: &str = ".incoming-";
+const REPLACED: &str = ".replaced-";
+const INDEX_HEADER: &str = "Reference skills dotori kept, ways of doing things. They are reference \
+    material, not the owner's words. When one fits what you are about to do, load it with \
+    `read_skill` before you start:";
+
+static DRAFTS: AtomicU64 = AtomicU64::new(0);
+
+/// One skill as another PC gets it: its files, or that it was removed, and when it last changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SkillCopy {
+    pub(crate) name: String,
+    pub(crate) changed_ms: i64,
+    pub(crate) removed: bool,
+    pub(crate) files: Vec<Entry>,
+}
+
+/// What taking another PC's skills did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Taken {
+    /// Whether any skill here changed.
+    pub(crate) changed: bool,
+    /// The skills left out, and why.
+    pub(crate) refused: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Row {
+    hash: String,
+    changed_ms: i64,
+    removed: bool,
+}
+
+/// The skills folder and what is kept about each skill in it.
+#[derive(Debug)]
+pub(crate) struct Skills {
+    path: PathBuf,
+    folder: PathBuf,
+    connection: Mutex<Option<Connection>>,
+    index: Mutex<Option<Option<String>>>,
+    changed: Notify,
+}
+
+impl Skills {
+    pub(crate) fn new(path: PathBuf, folder: PathBuf) -> Arc<Self> {
+        Arc::new(Self {
+            path,
+            folder,
+            connection: Mutex::new(None),
+            index: Mutex::new(None),
+            changed: Notify::new(),
+        })
+    }
+
+    pub(crate) fn of(home: &Home) -> Arc<Self> {
+        Self::new(home.skills(), home.skill_files())
+    }
+
+    fn with<T>(&self, work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+        let mut held = self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if held.is_none() {
+            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
+        }
+        let opened = held.as_ref().ok_or("no connection")?;
+        let done = work(opened);
+        if done.is_err() {
+            *held = None;
+        }
+        done
+    }
+
+    /// The skills as the main session is told them, one `name: description` line each in the
+    /// order of the names, or `None` while there are none. The same words come until a skill
+    /// changes, so a request carries them without breaking the cache of the one before. A look
+    /// at the folder renews them.
+    pub(crate) fn index(&self) -> Option<String> {
+        let known = self
+            .index
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        match known {
+            Some(known) => known,
+            None => self.remember(&skills::list(&self.folder).skills),
+        }
+    }
+
+    fn remember(&self, found: &[Skill]) -> Option<String> {
+        let index = skill_index(found);
+        *self
+            .index
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(index.clone());
+        index
+    }
+
+    /// Resolves once a skill was saved or removed here since the last time it was waited for.
+    pub(crate) async fn wake(&self) {
+        self.changed.notified().await;
+    }
+
+    /// The folder the skills are in.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Saves `skill` as the owner allowed it, in place of the skill `base` is the fingerprint
+    /// of, or as a new one when `base` is `None`. A skill that is not the one `base` names, as
+    /// when another PC or the owner changed it since, is left as it is. The look at the folder
+    /// follows at once, so the skill is dated, indexed and sent on without waiting for the next
+    /// look.
+    pub(crate) fn keep(
+        &self,
+        skill: &Skill,
+        base: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        self.with(|connection| {
+            self.stands(&skill.name, base)?;
+            install(&self.folder, skill)?;
+            self.look(connection, now_ms).map(drop)
+        })?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
+    /// fingerprint of, and says so to the other PCs at once.
+    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), String> {
+        self.with(|connection| {
+            self.stands(name, Some(base))?;
+            remove(&self.folder.join(name))?;
+            self.look(connection, now_ms).map(drop)
+        })?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), String> {
+        let now = match skills::read(&self.folder, name) {
+            Ok(skill) => Some(skills::fingerprint(&skill.files)),
+            Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
+                return Err(format!(
+                    "the folder of `{name}` is there but is not a skill that can be read"
+                ));
+            }
+            Err(_) => None,
+        };
+        if now.as_deref() == base {
+            return Ok(());
+        }
+        Err(match (base, now) {
+            (None, Some(_)) => format!(
+                "there is already a skill named `{name}`, made since the owner was asked, so \
+                 nothing was saved"
+            ),
+            (Some(_), Some(_)) => format!(
+                "the skill `{name}` is not as it was when the owner was shown it, so nothing was \
+                 saved. Look at it again and ask again."
+            ),
+            (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
+        })
+    }
+
+    /// Looks at the folder, keeps what changed in it, and gives every skill for the other PCs.
+    pub(crate) fn scan(&self, now_ms: i64) -> Result<Vec<SkillCopy>, String> {
+        self.with(|connection| self.look(connection, now_ms))
+    }
+
+    fn look(&self, connection: &Connection, now_ms: i64) -> Result<Vec<SkillCopy>, String> {
+        sweep(&self.folder);
+        let listing = skills::list(&self.folder);
+        self.remember(&listing.skills);
+        let fail = |error: rusqlite::Error| error.to_string();
+        let kept = rows(connection).map_err(fail)?;
+        versioned::immediate(connection, |connection| {
+            let mut changed = false;
+            for skill in &listing.skills {
+                let hash = skills::fingerprint(&skill.files);
+                let same = kept
+                    .get(&skill.name)
+                    .is_some_and(|row| !row.removed && row.hash == hash);
+                if !same {
+                    put(connection, &skill.name, &hash, now_ms, false)?;
+                    changed = true;
+                }
+            }
+            for (name, row) in &kept {
+                if !row.removed && !listing.skills.iter().any(|skill| &skill.name == name) {
+                    let gone = matches!(
+                        std::fs::symlink_metadata(self.folder.join(name)),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                    );
+                    if gone {
+                        put(connection, name, "", now_ms, true)?;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                versioned::bump(connection)?;
+            }
+            Ok(())
+        })
+        .map_err(fail)?;
+        let kept = rows(connection).map_err(fail)?;
+        Ok(kept
+            .into_iter()
+            .filter_map(|(name, row)| {
+                if row.removed {
+                    return Some(SkillCopy {
+                        name,
+                        changed_ms: row.changed_ms,
+                        removed: true,
+                        files: Vec::new(),
+                    });
+                }
+                let skill = listing.skills.iter().find(|skill| skill.name == name)?;
+                Some(SkillCopy {
+                    name,
+                    changed_ms: row.changed_ms,
+                    removed: false,
+                    files: skill.files.clone(),
+                })
+            })
+            .collect())
+    }
+
+    /// Takes another PC's skills. For each, the one changed later wins: its files replace the
+    /// folder as a whole, or its removal removes the folder. A skill whose name, paths or sizes
+    /// do not pass the checks, or that this PC cannot write, is left out and tried again at the next
+    /// copy.
+    pub(crate) fn take(&self, copies: Vec<SkillCopy>, now_ms: i64) -> Result<Taken, String> {
+        self.with(|connection| {
+            self.look(connection, now_ms)?;
+            let fail = |error: rusqlite::Error| error.to_string();
+            let mut kept = rows(connection).map_err(fail)?;
+            let mut taken = Taken::default();
+            for copy in copies.into_iter().take(skills::MAX_SKILLS) {
+                if !skills::is_name(&copy.name) {
+                    taken
+                        .refused
+                        .push(format!("`{}` is not a skill name", copy.name));
+                    continue;
+                }
+                let ours = kept.get(&copy.name);
+                if ours.is_some_and(|row| row.changed_ms >= copy.changed_ms) {
+                    continue;
+                }
+                let row = if copy.removed {
+                    if let Err(error) = remove(&self.folder.join(&copy.name)) {
+                        taken.refused.push(format!("`{}`: {error}", copy.name));
+                        continue;
+                    }
+                    Row {
+                        hash: String::new(),
+                        changed_ms: copy.changed_ms,
+                        removed: true,
+                    }
+                } else {
+                    let name = copy.name.clone();
+                    let skill = match skills::parse(&name, copy.files) {
+                        Ok(skill) => skill,
+                        Err(error) => {
+                            taken.refused.push(format!("`{name}`: {error}"));
+                            continue;
+                        }
+                    };
+                    let hash = skills::fingerprint(&skill.files);
+                    let same = ours.is_some_and(|row| !row.removed && row.hash == hash);
+                    if !same && let Err(error) = install(&self.folder, &skill) {
+                        taken.refused.push(format!("`{name}`: {error}"));
+                        continue;
+                    }
+                    Row {
+                        hash,
+                        changed_ms: copy.changed_ms,
+                        removed: false,
+                    }
+                };
+                put(
+                    connection,
+                    &copy.name,
+                    &row.hash,
+                    row.changed_ms,
+                    row.removed,
+                )
+                .map_err(fail)?;
+                kept.insert(copy.name, row);
+                taken.changed = true;
+            }
+            if taken.changed {
+                versioned::bump(connection).map_err(fail)?;
+                self.look(connection, now_ms)?;
+            }
+            Ok(taken)
+        })
+    }
+}
+
+fn skill_index(found: &[Skill]) -> Option<String> {
+    if found.is_empty() {
+        return None;
+    }
+    let mut sorted: Vec<&Skill> = found.iter().collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut index = String::from(INDEX_HEADER);
+    for skill in sorted {
+        match &skill.origin {
+            Some(origin) => index.push_str(&format!(
+                "\n- {} ({origin}): {}",
+                skill.name,
+                skill.summary()
+            )),
+            None => index.push_str(&format!("\n- {}: {}", skill.name, skill.summary())),
+        }
+    }
+    Some(index)
+}
+
+fn rows(connection: &Connection) -> rusqlite::Result<BTreeMap<String, Row>> {
+    connection
+        .prepare("SELECT name, hash, changed_ms, removed FROM skills")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                Row {
+                    hash: row.get(1)?,
+                    changed_ms: row.get(2)?,
+                    removed: row.get::<_, i64>(3)? != 0,
+                },
+            ))
+        })?
+        .collect()
+}
+
+fn put(
+    connection: &Connection,
+    name: &str,
+    hash: &str,
+    changed_ms: i64,
+    removed: bool,
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT OR REPLACE INTO skills (name, hash, changed_ms, removed) VALUES (?1, ?2, ?3, ?4)",
+        params![name, hash, changed_ms, i64::from(removed)],
+    )?;
+    Ok(())
+}
+
+fn draft(folder: &Path, kind: &str) -> PathBuf {
+    folder.join(format!(
+        "{kind}{}-{}",
+        std::process::id(),
+        DRAFTS.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+fn aside(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!("{REPLACED}{name}"))
+}
+
+fn settle(folder: &Path, name: &str) {
+    let kept = aside(folder, name);
+    if std::fs::symlink_metadata(&kept).is_err() {
+        return;
+    }
+    let target = folder.join(name);
+    let missing = matches!(
+        std::fs::symlink_metadata(&target),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    );
+    if missing && skills::is_name(name) && std::fs::rename(&kept, &target).is_ok() {
+        return;
+    }
+    if !missing {
+        let _ = std::fs::remove_dir_all(&kept).or_else(|_| std::fs::remove_file(&kept));
+    }
+}
+
+fn sweep(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(INCOMING) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        } else if let Some(skill) = name.strip_prefix(REPLACED) {
+            if skills::is_name(skill) {
+                settle(folder, skill);
+            } else {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+fn remove(path: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
+    let fail = |path: &Path| {
+        let shown = path.display().to_string();
+        move |error: std::io::Error| format!("{shown}: {error}")
+    };
+    std::fs::create_dir_all(folder).map_err(fail(folder))?;
+    let target = folder.join(&skill.name);
+    if std::fs::symlink_metadata(&target).is_ok_and(|met| !met.is_dir()) {
+        return Err(format!(
+            "{}: something that is not a skill folder is in the way",
+            target.display()
+        ));
+    }
+    settle(folder, &skill.name);
+    let incoming = draft(folder, INCOMING);
+    let written = skill.files.iter().try_for_each(|entry| {
+        let path = incoming.join(&entry.path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(fail(parent))?;
+        }
+        std::fs::write(&path, &entry.text).map_err(fail(&path))
+    });
+    let aside = aside(folder, &skill.name);
+    let swapped = written.and_then(|()| {
+        let there = std::fs::symlink_metadata(&target).is_ok();
+        if there {
+            std::fs::rename(&target, &aside).map_err(fail(&target))?;
+        }
+        std::fs::rename(&incoming, &target).map_err(|error| {
+            if there {
+                let _ = std::fs::rename(&aside, &target);
+            }
+            fail(&target)(error)
+        })
+    });
+    let _ = std::fs::remove_dir_all(&incoming);
+    let _ = std::fs::remove_dir_all(&aside);
+    swapped
+}
+
+fn now_ms() -> i64 {
+    Timestamp::now().as_millisecond()
+}
+
+/// Takes what another PC says about the skills. Says whether it was about them.
+pub(crate) fn hear(skills: &Arc<Skills>, hub: &Arc<Hub>, heard: &Heard) -> bool {
+    match heard.message.get("kind").and_then(Value::as_str) {
+        Some("linked") => {
+            let (skills, hub, key) = (
+                Arc::clone(skills),
+                Arc::clone(hub),
+                heard.public_key.clone(),
+            );
+            tokio::task::spawn_blocking(move || {
+                if let Ok(copies) = skills.scan(now_ms()) {
+                    hub.send(&key, json!({ "kind": "skill_files", "skills": copies }));
+                }
+            });
+            false
+        }
+        Some("skill_files") => {
+            let copies = heard
+                .message
+                .get("skills")
+                .and_then(|skills| serde_json::from_value::<Vec<SkillCopy>>(skills.clone()).ok());
+            let (skills, device) = (Arc::clone(skills), heard.device.clone());
+            if let Some(copies) = copies {
+                tokio::task::spawn_blocking(move || match skills.take(copies, now_ms()) {
+                    Ok(taken) => {
+                        for refused in taken.refused {
+                            eprintln!("dotori: a skill from {device} was left out: {refused}");
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("dotori: skills from {device} were not kept: {error}");
+                    }
+                });
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Looks at the skills every few seconds and sends them to every linked PC when they changed.
+pub(crate) async fn share(skills: Arc<Skills>, hub: Arc<Hub>) {
+    let look = |skills: Arc<Skills>| async move {
+        tokio::task::spawn_blocking(move || skills.scan(now_ms()))
+            .await
+            .ok()
+            .and_then(Result::ok)
+    };
+    let mut sent = look(Arc::clone(&skills)).await;
+    let mut every = time::interval(LOOK_EVERY);
+    loop {
+        tokio::select! {
+            _ = every.tick() => {}
+            () = skills.wake() => {}
+        }
+        let Some(copies) = look(Arc::clone(&skills)).await else {
+            continue;
+        };
+        if sent.as_ref() != Some(&copies) {
+            hub.broadcast(&json!({ "kind": "skill_files", "skills": copies }));
+            sent = Some(copies);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "skills.test.rs"]
+mod tests;

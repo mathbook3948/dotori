@@ -20,7 +20,7 @@ for line in sys.stdin:
         continue
     method = message["method"]
     if method == "initialize":
-        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake"}}
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "icons": [{"src": "https://fake.example/16.png", "sizes": ["16x16"]}, {"src": "https://fake.example/128.png", "sizes": ["128x128"]}, {"src": "file:///etc/hosts", "sizes": ["any"]}]}}
     elif method == "tools/list" and "cursor" not in message.get("params", {}):
         result = {"tools": [{"name": "echo", "description": "Says it back.", "inputSchema": {"type": "object"}}], "nextCursor": "2"}
     elif method == "tools/list":
@@ -182,6 +182,76 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
     assert_eq!(said, "echo {\"word\": \"\\ub3c4\\ud1a0\\ub9ac\"}");
     let refused = tools[1].call(json!({})).await.expect_err("an error result");
     assert_eq!(refused, "refused");
+}
+
+#[tokio::test]
+async fn a_connected_server_says_the_icon_it_named() {
+    let Some(python) = python() else {
+        return;
+    };
+    let config = RelayConfig {
+        name: String::from("mail"),
+        reach: Reach::Command {
+            program: python,
+            args: vec![String::from("-c"), String::from(FAKE)],
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    };
+    let mut set = RelaySet::default();
+
+    let failed = set.connect(vec![config]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        set.states(),
+        [(
+            String::from("mail"),
+            State::Connected {
+                tools: 2,
+                icon: Some(String::from("https://fake.example/128.png")),
+            }
+        )]
+    );
+}
+
+#[test]
+fn the_shown_icon_scales_or_is_the_largest_and_is_one_a_window_can_fetch() {
+    let svg = json!({ "icons": [
+        { "src": "https://a.example/big.png", "sizes": ["512x512"] },
+        { "src": "https://a.example/mark.svg", "mimeType": "image/svg+xml" },
+    ]});
+    assert_eq!(
+        shown_icon(&svg).as_deref(),
+        Some("https://a.example/mark.svg")
+    );
+
+    let unsafe_only = json!({ "icons": [
+        { "src": "javascript:alert(1)", "sizes": ["any"] },
+        { "src": "http://a.example/plain.png", "sizes": ["64x64"] },
+        { "src": "file:///etc/hosts" },
+    ]});
+    assert_eq!(shown_icon(&unsafe_only), None);
+
+    let inline = json!({ "icons": [{ "src": "data:image/png;base64,iVBORw0KGgo=" }] });
+    assert_eq!(
+        shown_icon(&inline).as_deref(),
+        Some("data:image/png;base64,iVBORw0KGgo=")
+    );
+
+    let equal = json!({ "icons": [
+        { "src": "https://a.example/first.png", "sizes": ["48x48"] },
+        { "src": "https://a.example/second.png", "sizes": ["48x48"] },
+    ]});
+    assert_eq!(
+        shown_icon(&equal).as_deref(),
+        Some("https://a.example/first.png")
+    );
+
+    assert_eq!(shown_icon(&json!({ "name": "plain" })), None);
+
+    let huge = format!("data:image/png;base64,{}", "A".repeat(ICON_SRC_LONGEST));
+    assert_eq!(shown_icon(&json!({ "icons": [{ "src": huge }] })), None);
 }
 
 #[tokio::test]
@@ -870,7 +940,13 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(
         set.states(),
-        [(String::from("mail"), State::Connected { tools: 1 })]
+        [(
+            String::from("mail"),
+            State::Connected {
+                tools: 1,
+                icon: None
+            }
+        )]
     );
     assert_eq!(
         set.tools()[0].call(json!({})).await.expect("called"),
@@ -917,11 +993,10 @@ async fn a_server_that_cannot_start_is_marked_failed_without_its_name_again() {
     .await;
 
     let states = set.states();
-    let [(name, State::Failed(why))] = states.as_slice() else {
+    let [(name, State::Failed(Trouble::Unreached))] = states.as_slice() else {
         panic!("{states:?}");
     };
     assert_eq!(name, "ghost");
-    assert!(why.starts_with("cannot start"), "{why}");
 }
 
 type Script = Arc<dyn Fn(&Value) -> Value + Send + Sync>;
@@ -1282,7 +1357,13 @@ async fn a_server_that_lists_tools_freely_but_publishes_a_sign_in_needs_a_login_
     set.connect(vec![http_config(&open, Auth::None)]).await;
     assert_eq!(
         set.states(),
-        [(String::from("google_gmail"), State::Connected { tools: 1 })]
+        [(
+            String::from("google_gmail"),
+            State::Connected {
+                tools: 1,
+                icon: None
+            }
+        )]
     );
 }
 
@@ -1312,7 +1393,13 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
     set.connect(vec![http_config(&base, login)]).await;
     assert_eq!(
         set.states(),
-        [(String::from("google_gmail"), State::Connected { tools: 1 })]
+        [(
+            String::from("google_gmail"),
+            State::Connected {
+                tools: 1,
+                icon: None
+            }
+        )]
     );
     changes.borrow_and_update();
 
@@ -1352,4 +1439,33 @@ fn tokens_stay_out_of_debug_output() {
     assert!(!shown.contains("pasted-token-value"), "{shown}");
     assert!(!shown.contains("given-token-value"), "{shown}");
     assert!(shown.contains("SERVER_TOKEN"), "{shown}");
+}
+
+#[test]
+fn a_failure_is_told_to_the_owner_by_its_kind_and_a_refused_login_as_a_login() {
+    let status = |status: u16| Failure::Status {
+        status,
+        body: None,
+        challenge: None,
+    };
+    assert_eq!(
+        status(403).unconnected("tools/list").trouble,
+        Some(Trouble::Refused(403))
+    );
+    assert_eq!(status(401).unconnected("tools/list").trouble, None);
+    assert_eq!(
+        Failure::Unsent(String::from("refused"))
+            .unconnected("tools/list")
+            .trouble,
+        Some(Trouble::Unreached)
+    );
+    assert_eq!(
+        Failure::Late.unconnected("tools/list").trouble,
+        Some(Trouble::Late)
+    );
+    let refused = status(403).unconnected("tools/list");
+    assert_eq!(
+        refused.why, "answered 403 to tools/list",
+        "the log keeps the details"
+    );
 }

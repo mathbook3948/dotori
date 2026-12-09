@@ -123,6 +123,13 @@ use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
+use crate::site_skills;
+use crate::site_skills::SiteSkills;
+use crate::skill_tools;
+use crate::skill_tools::Drafted;
+use crate::skill_tools::Shelf;
+use crate::skills;
+use crate::skills::Skills;
 use crate::tools;
 use crate::vault;
 use crate::vault::Vault;
@@ -254,6 +261,7 @@ pub(crate) async fn serve(
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
     let routines = Routines::of(&home);
+    let skills = Skills::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
         Ok(web) => Arc::new(web),
         Err(error) => {
@@ -267,11 +275,13 @@ pub(crate) async fn serve(
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::new(Attach::new(home.settings())),
+        skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(recall::nearest(Arc::clone(&memory)))),
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),
     });
+    let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
         Arc::clone(&memory),
         Arc::clone(&live_model) as Arc<dyn Model>,
@@ -320,7 +330,14 @@ pub(crate) async fn serve(
         copies: Arc::clone(&forget_copies),
         agent: Arc::clone(&forget_agent),
     });
-    let mut guarded_tools: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+    let keeper = Arc::new(Shelf {
+        skills: Arc::clone(&skills),
+        vault: Arc::clone(&vault),
+    });
+    let mut own: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+    own.extend(skill_tools::tools(&keeper));
+    let own = Arc::new(own);
+    let mut guarded_tools: Vec<Arc<dyn Tool>> = own.to_vec();
     guarded_tools.extend(relayed);
     let guarded = Arc::new(Guarded::new(
         guarded_tools,
@@ -389,7 +406,7 @@ pub(crate) async fn serve(
         let vault = Arc::clone(&vault);
         let guarded = Arc::clone(&guarded);
         let asking = Arc::clone(&asking);
-        let forget = Arc::clone(&forget);
+        let own = Arc::clone(&own);
         let connected = Arc::new(tokio::sync::Mutex::new(connected));
         let store = store.clone();
         Arc::new(move |settings: Settings| {
@@ -397,7 +414,7 @@ pub(crate) async fn serve(
             let vault = Arc::clone(&vault);
             let guarded = Arc::clone(&guarded);
             let asking = Arc::clone(&asking);
-            let forget = Arc::clone(&forget);
+            let own = Arc::clone(&own);
             let connected = Arc::clone(&connected);
             tokio::spawn(async move {
                 let mut connected = connected.lock().await;
@@ -406,7 +423,7 @@ pub(crate) async fn serve(
                 let (wanted, wrong) =
                     settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
-                    let mut all: Vec<Arc<dyn Tool>> = vec![Arc::clone(&forget)];
+                    let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
                     all.extend(tools);
                     guarded.swap(all);
                 };
@@ -461,15 +478,19 @@ pub(crate) async fn serve(
             asking: Arc::clone(&asking),
             outcomes: outcomes.clone(),
         })),
-        shared: Arc::new(Previewed {
-            inner: Arc::new(Waits {
-                asking: Arc::clone(&asking),
-                owner: browser.owner_route(),
-                forms: Arc::clone(&forms),
-                outcomes: outcomes.clone(),
+        shared: Arc::new(Drafted {
+            inner: Arc::new(Previewed {
+                inner: Arc::new(Waits {
+                    asking: Arc::clone(&asking),
+                    owner: browser.owner_route(),
+                    forms: Arc::clone(&forms),
+                    outcomes: outcomes.clone(),
+                }),
+                store: records.clone(),
+                memory: Arc::clone(&memory),
             }),
-            store: records.clone(),
-            memory: Arc::clone(&memory),
+            keeper,
+            web: Arc::clone(&web),
         }),
     });
     match records.load().await {
@@ -499,6 +520,23 @@ pub(crate) async fn serve(
             activity,
             move || linked.as_ref().is_none_or(Linked::runs_main) && memory.leads(),
             Timing::DEFAULT,
+        ));
+    }
+    {
+        let linked = linked.clone();
+        tokio::spawn(site_skills::follow(
+            SiteSkills::new(
+                store.clone(),
+                Arc::clone(&skills),
+                Arc::clone(&vault),
+                site_model,
+            ),
+            move || {
+                linked
+                    .as_ref()
+                    .is_none_or(|linked| linked.keeper.holds(BROWSER_JOB))
+            },
+            site_skills::Timing::DEFAULT,
         ));
     }
     if let Some(linked) = &linked {
@@ -591,6 +629,7 @@ pub(crate) async fn serve(
             Arc::clone(&routines),
             Arc::clone(&linked.hub),
         ));
+        tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
         let (words_tx, mut words) = mpsc::unbounded_channel::<Heard>();
         {
             let linked = linked.clone();
@@ -625,6 +664,7 @@ pub(crate) async fn serve(
         let (icon_folder, settings_path) = (home.icons(), home.settings());
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
+        let skills = Arc::clone(&skills);
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
         let sub_sessions = Arc::clone(&sub_sessions);
@@ -669,6 +709,9 @@ pub(crate) async fn serve(
                     continue;
                 }
                 if routines::hear(&routines, &linked.hub, &heard) {
+                    continue;
+                }
+                if skills::hear(&skills, &linked.hub, &heard) {
                     continue;
                 }
                 if copies.hear(&heard).await {

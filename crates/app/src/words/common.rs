@@ -23,6 +23,10 @@ pub(crate) struct Common {
     /// The tooltip of the maximize button while the window fills the screen.
     pub(crate) restore: &'static str,
     pub(crate) close: &'static str,
+    /// The tooltip of a copy button.
+    pub(crate) copy: &'static str,
+    /// The tooltip of the button that opens an address in the browser.
+    pub(crate) open_in_browser: &'static str,
     /// The name of the theme DESIGN.md calls by the given name.
     pub(crate) theme: fn(&str) -> &'static str,
 }
@@ -43,6 +47,8 @@ pub(crate) const KOREAN: Common = Common {
     maximize: "최대화",
     restore: "이전 크기로",
     close: "닫기",
+    copy: "복사",
+    open_in_browser: "브라우저에서 열기",
     theme: |name| match name {
         "acorn" => "도토리",
         "graphite" => "그래파이트",
@@ -69,6 +75,8 @@ pub(crate) const ENGLISH: Common = Common {
     maximize: "Maximize",
     restore: "Restore",
     close: "Close",
+    copy: "Copy",
+    open_in_browser: "Open in the browser",
     theme: |name| match name {
         "acorn" => "Acorn",
         "graphite" => "Graphite",

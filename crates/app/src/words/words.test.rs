@@ -1,6 +1,8 @@
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
+use dotori_mcp::oauth::Snag;
+use dotori_mcp::relay::Trouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -44,6 +46,26 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.sent_to", (chat.sent_to)("Slack")),
         ("chat.sent_from", (chat.sent_from)("Slack")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
+        (
+            "chat.asking_to_write_skill",
+            (chat.asking_to_write_skill)("Dotori"),
+        ),
+        (
+            "chat.asking_to_edit_skill",
+            (chat.asking_to_edit_skill)("Dotori"),
+        ),
+        (
+            "chat.asking_to_remove_skill",
+            (chat.asking_to_remove_skill)("Dotori"),
+        ),
+        (
+            "chat.asking_to_add_skill",
+            (chat.asking_to_add_skill)("Dotori"),
+        ),
+        (
+            "chat.skill_origin_note",
+            (chat.skill_origin_note)("https://example.com"),
+        ),
         ("chat.related_records", (chat.related_records)(2)),
         ("chat.more_records", (chat.more_records)(3)),
         ("chat.in_browser_hint", (chat.in_browser_hint)()),
@@ -250,11 +272,41 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         (
             "settings.connector_failed",
-            (settings.connector_failed)("the program ended"),
+            [
+                Trouble::Unreached,
+                Trouble::Refused(403),
+                Trouble::Late,
+                Trouble::Unspoken,
+                Trouble::Other,
+            ]
+            .map(settings.connector_failed)
+            .join(" "),
         ),
         (
             "settings.connector_login_failed",
-            (settings.connector_login_failed)("the browser did not come back"),
+            [
+                Snag::Unreached,
+                Snag::Unusable,
+                Snag::Ended,
+                Snag::Late,
+                Snag::Refused,
+                Snag::Other,
+            ]
+            .map(settings.connector_login_failed)
+            .join(" "),
+        ),
+        (
+            "settings.connector_not_added",
+            [
+                Snag::Unreached,
+                Snag::Unusable,
+                Snag::Ended,
+                Snag::Late,
+                Snag::Refused,
+                Snag::Other,
+            ]
+            .map(settings.connector_not_added)
+            .join(" "),
         ),
         (
             "onboarding.sandbox_failure",

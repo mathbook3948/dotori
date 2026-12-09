@@ -5,11 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::AnimationExt;
+use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
 use gpui::AssetSource;
+use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
+use gpui::ElementId;
 use gpui::Entity;
 use gpui::Focusable;
 use gpui::Font;
@@ -22,6 +25,8 @@ use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::Svg;
+use gpui::Task;
+use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
 use gpui::img;
@@ -35,6 +40,8 @@ use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
 use crate::window::identity;
 use crate::window::input::TextInput;
+use crate::window::line::line;
+use crate::window::motion::CROSS_FADE;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
 use crate::window::select::Joint;
@@ -48,6 +55,7 @@ use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
 use crate::window::tokens;
 use crate::window::tokens::TOOLTIP;
+use crate::words::words;
 
 /// The assistant's picture: the one the owner gave it, cut round, or else dotori's acorn in the
 /// logo's colors for `theme`.
@@ -123,14 +131,224 @@ pub(crate) fn empty_state(theme: &Theme, title: &'static str, hint: &'static str
 /// How long a copy button shows its check after copying.
 pub(crate) const COPIED_FOR: Duration = Duration::from_millis(1500);
 
+const TURN_FROM: f32 = 0.6;
+
 /// The mark on every copy button: the copy icon in `muted`, or a check in `text` for
-/// `COPIED_FOR` after copying.
-pub(crate) fn copy_mark(theme: &Theme, copied: bool, size: f32) -> Svg {
-    svg()
-        .path(if copied { CHECK_ICON } else { COPY_ICON })
+/// `COPIED_FOR` after copying. Once `turned`, the two cross-fade and grow into each other with
+/// `motion.cross-fade` whenever `copied` changes; before that the mark is drawn still.
+pub(crate) fn copy_mark(
+    theme: &Theme,
+    id: &SharedString,
+    copied: bool,
+    turned: bool,
+    size: f32,
+) -> AnyElement {
+    let mark = |check: bool| {
+        svg()
+            .path(if check { CHECK_ICON } else { COPY_ICON })
+            .flex_none()
+            .size(px(size))
+            .text_color(if check { theme.text } else { theme.muted })
+    };
+    if !turned {
+        return mark(copied).into_any_element();
+    }
+    let turning = |progress: f32| {
+        let scale = TURN_FROM + (1. - TURN_FROM) * progress;
+        Transformation::scale(gpui::size(scale, scale))
+    };
+    let key =
+        |side: &str| ElementId::NamedInteger(format!("{id}-{side}").into(), u64::from(copied));
+    div()
+        .relative()
         .flex_none()
         .size(px(size))
-        .text_color(if copied { theme.text } else { theme.muted })
+        .child(mark(!copied).absolute().top_0().left_0().with_animation(
+            key("going"),
+            CROSS_FADE.animation(),
+            move |mark, t| mark.opacity(1. - t).with_transformation(turning(1. - t)),
+        ))
+        .child(mark(copied).absolute().top_0().left_0().with_animation(
+            key("coming"),
+            CROSS_FADE.animation(),
+            move |mark, t| mark.opacity(t).with_transformation(turning(t)),
+        ))
+        .into_any_element()
+}
+
+/// The one copy button: an icon button with the copy mark in it, named in a tooltip. It says
+/// nothing in words; the check after a click is its answer.
+pub(crate) fn copy_button(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    copied: bool,
+    turned: bool,
+    button: f32,
+    icon: f32,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let selector = id.to_string();
+    div()
+        .id(id.clone())
+        .debug_selector(move || selector.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(button))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|copy| copy.bg(theme.bubble))
+        .tooltip(tip(vec![SharedString::new_static(words().common.copy)]))
+        .child(copy_mark(theme, &id, copied, turned, icon))
+}
+
+/// What a value field holds.
+pub(crate) struct Value<'a> {
+    /// The name of the field, from which its buttons are named.
+    pub(crate) id: &'a str,
+    /// What is copied and, for an address, opened.
+    pub(crate) text: &'a str,
+    /// What the field shows instead, such as a shortened address.
+    pub(crate) shown: Option<&'a str>,
+    /// Whether the value is an address the browser opens.
+    pub(crate) opens: bool,
+    /// Whether it is code, a command or a key, written in the fixed-width font.
+    pub(crate) mono: bool,
+}
+
+/// A value the owner takes somewhere else, such as an address, a code or a command: one line
+/// read-only in a field, with its copy button and, for an address, a button that opens it in
+/// the browser, both inside the field at its right. `id` names the field; its buttons are
+/// `<id>-copy` and `<id>-open`.
+pub(crate) fn value_field<V: 'static>(
+    theme: &Theme,
+    value: Value<'_>,
+    copied: (&Copied, fn(&mut V) -> &mut Copied),
+    cx: &mut Context<V>,
+) -> Div {
+    let (marks, own) = copied;
+    let id = value.id;
+    let copy_id = SharedString::from(format!("{id}-copy"));
+    let open_id = format!("{id}-open");
+    let taken = value.text.to_owned();
+    let opened = value.text.to_owned();
+    let opens = value.opens;
+    div()
+        .flex()
+        .items_center()
+        .gap_0p5()
+        .min_w_0()
+        .pl_3()
+        .pr_1()
+        .py_1()
+        .rounded_md()
+        .bg(theme.canvas)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(theme.text)
+                .when(value.mono, |text| text.font_family(MONO))
+                .child(line(value.shown.unwrap_or(value.text).to_owned())),
+        )
+        .child(
+            marks
+                .button(theme, copy_id.clone())
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    Copied::copy(view, own, copy_id.clone(), taken.clone(), cx);
+                })),
+        )
+        .children(opens.then(|| {
+            let selector = open_id.clone();
+            div()
+                .id(SharedString::from(open_id))
+                .debug_selector(move || selector.clone())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(ICON_BUTTON_SIDE))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|open| open.bg(theme.bubble))
+                .tooltip(tip(vec![SharedString::new_static(
+                    words().common.open_in_browser,
+                )]))
+                .child(
+                    svg()
+                        .path(OPEN_ICON)
+                        .size(px(ICON_BUTTON_ICON))
+                        .text_color(theme.muted),
+                )
+                .in_tab_order(theme)
+                .on_click(move |_, _, cx| cx.open_url(&opened))
+        }))
+}
+
+/// Which copy button of a view shows its check, and which one has turned since it was drawn,
+/// so its mark cross-fades back when the check goes.
+#[derive(Default)]
+pub(crate) struct Copied {
+    shown: Option<SharedString>,
+    turned: Option<SharedString>,
+    _back: Option<Task<()>>,
+}
+
+impl Copied {
+    /// Whether the button `id` shows its check, and whether its mark has turned.
+    pub(crate) fn of(&self, id: &str) -> (bool, bool) {
+        (
+            self.shown.as_ref().is_some_and(|shown| shown == id),
+            self.turned.as_ref().is_some_and(|turned| turned == id),
+        )
+    }
+
+    /// The copy button `id` at the size every button beside a line of text has.
+    pub(crate) fn button(&self, theme: &Theme, id: impl Into<SharedString>) -> Stateful<Div> {
+        let id: SharedString = id.into();
+        let (copied, turned) = self.of(&id);
+        copy_button(
+            theme,
+            id,
+            copied,
+            turned,
+            ICON_BUTTON_SIDE,
+            ICON_BUTTON_ICON,
+        )
+    }
+
+    /// Puts `text` on the clipboard and shows the check on `id` for `COPIED_FOR`.
+    pub(crate) fn copy<V: 'static>(
+        view: &mut V,
+        own: fn(&mut V) -> &mut Copied,
+        id: impl Into<SharedString>,
+        text: String,
+        cx: &mut Context<V>,
+    ) {
+        let id: SharedString = id.into();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let back = cx.spawn({
+            let id = id.clone();
+            async move |view, cx| {
+                cx.background_executor().timer(COPIED_FOR).await;
+                let _ = view.update(cx, |view, cx| {
+                    let copied = own(view);
+                    if copied.shown.as_ref() == Some(&id) {
+                        copied.shown = None;
+                        cx.notify();
+                    }
+                });
+            }
+        });
+        let copied = own(view);
+        copied.shown = Some(id.clone());
+        copied.turned = Some(id);
+        copied._back = Some(back);
+        cx.notify();
+    }
 }
 
 /// A quiet button that adds something: a plus and `label` in `muted`, behind `bubble` on hover.
@@ -322,8 +540,6 @@ pub(crate) const SCREEN_ICON: &str = "icons/screen.svg";
 pub(crate) const PLUG_ICON: &str = "icons/plug.svg";
 /// The plus that adds a row to a list.
 pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
-/// The mark of Google, for the connector of the same name.
-pub(crate) const GOOGLE_ICON: &str = "icons/google.svg";
 /// The mark of KakaoTalk, for the Kakao PlayMCP connector.
 pub(crate) const KAKAO_ICON: &str = "icons/kakaotalk.svg";
 /// The mark of Notion, for the connector of the same name.
@@ -360,6 +576,8 @@ pub(crate) const SPINNER_ICON: &str = "icons/spinner.svg";
 pub(crate) const DECLINED_ICON: &str = "icons/declined.svg";
 /// Two sheets, one over the other, for copying what a message says.
 pub(crate) const COPY_ICON: &str = "icons/copy.svg";
+/// A box with an arrow leaving it, on a button that opens an address in the browser.
+pub(crate) const OPEN_ICON: &str = "icons/open.svg";
 /// An open eye, on a password field that shows dots, to show what was typed.
 pub(crate) const EYE_ICON: &str = "icons/eye.svg";
 /// A struck-out eye, on a password field that shows what was typed, to hide it again.
@@ -392,10 +610,6 @@ const ICONS: [(&str, &str); 49] = [
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>"#,
     ),
     (
-        GOOGLE_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black"><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg>"#,
-    ),
-    (
         KAKAO_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black"><path d="M22.125 0H1.875C.8394 0 0 .8394 0 1.875v20.25C0 23.1606.8394 24 1.875 24h20.25C23.1606 24 24 23.1606 24 22.125V1.875C24 .8394 23.1606 0 22.125 0zM12 18.75c-.591 0-1.1697-.0413-1.7317-.1209-.5626.3965-3.813 2.6797-4.1198 2.7225 0 0-.1258.0489-.2328-.0141s-.0876-.2282-.0876-.2282c.0322-.2198.8426-3.0183.992-3.5333-2.7452-1.36-4.5701-3.7686-4.5701-6.5135C2.25 6.8168 6.6152 3.375 12 3.375s9.75 3.4418 9.75 7.6875c0 4.2457-4.3652 7.6875-9.75 7.6875zM8.0496 9.8672h-.8777v3.3417c0 .2963-.2523.5372-.5625.5372s-.5625-.2409-.5625-.5372V9.8672h-.8777c-.3044 0-.552-.2471-.552-.5508s.2477-.5508.552-.5508h2.8804c.3044 0 .552.2471.552.5508s-.2477.5508-.552.5508zm10.9879 2.9566a.558.558 0 0 1 .108.4167.5588.5588 0 0 1-.2183.371.5572.5572 0 0 1-.3383.1135.558.558 0 0 1-.4493-.2236l-1.3192-1.7479-.1952.1952v1.2273a.5635.5635 0 0 1-.5627.5628.563.563 0 0 1-.5625-.5625V9.3281c0-.3102.2523-.5625.5625-.5625s.5625.2523.5625.5625v1.209l1.5694-1.5694c.0807-.0807.1916-.1252.312-.1252.1404 0 .2814.0606.3871.1661.0985.0984.1573.2251.1654.3566.0082.1327-.036.2542-.1241.3425l-1.2818 1.2817 1.3845 1.8344zm-8.3502-3.5023c-.095-.2699-.3829-.5475-.7503-.5557-.3663.0083-.6542.2858-.749.5551l-1.3455 3.5415c-.1708.5305-.0217.7272.1333.7988a.8568.8568 0 0 0 .3576.0776c.2346 0 .4139-.0952.4678-.2481l.2787-.7297 1.7152.0001.2785.7292c.0541.1532.2335.2484.4681.2484a.8601.8601 0 0 0 .3576-.0775c.1551-.0713.3041-.2681.1329-.7999l-1.3449-3.5398zm-1.3116 2.4433l.5618-1.5961.5618 1.5961H9.3757zm5.9056 1.3836c0 .2843-.2418.5156-.5391.5156h-1.8047c-.2973 0-.5391-.2314-.5391-.5156V9.3281c0-.3102.2576-.5625.5742-.5625s.5742.2523.5742.5625v3.3047h1.1953c.2974 0 .5392.2314.5392.5156z"/></svg>"#,
     ),
@@ -426,6 +640,10 @@ const ICONS: [(&str, &str); 49] = [
     (
         ERROR_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>"##,
+    ),
+    (
+        OPEN_ICON,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5h5.5V10"/><path d="M19.5 4.5 11 13"/><path d="M17.5 13.5v4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h4"/></svg>"##,
     ),
     (
         COPY_ICON,
@@ -603,7 +821,7 @@ fn acorn_in(colors: Logo, height: f32) -> String {
         .replace("{nut}", &css(colors.nut))
 }
 
-fn css(color: Rgba) -> String {
+pub(crate) fn css(color: Rgba) -> String {
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!(
         "#{:02X}{:02X}{:02X}",

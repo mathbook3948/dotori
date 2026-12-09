@@ -1,9 +1,10 @@
-//! Each linked site's own icon, read from the site itself and kept small in the cache, so the
-//! windows show a site the way the owner knows it. No icon service in between learns which sites
-//! are linked: dotori asks only the site itself.
+//! Each linked site's or connector's own icon, read from the site itself, or from where a
+//! connector said its icon is, and kept small in the cache, so the windows show a thing the way
+//! the owner knows it. No icon service in between learns which sites are linked: dotori asks only
+//! the site itself.
 //!
-//! An icon is kept as a PNG named for the site's host. A site that gave no icon leaves an empty
-//! file, so it is asked again only after a week.
+//! An icon is kept as a PNG named for the site's host, or for the address a connector named. A
+//! source that gave no icon leaves an empty file, so it is asked again only after a week.
 
 use std::future::Future;
 use std::io::Cursor;
@@ -48,21 +49,36 @@ impl Read for PublicGet {
     }
 }
 
-/// The icon kept for `origin`, when the site gave one.
-pub(crate) fn shown(folder: &Path, origin: &str) -> Option<PathBuf> {
-    let path = path(folder, origin)?;
+/// Where an icon comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Source {
+    /// The site at an origin such as `https://example.com`, asked for the icons it names.
+    Site(String),
+    /// A picture at an `https` address or inline as `data:image`, such as the icon an MCP
+    /// server named.
+    Picture(String),
+}
+
+/// The icon kept for `source`, when it gave one.
+pub(crate) fn shown(folder: &Path, source: &Source) -> Option<PathBuf> {
+    let path = path(folder, source)?;
     let kept = std::fs::metadata(&path).ok()?;
     (kept.is_file() && kept.len() > 0).then_some(path)
 }
 
-/// Reads the icon of each of `origins` that has none kept yet, or gave none over a week ago,
+/// Reads the icon of each of `sources` that has none kept yet, or gave none over a week ago,
 /// all at once and each for at most `SITE_LONGEST`, and keeps what it finds. Says whether any
 /// icon was newly kept. Blocks while it reads.
-pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
+///
+/// An icon `sources` name counts as used now. One that no source has named for `ASK_AGAIN`
+/// goes, so a server that names a new address each time leaves no lasting trail, and a list
+/// that is briefly empty loses nothing.
+pub(crate) fn refresh(folder: &Path, sources: &[Source]) -> bool {
     let now = SystemTime::now();
-    let due: Vec<&String> = origins
+    forget_unused(folder, sources, now);
+    let due: Vec<&Source> = sources
         .iter()
-        .filter(|origin| is_due(folder, origin, now))
+        .filter(|source| is_due(folder, source, now))
         .collect();
     if due.is_empty() {
         return false;
@@ -79,21 +95,21 @@ pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
     let reader = Rc::new(reader);
     let found = LocalSet::new().block_on(&runtime, async move {
         let mut asking = JoinSet::new();
-        for origin in due {
-            let (reader, origin) = (Rc::clone(&reader), origin.clone());
+        for source in due {
+            let (reader, source) = (Rc::clone(&reader), source.clone());
             asking.spawn_local(async move {
-                let png = time::timeout(SITE_LONGEST, find(&*reader, &origin))
+                let png = time::timeout(SITE_LONGEST, fetched(&*reader, &source))
                     .await
                     .ok()
                     .flatten();
-                (origin, png)
+                (source, png)
             });
         }
         asking.join_all().await
     });
     let mut changed = false;
-    for (origin, png) in found {
-        let Some(path) = path(folder, &origin) else {
+    for (source, png) in found {
+        let Some(path) = path(folder, &source) else {
             continue;
         };
         changed |= png.is_some();
@@ -102,8 +118,42 @@ pub(crate) fn refresh(folder: &Path, origins: &[String]) -> bool {
     changed
 }
 
-fn is_due(folder: &Path, origin: &str, now: SystemTime) -> bool {
-    let Some(path) = path(folder, origin) else {
+fn forget_unused(folder: &Path, sources: &[Source], now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let named: Vec<PathBuf> = sources
+        .iter()
+        .filter_map(|source| path(folder, source))
+        .collect();
+    for entry in entries.flatten() {
+        let Ok(kept) = entry.metadata() else {
+            continue;
+        };
+        if !kept.is_file() {
+            continue;
+        }
+        let file = entry.path();
+        if named.contains(&file) {
+            if kept.len() > 0
+                && let Ok(opened) = std::fs::File::options().write(true).open(&file)
+            {
+                let _ = opened.set_modified(now);
+            }
+            continue;
+        }
+        let unused = kept.modified().is_ok_and(|modified| {
+            now.duration_since(modified)
+                .is_ok_and(|age| age >= ASK_AGAIN)
+        });
+        if unused {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+fn is_due(folder: &Path, source: &Source, now: SystemTime) -> bool {
+    let Some(path) = path(folder, source) else {
         return false;
     };
     match std::fs::metadata(&path) {
@@ -116,7 +166,19 @@ fn is_due(folder: &Path, origin: &str, now: SystemTime) -> bool {
     }
 }
 
-fn path(folder: &Path, origin: &str) -> Option<PathBuf> {
+/// The file `source`'s icon is kept in.
+pub(crate) fn path(folder: &Path, source: &Source) -> Option<PathBuf> {
+    let origin = match source {
+        Source::Site(origin) => origin,
+        Source::Picture(address) => {
+            let named = address
+                .bytes()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                });
+            return Some(folder.join(format!("picture-{named:016x}.png")));
+        }
+    };
     let (_, host) = origin.split_once("://")?;
     let host = host.trim_end_matches('/');
     if host.is_empty() || host.contains(['/', '?', '#', '@']) {
@@ -140,6 +202,27 @@ fn keep(folder: &Path, path: &Path, png: &[u8]) -> Result<(), String> {
     let fail = |error: std::io::Error| format!("{}: {error}", path.display());
     std::fs::write(&draft, png).map_err(fail)?;
     std::fs::rename(&draft, path).map_err(fail)
+}
+
+async fn fetched(reader: &impl Read, source: &Source) -> Option<Vec<u8>> {
+    match source {
+        Source::Site(origin) => find(reader, origin).await,
+        Source::Picture(address) => picture(reader, address).await,
+    }
+}
+
+/// The picture at `address`, an `https` address or an inline `data:image`, as a PNG `SIDE`
+/// pixels a side with its shape kept.
+pub(crate) async fn picture(reader: &impl Read, address: &str) -> Option<Vec<u8>> {
+    let icon = match address.strip_prefix("data:") {
+        Some(data) if data.starts_with("image/") => inline(data)?,
+        Some(_) => return None,
+        None if address.starts_with("https://") => {
+            reader.read(address, ICON_LONGEST).await.ok()?.body
+        }
+        None => return None,
+    };
+    shrink(&icon)
 }
 
 /// The icon of the site at `origin`, as a PNG `SIDE` pixels a side with its shape kept. It asks
