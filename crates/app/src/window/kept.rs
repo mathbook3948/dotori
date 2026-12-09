@@ -235,7 +235,7 @@ impl KeptView {
                 .as_ref()
                 .is_some_and(|memory| !memory.read(cx).remembers_nothing())
                 .then(|| about_line(theme, &(words().memory.about)())),
-            Kept::Skills => None,
+            Kept::Skills => Some(about_line(theme, &(words().skills.about)())),
             Kept::Routines => {
                 let said = &words().routines;
                 let zone = link_line(
