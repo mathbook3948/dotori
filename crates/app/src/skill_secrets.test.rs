@@ -86,6 +86,8 @@ fn a_key_a_site_password_and_a_connector_login_are_each_found_and_named_by_kind(
     vault.set("mcp:notes", &login(), 1).expect("kept");
 
     let key = check(&vault, &file("Use sk-ant-0123456789abcdef as the key.")).expect_err("refused");
+    assert_eq!(key.trouble, Trouble::Secret);
+    let key = key.why;
     assert!(key.contains("API key or token"), "{key}");
     assert!(key.contains("`SKILL.md`"), "{key}");
     assert!(
@@ -93,8 +95,9 @@ fn a_key_a_site_password_and_a_connector_login_are_each_found_and_named_by_kind(
         "the value is never repeated: {key}"
     );
 
-    let password =
-        check(&vault, &file("type correct horse battery, then Enter")).expect_err("refused");
+    let password = check(&vault, &file("type correct horse battery, then Enter"))
+        .expect_err("refused")
+        .why;
     assert!(
         password.contains("password of a site account"),
         "{password}"
@@ -106,7 +109,9 @@ fn a_key_a_site_password_and_a_connector_login_are_each_found_and_named_by_kind(
         "refresh-token-value",
         "client-secret-value",
     ] {
-        let found = check(&vault, &file(&format!("send {value} along"))).expect_err("refused");
+        let found = check(&vault, &file(&format!("send {value} along")))
+            .expect_err("refused")
+            .why;
         assert!(found.contains("login of a connector"), "{found}");
         assert!(!found.contains(value), "{found}");
     }
@@ -124,7 +129,7 @@ fn a_secret_in_a_file_besides_skill_md_is_found_and_that_file_is_named() {
         text: String::from("const key = 'sk-live-0123456789';"),
     });
 
-    let refused = check(&vault, &files).expect_err("refused");
+    let refused = check(&vault, &files).expect_err("refused").why;
 
     assert!(refused.contains("`scripts/run.js`"), "{refused}");
 }
@@ -171,5 +176,6 @@ fn a_vault_that_cannot_be_read_refuses_instead_of_passing() {
 
     let refused = check(&broken, &file("fine")).expect_err("refused");
 
-    assert!(refused.contains("vault cannot be read"), "{refused}");
+    assert_eq!(refused.trouble, Trouble::Other);
+    assert!(refused.why.contains("vault cannot be read"), "{refused}");
 }

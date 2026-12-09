@@ -60,3 +60,67 @@ fn an_address_shows_its_whole_host_and_cuts_only_a_long_path() {
         "https://mcp.notion.com/mcp"
     );
 }
+
+struct Asking(Option<modal::Modal>);
+
+impl Render for Asking {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        div()
+            .size_full()
+            .children(self.0.as_ref().map(|ask| ask.render(window, &theme)))
+    }
+}
+
+fn shown(tip: &Tip, shown_in: gpui::WindowHandle<Asking>, cx: &mut gpui::TestAppContext) -> usize {
+    shown_in
+        .update(cx, |_, window, _| tip.shown(window).len())
+        .expect("a window")
+}
+
+fn drawn(shown_in: gpui::WindowHandle<Asking>, cx: &mut gpui::TestAppContext) {
+    shown_in
+        .update(cx, |_, window, _| window.refresh())
+        .expect("a window");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_tooltip_shows_nothing_while_a_modal_waits_in_its_own_window(cx: &mut gpui::TestAppContext) {
+    let tip = Tip {
+        lines: vec![SharedString::from("스킬 지우기")],
+    };
+    let asking = cx.add_window(|_, cx| {
+        Asking(Some(modal::Modal::new(
+            SharedString::from("지울까요?"),
+            (
+                SharedString::from("지우기"),
+                std::rc::Rc::new(|_: &gpui::ClickEvent, _, _| {}),
+            ),
+            cx,
+        )))
+    });
+    let other = cx.add_window(|_, _| Asking(None));
+    drawn(asking, cx);
+    drawn(other, cx);
+
+    assert_eq!(shown(&tip, asking, cx), 0);
+    assert_eq!(
+        shown(&tip, other, cx),
+        1,
+        "another window keeps its tooltips"
+    );
+
+    asking
+        .update(cx, |view, _, cx| {
+            view.0 = None;
+            cx.notify();
+        })
+        .expect("a window");
+    drawn(asking, cx);
+    assert_eq!(
+        shown(&tip, asking, cx),
+        1,
+        "an answered modal lets them back"
+    );
+}

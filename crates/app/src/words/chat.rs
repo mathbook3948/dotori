@@ -165,6 +165,8 @@ pub(crate) struct Chat {
     pub(crate) side_routines: &'static str,
     /// The heading of the side panel's newest remembered facts.
     pub(crate) side_remembered: &'static str,
+    /// The heading of the side panel's part that lists the skills dotori kept.
+    pub(crate) side_skills: &'static str,
     /// What an answered card says the owner pressed, given the button's label.
     pub(crate) pressed: fn(&str) -> String,
     pub(crate) code_entered: &'static str,
@@ -384,6 +386,7 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_id: "저장할 아이디",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
+    side_skills: "스킬",
     pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
     code_entered: "인증번호를 넣었어요",
     filled: |title| format!("{title} 정보를 넣었어요"),
@@ -600,6 +603,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_id: "ID to save",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
+    side_skills: "Skills",
     pressed: |label| format!("You selected {label}"),
     code_entered: "You entered the code",
     filled: |title| format!("You filled in {title}"),

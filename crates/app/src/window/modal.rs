@@ -2,6 +2,8 @@
 //! the owner allows or turns down. What opens one holds the answers, so this part draws the ask
 //! and the ways to answer it.
 
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::AnimationExt;
@@ -13,6 +15,7 @@ use gpui::FontWeight;
 use gpui::KeyDownEvent;
 use gpui::SharedString;
 use gpui::Window;
+use gpui::WindowId;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -33,6 +36,45 @@ mod tests;
 /// What the owner's answer does, as a listener of the view that opened the modal.
 pub(crate) type Answer = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+thread_local! {
+    static OPEN: RefCell<Vec<WindowId>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether a modal is waiting for the owner in `window`. A tooltip that gets occluded after it
+/// was asked for is never taken back by GPUI, so the tooltips read this and draw nothing
+/// meanwhile. Other windows of the process keep theirs.
+pub(crate) fn is_open(window: &Window) -> bool {
+    let id = window.window_handle().window_id();
+    OPEN.with(|open| open.borrow().contains(&id))
+}
+
+struct Waiting {
+    window: Cell<Option<WindowId>>,
+}
+
+impl Waiting {
+    fn drawn_in(&self, window: &Window) {
+        if self.window.get().is_none() {
+            let id = window.window_handle().window_id();
+            self.window.set(Some(id));
+            OPEN.with(|open| open.borrow_mut().push(id));
+        }
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if let Some(id) = self.window.get() {
+            OPEN.with(|open| {
+                let mut open = open.borrow_mut();
+                if let Some(at) = open.iter().position(|shown| *shown == id) {
+                    open.swap_remove(at);
+                }
+            });
+        }
+    }
+}
+
 /// A modal: one card over a scrim, in the owner's way until they answer.
 pub(crate) struct Modal {
     title: SharedString,
@@ -40,6 +82,7 @@ pub(crate) struct Modal {
     decline: Option<(SharedString, Answer)>,
     allow: (SharedString, Answer),
     focus: FocusHandle,
+    _waiting: Waiting,
 }
 
 impl Modal {
@@ -52,6 +95,9 @@ impl Modal {
             decline: None,
             allow,
             focus: cx.focus_handle(),
+            _waiting: Waiting {
+                window: Cell::new(None),
+            },
         }
     }
 
@@ -72,7 +118,8 @@ impl Modal {
         self.focus.clone()
     }
 
-    pub(crate) fn render(&self, theme: &Theme) -> impl IntoElement + use<> {
+    pub(crate) fn render(&self, window: &Window, theme: &Theme) -> impl IntoElement + use<> {
+        self._waiting.drawn_in(window);
         let (allow_label, allow) = self.allow.clone();
         let decline = self.decline.clone().map(|(label, answer)| {
             div()

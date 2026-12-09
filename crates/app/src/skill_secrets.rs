@@ -5,6 +5,8 @@
 use dotori_mcp::card::Account;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::skills::Entry;
+use dotori_mcp::skills::Refusal;
+use dotori_mcp::skills::Trouble;
 use dotori_secret::Secret;
 
 use crate::accounts;
@@ -71,17 +73,25 @@ fn holds(text: &str, value: &str) -> bool {
 /// Refuses `files` when any of them holds a secret the vault keeps, and says which file and
 /// which kind of secret, never the value. A vault that cannot be read refuses too, since then
 /// nothing says the files are clean.
-pub(crate) fn check(vault: &Vault, files: &[Entry]) -> Result<(), String> {
-    let secrets = kept(vault)
-        .map_err(|error| format!("the vault cannot be read, so nothing was saved: {error}"))?;
+pub(crate) fn check(vault: &Vault, files: &[Entry]) -> Result<(), Refusal> {
+    let secrets = kept(vault).map_err(|error| {
+        Refusal::new(
+            Trouble::Other,
+            format!("the vault cannot be read, so nothing was saved: {error}"),
+        )
+    })?;
     for entry in files {
         for (kind, value) in &secrets {
             if holds(&entry.text, value.expose()) {
-                return Err(format!(
-                    "`{}` holds {} from the vault. A skill must never hold a secret or personal \
-                     data: write \"log in with the vault account\" and leave the value out.",
-                    entry.path,
-                    kind.said()
+                return Err(Refusal::new(
+                    Trouble::Secret,
+                    format!(
+                        "`{}` holds {} from the vault. A skill must never hold a secret or \
+                         personal data: write \"log in with the vault account\" and leave the \
+                         value out.",
+                        entry.path,
+                        kind.said()
+                    ),
                 ));
             }
         }

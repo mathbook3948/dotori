@@ -339,8 +339,61 @@ pub fn rewritten(text: &str, description: &str, body: &str) -> Result<String, St
     Ok(format!("{FENCE}\n{yaml}{FENCE}\n\n{}\n", body.trim()))
 }
 
+/// What kind of trouble kept a skill from being saved or removed, which is what the owner is
+/// told. The model gets the full reason instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The skill is not as it was when the owner was shown it, or is gone.
+    Changed,
+    /// A file holds a secret the vault keeps.
+    Secret,
+    /// The files break the format of a skill.
+    Format,
+    /// Anything else, such as a disk that cannot be written.
+    Other,
+}
+
+/// A skill that was not saved or removed: its kind, and the reason in full for the log and the
+/// model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub trouble: Trouble,
+    pub why: String,
+}
+
+impl Refusal {
+    pub fn new(trouble: Trouble, why: impl Into<String>) -> Self {
+        Self {
+            trouble,
+            why: why.into(),
+        }
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self::new(Trouble::Other, why)
+    }
+}
+
+impl From<Refusal> for String {
+    fn from(refusal: Refusal) -> Self {
+        refusal.why
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
 /// The skill named `name` with these `files`, when they pass every check.
-pub fn parse(name: &str, mut files: Vec<Entry>) -> Result<Skill, String> {
+pub fn parse(name: &str, files: Vec<Entry>) -> Result<Skill, Refusal> {
+    check(name, files).map_err(|why| Refusal::new(Trouble::Format, why))
+}
+
+fn check(name: &str, mut files: Vec<Entry>) -> Result<Skill, String> {
     if !is_name(name) {
         return Err(format!(
             "`{name}` is not a skill name: use 1 to {MAX_NAME} lowercase letters, digits and \
@@ -533,7 +586,7 @@ pub fn read_folder(folder: &Path) -> Result<Skill, String> {
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("the folder has no name")?;
-    parse(name, collect(folder)?)
+    Ok(parse(name, collect(folder)?)?)
 }
 
 /// Every skill in the skills folder at `folder`, and every folder that is not one. A folder that

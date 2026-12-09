@@ -3,6 +3,7 @@ use dotori_core::llm::Failure;
 use dotori_mcp::card::Note;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
+use dotori_mcp::skills::Trouble as SkillTrouble;
 use jiff::civil::Weekday;
 use jiff::civil::date;
 
@@ -30,7 +31,7 @@ fn functions_in(words: &Words) -> usize {
 }
 
 fn every_function(words: &Words) -> Vec<(&'static str, String)> {
-    let (chat, common, memory, onboarding, pcs, routines, screen, settings) = (
+    let (chat, common, memory, onboarding, pcs, routines, screen, settings, skills) = (
         &words.chat,
         &words.common,
         &words.memory,
@@ -39,6 +40,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         &words.routines,
         &words.screen,
         &words.settings,
+        &words.skills,
     );
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
@@ -332,6 +334,21 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .join(" "),
         ),
     ];
+    said.push(("skills.files", (skills.files)(3)));
+    let kinds = [
+        SkillTrouble::Changed,
+        SkillTrouble::Secret,
+        SkillTrouble::Format,
+        SkillTrouble::Other,
+    ];
+    said.push((
+        "skills.save_failed",
+        kinds.map(skills.save_failed).join(" "),
+    ));
+    said.push((
+        "skills.remove_failed",
+        kinds.map(skills.remove_failed).join(" "),
+    ));
     said.push(("every string", format!("{words:?}")));
     said
 }
