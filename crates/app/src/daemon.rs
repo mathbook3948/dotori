@@ -78,6 +78,7 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms;
 use crate::forms::Forms;
+use crate::grants::Leave;
 use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff;
@@ -471,6 +472,12 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
         sites: Some(Arc::new(VaultListing::new(Arc::clone(&vault)))),
+        leave: Some(Arc::new(Leave {
+            vault: Arc::clone(&vault),
+            forms: Arc::clone(&forms),
+            asking: Arc::clone(&asking),
+            outcomes: outcomes.clone(),
+        })),
         shared: Arc::new(Drafted {
             inner: Arc::new(Previewed {
                 inner: Arc::new(Waits {
@@ -779,6 +786,7 @@ pub(crate) async fn serve(
         channels.push(Arc::new(RoutineChannel::new(
             Arc::clone(&routines),
             Arc::clone(&web),
+            Arc::clone(&vault),
             slots.all(),
             Arc::clone(&app) as Arc<dyn AppWindow>,
             Arc::clone(&runs),

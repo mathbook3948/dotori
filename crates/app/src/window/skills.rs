@@ -1,0 +1,817 @@
+//! The skills page: the skills dotori kept, in one table, and one skill's
+//! text, files and the ways to change or remove it. Nothing here reads the disk on the drawing
+//! thread, and a change goes through the store that replicates it to the other PCs.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use dotori_mcp::skills;
+use dotori_mcp::skills::Broken;
+use dotori_mcp::skills::Entry;
+use dotori_mcp::skills::Listing;
+use dotori_mcp::skills::Refusal;
+use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
+use gpui::ClipboardItem;
+use gpui::Context;
+use gpui::Div;
+use gpui::Entity;
+use gpui::Focusable;
+use gpui::FontWeight;
+use gpui::SharedString;
+use gpui::Task;
+use gpui::Window;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+
+use crate::accounts;
+use crate::home::Home;
+use crate::site_icons;
+use crate::site_icons::Source;
+use crate::skill_secrets;
+use crate::skills::Skills;
+use crate::vault::Vault;
+use crate::vault::now_ms;
+use crate::window::focus::TabStopExt;
+use crate::window::input::Submit;
+use crate::window::input::TextInput;
+use crate::window::line::line;
+use crate::window::parts::CHECK_ICON;
+use crate::window::parts::COPIED_FOR;
+use crate::window::parts::COPY_ICON;
+use crate::window::parts::MONO;
+use crate::window::parts::PENCIL_ICON;
+use crate::window::parts::SKILL_ICON;
+use crate::window::parts::empty_state;
+use crate::window::parts::icon_button;
+use crate::window::parts::prose;
+use crate::window::parts::prose_in;
+use crate::window::rich::rich;
+use crate::window::select::Selection;
+use crate::window::settings::inline_field;
+use crate::window::skeleton::Skeleton;
+use crate::window::surface::SurfaceExt;
+use crate::window::table;
+use crate::window::table::Column;
+use crate::window::table::Mark;
+use crate::window::table::Row;
+use crate::window::table::Width;
+use crate::window::table::table;
+use crate::window::theme::Theme;
+use crate::words::words;
+
+const REFRESH: Duration = Duration::from_secs(5);
+const FILES: f32 = 72.;
+const BODY_FIELD: f32 = 180.;
+const SECTION_GAP: f32 = 32.;
+const DETAIL_LABEL: f32 = 72.;
+
+type ReadIcons = fn(&Path, &[Source]) -> bool;
+
+/// Asks the page's card to offer the skill `name` for removing in a modal. `base` is the
+/// fingerprint of the skill as the owner was looking at it, which the removal must still find.
+#[derive(Clone)]
+pub(crate) struct ForgetSkill {
+    pub(crate) name: String,
+    pub(crate) base: String,
+}
+
+struct Edit {
+    field: Entity<TextInput>,
+    refused: Option<String>,
+}
+
+struct Detail {
+    skill: Skill,
+    base: String,
+    viewing: HashSet<String>,
+    edit: Option<Edit>,
+    focus_edit: bool,
+    copied: bool,
+    _uncopy: Option<Task<()>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Shelf {
+    listing: Listing,
+    icons: HashMap<String, PathBuf>,
+}
+
+impl Shelf {
+    fn read(folder: &Path, icons: &Path) -> Self {
+        let listing = skills::list(folder);
+        let icons = kept_icons(icons, &listing);
+        Self { listing, icons }
+    }
+
+    fn named(&self, name: &str) -> Option<&Skill> {
+        self.listing.skills.iter().find(|skill| skill.name == name)
+    }
+
+    fn mark(&self, skill: &Skill) -> Option<Mark> {
+        let origin = skill.origin.as_deref()?;
+        Some(Mark::picture_or_letter(
+            self.icons.get(origin).cloned(),
+            &accounts::host(origin),
+        ))
+    }
+}
+
+fn origins(listing: &Listing) -> Vec<String> {
+    let mut origins: Vec<String> = listing
+        .skills
+        .iter()
+        .filter_map(|skill| skill.origin.clone())
+        .collect();
+    origins.sort();
+    origins.dedup();
+    origins
+}
+
+fn kept_icons(folder: &Path, listing: &Listing) -> HashMap<String, PathBuf> {
+    origins(listing)
+        .into_iter()
+        .filter_map(|origin| {
+            let path = site_icons::shown(folder, &Source::Site(origin.clone()))?;
+            Some((origin, path))
+        })
+        .collect()
+}
+
+/// The skills page. Its list is read in the background, so the page draws at once as waiting.
+pub(crate) struct SkillsView {
+    home: Home,
+    store: Arc<Skills>,
+    vault: Arc<Vault>,
+    shelf: Option<Shelf>,
+    open: Option<Detail>,
+    failed: Option<String>,
+    selection: Selection,
+    _refresh: Task<()>,
+}
+
+impl gpui::EventEmitter<ForgetSkill> for SkillsView {}
+
+impl SkillsView {
+    pub(crate) fn new(home: &Home, cx: &mut Context<Self>) -> Self {
+        Self::with(home, site_icons::refresh, cx)
+    }
+
+    pub(crate) fn with(home: &Home, read_icons: ReadIcons, cx: &mut Context<Self>) -> Self {
+        let folder = home.skill_files();
+        let icons = home.site_icons();
+        let refresh = cx.spawn(async move |view, cx| {
+            loop {
+                let (read_folder, read_icons_folder) = (folder.clone(), icons.clone());
+                let shelf = cx
+                    .background_spawn(async move { Shelf::read(&read_folder, &read_icons_folder) })
+                    .await;
+                let wanted: Vec<Source> = origins(&shelf.listing)
+                    .into_iter()
+                    .map(Source::Site)
+                    .collect();
+                if view.update(cx, |view, cx| view.show(shelf, cx)).is_err() {
+                    return;
+                }
+                let (read_folder, read_icons_folder) = (folder.clone(), icons.clone());
+                let fetched = cx
+                    .background_spawn(async move {
+                        read_icons(&read_icons_folder, &wanted)
+                            .then(|| Shelf::read(&read_folder, &read_icons_folder))
+                    })
+                    .await;
+                if let Some(shelf) = fetched
+                    && view.update(cx, |view, cx| view.show(shelf, cx)).is_err()
+                {
+                    return;
+                }
+                cx.background_executor().timer(REFRESH).await;
+            }
+        });
+        Self {
+            home: home.clone(),
+            store: Skills::of(home),
+            vault: Arc::new(Vault::new(home)),
+            shelf: None,
+            open: None,
+            failed: None,
+            selection: Selection::default(),
+            _refresh: refresh,
+        }
+    }
+
+    /// The fingerprint of the open skill as it was when it was opened, which a save or a removal
+    /// must still find in the folder.
+    pub(crate) fn open_base(&self) -> Option<&str> {
+        self.open.as_ref().map(|detail| detail.base.as_str())
+    }
+
+    /// The name of the skill whose page is open.
+    pub(crate) fn open_name(&self) -> Option<&str> {
+        self.open.as_ref().map(|detail| detail.skill.name.as_str())
+    }
+
+    /// Whether the skills folder holds nothing, not even a folder that is not a skill.
+    pub(crate) fn holds_nothing(&self) -> bool {
+        self.shelf
+            .as_ref()
+            .is_some_and(|shelf| shelf.listing.skills.is_empty() && shelf.listing.broken.is_empty())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_editing(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|detail| detail.edit.is_some())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn typed(&self, cx: &gpui::App) -> Option<String> {
+        let edit = self.open.as_ref()?.edit.as_ref()?;
+        Some(edit.field.read(cx).text().to_owned())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> Vec<String> {
+        self.shelf
+            .iter()
+            .flat_map(|shelf| {
+                shelf
+                    .listing
+                    .skills
+                    .iter()
+                    .map(|skill| skill.name.clone())
+                    .chain(
+                        shelf
+                            .listing
+                            .broken
+                            .iter()
+                            .map(|broken| broken.name.clone()),
+                    )
+            })
+            .collect()
+    }
+
+    fn show(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        if self.shelf.as_ref() != Some(&shelf) {
+            self.shelf = Some(shelf);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
+        self.open = None;
+        self.failed = None;
+        cx.notify();
+    }
+
+    /// Opens the page of the skill `name`, as it stands in the folder now.
+    pub(crate) fn open_skill(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(skill) = self.shelf.as_ref().and_then(|shelf| shelf.named(name)) else {
+            return;
+        };
+        self.open = Some(Detail {
+            base: skills::fingerprint(&skill.files),
+            skill: skill.clone(),
+            viewing: HashSet::new(),
+            edit: None,
+            focus_edit: false,
+            copied: false,
+            _uncopy: None,
+        });
+        self.failed = None;
+        cx.notify();
+    }
+
+    fn view_file(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(detail) = &mut self.open
+            && !detail.viewing.remove(path)
+        {
+            detail.viewing.insert(path.to_owned());
+        }
+        cx.notify();
+    }
+
+    fn copy(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = &mut self.open else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(detail.skill.body.clone()));
+        detail.copied = true;
+        detail._uncopy = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            let _ = view.update(cx, |view, cx| {
+                if let Some(detail) = &mut view.open {
+                    detail.copied = false;
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = &mut self.open else {
+            return;
+        };
+        let field = cx.new(|cx| TextInput::multiline("", cx));
+        field.update(cx, |field, cx| field.set_text(&detail.skill.body, cx));
+        detail.focus_edit = true;
+        detail.edit = Some(Edit {
+            field,
+            refused: None,
+        });
+        cx.notify();
+    }
+
+    fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        if let Some(detail) = &mut self.open {
+            detail.edit = None;
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = &self.open else {
+            return;
+        };
+        let Some(edit) = &detail.edit else {
+            return;
+        };
+        let typed = edit.field.read(cx).text().to_owned();
+        let (name, base, description) = (
+            detail.skill.name.clone(),
+            detail.base.clone(),
+            detail.skill.description.clone(),
+        );
+        let files = detail.skill.files.clone();
+        let (store, vault) = (self.store.clone(), self.vault.clone());
+        let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
+        cx.spawn(async move |view, cx| {
+            let saved = cx
+                .background_spawn(async move {
+                    let kept =
+                        save_body(&store, &vault, &name, &base, &description, files, &typed)?;
+                    Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons)))
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| view.saved(saved, cx));
+        })
+        .detach();
+    }
+
+    fn saved(&mut self, saved: Result<(Skill, Shelf), Refusal>, cx: &mut Context<Self>) {
+        match (saved, &mut self.open) {
+            (Ok((skill, shelf)), Some(detail)) => {
+                detail.base = skills::fingerprint(&skill.files);
+                detail.skill = skill;
+                detail.edit = None;
+                self.show(shelf, cx);
+            }
+            (Err(refusal), Some(detail)) => {
+                eprintln!("dotori: a skill was not saved: {refusal}");
+                if let Some(edit) = &mut detail.edit {
+                    edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Removes the skill `name` as the owner allowed, if it is still the one `base` is the
+    /// fingerprint of, the one the owner was looking at when they were asked.
+    pub(crate) fn remove(&mut self, name: &str, base: &str, cx: &mut Context<Self>) {
+        let (name, base) = (name.to_owned(), base.to_owned());
+        let store = self.store.clone();
+        let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
+        cx.spawn(async move |view, cx| {
+            let removed = cx
+                .background_spawn(async move {
+                    store.drop_skill(&name, &base, now_ms())?;
+                    Ok::<_, Refusal>(Shelf::read(&folder, &icons))
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| view.removed(removed, cx));
+        })
+        .detach();
+    }
+
+    fn removed(&mut self, removed: Result<Shelf, Refusal>, cx: &mut Context<Self>) {
+        match removed {
+            Ok(shelf) => {
+                self.open = None;
+                self.failed = None;
+                self.show(shelf, cx);
+            }
+            Err(refusal) => {
+                eprintln!("dotori: a skill was not removed: {refusal}");
+                self.failed = Some((words().skills.remove_failed)(refusal.trouble).to_owned());
+            }
+        }
+        cx.notify();
+    }
+
+    fn row(&self, skill: &Skill, shelf: &Shelf, theme: &Theme, cx: &mut Context<Self>) -> Row {
+        let said = &words().skills;
+        let name = skill.name.clone();
+        let mark = shelf.mark(skill).unwrap_or(Mark::Icon(SKILL_ICON));
+        let cells = vec![
+            table::named(theme, &mark, &skill.name, &skill.summary()),
+            table::said((said.files)(skill.files.len()), theme.muted),
+        ];
+        let remove = table::remove(
+            theme,
+            SharedString::from(format!("skill-remove-{name}")),
+            said.remove,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener({
+            let name = name.clone();
+            let base = skills::fingerprint(&skill.files);
+            move |_, _, _, cx| {
+                cx.emit(ForgetSkill {
+                    name: name.clone(),
+                    base: base.clone(),
+                })
+            }
+        }));
+        Row::new(format!("skill-{name}"), cells)
+            .removed_by(remove)
+            .leads(cx.listener(move |view, _, _, cx| view.open_skill(&name, cx)))
+    }
+
+    fn broken_row(&self, broken: &Broken, theme: &Theme) -> Row {
+        let cells = vec![
+            table::named(
+                theme,
+                &Mark::Icon(SKILL_ICON),
+                &broken.name,
+                words().skills.broken,
+            ),
+            div().into_any_element(),
+        ];
+        Row::new(format!("skill-broken-{}", broken.name), cells)
+    }
+
+    fn list(&self, shelf: &Shelf, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let said = &words().skills;
+        let rows: Vec<Row> = shelf
+            .listing
+            .skills
+            .iter()
+            .map(|skill| self.row(skill, shelf, theme, cx))
+            .chain(
+                shelf
+                    .listing
+                    .broken
+                    .iter()
+                    .map(|broken| self.broken_row(broken, theme)),
+            )
+            .collect();
+        let columns = [
+            Column {
+                name: said.skill_column,
+                width: Width::Rest,
+            },
+            Column {
+                name: said.files_column,
+                width: Width::Fixed(FILES),
+            },
+        ];
+        div()
+            .debug_selector(|| "skills-table".to_owned())
+            .child(table(theme, &columns, rows))
+    }
+
+    fn waiting(&self, theme: &Theme) -> Div {
+        div()
+            .debug_selector(|| "skills-loading".to_owned())
+            .flex()
+            .flex_col()
+            .gap_5()
+            .children((0..3).map(|n| {
+                Skeleton::row(
+                    theme,
+                    SharedString::from(format!("skills-skeleton-{n}")),
+                    [(32., 32.), (180., 14.)],
+                )
+            }))
+    }
+
+    fn detail(
+        &self,
+        detail: &Detail,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let said = &words().skills;
+        self.selection.begin(theme.selection.into());
+        let site = detail.skill.origin.as_deref().map(|origin| {
+            let mark = self
+                .shelf
+                .as_ref()
+                .and_then(|shelf| shelf.mark(&detail.skill))
+                .unwrap_or_else(|| Mark::picture_or_letter(None, &accounts::host(origin)));
+            div()
+                .debug_selector(|| "skill-site".to_owned())
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(DETAIL_LABEL))
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(said.site),
+                )
+                .child(site_cell(theme, &mark, &accounts::host(origin)))
+        });
+        let description = prose_in(&detail.skill.description, Some(&self.selection.pen(0)));
+        let body = match &detail.edit {
+            Some(edit) => self.editor(edit, theme, window, cx),
+            None => div()
+                .debug_selector(|| "skill-body".to_owned())
+                .rounded_lg()
+                .bg(theme.canvas)
+                .px_4()
+                .py_3()
+                .child(rich(&detail.skill.body, theme, &self.selection.pen(1))),
+        };
+        let editing = detail.edit.is_some();
+        let tools = (!editing).then(|| {
+            div()
+                .flex()
+                .gap_1()
+                .child(
+                    icon_button(
+                        "skill-copy",
+                        if detail.copied { CHECK_ICON } else { COPY_ICON },
+                        said.copy,
+                        theme,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
+                )
+                .child(
+                    icon_button("skill-edit", PENCIL_ICON, said.edit, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.begin_edit(cx))),
+                )
+        });
+        let label = |text: &'static str| {
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted)
+                .child(text)
+        };
+        let files = self.files(detail, theme, cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SECTION_GAP))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .line_height(px(21.))
+                            .child(description),
+                    )
+                    .children(site),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .h(px(28.))
+                            .child(label(said.body_title))
+                            .children(tools),
+                    )
+                    .child(body),
+            )
+            .children(files)
+    }
+
+    fn editor(&self, edit: &Edit, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let said = &words().skills;
+        let field = inline_field(
+            theme,
+            window,
+            cx,
+            &edit.field,
+            edit.refused.is_some(),
+            Some(px(BODY_FIELD)),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .debug_selector(|| "skill-field".to_owned())
+                    .on_action(cx.listener(|view, _: &Submit, window, cx| {
+                        if let Some(edit) =
+                            view.open.as_ref().and_then(|detail| detail.edit.as_ref())
+                        {
+                            edit.field
+                                .update(cx, |field, cx| field.line_break(window, cx));
+                        }
+                    }))
+                    .child(field),
+            )
+            .children(edit.refused.as_ref().map(|refused| {
+                div()
+                    .debug_selector(|| "skill-refused".to_owned())
+                    .text_xs()
+                    .text_color(theme.danger)
+                    .child(prose(refused))
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("skill-save")
+                            .debug_selector(|| "skill-save".to_owned())
+                            .px_4()
+                            .py_1p5()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .main_button(theme)
+                            .hover(|button| button.opacity(0.9))
+                            .child(said.save)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, _, cx| view.save(cx))),
+                    )
+                    .child(
+                        div()
+                            .id("skill-cancel")
+                            .debug_selector(|| "skill-cancel".to_owned())
+                            .px_4()
+                            .py_1p5()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::MEDIUM)
+                            .bg(theme.bubble)
+                            .hover(|button| button.bg(theme.selection))
+                            .child(words().chat.cancel)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, _, cx| view.cancel_edit(cx))),
+                    ),
+            )
+    }
+
+    fn files(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let others: Vec<(usize, &Entry)> = detail
+            .skill
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.path != skills::MAIN)
+            .collect();
+        if others.is_empty() {
+            return None;
+        }
+        let rows = others
+            .into_iter()
+            .map(|(n, entry)| {
+                let path = entry.path.clone();
+                let shown = detail.viewing.contains(&path);
+                let text = shown.then(|| {
+                    div()
+                        .debug_selector(move || format!("skill-file-text-{n}"))
+                        .rounded_lg()
+                        .bg(theme.canvas)
+                        .px_4()
+                        .py_3()
+                        .font_family(MONO)
+                        .text_size(px(12.5))
+                        .line_height(px(19.))
+                        .child(prose_in(&entry.text, Some(&self.selection.pen(2 + n))))
+                        .into_any_element()
+                });
+                Row::new(
+                    format!("skill-file-{n}"),
+                    vec![
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(MONO)
+                            .text_size(px(12.5))
+                            .child(line(SharedString::from(path.clone())))
+                            .into_any_element(),
+                    ],
+                )
+                .opens(cx.listener(move |view, _, _, cx| view.view_file(&path, cx)))
+                .below(text)
+            })
+            .collect();
+        Some(div().child(table(
+            theme,
+            &[Column {
+                name: words().skills.files_title,
+                width: Width::Rest,
+            }],
+            rows,
+        )))
+    }
+}
+
+fn save_body(
+    store: &Skills,
+    vault: &Vault,
+    name: &str,
+    base: &str,
+    description: &str,
+    mut files: Vec<Entry>,
+    body: &str,
+) -> Result<Skill, Refusal> {
+    let format = |why: String| Refusal::new(Trouble::Format, why);
+    let main = files
+        .iter_mut()
+        .find(|entry| entry.path == skills::MAIN)
+        .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
+    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
+    let skill = skills::parse(name, files)?;
+    skill_secrets::check(vault, &skill.files)?;
+    store.keep(&skill, Some(base), now_ms())?;
+    Ok(skill)
+}
+
+fn site_cell(theme: &Theme, mark: &Mark, host: &str) -> gpui::AnyElement {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_3()
+        .child(table::mark_tile(theme, mark))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(13.))
+                .child(line(host.to_owned())),
+        )
+        .into_any_element()
+}
+
+impl Render for SkillsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        if let Some(detail) = &mut self.open
+            && std::mem::take(&mut detail.focus_edit)
+            && let Some(edit) = &detail.edit
+        {
+            window.focus(&edit.field.focus_handle(cx));
+            cx.notify();
+        }
+        let failed = self.failed.clone().map(|failed| {
+            div()
+                .debug_selector(|| "skills-failed".to_owned())
+                .text_xs()
+                .text_color(theme.danger)
+                .child(prose(&failed))
+        });
+        let shown = match (&self.shelf, &self.open) {
+            (None, _) => self.waiting(&theme).into_any_element(),
+            (Some(_), Some(detail)) => self.detail(detail, &theme, window, cx).into_any_element(),
+            (Some(_), None) if self.holds_nothing() => {
+                empty_state(&theme, words().skills.empty, "")
+                    .debug_selector(|| "skills-empty".to_owned())
+                    .into_any_element()
+            }
+            (Some(shelf), None) => self.list(shelf, &theme, cx).into_any_element(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(shown)
+            .children(failed)
+    }
+}
+
+#[cfg(test)]
+#[path = "skills.test.rs"]
+mod tests;

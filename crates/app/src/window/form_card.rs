@@ -68,6 +68,7 @@ impl FormCard {
 fn title(form: &Form) -> String {
     match form {
         Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
+        Form::Grant { routine, .. } => (words().chat.grant_title)(routine),
     }
 }
 
@@ -91,11 +92,36 @@ pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
     let chat = &words().chat;
     let said = match (form, closed) {
         (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
+        (Form::Grant { routine, .. }, Closed::Kept) => (chat.grant_kept)(routine),
+        (Form::Grant { routine, .. }, Closed::Later) => (chat.grant_declined)(routine),
         (_, Closed::Later) => String::from(chat.chose_later),
         (_, Closed::Lapsed) => (chat.lapsed)(&title(form)),
         (_, Closed::Failed { .. }) => String::from(chat.form_failed),
     };
     chip(theme).child(div().flex_1().min_w_0().child(prose(&said)))
+}
+
+fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
+    let chat = &words().chat;
+    match form {
+        Form::Secret {
+            hosts, replaces, ..
+        } => {
+            let mut lines = vec![SharedString::from((chat.form_hosts)(&hosts.join(", ")))];
+            if let Some(old) = replaces {
+                lines.push(if old == hosts {
+                    SharedString::new_static(chat.form_replaces_same)
+                } else {
+                    SharedString::from((chat.form_replaces)(&old.join(", ")))
+                });
+            }
+            lines
+        }
+        Form::Grant { secrets, .. } => secrets
+            .iter()
+            .map(|lent| SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", "))))
+            .collect(),
+    }
 }
 
 impl ChatView {
@@ -137,9 +163,6 @@ impl ChatView {
         }
         let card = self.forms.get(&id)?;
         let title = card.title();
-        let Form::Secret {
-            hosts, replaces, ..
-        } = &card.form;
         if !card.waits() {
             return Some(
                 div()
@@ -214,6 +237,10 @@ impl ChatView {
                     }))
             };
         let chat = &words().chat;
+        let (later, keep) = match &card.form {
+            Form::Secret { .. } => (chat.later, chat.form_keep),
+            Form::Grant { .. } => (chat.decline, chat.allow),
+        };
         Some(
             div()
                 .flex()
@@ -242,17 +269,9 @@ impl ChatView {
                                                 .child(SharedString::from(title)),
                                         ),
                                 )
-                                .child(div().text_xs().text_color(theme.muted).child(
-                                    SharedString::from((chat.form_hosts)(&hosts.join(", "))),
-                                ))
-                                .when_some(replaces.as_ref(), |head, old| {
-                                    let said = if old == hosts {
-                                        SharedString::new_static(chat.form_replaces_same)
-                                    } else {
-                                        SharedString::from((chat.form_replaces)(&old.join(", ")))
-                                    };
-                                    head.child(div().text_xs().text_color(theme.muted).child(said))
-                                }),
+                                .children(lines_under_the_title(&card.form).into_iter().map(
+                                    |line| div().text_xs().text_color(theme.muted).child(line),
+                                )),
                         )
                         .children(rows)
                         .child(
@@ -261,8 +280,8 @@ impl ChatView {
                                 .items_center()
                                 .justify_end()
                                 .gap_2()
-                                .child(button("form-later", chat.later, false, cx))
-                                .child(button("form-keep", chat.form_keep, true, cx)),
+                                .child(button("form-later", later, false, cx))
+                                .child(button("form-keep", keep, true, cx)),
                         ),
                 )
                 .into_any_element(),

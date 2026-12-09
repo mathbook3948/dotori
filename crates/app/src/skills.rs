@@ -23,7 +23,9 @@ use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
+use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
 use jiff::Timestamp;
 use rusqlite::Connection;
 use rusqlite::params;
@@ -37,6 +39,7 @@ use tokio::time;
 use crate::home::Home;
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS skills (\
     name TEXT PRIMARY KEY, hash TEXT NOT NULL, changed_ms INTEGER NOT NULL, \
@@ -100,7 +103,10 @@ impl Skills {
         Self::new(home.skills(), home.skill_files())
     }
 
-    fn with<T>(&self, work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    fn with<T, E: From<String>>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
         let mut held = self
             .connection
             .lock()
@@ -108,7 +114,9 @@ impl Skills {
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
         }
-        let opened = held.as_ref().ok_or("no connection")?;
+        let opened = held
+            .as_ref()
+            .ok_or_else(|| E::from(String::from("no connection")))?;
         let done = work(opened);
         if done.is_err() {
             *held = None;
@@ -146,6 +154,12 @@ impl Skills {
         self.changed.notified().await;
     }
 
+    /// How many changes any process counted in the skills file. A window that saves or removes a
+    /// skill counts one, which is how the daemon learns of it without a look at the folder.
+    pub(crate) fn changes(&self) -> Result<i64, String> {
+        self.with(|connection| versioned::changes(connection).map_err(|error| error.to_string()))
+    }
+
     /// The folder the skills are in.
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
@@ -161,11 +175,11 @@ impl Skills {
         skill: &Skill,
         base: Option<&str>,
         now_ms: i64,
-    ) -> Result<(), String> {
-        self.with(|connection| {
+    ) -> Result<(), Refusal> {
+        self.with(|connection| -> Result<(), Refusal> {
             self.stands(&skill.name, base)?;
             install(&self.folder, skill)?;
-            self.look(connection, now_ms).map(drop)
+            Ok(self.look(connection, now_ms).map(drop)?)
         })?;
         self.changed.notify_one();
         Ok(())
@@ -173,22 +187,23 @@ impl Skills {
 
     /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
     /// fingerprint of, and says so to the other PCs at once.
-    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), String> {
-        self.with(|connection| {
+    pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
+        self.with(|connection| -> Result<(), Refusal> {
             self.stands(name, Some(base))?;
             remove(&self.folder.join(name))?;
-            self.look(connection, now_ms).map(drop)
+            Ok(self.look(connection, now_ms).map(drop)?)
         })?;
         self.changed.notify_one();
         Ok(())
     }
 
-    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), String> {
+    fn stands(&self, name: &str, base: Option<&str>) -> Result<(), Refusal> {
         let now = match skills::read(&self.folder, name) {
             Ok(skill) => Some(skills::fingerprint(&skill.files)),
             Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
-                return Err(format!(
-                    "the folder of `{name}` is there but is not a skill that can be read"
+                return Err(Refusal::new(
+                    Trouble::Format,
+                    format!("the folder of `{name}` is there but is not a skill that can be read"),
                 ));
             }
             Err(_) => None,
@@ -196,17 +211,20 @@ impl Skills {
         if now.as_deref() == base {
             return Ok(());
         }
-        Err(match (base, now) {
-            (None, Some(_)) => format!(
-                "there is already a skill named `{name}`, made since the owner was asked, so \
-                 nothing was saved"
-            ),
-            (Some(_), Some(_)) => format!(
-                "the skill `{name}` is not as it was when the owner was shown it, so nothing was \
-                 saved. Look at it again and ask again."
-            ),
-            (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
-        })
+        Err(Refusal::new(
+            Trouble::Changed,
+            match (base, now) {
+                (None, Some(_)) => format!(
+                    "there is already a skill named `{name}`, made since the owner was asked, so \
+                     nothing was saved"
+                ),
+                (Some(_), Some(_)) => format!(
+                    "the skill `{name}` is not as it was when the owner was shown it, so nothing \
+                     was saved. Look at it again and ask again."
+                ),
+                (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
+            },
+        ))
     }
 
     /// Looks at the folder, keeps what changed in it, and gives every skill for the other PCs.
@@ -536,24 +554,45 @@ pub(crate) fn hear(skills: &Arc<Skills>, hub: &Arc<Hub>, heard: &Heard) -> bool 
     }
 }
 
-/// Looks at the skills every few seconds and sends them to every linked PC when they changed.
+/// Looks at the skills every few seconds, and at once when another process counted a change in
+/// the skills file, and sends them to every linked PC when they changed.
 pub(crate) async fn share(skills: Arc<Skills>, hub: Arc<Hub>) {
     let look = |skills: Arc<Skills>| async move {
-        tokio::task::spawn_blocking(move || skills.scan(now_ms()))
+        tokio::task::spawn_blocking(move || {
+            let seen = skills.changes().ok();
+            skills.scan(now_ms()).map(|copies| (seen, copies))
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+    };
+    let counted = |skills: Arc<Skills>| async move {
+        tokio::task::spawn_blocking(move || skills.changes())
             .await
             .ok()
             .and_then(Result::ok)
     };
-    let mut sent = look(Arc::clone(&skills)).await;
+    let (mut seen, mut sent) = match look(Arc::clone(&skills)).await {
+        Some((seen, copies)) => (seen, Some(copies)),
+        None => (None, None),
+    };
     let mut every = time::interval(LOOK_EVERY);
+    let mut watch = time::interval(WATCH_EVERY);
     loop {
         tokio::select! {
             _ = every.tick() => {}
             () = skills.wake() => {}
+            _ = watch.tick() => {
+                let now = counted(Arc::clone(&skills)).await;
+                if now.is_none() || now == seen {
+                    continue;
+                }
+            }
         }
-        let Some(copies) = look(Arc::clone(&skills)).await else {
+        let Some((now, copies)) = look(Arc::clone(&skills)).await else {
             continue;
         };
+        seen = now;
         if sent.as_ref() != Some(&copies) {
             hub.broadcast(&json!({ "kind": "skill_files", "skills": copies }));
             sent = Some(copies);

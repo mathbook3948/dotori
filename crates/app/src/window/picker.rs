@@ -10,8 +10,11 @@ use std::thread;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
+use dotori_connectors::llm::openai::DEFAULT_BASE_URL as OPENAI_ADDRESS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
+use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
+use dotori_connectors::llm::openai_compatible::OpenAiCompatibleConfig;
 use dotori_core::llm::CheckError;
 use dotori_secret::Secret;
 use gpui::App;
@@ -39,6 +42,7 @@ use tokio::sync::oneshot;
 
 use super::SettingsView;
 use crate::language::Language;
+use crate::settings::Provider;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Down;
 use crate::window::input::Submit;
@@ -89,7 +93,7 @@ pub(super) const EFFORT_PICKER: &str = "effort-picker";
 pub(super) enum Served {
     #[default]
     Unasked,
-    /// A Claude key is not there yet, so the models offered are the ones dotori knows.
+    /// The key is not there yet, so the models offered are the ones dotori knows, if any.
     NoKey,
     Asking,
     Found(Vec<(String, String)>),
@@ -99,7 +103,7 @@ pub(super) enum Served {
 /// Where to ask for models: the provider, its address and the key, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Asked {
-    pub(super) openai_compatible: bool,
+    pub(super) provider: Provider,
     pub(super) address: String,
     pub(super) key: Option<Secret<String>>,
 }
@@ -124,18 +128,29 @@ fn list_models(asked: Asked) -> oneshot::Receiver<Listed> {
             .build()
             .map_err(|error| error.to_string())
             .and_then(|runtime| {
-                if asked.openai_compatible {
-                    let mut config = OpenAiConfig::new(asked.address, "");
-                    config.api_key = asked.key;
-                    let server = OpenAi::new(config).map_err(|error| error.to_string())?;
-                    Ok(runtime
-                        .block_on(server.models())
-                        .map(|names| names.into_iter().map(|name| (name.clone(), name)).collect()))
-                } else {
-                    let mut config = AnthropicConfig::new(asked.key.unwrap_or_default());
-                    config.base_url = asked.address;
-                    let claude = Anthropic::new(config).map_err(|error| error.to_string())?;
-                    Ok(runtime.block_on(claude.models()))
+                let named = |names: Vec<String>| {
+                    names.into_iter().map(|name| (name.clone(), name)).collect()
+                };
+                match asked.provider {
+                    Provider::Anthropic => {
+                        let mut config = AnthropicConfig::new(asked.key.unwrap_or_default());
+                        config.base_url = asked.address;
+                        let claude = Anthropic::new(config).map_err(|error| error.to_string())?;
+                        Ok(runtime.block_on(claude.models()))
+                    }
+                    Provider::Openai => {
+                        let mut config = OpenAiConfig::new(asked.key.unwrap_or_default(), "");
+                        config.base_url = asked.address;
+                        let openai = OpenAi::new(config).map_err(|error| error.to_string())?;
+                        Ok(runtime.block_on(openai.models()).map(named))
+                    }
+                    Provider::OpenaiCompatible => {
+                        let mut config = OpenAiCompatibleConfig::new(asked.address, "");
+                        config.api_key = asked.key;
+                        let server =
+                            OpenAiCompatible::new(config).map_err(|error| error.to_string())?;
+                        Ok(runtime.block_on(server.models()).map(named))
+                    }
                 }
             });
         let _ = tell.send(listed.unwrap_or_else(|error| {
@@ -319,7 +334,7 @@ impl SettingsView {
     fn model_picks(&self, cx: &App) -> Picker {
         let typed = self.model.read(cx).text().trim().to_owned();
         let said = &words().settings;
-        let claude = !self.openai_compatible;
+        let claude = self.provider.knows_models();
         let pick = |id: &str, name: &str| {
             let default = claude && id == DEFAULT_MODEL;
             Pick {
@@ -342,7 +357,7 @@ impl SettingsView {
                 .collect(),
             _ => Vec::new(),
         };
-        let chosen = if !self.openai_compatible && typed == DEFAULT_MODEL {
+        let chosen = if claude && typed == DEFAULT_MODEL {
             String::new()
         } else {
             typed.clone()
@@ -586,17 +601,18 @@ impl SettingsView {
         self.picker(theme, window, cx, picker, sits)
     }
 
-    /// The line under the model picker of an OpenAI compatible server, while its models are not
-    /// there to pick.
+    /// The line under the model picker of a provider whose models dotori does not know, while
+    /// they are not there to pick.
     pub(super) fn served_line(&self, cx: &App) -> Option<(&'static str, bool)> {
-        if !self.openai_compatible {
+        if self.provider.knows_models() {
             return None;
         }
         let said = &words().settings;
         let no_address = self.base_url.read(cx).text().trim().is_empty();
         match &self.served {
             Served::Unasked if no_address => Some((said.models_need_address, false)),
-            Served::Unasked | Served::NoKey | Served::Asking => Some((said.models_asking, false)),
+            Served::NoKey => Some((said.models_need_key, false)),
+            Served::Unasked | Served::Asking => Some((said.models_asking, false)),
             Served::Found(names) if names.is_empty() => Some((said.models_none, true)),
             Served::Found(_) => None,
             Served::Failed(CheckError::KeyRefused) => Some((words().onboarding.key_refused, true)),
@@ -1179,17 +1195,18 @@ impl SettingsView {
     /// Asks the provider for its models, unless it was already asked with the same address and
     /// key. A Claude key that is not there yet leaves the models dotori knows.
     pub(super) fn ask_served(&mut self, cx: &mut Context<Self>) {
-        let openai_compatible = self.openai_compatible;
+        let provider = self.provider;
         let typed = self.base_url.read(cx).text().trim().to_owned();
-        let address = match (typed.is_empty(), openai_compatible) {
-            (true, true) => {
+        let address = match (typed.is_empty(), provider) {
+            (false, _) => typed,
+            (true, Provider::Anthropic) => String::from(CLAUDE_ADDRESS),
+            (true, Provider::Openai) => String::from(OPENAI_ADDRESS),
+            (true, Provider::OpenaiCompatible) => {
                 self.served = Served::Unasked;
                 self.served_for = None;
                 cx.notify();
                 return;
             }
-            (true, false) => String::from(CLAUDE_ADDRESS),
-            (false, _) => typed,
         };
         let typed_key = self.api_key.read(cx).text().trim().to_owned();
         let key = if typed_key.is_empty() {
@@ -1197,14 +1214,14 @@ impl SettingsView {
         } else {
             Some(Secret::new(typed_key))
         };
-        if !openai_compatible && key.is_none() {
+        if provider.needs_key() && key.is_none() {
             self.served = Served::NoKey;
             self.served_for = None;
             cx.notify();
             return;
         }
         let asked = Asked {
-            openai_compatible,
+            provider,
             address,
             key,
         };
@@ -1233,7 +1250,7 @@ impl SettingsView {
     /// Asks for the server's models once the model fields are shown and nothing was asked yet.
     pub(super) fn ask_served_once(&mut self, cx: &mut Context<Self>) {
         let no_address = self.base_url.read(cx).text().trim().is_empty();
-        if self.served == Served::Unasked && !(self.openai_compatible && no_address) {
+        if self.served == Served::Unasked && !(self.provider.needs_address() && no_address) {
             self.ask_served(cx);
         }
     }

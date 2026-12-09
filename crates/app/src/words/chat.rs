@@ -165,6 +165,8 @@ pub(crate) struct Chat {
     pub(crate) side_routines: &'static str,
     /// The heading of the side panel's newest remembered facts.
     pub(crate) side_remembered: &'static str,
+    /// The heading of the side panel's part that lists the skills dotori kept.
+    pub(crate) side_skills: &'static str,
     /// What an answered card says the owner pressed, given the button's label.
     pub(crate) pressed: fn(&str) -> String,
     pub(crate) code_entered: &'static str,
@@ -197,6 +199,14 @@ pub(crate) struct Chat {
     /// and password.
     pub(crate) form_kept: fn(&str, bool) -> String,
     pub(crate) form_failed: &'static str,
+    /// The title of a card that asks whether a routine may use secrets from the vault, given the
+    /// routine's name.
+    pub(crate) grant_title: fn(&str) -> String,
+    /// One secret such a card names, given its name and hosts.
+    pub(crate) grant_line: fn(&str, &str) -> String,
+    /// What the card says once the owner allowed it, and once they declined it.
+    pub(crate) grant_kept: fn(&str) -> String,
+    pub(crate) grant_declined: fn(&str) -> String,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -368,6 +378,7 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_id: "저장할 아이디",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
+    side_skills: "스킬",
     pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
     code_entered: "인증번호를 넣었어요",
     filled: |title| format!("{title} 정보를 넣었어요"),
@@ -397,6 +408,10 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요",
+    grant_title: |routine| format!("{routine} 루틴이 금고의 값을 써도 될까요?"),
+    grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
+    grant_kept: |routine| format!("{routine} 루틴이 금고의 값을 쓰도록 허락했어요"),
+    grant_declined: |routine| format!("{routine} 루틴이 금고의 값을 쓰지 못하게 했어요"),
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -575,6 +590,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_id: "ID to save",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
+    side_skills: "Skills",
     pressed: |label| format!("You selected {label}"),
     code_entered: "You entered the code",
     filled: |title| format!("You filled in {title}"),
@@ -606,4 +622,8 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_failed: "Couldn't save it in the vault. Try asking again.",
+    grant_title: |routine| format!("Let the {routine} routine use the vault?"),
+    grant_line: |name, hosts| format!("{name}: sent only to {hosts}"),
+    grant_kept: |routine| format!("Let the {routine} routine use the vault"),
+    grant_declined: |routine| format!("Kept the vault from the {routine} routine"),
 };

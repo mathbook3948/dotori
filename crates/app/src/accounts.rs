@@ -147,6 +147,15 @@ fn kept_for(vault: &Vault, origin: &str) -> Result<Vec<(String, Account)>, Strin
         .collect())
 }
 
+/// The accounts kept for the site the owner knows by `name`, or for the host `name`.
+pub(crate) fn logins(vault: &Vault, name: &str) -> Result<Vec<Account>, String> {
+    Ok(kept(vault)?
+        .into_iter()
+        .map(|(_, account)| account)
+        .filter(|account| account.site == name || host(&account.origin) == name)
+        .collect())
+}
+
 /// Every account the owner linked, by site. An account that does not open here is left out.
 pub(crate) fn sites(vault: &Vault) -> Result<Vec<Site>, String> {
     let mut sites: Vec<Site> = kept(vault)?

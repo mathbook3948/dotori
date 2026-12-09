@@ -10,7 +10,7 @@
 //! kept apart from the files in a SQLite file, so the owner's files change only when the owner
 //! or the model changes them.
 
-mod file;
+pub(crate) mod file;
 pub(crate) mod schedule;
 
 use std::collections::HashMap;
@@ -38,6 +38,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_mcp::routine::Secrets;
 use dotori_mcp::routine::Web;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -52,6 +53,7 @@ use serde_json::json;
 use tokio::sync::Notify;
 use tokio::time;
 
+use crate::grants;
 use crate::home::Home;
 use crate::replace::replace;
 pub(crate) use crate::routines::file::Deliver;
@@ -59,6 +61,7 @@ pub(crate) use crate::routines::file::Meta;
 use crate::routines::schedule::Clock;
 use crate::routines::schedule::Days;
 use crate::routines::schedule::Schedule;
+use crate::vault::Vault;
 use crate::words::words;
 use dotori_connectors::versioned;
 
@@ -393,7 +396,14 @@ impl Routines {
     /// Checks a new routine the model asked for, as `add_routine` gets it.
     pub(crate) fn draft_add(&self, input: &Value, now_ms: i64) -> Result<Draft, String> {
         let mut fields = Map::new();
-        for key in ["name", "description", "schedule", "task", "deliver_to"] {
+        for key in [
+            "name",
+            "description",
+            "schedule",
+            "task",
+            "deliver_to",
+            "secrets",
+        ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
             }
@@ -441,7 +451,14 @@ impl Routines {
         if let Some(new_name) = input.get("new_name") {
             fields.insert(String::from("name"), new_name.clone());
         }
-        for key in ["description", "schedule", "task", "deliver_to", "enabled"] {
+        for key in [
+            "description",
+            "schedule",
+            "task",
+            "deliver_to",
+            "enabled",
+            "secrets",
+        ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
             }
@@ -985,6 +1002,7 @@ fn into_files(connection: &Connection, folder: &std::path::Path) -> rusqlite::Re
             task: file::one_line(&task),
             deliver_to: Deliver::Chat,
             enabled: true,
+            vault_names: Vec::new(),
         };
         let base = file::key_for(&meta.name);
         let mut key = base.clone();
@@ -1035,6 +1053,7 @@ pub(crate) struct RoutineChannel {
     id: ChannelId,
     routines: Arc<Routines>,
     web: Arc<dyn Web>,
+    vault: Arc<Vault>,
     outlets: Vec<Arc<dyn Cards>>,
     app: Arc<dyn AppWindow>,
     record: Arc<dyn RunRecord>,
@@ -1058,6 +1077,7 @@ impl RoutineChannel {
     pub(crate) fn new(
         routines: Arc<Routines>,
         web: Arc<dyn Web>,
+        vault: Arc<Vault>,
         outlets: Vec<Arc<dyn Cards>>,
         app: Arc<dyn AppWindow>,
         record: Arc<dyn RunRecord>,
@@ -1066,6 +1086,7 @@ impl RoutineChannel {
             id: ChannelId::parse(ROUTINE).expect("a valid channel id"),
             routines,
             web,
+            vault,
             outlets,
             app,
             record,
@@ -1125,6 +1146,7 @@ impl RoutineChannel {
         }
         let routines = Arc::clone(&self.routines);
         let web = Arc::clone(&self.web);
+        let vault = Arc::clone(&self.vault);
         let running = Arc::clone(&self.running);
         let outlets = self.outlets.clone();
         let app = Arc::clone(&self.app);
@@ -1135,7 +1157,7 @@ impl RoutineChannel {
                 eprintln!("dotori: routine {} was not run: {error}", routine.stem);
             } else {
                 let came = match source {
-                    Ok(source) => run_check(&source, &routine, web.as_ref(), now).await,
+                    Ok(source) => run_check(&source, &routine, web.as_ref(), &vault, now).await,
                     Err(error) => Err(error),
                 };
                 let failures = routines
@@ -1176,10 +1198,12 @@ async fn run_check(
     source: &str,
     routine: &Routine,
     web: &dyn Web,
+    vault: &Arc<Vault>,
     now_ms: i64,
 ) -> Result<dotori_mcp::routine::Checked, String> {
     let state: Map<String, Value> = serde_json::from_str(&routine.run.state).unwrap_or_default();
-    dotori_mcp::routine::check(source, &state, web, now_ms).await
+    let secrets = grants::secrets_for(vault, &routine.meta.vault_names, source)?;
+    dotori_mcp::routine::check(source, &state, web, secrets.as_ref(), now_ms).await
 }
 
 async fn stop(
@@ -1326,10 +1350,14 @@ impl Web for NoWeb {
 
 /// Tries a check the model wrote before its routine is saved, and says what it came to in words
 /// the model can act on.
-pub(crate) async fn try_check(source: &str, web: &dyn Web) -> Result<String, String> {
-    let checked = dotori_mcp::routine::check(source, &Map::new(), web, now_ms())
+pub(crate) async fn try_check(
+    source: &str,
+    web: &dyn Web,
+    secrets: &dyn Secrets,
+) -> Result<String, String> {
+    let checked = dotori_mcp::routine::check(source, &Map::new(), web, secrets, now_ms())
         .await
-        .map_err(|error| format!("the check failed when tried, so nothing was saved: {error}"))?;
+        .map_err(|error| format!("the check failed when tried: {error}"))?;
     let mut said = match &checked.fired {
         Some(fired) => {
             format!("Tried the check: it returned {fired}, so the routine would run now with that.")

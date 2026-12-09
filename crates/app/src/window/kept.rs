@@ -1,5 +1,5 @@
 //! What dotori keeps, each on a wide card over the conversation in the chat window: the facts it
-//! remembers and the routines it runs. They are not settings, so they have no list of sections:
+//! remembers, the routines it runs and the skills it learned. They are not settings, so they have no list of sections:
 //! the side panel and the strip open each one directly, and the card closes back to the
 //! conversation by its close button, a click outside it or Escape.
 
@@ -30,16 +30,21 @@ use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
+use crate::window::pages::back_head;
 use crate::window::pages::page_head;
+use crate::window::parts::BACK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
+use crate::window::parts::TRASH_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::link_line;
 use crate::window::parts::typeface;
 use crate::window::routines::RoutinesView;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;
+use crate::window::skills::ForgetSkill;
+use crate::window::skills::SkillsView;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -52,12 +57,13 @@ const CARD_MARGIN: f32 = 32.;
 pub(crate) enum Kept {
     Memory,
     Routines,
+    Skills,
 }
 
 /// Asks the window to show the settings at a part, as a link on a page does.
 pub(crate) struct OpenSettings(pub(crate) Part);
 
-/// The memory page and the routines page, on a card that holds the window's focus while it is
+/// The memory, routines and skills pages, on a card that holds the window's focus while it is
 /// open. One is open at a time. The memory is read only while its page is in front of the owner.
 pub(crate) struct KeptView {
     home: Home,
@@ -66,6 +72,7 @@ pub(crate) struct KeptView {
     visible: bool,
     memory: Option<Entity<MemoryView>>,
     routines: Option<Entity<RoutinesView>>,
+    skills: Option<Entity<SkillsView>>,
     ask: Option<Modal>,
     scroll: ScrollHandle,
     focus: FocusHandle,
@@ -88,6 +95,7 @@ impl KeptView {
             visible: true,
             memory: None,
             routines: None,
+            skills: None,
             ask: None,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -118,6 +126,15 @@ impl KeptView {
             Kept::Routines if self.routines.is_none() => {
                 let home = self.home.clone();
                 self.routines = Some(cx.new(|cx| RoutinesView::new(&home, cx)));
+            }
+            Kept::Skills if self.skills.is_none() => {
+                let skills = cx.new(|cx| SkillsView::new(&self.home, cx));
+                cx.observe(&skills, |_, _, cx| cx.notify()).detach();
+                cx.subscribe(&skills, |view, _, event: &ForgetSkill, cx| {
+                    view.ask_remove(event.name.clone(), event.base.clone(), cx);
+                })
+                .detach();
+                self.skills = Some(skills);
             }
             _ => {}
         }
@@ -162,6 +179,36 @@ impl KeptView {
         cx.notify();
     }
 
+    fn ask_remove(&mut self, name: String, base: String, cx: &mut Context<Self>) {
+        let said = &words().skills;
+        let ask = Modal::new(
+            SharedString::from(said.remove_title),
+            (
+                SharedString::from(said.remove_ask),
+                Rc::new(cx.listener({
+                    let name = name.clone();
+                    move |view, _, _, cx| view.remove_asked(name.clone(), base.clone(), cx)
+                })),
+            ),
+            cx,
+        )
+        .line(SharedString::from(name))
+        .decline((
+            SharedString::from(words().chat.cancel),
+            Rc::new(cx.listener(|view, _, _, cx| view.decline_asked(cx))),
+        ));
+        self.ask = Some(ask);
+        cx.notify();
+    }
+
+    fn remove_asked(&mut self, name: String, base: String, cx: &mut Context<Self>) {
+        self.ask = None;
+        if let Some(skills) = &self.skills {
+            skills.update(cx, |skills, cx| skills.remove(&name, &base, cx));
+        }
+        cx.notify();
+    }
+
     fn erase_asked(&mut self, id: String, cx: &mut Context<Self>) {
         self.ask = None;
         let _ = self.say.send(FromWindow::ForgetFact { id });
@@ -188,6 +235,7 @@ impl KeptView {
                 .as_ref()
                 .is_some_and(|memory| !memory.read(cx).remembers_nothing())
                 .then(|| about_line(theme, &(words().memory.about)())),
+            Kept::Skills => None,
             Kept::Routines => {
                 let said = &words().routines;
                 let zone = link_line(
@@ -204,8 +252,46 @@ impl KeptView {
         let title = match self.page {
             Kept::Memory => words().memory.title,
             Kept::Routines => words().routines.title,
+            Kept::Skills => words().skills.title,
         };
-        page_head(title, about, Some(close))
+        let open = self
+            .skills
+            .as_ref()
+            .filter(|_| self.page == Kept::Skills)
+            .and_then(|skills| skills.read(cx).open_name().map(str::to_owned));
+        let Some(name) = open else {
+            return page_head(title, about, Some(close));
+        };
+        let back = div()
+            .ml(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
+            .child(
+                icon_button("skill-back", BACK_ICON, words().skills.back, theme)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(skills) = &view.skills {
+                            skills.update(cx, |skills, cx| skills.go_back(cx));
+                        }
+                    })),
+            );
+        let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                let open = view.skills.as_ref().and_then(|skills| {
+                    let skills = skills.read(cx);
+                    Some((
+                        skills.open_name()?.to_owned(),
+                        skills.open_base()?.to_owned(),
+                    ))
+                });
+                if let Some((name, base)) = open {
+                    view.ask_remove(name, base, cx);
+                }
+            }));
+        back_head(
+            back,
+            &name,
+            Some(div().flex().items_center().child(remove).child(close)),
+        )
     }
 }
 
@@ -225,10 +311,12 @@ impl Render for KeptView {
                 .routines
                 .clone()
                 .map(|routines| routines.into_any_element()),
+            Kept::Skills => self.skills.clone().map(|skills| skills.into_any_element()),
         };
         let page = match self.page {
             Kept::Memory => "page-memory",
             Kept::Routines => "page-routines",
+            Kept::Skills => "page-skills",
         };
         let card = div()
             .id("kept-card")
@@ -295,7 +383,7 @@ impl Render for KeptView {
             .children(
                 self.ask
                     .as_ref()
-                    .map(|ask| div().absolute().inset_0().child(ask.render(&theme))),
+                    .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
             )
     }
 }

@@ -69,7 +69,6 @@ use crate::provider_status::Status as ProviderStatus;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
-use crate::settings::ANTHROPIC_KEY;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
 use crate::settings::AssistantSettings;
@@ -79,10 +78,10 @@ use crate::settings::DiscordForm;
 use crate::settings::Form;
 use crate::settings::LARGEST_CONTEXT_WINDOW;
 use crate::settings::LARGEST_MAX_TOKENS;
-use crate::settings::MODEL_KEY;
 use crate::settings::ModelSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
+use crate::settings::Provider;
 use crate::settings::ProviderSettings;
 use crate::settings::RelaySettings;
 use crate::settings::RunnerKind;
@@ -175,7 +174,7 @@ pub(crate) struct SettingsView {
     home: Home,
     title: Option<Title>,
     earlier: Settings,
-    openai_compatible: bool,
+    provider: Provider,
     model: Entity<TextInput>,
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
@@ -196,7 +195,7 @@ pub(crate) struct SettingsView {
     provider_closing: Option<std::time::Instant>,
     provider_close_task: Option<Task<()>>,
     provider_form: Option<ProviderForm>,
-    other: Form,
+    hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
     slack_app_token: Entity<TextInput>,
@@ -718,10 +717,19 @@ impl SettingsView {
             input
         };
         let api_key = secret(cx);
-        let other = Form {
-            openai_compatible: !form.openai_compatible,
-            ..Form::default()
-        };
+        let hidden = Provider::ALL
+            .into_iter()
+            .filter(|provider| *provider != form.provider)
+            .map(|provider| {
+                (
+                    provider,
+                    Form {
+                        provider,
+                        ..Form::default()
+                    },
+                )
+            })
+            .collect();
         let pcs = {
             let home = home.clone();
             let settings = settings.clone();
@@ -847,7 +855,7 @@ impl SettingsView {
             instructions,
             home,
             earlier: settings,
-            openai_compatible: form.openai_compatible,
+            provider: form.provider,
             model: field("", form.model, cx),
             base_url: field("", form.base_url, cx),
             api_key,
@@ -868,7 +876,7 @@ impl SettingsView {
             provider_closing: None,
             provider_close_task: None,
             provider_form: None,
-            other,
+            hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
             slack_app_token,
@@ -956,13 +964,17 @@ impl SettingsView {
         }
     }
 
-    fn choose(&mut self, openai_compatible: bool, cx: &mut Context<Self>) {
-        if self.openai_compatible == openai_compatible || self.checking() {
+    fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        if self.provider == provider || self.checking() {
             return;
         }
-        self.slid(PROVIDER, usize::from(self.openai_compatible));
+        self.slid(PROVIDER, self.provider.place());
         let shown = self.form(cx);
-        let next = mem::replace(&mut self.other, shown);
+        self.hidden.insert(self.provider, shown);
+        let next = self.hidden.remove(&provider).unwrap_or(Form {
+            provider,
+            ..Form::default()
+        });
         let fill = |field: &Entity<TextInput>, text: Option<String>, cx: &mut Context<Self>| {
             field.update(cx, |input, cx| {
                 input.set_text(text.as_deref().unwrap_or(""), cx)
@@ -982,7 +994,7 @@ impl SettingsView {
             next.max_tokens.map(|tokens| tokens.to_string()),
             cx,
         );
-        self.openai_compatible = openai_compatible;
+        self.provider = provider;
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
@@ -998,7 +1010,7 @@ impl SettingsView {
             (!text.is_empty()).then_some(text)
         };
         Form {
-            openai_compatible: self.openai_compatible,
+            provider: self.provider,
             model: read(&self.model),
             base_url: read(&self.base_url),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
@@ -1007,7 +1019,9 @@ impl SettingsView {
             max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
                 .ok()
                 .flatten(),
-            effort: (!self.openai_compatible)
+            effort: self
+                .provider
+                .has_effort()
                 .then(|| read(&self.effort))
                 .flatten(),
         }
@@ -1075,8 +1089,8 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                self.openai_compatible,
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}",
+                self.provider,
                 text(&self.model),
                 text(&self.base_url),
                 text(&self.api_key),
@@ -1131,7 +1145,8 @@ impl SettingsView {
         if self.walk.is_some() || self.saved.get(part) == Some(&shown) {
             return;
         }
-        let unpicked = self.openai_compatible && self.model.read(cx).text().trim().is_empty();
+        let unpicked =
+            !self.provider.knows_models() && self.model.read(cx).text().trim().is_empty();
         if part == "model" && unpicked {
             return;
         }
@@ -1424,7 +1439,7 @@ impl SettingsView {
                 Ok(checked) => {
                     self.note = None;
                     self.lock_model_fields(true, cx);
-                    let anthropic = !model.form.openai_compatible;
+                    let provider = model.form.provider;
                     let moves = self.moves;
                     self.checking = Some(cx.spawn_in(window, async move |view, cx| {
                         let checked = checked.await.unwrap_or(Err(CheckError::NoAnswer));
@@ -1435,7 +1450,7 @@ impl SettingsView {
                                 return;
                             }
                             let passed = checked
-                                .map_err(|error| check_failed(&error, anthropic))
+                                .map_err(|error| check_failed(&error, provider))
                                 .and_then(|()| view.leave(step, Some(&model), cx));
                             match passed {
                                 Ok(()) => view.step_on(step, window, cx),
@@ -1610,11 +1625,7 @@ struct ModelForm {
 
 impl ModelForm {
     fn key_name(&self) -> &'static str {
-        if self.form.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.form.provider.key_name()
     }
 }
 
@@ -1906,17 +1917,17 @@ impl SettingsView {
 
     fn model_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let provider =
-            |id: &'static str, label: &'static str, openai: bool, cx: &mut Context<Self>| {
+            |id: &'static str, label: &'static str, provider: Provider, cx: &mut Context<Self>| {
                 (
                     label.into(),
                     segment(
                         theme,
                         id.to_owned(),
                         SharedString::new_static(label),
-                        self.openai_compatible == openai,
+                        self.provider == provider,
                     )
                     .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose(openai, cx))),
+                    .on_click(cx.listener(move |view, _, _, cx| view.choose(provider, cx))),
                 )
             };
         let words = &words().settings;
@@ -1940,7 +1951,7 @@ impl SettingsView {
             window,
             cx,
             words.base_url,
-            if self.openai_compatible {
+            if self.provider.needs_address() {
                 crate::words::words().onboarding.server_hint
             } else {
                 ""
@@ -1978,7 +1989,7 @@ impl SettingsView {
                 self.alarmed(&self.max_tokens),
             ));
         let fields = div().flex().flex_col().gap_4();
-        let fields = if self.openai_compatible {
+        let fields = if !self.provider.has_effort() {
             fields
                 .child(address)
                 .child(model)
@@ -2032,10 +2043,16 @@ impl SettingsView {
                 theme,
                 window,
                 PROVIDER,
-                usize::from(self.openai_compatible),
+                self.provider.place(),
                 vec![
-                    provider("anthropic", "Anthropic", false, cx),
-                    provider("openai", words.openai_compatible, true, cx),
+                    provider("anthropic", "Anthropic", Provider::Anthropic, cx),
+                    provider("openai", "OpenAI", Provider::Openai, cx),
+                    provider(
+                        "openai-compatible",
+                        words.openai_compatible,
+                        Provider::OpenaiCompatible,
+                        cx,
+                    ),
                 ],
             ))
             .child(fields)
@@ -3458,11 +3475,7 @@ impl SettingsView {
     }
 
     fn api_key_name(&self) -> &'static str {
-        if self.openai_compatible {
-            MODEL_KEY
-        } else {
-            ANTHROPIC_KEY
-        }
+        self.provider.key_name()
     }
 
     fn typed_secrets(&self, model: &ModelForm, parts: &[&str], cx: &Context<Self>) -> Vec<Typed> {
@@ -6143,12 +6156,13 @@ fn check_model(
     told
 }
 
-fn check_failed(error: &CheckError, anthropic: bool) -> String {
+fn check_failed(error: &CheckError, provider: Provider) -> String {
     let words = &words().onboarding;
-    match error {
-        CheckError::KeyRefused => words.key_refused.to_owned(),
-        CheckError::NoAnswer if anthropic => words.no_anthropic.to_owned(),
-        CheckError::NoAnswer => words.no_server.to_owned(),
+    match (error, provider) {
+        (CheckError::KeyRefused, _) => words.key_refused.to_owned(),
+        (CheckError::NoAnswer, Provider::Anthropic) => words.no_anthropic.to_owned(),
+        (CheckError::NoAnswer, Provider::Openai) => words.no_openai.to_owned(),
+        (CheckError::NoAnswer, Provider::OpenaiCompatible) => words.no_server.to_owned(),
     }
 }
 

@@ -10,6 +10,7 @@ use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::Hello;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::form::Closed;
+use dotori_connectors::channel::form::Form;
 use dotori_core::llm::Failure;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -386,6 +387,28 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         })
         .await;
     window.reply(model::SECRET_KEPT).await;
+
+    window.say("할 일 루틴 만들어 줘").await;
+    let grant = window
+        .until(
+            "a card that asks to let the routine use the token",
+            |event| match event {
+                ToWindow::Form {
+                    id,
+                    form: Form::Grant { .. },
+                    ..
+                } => Some(*id),
+                _ => None,
+            },
+        )
+        .await;
+    window
+        .send(&FromWindow::Fill {
+            id: grant,
+            values: Some(BTreeMap::new()),
+        })
+        .await;
+    window.reply(model::ROUTINE_ALLOWED).await;
     assert!(
         !recorded(&home)
             .iter()

@@ -9,7 +9,7 @@ core를 먼저 단단하게 만들고, 그 위에 연결과 기능을 붙인다.
 ## 내용
 
 - 1단계: core. 값 타입, 에이전트 부품, 루프 결정(step), 런타임, 원본 기록 저장 포트.
-- 2단계: LLM 연결. Anthropic과 OpenAI 호환 API.
+- 2단계: LLM 연결. Anthropic, OpenAI, OpenAI 호환 API.
 - 3단계: 데몬과 화면. 트레이, 앱 채널, GPUI 채팅창과 설정창.
 - 4단계: Slack 커넥터.
 - 5단계: MCP 서버. fetch_url와 브라우저.

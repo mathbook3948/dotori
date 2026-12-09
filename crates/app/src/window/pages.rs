@@ -56,6 +56,25 @@ pub(crate) fn about_line(theme: &Theme, words: &str) -> Div {
 /// The name of the open page in `heading`, an action for the whole page at the right of the
 /// name, and what the page is for under it.
 pub(crate) fn page_head(title: &str, about: Option<Div>, action: Option<impl IntoElement>) -> Div {
+    head(None, title, about, action)
+}
+
+/// The head of a part of a page that has a way back to the page: `back` sits left of the part's
+/// name, in the place the name has on the page itself, and `action` at the right of it.
+pub(crate) fn back_head(
+    back: impl IntoElement,
+    title: &str,
+    action: Option<impl IntoElement>,
+) -> Div {
+    head(Some(back.into_any_element()), title, None, action)
+}
+
+fn head(
+    back: Option<gpui::AnyElement>,
+    title: &str,
+    about: Option<Div>,
+    action: Option<impl IntoElement>,
+) -> Div {
     div()
         .debug_selector(|| "section-title".to_owned())
         .flex_none()
@@ -70,6 +89,7 @@ pub(crate) fn page_head(title: &str, about: Option<Div>, action: Option<impl Int
                 .flex()
                 .items_center()
                 .gap_3()
+                .children(back)
                 .child(
                     div()
                         .flex_1()

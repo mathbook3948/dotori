@@ -2,8 +2,11 @@ use crate::link::Link;
 use crate::link::Update;
 use crate::pc_store::Relayer;
 use crate::screen_link::ScreenLink;
+use crate::settings::ANTHROPIC_KEY;
 use crate::settings::EMBEDDING_KEY;
+use crate::settings::MODEL_KEY;
 use crate::settings::MemorySettings;
+use crate::settings::OPENAI_KEY;
 use crate::settings::local_model;
 use crate::vault::Shown;
 use crate::window::chat::ChatView;
@@ -134,7 +137,7 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     view.update(cx, |view, cx| {
         view.api_key
             .update(cx, |input, cx| input.set_text("sk-ant-typed", cx));
-        view.choose(true, cx);
+        view.choose(Provider::OpenaiCompatible, cx);
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
@@ -821,6 +824,38 @@ fn an_openai_compatible_model_without_a_key_passes_the_key_step(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn the_key_step_takes_an_openai_key_and_a_model_it_lists(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("onboarding-openai", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx
+        .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    walk_to(&view, cx, Step::Key);
+    click(cx, "openai");
+    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
+    click(cx, "model-picker");
+    click(cx, "model-picker-gpt-a");
+    checked_as(&view, cx, |_, settings, typed| {
+        assert!(matches!(settings, ModelSettings::Openai { .. }));
+        assert_eq!(
+            typed,
+            Some((OPENAI_KEY.to_owned(), Secret::from("sk-openai")))
+        );
+        answered(Ok(()))
+    });
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Look));
+    let ModelSettings::Openai { model, .. } = saved_model(&home) else {
+        panic!("an OpenAI model");
+    };
+    assert_eq!(model, "gpt-a");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("onboarding-vault", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -1187,8 +1222,8 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
         "sk-ant-checked",
         "the field holds still while the key is checked"
     );
-    click(cx, "openai");
-    assert!(view.read_with(cx, |view, _| !view.openai_compatible));
+    click(cx, "openai-compatible");
+    assert!(view.read_with(cx, |view, _| view.provider == Provider::Anthropic));
     key_typed(&view, cx, "sk-ant-other");
 
     answer_now(cx, Ok(()));
@@ -1932,8 +1967,12 @@ fn named(names: &[(&str, &str)]) -> Vec<(String, String)> {
 
 fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
     let (tell, told) = oneshot::channel();
-    let names = if asked.openai_compatible {
+    let names = if asked.provider == Provider::OpenaiCompatible {
         named(&[("gemma4", "gemma4"), ("qwen3", "qwen3")])
+    } else if asked.provider == Provider::Openai {
+        assert_eq!(asked.key.shown(), Some("sk-openai"));
+        assert_eq!(asked.address, "https://api.openai.com/v1");
+        named(&[("gpt-a", "gpt-a"), ("gpt-b", "gpt-b")])
     } else {
         assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
@@ -1959,7 +1998,9 @@ fn saved_model(home: &Home) -> ModelSettings {
 fn anthropic_address(home: &Home) -> Option<String> {
     match saved_model(home) {
         ModelSettings::Anthropic { base_url, .. } => base_url,
-        ModelSettings::OpenaiCompatible { .. } => panic!("the model is Claude's"),
+        ModelSettings::Openai { .. } | ModelSettings::OpenaiCompatible { .. } => {
+            panic!("the model is Claude's")
+        }
     }
 }
 
@@ -2009,7 +2050,7 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
         "https://proxy.example/anthropic",
     );
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(typed_address(&view, cx), "");
     type_and_leave(
         &view,
@@ -2023,7 +2064,7 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
         anthropic_address(&home).as_deref(),
         Some("https://proxy.example/anthropic")
     );
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(typed_address(&view, cx), "http://127.0.0.1:1/v1");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2264,7 +2305,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
     click(cx, "section-model");
 
     assert_eq!(
-        moved_while(cx, |cx| click(cx, "openai")),
+        moved_while(cx, |cx| click(cx, "openai-compatible")),
         ["switch"],
         "a tab the owner picks slides"
     );
@@ -2315,7 +2356,7 @@ fn a_step_of_the_onboarding_slides_in_and_its_switches_stay_still(cx: &mut TestA
     cx.run_until_parked();
     checked_as(&view, cx, |_, _, _| answered(Ok(())));
     walk_to(&view, cx, Step::Key);
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     click(cx, "anthropic");
 
     let moved = moved_while(cx, |cx| click(cx, "back"));
@@ -3668,7 +3709,7 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(kept_in(&root), [ANTHROPIC_KEY], "nothing is saved yet");
     type_and_leave(
         &view,
@@ -3723,7 +3764,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     type_and_leave(
         &view,
         cx,
@@ -3745,6 +3786,72 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
             .expect("read")
             .shown(),
         Some("sk-server")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("openai-key", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "openai");
+    assert!(view.read_with(cx, |view, cx| view.served_line(cx).is_some()));
+    type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
+    click(cx, "model-picker");
+    click(cx, "model-picker-gpt-b");
+    view.update(cx, |view, cx| view.save_all(cx));
+
+    assert_eq!(
+        Settings::load(&home.settings()).expect("loaded").model,
+        ModelSettings::Openai {
+            model: String::from("gpt-b"),
+            base_url: None,
+            max_tokens: None,
+            context_window: None,
+        }
+    );
+    assert_eq!(
+        Vault::without_keychain(&root)
+            .get(OPENAI_KEY)
+            .expect("read")
+            .shown(),
+        Some("sk-openai")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-kept", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let typed = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.base_url.read(cx).text().to_owned())
+    };
+
+    click(cx, "openai-compatible");
+    type_and_leave(&view, cx, |view, _| view.base_url.clone(), "http://a/v1");
+    click(cx, "openai");
+    type_and_leave(&view, cx, |view, _| view.base_url.clone(), "http://b/v1");
+    click(cx, "anthropic");
+    let claude = typed(&view, cx);
+    click(cx, "openai-compatible");
+    let server = typed(&view, cx);
+    click(cx, "openai");
+    let openai = typed(&view, cx);
+
+    assert_eq!(
+        [claude.as_str(), server.as_str(), openai.as_str()],
+        ["", "http://a/v1", "http://b/v1"]
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3985,14 +4092,14 @@ fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
     };
     assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
 
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(shown(cx), (String::new(), String::new()));
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "32000");
     type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "4000");
 
     click(cx, "anthropic");
     assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
-    click(cx, "openai");
+    click(cx, "openai-compatible");
     assert_eq!(shown(cx), (String::from("32000"), String::from("4000")));
     let _ = std::fs::remove_dir_all(&root);
 }

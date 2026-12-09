@@ -103,6 +103,7 @@ use crate::window::parts::MONO;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
+use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
 use crate::window::parts::icon_button;
@@ -270,6 +271,10 @@ impl ChatView {
         if std::env::var_os("DOTORI_OPEN_ROUTINES").is_some() {
             view.open_kept(Kept::Routines, window, cx);
         }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("DOTORI_OPEN_SKILLS").is_some() {
+            view.open_kept(Kept::Skills, window, cx);
+        }
         view
     }
 
@@ -330,7 +335,7 @@ impl ChatView {
         self.turn_to(Showing::Settings, cx);
     }
 
-    /// Shows the memory or the routines in this window.
+    /// Shows the memory, the routines or the skills in this window.
     pub(crate) fn open_kept(&mut self, page: Kept, window: &mut Window, cx: &mut Context<Self>) {
         match &self.kept {
             Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
@@ -424,6 +429,13 @@ impl ChatView {
                             .in_tab_order(theme)
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.open_kept(Kept::Memory, window, cx)
+                            })),
+                    )
+                    .child(
+                        button("skills", SKILL_ICON, words().skills.title, theme)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_kept(Kept::Skills, window, cx)
                             })),
                     )
             })
@@ -603,14 +615,8 @@ impl ChatView {
         {
             return;
         }
-        if let ToWindow::Traffic {
-            channel,
-            place,
-            text,
-            ..
-        } = &event
+        if let ToWindow::Traffic { channel, text, .. } = &event
             && channel == DECISION
-            && place == crate::forms::ADD
             && let Some((came, _)) = form::Came::read(text)
         {
             self.came.insert(came.id);
@@ -990,12 +996,9 @@ impl ChatView {
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
                 self.card_result(theme, Shown::read(text)?.0)
             }
-            ToWindow::Traffic {
-                channel,
-                place,
-                text,
-                ..
-            } if channel == DECISION && place == crate::forms::ADD => {
+            ToWindow::Traffic { channel, text, .. }
+                if channel == DECISION && form::Came::read(text).is_some() =>
+            {
                 let (came, _) = form::Came::read(text)?;
                 div().flex().mb(px(TURN_SPACE)).child(form_card::came_chip(
                     theme,

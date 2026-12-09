@@ -27,7 +27,7 @@ use crate::main_session::Linked;
 use crate::secrets;
 use crate::vault::Vault;
 
-const ALREADY_SHOWN_TO_THE_OWNER: &str =
+pub(crate) const ALREADY_SHOWN_TO_THE_OWNER: &str =
     "The card already says so to the owner: do not say it again.";
 
 /// The tool that shows the owner a form card.
@@ -103,25 +103,14 @@ impl Forms {
         let replaces = tokio::task::spawn_blocking(move || secrets::replaced(&vault, &name, login))
             .await
             .map_err(|error| error.to_string())??;
-        let (typed, answer) = oneshot::channel();
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, typed);
         let form = Form::Secret {
             name: asked.name.clone(),
             hosts: asked.hosts.clone(),
             login: asked.login,
             replaces,
         };
-        self.app.form(id, form.clone());
-        let typed = time::timeout(WAIT, answer).await;
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
-        let (closed, said) = match typed {
-            Ok(Ok(Some(values))) => {
+        let (closed, said) = match self.ask(id, &form).await {
+            Answer::Filled(values) => {
                 let vault = Arc::clone(&self.vault);
                 let kept_as = asked.clone();
                 let kept = tokio::task::spawn_blocking(move || kept_as.keep(&vault, &values))
@@ -141,22 +130,58 @@ impl Forms {
                     ),
                 }
             }
-            Ok(Ok(None)) => (
+            Answer::Later => (
                 Closed::Later,
                 format!(
                     "The owner put the card off, so nothing was kept. {ALREADY_SHOWN_TO_THE_OWNER}"
                 ),
             ),
-            Ok(Err(_)) | Err(_) => (
+            Answer::Lapsed => (
                 Closed::Lapsed,
                 String::from(
                     "The owner did not answer the card in time, so it closed and nothing was kept.",
                 ),
             ),
         };
-        self.app.form_closed(id, closed.clone());
-        Ok(Came { id, form, closed }.told(&said))
+        Ok(self.close(id, form, closed, &said))
     }
+
+    /// Shows `form` as the card `id` and waits for the owner's answer.
+    pub(crate) async fn ask(&self, id: u64, form: &Form) -> Answer {
+        let (typed, answer) = oneshot::channel();
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, typed);
+        self.app.form(id, form.clone());
+        let typed = time::timeout(WAIT, answer).await;
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+        match typed {
+            Ok(Ok(Some(values))) => Answer::Filled(values),
+            Ok(Ok(None)) => Answer::Later,
+            Ok(Err(_)) | Err(_) => Answer::Lapsed,
+        }
+    }
+
+    /// Closes the card `id` in the windows, and gives `said` for the model headed by what came
+    /// of the card.
+    pub(crate) fn close(&self, id: u64, form: Form, closed: Closed, said: &str) -> String {
+        self.app.form_closed(id, closed.clone());
+        Came { id, form, closed }.told(said)
+    }
+}
+
+/// What the owner did with a form card.
+pub(crate) enum Answer {
+    /// Sent it, with what they typed in each field.
+    Filled(BTreeMap<String, Secret<String>>),
+    /// Put it off or declined it.
+    Later,
+    /// Left it until it closed.
+    Lapsed,
 }
 
 /// Takes what the owner typed on a form card in a window here. The PC that runs the main session
