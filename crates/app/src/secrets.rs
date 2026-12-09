@@ -238,7 +238,8 @@ pub(crate) fn hosts_for(vault: &Vault, name: &str) -> Result<Option<Vec<String>>
 }
 
 /// Sends the secret named `name` only to `hosts` from now on, and keeps `value` in place of its
-/// value unless the owner left it empty.
+/// value unless the owner left it empty. A value left empty goes only to hosts it already went
+/// to: one the owner gave for some hosts is never sent to another unless they give it again.
 pub(crate) fn change(
     vault: &Vault,
     name: &str,
@@ -250,16 +251,27 @@ pub(crate) fn change(
         return Err(format!("the vault keeps no secret named `{name}`"));
     };
     let value = value.trim();
+    let hosts = hosts_of(hosts)?;
+    if value.is_empty() && !widens_none(&stored.hosts, &hosts) {
+        return Err(format!(
+            "the secret `{name}` would go to hosts it was not given for, so its value is needed again"
+        ));
+    }
     let stored = Stored {
         value: if value.is_empty() {
             stored.value
         } else {
             Secret::new(value.to_owned())
         },
-        hosts: hosts_of(hosts)?,
+        hosts,
     };
     let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
     vault.set(&kept, &text, now_ms())
+}
+
+/// Whether every host of `to` is one of `from`, so a secret kept for `from` may go to `to`.
+pub(crate) fn widens_none(from: &[String], to: &[String]) -> bool {
+    to.iter().all(|host| from.contains(host))
 }
 
 /// Removes the secret named `name`, here and on the linked PCs.

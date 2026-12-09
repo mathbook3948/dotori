@@ -316,7 +316,14 @@ enum VaultEdit {
 struct VaultForm {
     edit: VaultEdit,
     note: Option<SharedString>,
-    bad: bool,
+    bad: Option<VaultBad>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VaultBad {
+    Hosts,
+    Value,
+    Id,
 }
 
 impl VaultForm {
@@ -345,6 +352,33 @@ struct ConnectorForm {
 }
 
 impl ConnectorForm {
+    fn place(&self, cx: &App) -> RelaySettings {
+        let parts = self
+            .editing
+            .as_ref()
+            .is_some_and(|server| !server.parts.is_empty());
+        let read = |input: &Entity<TextInput>| input.read(cx).text().trim().to_owned();
+        RelaySettings {
+            url: (!parts && !self.by_program).then(|| read(&self.address)),
+            command: (!parts && self.by_program).then(|| read(&self.program)),
+            ..RelaySettings::default()
+        }
+    }
+
+    fn keeps_token(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.token_name.is_some() && connector_add::same_place(was, &self.place(cx))
+        })
+    }
+
+    fn keeps_client_secret(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|was| {
+            was.client_secret_name.is_some()
+                && connector_add::same_place(was, &self.place(cx))
+                && was.client_id.as_deref() == Some(self.client_id.read(cx).text().trim())
+        })
+    }
+
     fn preset(&self) -> Option<&'static Preset> {
         self.preset.map(|at| &PRESETS[at])
     }
@@ -1970,14 +2004,7 @@ impl SettingsView {
             },
             &self.base_url,
         );
-        let key = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.api_key,
-            &self.api_key,
-            self.api_key_name(),
-        );
+        let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
         let capacity = div()
             .flex()
             .flex_col()
@@ -3720,7 +3747,7 @@ impl SettingsView {
         self.vault_form = Some(VaultForm {
             edit,
             note: None,
-            bad: false,
+            bad: None,
         });
         self.slides.remove(VAULT_TRUSTED);
         cx.notify();
@@ -3759,6 +3786,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn keeps_value(&self, name: &str, hosts: &[String]) -> bool {
+        self.named
+            .iter()
+            .find(|named| named.name == name)
+            .is_some_and(|named| secrets::widens_none(&named.hosts, hosts))
+    }
+
     fn save_vault_edit(&mut self, cx: &mut Context<Self>) {
         let said = &words().settings;
         let Some(form) = self.vault_form.as_ref() else {
@@ -3767,16 +3801,21 @@ impl SettingsView {
         let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         let refused = match &form.edit {
             VaultEdit::Secret { name, hosts, value } => {
-                let hosts: Vec<String> = read(hosts)
-                    .split(|c: char| c == ',' || c.is_whitespace())
-                    .filter(|host| !host.is_empty())
-                    .map(str::to_owned)
-                    .collect();
-                match secrets::hosts_of(&hosts) {
-                    Err(_) => Some((true, SharedString::from(said.vault_hosts_shape))),
-                    Ok(hosts) => secrets::change(&self.vault, name, &read(value), &hosts)
+                let value = read(value);
+                match secrets::hosts_of(&typed_hosts(&read(hosts))) {
+                    Err(_) => Some((
+                        Some(VaultBad::Hosts),
+                        SharedString::from(said.vault_hosts_shape),
+                    )),
+                    Ok(hosts) if value.trim().is_empty() && !self.keeps_value(name, &hosts) => {
+                        Some((
+                            Some(VaultBad::Value),
+                            SharedString::from(said.vault_value_again),
+                        ))
+                    }
+                    Ok(hosts) => secrets::change(&self.vault, name, &value, &hosts)
                         .err()
-                        .map(|error| (false, SharedString::from(vault_failed(true, &error)))),
+                        .map(|error| (None, SharedString::from(vault_failed(true, &error)))),
                 }
             }
             VaultEdit::Site {
@@ -3788,11 +3827,12 @@ impl SettingsView {
                 let id = read(id);
                 match accounts::change(&self.vault, name, &id, &read(password), *trusted) {
                     Ok(()) | Err(Unchanged::Gone) => None,
-                    Err(Unchanged::Taken) => {
-                        Some((true, SharedString::from((said.vault_id_taken)(id.trim()))))
-                    }
+                    Err(Unchanged::Taken) => Some((
+                        Some(VaultBad::Id),
+                        SharedString::from((said.vault_id_taken)(id.trim())),
+                    )),
                     Err(Unchanged::Vault(error)) => {
-                        Some((false, SharedString::from(vault_failed(true, &error))))
+                        Some((None, SharedString::from(vault_failed(true, &error))))
                     }
                 }
             }
@@ -3832,11 +3872,18 @@ impl SettingsView {
                     said.vault_hosts,
                     "",
                     hosts,
-                    form.bad,
+                    form.bad == Some(VaultBad::Hosts),
                 ))
                 .child(form::row(
                     said.token,
-                    secret_box(theme, window, cx, value, false, true, false),
+                    field_box(
+                        theme,
+                        window,
+                        cx,
+                        "",
+                        value,
+                        form.bad == Some(VaultBad::Value),
+                    ),
                 )),
             VaultEdit::Site {
                 name,
@@ -3859,11 +3906,11 @@ impl SettingsView {
                         words().chat.login_name,
                         "",
                         id,
-                        form.bad,
+                        form.bad == Some(VaultBad::Id),
                     ))
                     .child(form::row(
                         words().chat.login_secret,
-                        secret_box(theme, window, cx, password, false, true, false),
+                        field_box(theme, window, cx, "", password, false),
                     ))
                     .children(can_trust.then(|| {
                         form::row_beside(
@@ -4108,14 +4155,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
         label: &'static str,
         input: &Entity<TextInput>,
-        name: &str,
     ) -> impl IntoElement + use<> {
-        let kept = self.kept.iter().any(|kept| kept == name);
-        let alarmed = self.alarmed(input);
-        form::row(
-            label,
-            secret_box(theme, window, cx, input, alarmed, kept, !optional_key(name)),
-        )
+        field_ringed(theme, window, cx, label, "", input, self.alarmed(input))
     }
 
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
@@ -4648,23 +4689,10 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, (_, app_name), (_, bot_name), _, _] = self.secrets();
-        let app_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.app_token,
-            &self.slack_app_token,
-            app_name,
-        );
-        let bot_token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.slack_bot_token,
-            bot_name,
-        );
+        let app_token =
+            self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
+        let bot_token =
+            self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
         card.child(guide(theme, &words.slack_steps))
             .child(field_ringed(
                 theme,
@@ -4709,15 +4737,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, (_, name), _] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.telegram_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
         card.child(guide(theme, &words.telegram_steps))
             .child(field_ringed(
                 theme,
@@ -4758,15 +4778,7 @@ impl SettingsView {
         if !on {
             return card;
         }
-        let [_, _, _, _, (_, name)] = self.secrets();
-        let token = self.secret_field(
-            theme,
-            window,
-            cx,
-            words.bot_token,
-            &self.discord_token,
-            name,
-        );
+        let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
         card.child(guide(theme, &words.discord_steps))
             .child(field_ringed(
                 theme,
@@ -4780,6 +4792,13 @@ impl SettingsView {
             .child(token)
             .children(self.missing_line(theme, "discord"))
     }
+}
+
+fn typed_hosts(text: &str) -> Vec<String> {
+    text.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn vault_failed(keeping: bool, error: &str) -> String {
@@ -4958,10 +4977,7 @@ impl SettingsView {
         let asks_client = form.asks_client;
         let sign_in = form.sign_in();
         let was = form.editing.clone();
-        let kept_token = was
-            .as_ref()
-            .is_some_and(|server| server.token_name.is_some());
-        let needs_token = matches!(sign_in, Some(SignIn::Token { .. })) && !kept_token;
+        let needs_token = matches!(sign_in, Some(SignIn::Token { .. })) && !form.keeps_token(cx);
         let parts = was.as_ref().is_some_and(|server| !server.parts.is_empty());
         if name.is_empty() {
             return self.refuse_connector(
@@ -5941,27 +5957,16 @@ impl SettingsView {
     ) -> Option<Div> {
         let said = &words().settings;
         let mut fields: Vec<Div> = Vec::new();
-        let was = form.editing.as_ref();
-        let kept_token = was.is_some_and(|server| server.token_name.is_some());
-        let kept_client_secret = was.is_some_and(|server| server.client_secret_name.is_some());
         if form.asks_token() {
-            let bad = self.connector_bad == Some(ConnectorBad::Token);
-            fields.push(if kept_token {
-                form::row(
-                    said.connector_token,
-                    secret_box(theme, window, cx, &form.token, bad, true, false),
-                )
-            } else {
-                field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.connector_token,
-                    "",
-                    &form.token,
-                    bad,
-                )
-            });
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_token,
+                "",
+                &form.token,
+                self.connector_bad == Some(ConnectorBad::Token),
+            ));
         }
         if form.asks_client {
             let bad = self.connector_bad == Some(ConnectorBad::Client);
@@ -5974,22 +5979,19 @@ impl SettingsView {
                 &form.client_id,
                 bad,
             ));
-            fields.push(if kept_client_secret {
-                form::row(
-                    said.connector_client_secret,
-                    secret_box(theme, window, cx, &form.client_secret, bad, true, false),
-                )
-            } else {
-                field_ringed(
-                    theme,
-                    window,
-                    cx,
-                    said.connector_client_secret,
-                    said.connector_client_secret_optional,
-                    &form.client_secret,
-                    bad,
-                )
-            });
+            fields.push(field_ringed(
+                theme,
+                window,
+                cx,
+                said.connector_client_secret,
+                if form.keeps_client_secret(cx) {
+                    ""
+                } else {
+                    said.connector_client_secret_optional
+                },
+                &form.client_secret,
+                bad,
+            ));
         }
         let page = form.page().map(|page| {
             let shown = page
@@ -6298,51 +6300,6 @@ fn masked_field(cx: &mut Context<SettingsView>) -> Entity<TextInput> {
     let input = cx.new(|cx| TextInput::masked("", cx));
     cx.observe(&input, |_, _, cx| cx.notify()).detach();
     input
-}
-
-fn secret_box(
-    theme: &Theme,
-    window: &Window,
-    cx: &App,
-    input: &Entity<TextInput>,
-    alarmed: bool,
-    kept: bool,
-    needed: bool,
-) -> Div {
-    let typed = !input.read(cx).text().trim().is_empty();
-    let said = &words().settings;
-    let line = if alarmed {
-        None
-    } else if typed {
-        Some((theme.muted, false, said.key_on_save))
-    } else if kept {
-        Some((theme.text, true, said.key_kept))
-    } else if needed {
-        Some((theme.warn, false, said.key_missing))
-    } else {
-        None
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .child(field_box(theme, window, cx, "", input, alarmed))
-        .children(line.map(|(ink, checked, words)| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .when(checked, |row| {
-                    row.child(
-                        svg()
-                            .path(CHECK_ICON)
-                            .flex_none()
-                            .size(px(13.))
-                            .text_color(theme.ok),
-                    )
-                })
-                .child(div().flex_1().text_xs().text_color(ink).child(words))
-        }))
 }
 
 fn save_button(theme: &Theme, id: &'static str, label: &'static str) -> gpui::Stateful<Div> {

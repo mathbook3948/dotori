@@ -112,38 +112,42 @@ fn an_id_and_password_become_a_linked_account_of_the_one_site() {
 }
 
 #[test]
-fn a_change_moves_the_hosts_and_keeps_the_value_unless_a_new_one_is_typed() {
+fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
     let folder = folder();
     let vault = Vault::without_keychain(&folder);
     keep(
         &vault,
         "todoist",
         "tok-1",
-        &hosts(&["api.todoist.com"]).expect("hosts"),
+        &hosts(&["api.todoist.com", "todoist.com"]).expect("hosts"),
     )
     .expect("kept");
-    let moved = vec![String::from("Todoist.com"), String::from("api.todoist.com")];
+    let narrower = vec![String::from("API.todoist.com")];
+    let wider = vec![
+        String::from("api.todoist.com"),
+        String::from("evil.example"),
+    ];
 
-    change(&vault, "todoist", "  ", &moved).expect("changed");
-
+    change(&vault, "todoist", "  ", &narrower).expect("changed");
     let opened = open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-1");
-    assert_eq!(opened.hosts, ["todoist.com", "api.todoist.com"]);
+    assert_eq!(opened.hosts, ["api.todoist.com"]);
 
-    change(&vault, "todoist", "tok-2", &moved).expect("changed");
-    assert_eq!(
-        open(&vault, "todoist", None)
-            .expect("opened")
-            .value
-            .expose(),
-        "tok-2"
+    assert!(
+        change(&vault, "todoist", "", &wider).is_err(),
+        "the kept value never goes on to a host it was not given for"
     );
-    assert!(change(&vault, "todoist", "", &[String::from("*.todoist.com")]).is_err());
-    assert!(change(&vault, "todoist", "", &[]).is_err());
-    assert!(change(&vault, "gone", "tok", &moved).is_err());
     assert_eq!(
         open(&vault, "todoist", None).expect("opened").hosts,
-        ["todoist.com", "api.todoist.com"]
+        ["api.todoist.com"]
     );
+
+    change(&vault, "todoist", "tok-2", &wider).expect("changed");
+    let opened = open(&vault, "todoist", None).expect("opened");
+    assert_eq!(opened.value.expose(), "tok-2");
+    assert_eq!(opened.hosts, ["api.todoist.com", "evil.example"]);
+    assert!(change(&vault, "todoist", "", &[String::from("*.todoist.com")]).is_err());
+    assert!(change(&vault, "todoist", "", &[]).is_err());
+    assert!(change(&vault, "gone", "tok", &narrower).is_err());
     let _ = std::fs::remove_dir_all(folder);
 }

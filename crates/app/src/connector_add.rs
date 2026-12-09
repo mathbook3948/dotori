@@ -150,13 +150,28 @@ pub(crate) fn keep(
     Ok(fresh.mcp)
 }
 
+/// Whether `changed` still reaches what the kept connector `was` reached: the same origins, or
+/// the same program. Only then does what `was` kept go on to it, since a token or a client secret
+/// is the owner's for the place it was given to, not for wherever the connector moves.
+pub(crate) fn same_place(was: &RelaySettings, changed: &RelaySettings) -> bool {
+    if !was.parts.is_empty() {
+        return true;
+    }
+    let origin = |url: Option<&str>| {
+        url.and_then(|url| Url::parse(url).ok())
+            .map(|url| url.origin().ascii_serialization())
+    };
+    was.command == changed.command && origin(was.url.as_deref()) == origin(changed.url.as_deref())
+}
+
 /// Whether the kept connector `was` must sign in through the browser again before `draft`
-/// replaces it: it signs in that way, and the owner moved it to other addresses or gave it
-/// another client, which its login was not for.
+/// replaces it: it has no token to go on with, and the owner moved it to other addresses or gave
+/// it another client, which its login was not for.
 pub(crate) fn signs_in_again(was: &RelaySettings, draft: &Draft) -> bool {
     let addresses = draft.server.addresses();
-    draft.token.is_none()
-        && was.token_name.is_none()
+    let token =
+        draft.token.is_some() || (was.token_name.is_some() && same_place(was, &draft.server));
+    !token
         && !addresses.is_empty()
         && (was.addresses() != addresses
             || was.client_id != draft.server.client_id
@@ -165,7 +180,8 @@ pub(crate) fn signs_in_again(was: &RelaySettings, draft: &Draft) -> bool {
 
 /// Replaces the connector named `was` in the settings at `settings` with `draft`, and gives every
 /// connector the settings then hold. What the owner typed anew goes to the vault under fresh
-/// names; what they left empty stays as it was kept. When it signs in again, `login` is the new
+/// names; what they left empty stays as it was kept while it reaches the same place, and is
+/// dropped once it moves. When it signs in again, `login` is the new
 /// login, and the old one is dropped. What the old connector kept and the new one no longer
 /// uses leaves the vault once the settings hold the new one, and nothing new stays in the vault
 /// when it is refused.
@@ -192,7 +208,8 @@ pub(crate) fn change(
         token,
         client_secret,
     } = draft;
-    let same_client = changed.client_id.is_some() && changed.client_id == old.client_id;
+    let stays = same_place(&old, &changed);
+    let same_client = stays && changed.client_id.is_some() && changed.client_id == old.client_id;
     let mut stored: Vec<String> = Vec::new();
     let mut store = |text: Option<Secret<String>>| -> Result<Option<String>, Refused> {
         let Some(text) = text else {
@@ -223,7 +240,7 @@ pub(crate) fn change(
         args: changed.args.clone(),
         ask: changed.ask,
         client_id: changed.client_id.clone(),
-        token_name: token_name.or_else(|| old.token_name.clone()),
+        token_name: token_name.or_else(|| stays.then(|| old.token_name.clone()).flatten()),
         client_secret_name: client_secret_name.or_else(|| {
             same_client
                 .then(|| old.client_secret_name.clone())
@@ -244,7 +261,9 @@ pub(crate) fn change(
     }
     let used: Vec<&str> = fresh.mcp[at].vault_names().collect();
     for name in old.vault_names().filter(|name| !used.contains(name)) {
-        vault.remove(name, now_ms()).map_err(Refused::Vault)?;
+        if let Err(error) = vault.remove(name, now_ms()) {
+            eprintln!("dotori: {name} stays in the vault though nothing uses it: {error}");
+        }
     }
     Ok(fresh.mcp)
 }

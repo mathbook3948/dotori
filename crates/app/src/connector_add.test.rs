@@ -240,3 +240,39 @@ fn a_client_secret_stays_with_its_client_and_leaves_when_the_client_changes() {
     assert_eq!(value(&vault, secret.as_deref()), None);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn what_a_connector_kept_stays_with_its_place_and_is_dropped_once_it_moves() {
+    let folder = folder("change-place");
+    let settings = folder.join("settings.sqlite3");
+    let vault = Vault::without_keychain(&folder.join("vault"));
+    let kept = keep(&settings, &vault, draft("tools", Some("tok-1")), None).expect("kept");
+    let first = kept[0].token_name.clone();
+
+    let mut path = draft("tools", None);
+    path.server.url = Some(String::from("https://mcp.example.com/v2/mcp"));
+    assert!(same_place(&kept[0], &path.server));
+    let changed = change(&settings, &vault, "tools", path, None).expect("changed");
+    assert_eq!(
+        changed[0].token_name, first,
+        "another path on the same origin keeps it"
+    );
+
+    let mut moved = draft("tools", None);
+    moved.server.url = Some(String::from("https://other.example.net/mcp"));
+    assert!(!same_place(&changed[0], &moved.server));
+    let changed = change(&settings, &vault, "tools", moved, None).expect("changed");
+    assert_eq!(
+        changed[0].token_name, None,
+        "the token never follows to another host"
+    );
+    assert_eq!(value(&vault, first.as_deref()), None);
+
+    let program = RelaySettings {
+        name: String::from("tools"),
+        command: Some(String::from("npx")),
+        ..RelaySettings::default()
+    };
+    assert!(!same_place(&changed[0], &program));
+    let _ = std::fs::remove_dir_all(folder);
+}

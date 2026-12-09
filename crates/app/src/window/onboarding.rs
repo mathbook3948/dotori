@@ -30,14 +30,17 @@ use gpui::svg;
 use super::Note;
 use super::SettingsView;
 use super::Step;
+use super::VaultEdit;
 use super::picker::AVATAR_MENU;
 use super::picker::Action;
 use super::switch;
+use super::typed_hosts;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::sandbox;
+use crate::settings::EMBEDDING_KEY;
 use crate::settings::Provider;
 use crate::settings::Settings;
 use crate::vault;
@@ -293,6 +296,14 @@ impl SettingsView {
             Provider::Openai => ("sk-…", OPENAI_ADDRESS),
             Provider::OpenaiCompatible => (words.key_optional, "http://localhost:11434/v1"),
         };
+        let kept_key = crate::words::words().settings.key_kept;
+        let kept: Vec<gpui::EntityId> = self
+            .secrets()
+            .into_iter()
+            .chain([(&self.embedding.key, EMBEDDING_KEY)])
+            .filter(|(_, name)| self.kept.iter().any(|kept| kept == name))
+            .map(|(input, _)| input.entity_id())
+            .collect();
         let walking = self.walk.is_some();
         let named = |onboarding: &'static str, example: &'static str| {
             if walking { onboarding } else { example }
@@ -318,6 +329,11 @@ impl SettingsView {
                 named(words.user_id, "123456789012345678"),
             ),
         ] {
+            let placeholder = if kept.contains(&input.entity_id()) {
+                kept_key
+            } else {
+                placeholder
+            };
             input.update(cx, |input, cx| {
                 input.set_placeholder(SharedString::new_static(placeholder), cx)
             });
@@ -337,17 +353,36 @@ impl SettingsView {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)
         });
         if let Some(form) = &self.connector_form {
-            let kept = form
-                .editing
-                .as_ref()
-                .is_some_and(|server| server.token_name.is_some());
-            let token = if form.page().is_some() || kept {
+            let token = if form.keeps_token(cx) {
+                kept_key
+            } else if form.page().is_some() {
                 ""
             } else {
                 words.key_optional
             };
-            form.token.update(cx, |input, cx| {
-                input.set_placeholder(SharedString::new_static(token), cx)
+            let client_secret = if form.keeps_client_secret(cx) {
+                kept_key
+            } else {
+                ""
+            };
+            for (input, placeholder) in [(&form.token, token), (&form.client_secret, client_secret)]
+            {
+                input.update(cx, |input, cx| {
+                    input.set_placeholder(SharedString::new_static(placeholder), cx)
+                });
+            }
+        }
+        if let Some(form) = &self.vault_form {
+            let (input, kept) = match &form.edit {
+                VaultEdit::Secret { name, hosts, value } => {
+                    let typed = typed_hosts(hosts.read(cx).text());
+                    (value, self.keeps_value(name, &typed))
+                }
+                VaultEdit::Site { password, .. } => (password, true),
+            };
+            let placeholder = if kept { kept_key } else { "" };
+            input.update(cx, |input, cx| {
+                input.set_placeholder(SharedString::new_static(placeholder), cx)
             });
         }
     }

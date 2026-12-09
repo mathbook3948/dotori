@@ -102,9 +102,7 @@ pub(crate) struct Settings {
     pub(crate) capacity_range: fn(u32) -> String,
     /// The refusal of a reply limit larger than the context window.
     pub(crate) reply_exceeds_window: &'static str,
-    pub(crate) key_on_save: &'static str,
     pub(crate) key_kept: &'static str,
-    pub(crate) key_missing: &'static str,
     pub(crate) vault_mismatch_keep: &'static str,
     pub(crate) vault_failed_keep: &'static str,
     pub(crate) vault_mismatch_remove: &'static str,
@@ -210,6 +208,8 @@ pub(crate) struct Settings {
     pub(crate) vault_hosts: &'static str,
     /// Why the hosts a named secret is sent to were refused.
     pub(crate) vault_hosts_shape: &'static str,
+    /// Why a named secret's new hosts were held: its value has to be given again for them.
+    pub(crate) vault_value_again: &'static str,
     /// Why an account's new id was refused: the site has another account with it.
     pub(crate) vault_id_taken: fn(&str) -> String,
     /// The refusal of a name another connector already has.
@@ -359,9 +359,7 @@ pub(crate) const KOREAN: Settings = Settings {
     server_chooses: "서버가 정해요",
     capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요."),
     reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요.",
-    key_on_save: "붙여 넣으면 암호화되어 보관돼요",
     key_kept: "암호화되어 보관돼 있어요",
-    key_missing: "아직 넣지 않았어요",
     vault_mismatch_keep: "이 PC의 금고 키가 금고와 맞지 않아서 키를 넣지 못했어요",
     vault_failed_keep: "키를 금고에 넣지 못했어요. 잠시 뒤에 다시 해 보세요",
     vault_mismatch_remove: "이 PC의 금고 키가 금고와 맞지 않아서 키를 지우지 못했어요",
@@ -482,6 +480,7 @@ pub(crate) const KOREAN: Settings = Settings {
     save: "저장",
     vault_hosts: "보낼 주소",
     vault_hosts_shape: "api.example.com처럼 주소 이름만 쉼표로 나눠 적어 주세요",
+    vault_value_again: "새 주소로 보내려면 값을 다시 넣어 주세요",
     vault_id_taken: |id| format!("이 사이트에 {id} 계정이 이미 있어요"),
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
     connector_needs_login: "로그인해야 도구를 쓸 수 있어요",
@@ -606,9 +605,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     server_chooses: "The server decides",
     capacity_range: |most| format!("Enter a whole number from 1 to {most}."),
     reply_exceeds_window: "The reply limit cannot be larger than the context window.",
-    key_on_save: "I'll encrypt and keep it once you paste it.",
     key_kept: "Kept encrypted.",
-    key_missing: "You haven't added one yet.",
     vault_mismatch_keep: "This PC's vault key doesn't match the vault, so I couldn't keep the key.",
     vault_failed_keep: "I couldn't put the key in the vault. Try again in a moment.",
     vault_mismatch_remove: "This PC's vault key doesn't match the vault, so I couldn't remove the key.",
@@ -728,6 +725,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     save: "Save",
     vault_hosts: "Sent to",
     vault_hosts_shape: "Write host names only, split by commas, such as api.example.com.",
+    vault_value_again: "Give the value again to send it to a new host.",
     vault_id_taken: |id| format!("This site already has an account for {id}."),
     connector_name_taken: |name| format!("`{name}` is already used."),
     connector_needs_login: "Sign in to use its tools.",

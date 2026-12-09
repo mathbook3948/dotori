@@ -5168,12 +5168,53 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         }
     });
     click(cx, "vault-save");
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .vault_form
+            .as_ref()
+            .and_then(|form| form.bad)),
+        Some(VaultBad::Value),
+        "the kept value never goes on to a host it was not given for"
+    );
+    assert_eq!(
+        secrets::open(&vault, "todoist", None)
+            .expect("opened")
+            .hosts,
+        ["api.todoist.com"]
+    );
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| input.set_text("api.todoist.com", cx));
+        }
+    });
+    click(cx, "vault-save");
     let opened = secrets::open(&vault, "todoist", None).expect("opened");
     assert_eq!(
         opened.value.expose(),
         "tok-1",
         "an empty value field keeps the value"
     );
+    assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
+    click(cx, "secret-todoist");
+    view.update(cx, |view, cx| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Secret { hosts, value, .. },
+            ..
+        }) = view.vault_form.as_ref()
+        {
+            hosts.update(cx, |input, cx| {
+                input.set_text("api.todoist.com, todoist.com", cx);
+            });
+            value.update(cx, |input, cx| input.set_text("tok-2", cx));
+        }
+    });
+    click(cx, "vault-save");
+    let opened = secrets::open(&vault, "todoist", None).expect("opened");
+    assert_eq!(opened.value.expose(), "tok-2");
     assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
     assert!(view.read_with(cx, |view, _| view.vault_form.is_none()));
 
@@ -5252,7 +5293,7 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
             .as_ref()
             .map(|form| (form.bad, form.note.is_some()))
     });
-    assert_eq!(form, Some((true, true)));
+    assert_eq!(form, Some((Some(VaultBad::Hosts), true)));
     assert_eq!(
         secrets::open(&vault, "todoist", None)
             .expect("opened")
