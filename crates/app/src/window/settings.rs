@@ -2066,30 +2066,26 @@ impl SettingsView {
             };
         let words = &words().settings;
         let served = self.served_line(cx).map(|(line, warn)| {
-            div()
-                .text_xs()
-                .text_color(if warn { theme.warn } else { theme.muted })
-                .child(line)
+            if warn {
+                form::warn(line)
+            } else {
+                form::about(line)
+            }
         });
         let model = form::row(
+            theme,
             words.model,
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .child(self.model_picker(theme, window, cx, Sits::Settings))
-                .children(served),
+            self.model_picker(theme, window, cx, Sits::Settings),
+            served,
         );
         let address = field(
             theme,
             window,
             cx,
             words.base_url,
-            if self.provider.needs_address() {
-                crate::words::words().onboarding.server_hint
-            } else {
-                ""
-            },
+            self.provider
+                .needs_address()
+                .then(|| form::about(crate::words::words().onboarding.server_hint)),
             &self.base_url,
         );
         let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
@@ -2102,7 +2098,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.context_window,
-                "",
+                [],
                 &self.context_window,
                 self.alarmed(&self.context_window),
             ))
@@ -2111,7 +2107,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.max_tokens,
-                "",
+                [],
                 &self.max_tokens,
                 self.alarmed(&self.max_tokens),
             ));
@@ -2124,18 +2120,10 @@ impl SettingsView {
                 .child(capacity)
         } else {
             let effort = form::row(
+                theme,
                 words.effort,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(self.effort_picker(theme, window, cx, Sits::Settings))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(words.effort_hint),
-                    ),
+                self.effort_picker(theme, window, cx, Sits::Settings),
+                [form::about(words.effort_hint)],
             );
             fields
                 .child(address)
@@ -2149,6 +2137,7 @@ impl SettingsView {
             .flex_col()
             .gap_4()
             .child(form::row_beside(
+                theme,
                 words.provider,
                 self.track(
                     theme,
@@ -2166,6 +2155,7 @@ impl SettingsView {
                         ),
                     ],
                 ),
+                [],
             ))
             .child(fields)
             .children(self.missing_line(theme, "model"));
@@ -2533,16 +2523,19 @@ impl SettingsView {
                 window,
                 cx,
                 words.provider_name,
-                "",
+                [],
                 &form.label,
                 form.bad_label,
             ))
             .child(form::row(
+                theme,
                 words.model,
                 self.runner_model_picker(theme, window, cx),
+                [],
             ));
         if form.kind.has_accounts() {
             fields = fields.child(form::row(
+                theme,
                 words.account,
                 div()
                     .flex()
@@ -2563,6 +2556,7 @@ impl SettingsView {
                                 ),
                         ),
                     ),
+                [],
             ));
         }
         fields
@@ -3757,6 +3751,11 @@ impl SettingsView {
             .any(|gap| gap.fields.contains(&input.entity_id()))
     }
 
+    fn missing_note(&self, part: &str) -> Option<form::Note> {
+        let gap = self.gaps.iter().find(|gap| gap.part == part)?;
+        Some(form::alarm(prose(&gap.words)))
+    }
+
     fn missing_line(&self, theme: &Theme, part: &str) -> Option<Div> {
         let gap = self.gaps.iter().find(|gap| gap.part == part)?;
         Some(
@@ -3934,20 +3933,15 @@ impl SettingsView {
                     window,
                     cx,
                     said.vault_hosts,
-                    "",
+                    [],
                     hosts,
                     form.bad == Some(VaultBad::Hosts),
                 ))
                 .child(form::row(
+                    theme,
                     said.token,
-                    field_box(
-                        theme,
-                        window,
-                        cx,
-                        "",
-                        value,
-                        form.bad == Some(VaultBad::Value),
-                    ),
+                    field_box(theme, window, cx, value, form.bad == Some(VaultBad::Value)),
+                    [],
                 )),
             VaultEdit::Site {
                 name,
@@ -3968,16 +3962,19 @@ impl SettingsView {
                         window,
                         cx,
                         words().chat.login_name,
-                        "",
+                        [],
                         id,
                         form.bad == Some(VaultBad::Id),
                     ))
                     .child(form::row(
+                        theme,
                         words().chat.login_secret,
-                        field_box(theme, window, cx, "", password, false),
+                        field_box(theme, window, cx, password, false),
+                        [],
                     ))
                     .children(can_trust.then(|| {
                         form::row_beside(
+                            theme,
                             said.trusted,
                             switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
                                 .in_tab_order(theme)
@@ -3992,6 +3989,7 @@ impl SettingsView {
                                     view.slid(VAULT_TRUSTED, 0);
                                     cx.notify();
                                 })),
+                            [],
                         )
                     }))
             }
@@ -4216,7 +4214,7 @@ impl SettingsView {
         label: &'static str,
         input: &Entity<TextInput>,
     ) -> impl IntoElement + use<> {
-        field_ringed(theme, window, cx, label, "", input, self.alarmed(input))
+        field_ringed(theme, window, cx, label, [], input, self.alarmed(input))
     }
 
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
@@ -4353,10 +4351,10 @@ impl SettingsView {
                     window,
                     cx,
                     words.name,
-                    words.identity_about,
+                    [form::about(words.identity_about)],
                     &self.name,
                 ),
-                form::row_beside(words.picture, self.avatar(theme, window, cx)),
+                form::row_beside(theme, words.picture, self.avatar(theme, window, cx), []),
             ],
         )
     }
@@ -4373,24 +4371,16 @@ impl SettingsView {
         let said = &words().settings;
         let list = div().w_full().child(self.theme_list(theme, cx));
         let theme_row = form::row(
+            theme,
             said.theme,
-            div().flex().flex_col().gap_1p5().child(list).when(
-                crate::window::theme::overridden(),
-                |row| {
-                    row.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(said.theme_overridden),
-                    )
-                },
-            ),
+            list,
+            crate::window::theme::overridden().then(|| form::about(said.theme_overridden)),
         );
         form::rows(
             theme,
             [
                 theme_row,
-                form::row_beside(said.look, self.look_switch(theme, window, cx)),
+                form::row_beside(theme, said.look, self.look_switch(theme, window, cx), []),
             ],
         )
     }
@@ -4401,9 +4391,8 @@ impl SettingsView {
         let themes = crate::window::theme::names().map(|name| {
             let chosen = name == current;
             let (light, dark) = crate::window::theme::named(name).unwrap_or((*theme, *theme));
-            let half = |side: Theme| {
-                div()
-                    .flex_1()
+            let half = |side: Theme, body: Div| {
+                body.flex_1()
                     .min_w_0()
                     .h_full()
                     .bg(side.canvas)
@@ -4440,15 +4429,9 @@ impl SettingsView {
                         .rounded(px(10.))
                         .p(px(2.))
                         .bg(if chosen { theme.primary } else { theme.line })
-                        .child(
-                            div()
-                                .size_full()
-                                .rounded(px(8.))
-                                .overflow_hidden()
-                                .flex()
-                                .child(half(light))
-                                .child(half(dark)),
-                        ),
+                        .flex()
+                        .child(half(light, div().rounded_l(px(8.))))
+                        .child(half(dark, div().rounded_r(px(8.)))),
                 )
                 .child(
                     div()
@@ -4554,72 +4537,62 @@ impl SettingsView {
 
     fn language_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         form::row_beside(
+            theme,
             words().common.language,
             div()
                 .w(px(PICKER))
                 .child(self.language_picker(theme, window, cx)),
+            [],
         )
     }
 
     fn zone_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        form::row_about(
+        form::row_beside(
             theme,
             said.zone_title,
-            said.zone_about,
             div()
                 .w(px(PICKER))
                 .child(self.zone_picker(theme, window, cx)),
+            [form::about(said.zone_about)],
         )
     }
 
     fn browser_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        div().flex().flex_col().gap_1p5().child(form::row(
+        form::row(
+            theme,
             said.browser_title,
             div()
                 .flex()
-                .flex_col()
-                .gap_1p5()
+                .items_center()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(field_box(
+                    theme,
+                    window,
+                    cx,
+                    &self.browser_path,
+                    self.alarmed(&self.browser_path),
+                )))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(div().flex_1().min_w_0().child(field_box(
-                            theme,
-                            window,
-                            cx,
-                            "",
-                            &self.browser_path,
-                            self.alarmed(&self.browser_path),
-                        )))
-                        .child(
-                            div()
-                                .id("browser-choose")
-                                .debug_selector(|| "browser-choose".to_owned())
-                                .flex_none()
-                                .px_4()
-                                .py_1p5()
-                                .rounded_lg()
-                                .cursor_pointer()
-                                .font_weight(FontWeight::MEDIUM)
-                                .bg(theme.canvas)
-                                .text_color(theme.text)
-                                .hover(|button| button.bg(theme.bubble))
-                                .child(said.browser_choose)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child((said.browser_about)()),
-                )
-                .children(self.missing_line(theme, "browser")),
-        ))
+                        .id("browser-choose")
+                        .debug_selector(|| "browser-choose".to_owned())
+                        .flex_none()
+                        .px_4()
+                        .py_1p5()
+                        .rounded_lg()
+                        .cursor_pointer()
+                        .font_weight(FontWeight::MEDIUM)
+                        .bg(theme.canvas)
+                        .text_color(theme.text)
+                        .hover(|button| button.bg(theme.bubble))
+                        .child(said.browser_choose)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
+                ),
+            self.missing_note("browser"),
+        )
     }
 
     fn pick_browser(&mut self, cx: &mut Context<Self>) {
@@ -4732,7 +4705,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.slack_owner,
-                words.slack_owner_hint,
+                [form::about(words.slack_owner_hint)],
                 &self.slack_owner,
                 self.alarmed(&self.slack_owner),
             ))
@@ -4777,7 +4750,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.telegram_owner,
-                words.telegram_owner_hint,
+                [form::about(words.telegram_owner_hint)],
                 &self.telegram_owner,
                 self.alarmed(&self.telegram_owner),
             ))
@@ -4818,7 +4791,7 @@ impl SettingsView {
                 window,
                 cx,
                 words.discord_owner,
-                words.discord_owner_hint,
+                [form::about(words.discord_owner_hint)],
                 &self.discord_owner,
                 self.alarmed(&self.discord_owner),
             ))
@@ -5623,7 +5596,7 @@ impl SettingsView {
                             window,
                             cx,
                             said.connector_client_id,
-                            "",
+                            [],
                             &fields.id,
                             false,
                         ))
@@ -5632,7 +5605,7 @@ impl SettingsView {
                             window,
                             cx,
                             said.connector_client_secret,
-                            said.connector_client_secret_optional,
+                            [form::about(said.connector_client_secret_optional)],
                             &fields.secret,
                             false,
                         ))
@@ -5818,7 +5791,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_program,
-                    "",
+                    [],
                     &form.program,
                     self.connector_bad == Some(ConnectorBad::Where),
                 ))
@@ -5827,7 +5800,7 @@ impl SettingsView {
                     window,
                     cx,
                     said.connector_args,
-                    "",
+                    [],
                     &form.args,
                 ))
         } else {
@@ -5836,7 +5809,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_address,
-                "",
+                [],
                 &form.address,
                 self.connector_bad == Some(ConnectorBad::Where),
             ))
@@ -5850,12 +5823,13 @@ impl SettingsView {
                 window,
                 cx,
                 said.name,
-                said.connector_name_hint,
+                [form::about(said.connector_name_hint)],
                 &form.name,
                 self.connector_bad == Some(ConnectorBad::Name),
             ))
             .children((form.asks_token() && !parts).then(|| {
                 form::row_beside(
+                    theme,
                     said.connector_kind,
                     self.track(
                         theme,
@@ -5867,6 +5841,7 @@ impl SettingsView {
                             (said.connector_program.into(), program),
                         ],
                     ),
+                    [],
                 )
             }))
             .children((!parts).then_some(where_))
@@ -5877,6 +5852,7 @@ impl SettingsView {
                     .map(|note| div().text_xs().text_color(theme.danger).child(note)),
             )
             .child(form::row_beside(
+                theme,
                 said.connector_ask,
                 switch(
                     theme,
@@ -5892,6 +5868,7 @@ impl SettingsView {
                     view.slid("connector-ask", 0);
                     cx.notify();
                 })),
+                [],
             ))
             .children(
                 form.signing
@@ -5957,7 +5934,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_token,
-                "",
+                [],
                 &form.token,
                 self.connector_bad == Some(ConnectorBad::Token),
             ));
@@ -5969,7 +5946,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_client_id,
-                "",
+                [],
                 &form.client_id,
                 bad,
             ));
@@ -5978,11 +5955,8 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_client_secret,
-                if form.keeps_client_secret(cx) {
-                    ""
-                } else {
-                    said.connector_client_secret_optional
-                },
+                (!form.keeps_client_secret(cx))
+                    .then(|| form::about(said.connector_client_secret_optional)),
                 &form.client_secret,
                 bad,
             ));
@@ -6261,10 +6235,10 @@ fn field(
     window: &Window,
     cx: &App,
     label: &'static str,
-    hint: &'static str,
+    notes: impl IntoIterator<Item = form::Note>,
     input: &Entity<TextInput>,
 ) -> Div {
-    field_ringed(theme, window, cx, label, hint, input, false)
+    field_ringed(theme, window, cx, label, notes, input, false)
 }
 
 fn field_ringed(
@@ -6272,11 +6246,16 @@ fn field_ringed(
     window: &Window,
     cx: &App,
     label: &'static str,
-    hint: &'static str,
+    notes: impl IntoIterator<Item = form::Note>,
     input: &Entity<TextInput>,
     alarm: bool,
 ) -> Div {
-    form::row(label, field_box(theme, window, cx, hint, input, alarm))
+    form::row(
+        theme,
+        label,
+        field_box(theme, window, cx, input, alarm),
+        notes,
+    )
 }
 
 fn masked_field(cx: &mut Context<SettingsView>) -> Entity<TextInput> {
@@ -6314,7 +6293,6 @@ fn field_box(
     theme: &Theme,
     window: &Window,
     cx: &App,
-    hint: &'static str,
     input: &Entity<TextInput>,
     alarm: bool,
 ) -> Div {
@@ -6325,30 +6303,23 @@ fn field_box(
         (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
     };
     let width = hairline(window);
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .child(framed(
-            ring,
-            FIELD_RADIUS - width,
-            width,
-            div()
-                .id(gpui::ElementId::View(input.entity_id()))
-                .px_3()
-                .py(px(form::FIELD_PADDING))
-                .rounded(px(FIELD_RADIUS - width))
-                .bg(theme.canvas)
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.focus(&focus);
-                    cx.stop_propagation();
-                })
-                .child(input.clone()),
-        ))
-        .when(!hint.is_empty(), |field| {
-            field.child(div().text_xs().text_color(theme.muted).child(hint))
-        })
+    framed(
+        ring,
+        FIELD_RADIUS - width,
+        width,
+        div()
+            .id(gpui::ElementId::View(input.entity_id()))
+            .px_3()
+            .py(px(form::FIELD_PADDING))
+            .rounded(px(FIELD_RADIUS - width))
+            .bg(theme.canvas)
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus);
+                cx.stop_propagation();
+            })
+            .child(input.clone()),
+    )
 }
 
 type TypedKey = Option<(String, Secret<String>)>;

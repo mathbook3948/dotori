@@ -86,6 +86,7 @@ use crate::words::words;
 
 pub(super) const FIELD: f32 = 12.;
 const CARD: f32 = 14.;
+const BADGE_OUT: f32 = 5.;
 const KEYS_PAGE: &str = "https://console.anthropic.com/settings/keys";
 const OPENAI_KEYS_PAGE: &str = "https://platform.openai.com/api-keys";
 const LOOK_FOR_MODEL: Duration = Duration::from_secs(2);
@@ -1059,13 +1060,15 @@ impl SettingsView {
             .debug_selector(|| "avatar".to_owned())
             .relative()
             .flex_none()
+            .pr(px(BADGE_OUT))
+            .pb(px(BADGE_OUT))
             .cursor_pointer()
             .child(picture_tile(theme, AVATAR, 17.))
             .child(
                 div()
                     .absolute()
-                    .right(px(-5.))
-                    .bottom(px(-5.))
+                    .right_0()
+                    .bottom_0()
                     .flex()
                     .items_center()
                     .justify_center()

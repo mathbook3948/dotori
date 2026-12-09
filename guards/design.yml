@@ -33,3 +33,41 @@ rule:
     - pattern: $X.truncate()
     - pattern: $X.text_ellipsis()
     - pattern: $X.text_overflow($$$)
+---
+id: form-row-words-are-notes
+language: rust
+severity: error
+message: A settings row says more than its label only through its notes, which sit on their own lines under the whole row. Pass the words as `form::about`, `form::warn` or `form::alarm` instead of drawing them inside the row.
+note: |
+  Words drawn inside a row's field or control land wherever that row lays them out, so two rows
+  put their captions in two places. `form::row` and `form::row_beside` take the notes as their
+  last argument and draw every row's the same way.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  pattern: $X.text_xs()
+  inside:
+    stopBy: end
+    kind: call_expression
+    has:
+      field: function
+      regex: ^form::row(_beside)?$
+---
+id: nothing-drawn-past-its-box
+language: rust
+severity: error
+message: A part pushed past its own box by a fixed negative offset is painted over by whatever is drawn after it, and pokes out of the card it sits in. Make room for it inside the box with padding instead.
+note: |
+  Instead of `.absolute().right(px(-5.))` on a badge, give the box `.pr(px(5.))` and put the
+  badge at `.right_0()`.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  any:
+    - pattern: $X.top(px(-$N))
+    - pattern: $X.right(px(-$N))
+    - pattern: $X.bottom(px(-$N))
+    - pattern: $X.left(px(-$N))
+constraints:
+  N:
+    regex: ^[0-9][0-9.]*$

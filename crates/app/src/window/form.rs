@@ -1,7 +1,9 @@
 //! The groups of a settings section: cards whose rows each hold one setting, its label in a column
 //! `size.label` wide on the left and what the owner fills in or picks on the right, so a section
-//! reads as one column of labels beside one of controls however wide the pane is.
+//! reads as one column of labels beside one of controls however wide the pane is. Whatever a row
+//! says beyond its label is a `Note` under the whole row, so no row can put its words elsewhere.
 
+use gpui::AnyElement;
 use gpui::Div;
 use gpui::FontWeight;
 use gpui::div;
@@ -21,27 +23,105 @@ pub(super) const FIELD_PADDING: f32 = 8.;
 
 const FIELD_HEIGHT: f32 = LINE + 2. * FIELD_PADDING;
 
-/// A form row for a field: `label` on the left, on the line of the field's text, with the field
-/// and any line under it on the right.
-pub(super) fn row(label: impl IntoElement, field: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_start()
-        .gap_5()
-        .child(name(label).pt_2())
-        .child(div().flex_1().min_w_0().child(field))
+/// A form row for a field: `label` on the left, on the line of the field's text, and the field
+/// filling the rest, with `notes` on their own lines under the row.
+pub(super) fn row(
+    theme: &Theme,
+    label: impl IntoElement,
+    field: impl IntoElement,
+    notes: impl IntoIterator<Item = Note>,
+) -> Div {
+    noted(
+        theme,
+        div()
+            .flex()
+            .items_start()
+            .gap_5()
+            .child(name(label).pt_2())
+            .child(div().flex_1().min_w_0().child(field)),
+        notes,
+    )
 }
 
 /// A form row for a control that keeps its own size, such as a switch or a choice track: `label`
-/// on the left, centered on the control.
-pub(super) fn row_beside(label: impl IntoElement, control: impl IntoElement) -> Div {
+/// on the left, centered on the control at the row's right end, with `notes` on their own lines
+/// under the row.
+pub(super) fn row_beside(
+    theme: &Theme,
+    label: impl IntoElement,
+    control: impl IntoElement,
+    notes: impl IntoIterator<Item = Note>,
+) -> Div {
+    noted(
+        theme,
+        div()
+            .flex()
+            .items_center()
+            .min_h(px(FIELD_HEIGHT))
+            .gap_5()
+            .child(name(label))
+            .child(div().flex_1().min_w_0().flex().justify_end().child(control)),
+        notes,
+    )
+}
+
+/// A line of small words under a form row, the one place a row says more than its label.
+pub(super) struct Note {
+    words: AnyElement,
+    tone: Tone,
+}
+
+enum Tone {
+    About,
+    Warn,
+    Alarm,
+}
+
+/// A note that says what the setting does or what to put in it.
+pub(super) fn about(words: impl IntoElement) -> Note {
+    Note {
+        words: words.into_any_element(),
+        tone: Tone::About,
+    }
+}
+
+/// A note that says the setting may not work as it is.
+pub(super) fn warn(words: impl IntoElement) -> Note {
+    Note {
+        words: words.into_any_element(),
+        tone: Tone::Warn,
+    }
+}
+
+/// A note that says what is wrong with the setting.
+pub(super) fn alarm(words: impl IntoElement) -> Note {
+    Note {
+        words: words.into_any_element(),
+        tone: Tone::Alarm,
+    }
+}
+
+fn noted(theme: &Theme, line: Div, notes: impl IntoIterator<Item = Note>) -> Div {
+    let notes: Vec<Div> = notes
+        .into_iter()
+        .map(|note| {
+            let color = match note.tone {
+                Tone::About => theme.muted,
+                Tone::Warn => theme.warn,
+                Tone::Alarm => theme.danger,
+            };
+            div().text_xs().text_color(color).child(note.words)
+        })
+        .collect();
+    if notes.is_empty() {
+        return line;
+    }
     div()
         .flex()
-        .items_center()
-        .min_h(px(FIELD_HEIGHT))
-        .gap_5()
-        .child(name(label))
-        .child(div().flex_1().min_w_0().flex().justify_end().child(control))
+        .flex_col()
+        .gap_1p5()
+        .child(line)
+        .children(notes)
 }
 
 fn name(label: impl IntoElement) -> Div {
@@ -92,32 +172,6 @@ pub(super) fn seam(theme: &Theme) -> Div {
         .px(px(GROUP_INSET))
         .py_4()
         .child(div().h(px(1.)).bg(theme.line))
-}
-
-/// A row for a control that keeps its own size, with a line under `label` that says what the
-/// setting does: the words take the room the control leaves.
-pub(super) fn row_about(
-    theme: &Theme,
-    label: impl IntoElement,
-    about: impl IntoElement,
-    control: impl IntoElement,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .min_h(px(FIELD_HEIGHT))
-        .gap_5()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(div().font_weight(FontWeight::MEDIUM).child(label))
-                .child(div().text_xs().text_color(theme.muted).child(about)),
-        )
-        .child(div().flex_none().child(control))
 }
 
 /// Rows of one group card, each one setting, split by the card's lines.
