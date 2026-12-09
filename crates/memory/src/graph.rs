@@ -16,6 +16,7 @@ use rhizodb::VectorMetric;
 use rhizodb::WriteTransaction;
 
 use super::analyzer::Analyzer;
+use super::chunks;
 use super::raw::RawRecord;
 
 /// The format of the graph this build writes. A graph of a newer format is not opened.
@@ -29,12 +30,18 @@ const SUMMARY: &str = "summarized";
 const CLEAR_BATCH: i64 = 500;
 const REWORD_BATCH: i64 = 500;
 const KEYWORD_INDEXES: [(&str, &str); 2] = [("record_words", "Record"), ("fact_words", "Fact")];
-const VECTOR_INDEXES: [(&str, &str); 2] = [("record_vectors", "Record"), ("fact_vectors", "Fact")];
-const PROPERTY_INDEXES: [(&str, &str, &str); 9] = [
+const VECTOR_INDEXES: [(&str, &str); 3] = [
+    ("record_vectors", "Record"),
+    ("chunk_vectors", "Chunk"),
+    ("fact_vectors", "Fact"),
+];
+const CHUNKING: i64 = 1;
+const PROPERTY_INDEXES: [(&str, &str, &str); 10] = [
     ("record_id", "Record", "id"),
     ("record_seq", "Record", "seq"),
     ("record_extracted", "Record", "extracted"),
     ("record_vector_n", "Record", "vector_n"),
+    ("chunk_record", "Chunk", "record"),
     ("fact_id", "Fact", "id"),
     ("erased_fact_id", "ErasedFact", "id"),
     ("entity_id", "Entity", "id"),
@@ -73,6 +80,8 @@ pub(crate) struct Meta {
     pub(crate) vector_done: i64,
     /// The last vector order given.
     pub(crate) vector_n: i64,
+    /// How the record vectors are cut into pieces.
+    pub(crate) chunking: i64,
     /// For each writer and year of the raw record, the last `arrived` seq of that writer's raw
     /// record copied in, as `writer year:seq`.
     pub(crate) arrived: Vec<String>,
@@ -168,9 +177,11 @@ impl Graph {
             None => {
                 tx.execute(
                     "INSERT (:Meta {format: $format, graph: $graph, seq: 0, words_done: 0, \
-                     vector_done: 0, vector_n: 0, arrived: [], forgotten: [], erased: 0})",
+                     vector_done: 0, vector_n: 0, chunking: $chunking, arrived: [], forgotten: [], \
+                     erased: 0})",
                     &Parameters::from([
                         ("format", Value::from(FORMAT)),
+                        ("chunking", Value::from(CHUNKING)),
                         ("graph", Value::from(uuid::Uuid::now_v7().to_string())),
                     ]),
                 )
@@ -416,8 +427,11 @@ impl Graph {
             }
             self.execute(
                 "MATCH (m:Meta) SET m.model = $model, m.cleared = false, m.dimension = NULL, \
-                 m.vector_done = 0",
-                &Parameters::from([("model", model)]),
+                 m.vector_done = 0, m.chunking = $chunking",
+                &Parameters::from([
+                    ("model", Value::from(model)),
+                    ("chunking", Value::from(CHUNKING)),
+                ]),
             )?;
         }
         let model = Parameters::from([
@@ -429,6 +443,8 @@ impl Graph {
              SET r.vector = NULL, r.model = NULL, r.vector_n = NULL RETURN count(r)",
             "MATCH (f:Fact) WHERE f.model IS NOT NULL AND f.model <> $model WITH f LIMIT $count \
              SET f.vector = NULL, f.model = NULL RETURN count(f)",
+            "MATCH (c:Chunk) WHERE c.model <> $model WITH c LIMIT $count \
+             DETACH DELETE c RETURN count(*)",
         ] {
             while self
                 .execute(clear, &model)?
@@ -439,6 +455,47 @@ impl Graph {
             {}
         }
         self.execute("MATCH (m:Meta) SET m.cleared = true", &Parameters::new())?;
+        Ok(())
+    }
+
+    /// Cuts record vectors into pieces the way `CHUNKING` says. A record that may be longer than
+    /// one piece waits for its vectors again, and one that is surely one piece keeps its vector.
+    pub(crate) fn use_chunking(&self) -> Result<(), String> {
+        if self.meta()?.chunking >= CHUNKING {
+            return Ok(());
+        }
+        let mut after = 0;
+        loop {
+            let found = self.execute(
+                "MATCH (r:Record) WHERE r.seq > $after AND r.model IS NOT NULL \
+                 RETURN r.seq, r.id, r.sender_name, r.text ORDER BY r.seq LIMIT $count",
+                &Parameters::from([("after", after), ("count", CLEAR_BATCH)]),
+            )?;
+            let Some(last) = found.rows().last().and_then(|row| int(&row[0])) else {
+                break;
+            };
+            after = last;
+            let long: Vec<String> = found
+                .rows()
+                .iter()
+                .filter(|row| {
+                    let length =
+                        |value: &Value| text(value).map_or(0, |text| text.chars().count() + 2);
+                    length(&row[2]) + length(&row[3]) > chunks::ALWAYS_ONE
+                })
+                .filter_map(|row| text(&row[1]))
+                .collect();
+            if !long.is_empty() {
+                self.execute(
+                    "MATCH (r:Record) WHERE r.id IN $ids SET r.model = NULL",
+                    &Parameters::from([("ids", strings(&long))]),
+                )?;
+            }
+        }
+        self.execute(
+            "MATCH (m:Meta) SET m.chunking = $chunking, m.vector_done = 0",
+            &Parameters::from([("chunking", CHUNKING)]),
+        )?;
         Ok(())
     }
 
@@ -495,20 +552,22 @@ impl Graph {
         Ok((texts, last))
     }
 
-    /// Keeps vectors `model` made for records and moves past `last`.
+    /// Keeps the vectors `model` made for the pieces of records, and moves past `last`. A
+    /// record holds the vector of its first piece, and a `Chunk` holds each other one.
     pub(crate) fn store_vectors(
         &self,
         model: &str,
-        made: &[(String, Vec<f32>)],
+        made: &[(String, Vec<Vec<f32>>)],
         last: i64,
     ) -> Result<(), String> {
-        if let Some((_, first)) = made.first() {
-            if made.iter().any(|(_, vector)| vector.len() != first.len()) {
+        let mut lengths = made.iter().flat_map(|(_, vectors)| vectors).map(Vec::len);
+        if let Some(first) = lengths.next() {
+            if lengths.any(|length| length != first) {
                 return Err(String::from(
                     "the embedding made vectors of another length than before",
                 ));
             }
-            self.ready_for_vectors(model, first.len())?;
+            self.ready_for_vectors(model, first)?;
         }
         let mut tx = self.begin_write()?;
         let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
@@ -516,21 +575,43 @@ impl Graph {
             return Err(String::from("the graph keeps vectors of another model now"));
         }
         let mut n = meta.vector_n;
-        let rows: Vec<Value> = made
-            .iter()
-            .map(|(id, vector)| {
-                n += 1;
-                map([
-                    ("id", Value::from(id.as_str())),
+        let mut records = Vec::new();
+        let mut pieces = Vec::new();
+        for (id, vectors) in made {
+            let Some((first, rest)) = vectors.split_first() else {
+                continue;
+            };
+            n += 1;
+            records.push(map([
+                ("id", Value::from(id.as_str())),
+                ("vector", vector_value(first)),
+                ("n", Value::from(n)),
+            ]));
+            for (at, vector) in rest.iter().enumerate() {
+                pieces.push(map([
+                    ("record", Value::from(id.as_str())),
+                    ("n", Value::from(i64::try_from(at + 1).unwrap_or(i64::MAX))),
                     ("vector", vector_value(vector)),
-                    ("n", Value::from(n)),
-                ])
-            })
-            .collect();
+                ]));
+            }
+        }
+        let ids: Vec<String> = made.iter().map(|(id, _)| id.clone()).collect();
+        let model = Value::from(model);
+        tx.execute(
+            "MATCH (c:Chunk) WHERE c.record IN $ids DETACH DELETE c",
+            &Parameters::from([("ids", strings(&ids))]),
+        )
+        .map_err(fail)?;
         tx.execute(
             "UNWIND $rows AS row MATCH (r:Record {id: row.id}) \
              SET r.vector = row.vector, r.model = $model, r.vector_n = row.n",
-            &Parameters::from([("rows", Value::List(rows)), ("model", Value::from(model))]),
+            &Parameters::from([("rows", Value::List(records)), ("model", model.clone())]),
+        )
+        .map_err(fail)?;
+        tx.execute(
+            "UNWIND $rows AS row MATCH (r:Record {id: row.record}) \
+             INSERT (:Chunk {record: row.record, n: row.n, vector: row.vector, model: $model})",
+            &Parameters::from([("rows", Value::List(pieces)), ("model", model)]),
         )
         .map_err(fail)?;
         tx.execute(
@@ -598,12 +679,58 @@ impl Graph {
         wanted: &[f32],
         count: u64,
     ) -> Result<Vec<String>, String> {
+        match self.meaning_query(query, model, wanted, count)? {
+            Some(found) => ids(&found),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The records whose vectors of `model`, of any of their pieces, are closest to `wanted`,
+    /// closest first. A record counts once, by its closest piece.
+    pub(crate) fn nearest_records(
+        &self,
+        model: &str,
+        wanted: &[f32],
+        count: u64,
+    ) -> Result<Vec<String>, String> {
+        let mut scored = Vec::new();
+        for query in [
+            "CALL db.index.vector.queryNodes('record_vectors', $wanted, $count) YIELD node, score \
+             WHERE node.model = $model RETURN node.id, score",
+            "CALL db.index.vector.queryNodes('chunk_vectors', $wanted, $count) YIELD node, score \
+             WHERE node.model = $model RETURN node.record, score",
+        ] {
+            let Some(found) = self.meaning_query(query, model, wanted, count)? else {
+                continue;
+            };
+            scored.extend(found.rows().iter().filter_map(|row| match row.as_slice() {
+                [id, Value::Float(score)] => Some((text(id)?, *score)),
+                _ => None,
+            }));
+        }
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut seen = std::collections::HashSet::new();
+        Ok(scored
+            .into_iter()
+            .filter(|(id, _)| seen.insert(id.clone()))
+            .map(|(id, _)| id)
+            .take(usize::try_from(count).unwrap_or(usize::MAX))
+            .collect())
+    }
+
+    fn meaning_query(
+        &self,
+        query: &str,
+        model: &str,
+        wanted: &[f32],
+        count: u64,
+    ) -> Result<Option<QueryResult>, String> {
         let meta = self.meta()?;
         let Some(dimension) = meta
             .dimension
             .filter(|_| meta.model.as_deref() == Some(model))
         else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         if wanted.len() != dimension {
             return Err(format!(
@@ -611,14 +738,18 @@ impl Graph {
                 wanted.len()
             ));
         }
-        ids(&self.execute(
+        match self.db.execute(
             query,
             &Parameters::from([
                 ("wanted", vector_value(wanted)),
                 ("count", count_value(count)),
                 ("model", Value::from(model)),
             ]),
-        )?)
+        ) {
+            Ok(found) => Ok(Some(found)),
+            Err(error) if error.kind() == ErrorKind::IndexNotFound => Ok(None),
+            Err(error) => Err(fail(error)),
+        }
     }
 
     /// The records `ids` as a search shows them, in that order.
@@ -653,7 +784,7 @@ impl Graph {
 
 pub(crate) const META: &str = "MATCH (m:Meta) RETURN m.format, m.graph, m.model, m.dimension, m.analyzer, \
                     m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared, \
-                    m.erased";
+                    m.erased, m.chunking";
 
 /// What the `Meta` node says, or what a graph that has none yet holds: nothing, as a copy that
 /// waits for its first changes.
@@ -679,6 +810,7 @@ pub(crate) fn meta_in(found: &QueryResult) -> Result<Meta, String> {
         forgotten: listed(&row[10]),
         cleared: matches!(row[11], Value::Boolean(true)),
         erased: int(&row[12]).unwrap_or(0),
+        chunking: int(&row[13]).unwrap_or(0),
     })
 }
 
@@ -697,6 +829,11 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
             &ids,
         )
         .map_err(fail)?;
+    tx.execute(
+        "MATCH (c:Chunk) WHERE c.record IN $ids DETACH DELETE c",
+        &ids,
+    )
+    .map_err(fail)?;
     let records = tx
         .execute(
             "MATCH (r:Record) WHERE r.id IN $ids DETACH DELETE r RETURN count(*)",

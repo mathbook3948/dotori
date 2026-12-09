@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod analyzer;
+mod chunks;
 mod dictionary;
 mod embedding;
 mod eval;
@@ -30,6 +31,7 @@ use analyzer::Analyzer;
 use embedding::Embedder;
 pub use embedding::Embedding;
 pub use embedding::EmbeddingConfig;
+use embedding::Refused;
 use embedding::Use;
 pub use eval::Case;
 pub use eval::HITS;
@@ -378,6 +380,7 @@ impl Memory {
                 return Ok((Vec::new(), Vec::new(), None));
             }
             graph.use_model(&model)?;
+            graph.use_chunking()?;
             if graph.any_vector(&model)? {
                 memory.ready_for(&model);
             }
@@ -394,8 +397,15 @@ impl Memory {
             return Ok(false);
         }
         embedder.prepare().await?;
-        let made_records = made(&embedder, records).await?;
-        let made_facts = made(&embedder, facts.clone()).await?;
+        let embedding: &Embedder = &embedder;
+        let made_records = made(records, |texts| async move {
+            embedding.embed_records(&texts).await
+        })
+        .await?;
+        let made_facts = made(facts.clone(), |texts| async move {
+            embedding.embed(&texts, Use::Record).await
+        })
+        .await?;
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let state = memory.lock();
@@ -493,9 +503,7 @@ impl Memory {
         }
         let terms = analyzer.terms(query);
         let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
-            meaning.nearest(|model, wanted| {
-                graph.nearest_in("record_vectors", model, wanted, CANDIDATES)
-            })
+            meaning.nearest(|model, wanted| graph.nearest_records(model, wanted, CANDIDATES))
         });
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
@@ -565,23 +573,20 @@ async fn wanted(embedder: &Embedder, query: &str) -> Result<Vec<f32>, String> {
     }
 }
 
-async fn made(
-    embedder: &Embedder,
+async fn made<T, Made: Future<Output = Result<Vec<T>, Refused>>>(
     texts: Vec<(String, String)>,
-) -> Result<Vec<(String, Vec<f32>)>, String> {
+    embed: impl Fn(Vec<String>) -> Made,
+) -> Result<Vec<(String, T)>, String> {
     if texts.is_empty() {
         return Ok(Vec::new());
     }
     let wording: Vec<String> = texts.iter().map(|(_, text)| text.clone()).collect();
-    match embedder.embed(&wording, Use::Record).await {
+    match embed(wording).await {
         Ok(vectors) => Ok(texts.into_iter().map(|(id, _)| id).zip(vectors).collect()),
         Err(refused) if refused.by_text => {
             let mut made = Vec::new();
             for (id, text) in texts {
-                match embedder
-                    .embed(std::slice::from_ref(&text), Use::Record)
-                    .await
-                {
+                match embed(vec![text]).await {
                     Ok(mut vectors) => made.extend(vectors.pop().map(|vector| (id, vector))),
                     Err(refused) if refused.by_text => {
                         eprintln!("dotori: {id} gets no vector: {}", refused.detail);
