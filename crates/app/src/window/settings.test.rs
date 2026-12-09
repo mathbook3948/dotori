@@ -3890,6 +3890,19 @@ fn a_form_in_a_wide_window_keeps_its_labels_beside_and_its_width(cx: &mut TestAp
         "the choices are as wide as each other"
     );
     assert!(
+        kind.size.width >= px(CHOICE),
+        "a choice is at least size.choice wide"
+    );
+    cx.simulate_resize(gpui::size(px(720.), px(640.)));
+    cx.run_until_parked();
+    let field = cx.debug_bounds("connector-add").expect("add");
+    let program = cx.debug_bounds("connector-kind-program").expect("program");
+    assert!(
+        program.right() <= field.right(),
+        "the track {program:?} stays inside the form, which ends at {:?}",
+        field.right()
+    );
+    assert!(
         program.right() - kind.left() < px(COLUMN - LABEL) / 2.,
         "the choice track hugs its choices"
     );

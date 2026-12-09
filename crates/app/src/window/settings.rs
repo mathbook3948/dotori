@@ -1685,7 +1685,7 @@ impl Render for SettingsView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(px(form::LINE))
             .child(
                 div()
                     .flex_1()
@@ -4201,15 +4201,22 @@ impl SettingsView {
             }
             None => thumb.into_any_element(),
         };
-        div().flex().child(
-            div().p(px(3.)).rounded(px(11.)).bg(theme.bubble).child(
-                div()
-                    .relative()
-                    .grid()
-                    .grid_cols(options.len().max(1) as u16)
-                    .child(thumb)
-                    .children(options),
-            ),
+        div().flex().min_w_0().child(
+            div()
+                .w(px(CHOICE * count + 2. * TRACK_PADDING))
+                .max_w_full()
+                .min_w_0()
+                .p(px(TRACK_PADDING))
+                .rounded(px(11.))
+                .bg(theme.bubble)
+                .child(
+                    div()
+                        .relative()
+                        .grid()
+                        .grid_cols(options.len().max(1) as u16)
+                        .child(thumb)
+                        .children(options),
+                ),
         )
     }
 
@@ -5944,6 +5951,8 @@ pub(super) fn switch(
 
 const KNOB_TRAVEL: f32 = 18.;
 
+const TRACK_PADDING: f32 = 3.;
+
 fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
     div()
         .flex()
@@ -6040,7 +6049,7 @@ fn field_box(
             div()
                 .id(gpui::ElementId::View(input.entity_id()))
                 .px_3()
-                .py_2()
+                .py(px(form::FIELD_PADDING))
                 .rounded(px(FIELD_RADIUS - width))
                 .bg(theme.canvas)
                 .cursor_text()
@@ -6346,7 +6355,7 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
         .flex_1()
-        .min_w(px(CHOICE))
+        .min_w_0()
         .px_5()
         .py_1()
         .rounded(px(8.))
