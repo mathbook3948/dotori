@@ -59,6 +59,7 @@ fn the_sizes_match_design_md() {
         ("sidebar", SIDEBAR),
         ("tooltip", TOOLTIP),
         ("form", FORM),
+        ("label", LABEL),
         ("field-tall", FIELD_TALL),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");

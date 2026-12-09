@@ -35,6 +35,7 @@ use crate::peers::Reach;
 use crate::peers::Route;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
+use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::parts::Copied;
 use crate::window::parts::MONO;
@@ -549,18 +550,22 @@ impl PcsView {
 
     fn this_pc(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
-        let name_row = row(
-            theme,
+        let name_row = form::row(
             words.name_title,
-            Some(prose(words.name_hint)),
             div()
-                .w(px(220.))
-                .child(input_box(theme, window, cx, "pc-name", &self.name)),
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(input_box(theme, window, cx, "pc-name", &self.name))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(prose(words.name_hint)),
+                ),
         );
-        let reach_row = row(
-            theme,
+        let reach_row = form::row_beside(
             words.reach_title,
-            None,
             super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
@@ -568,8 +573,8 @@ impl PcsView {
         div()
             .flex()
             .flex_col()
+            .gap_4()
             .child(name_row)
-            .child(divider(theme))
             .child(reach_row)
     }
 }
@@ -619,34 +624,6 @@ impl Render for PcsView {
                     .child(self.linked(&theme, cx)),
             )
     }
-}
-
-fn row(
-    theme: &Theme,
-    title: &'static str,
-    about: Option<gpui::Div>,
-    control: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_4()
-        .py_3()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                .children(about.map(|about| about.text_xs().text_color(theme.muted))),
-        )
-        .child(div().flex_none().child(control))
-}
-
-fn divider(theme: &Theme) -> gpui::Div {
-    div().h(px(1.)).bg(theme.line)
 }
 
 fn radio(theme: &Theme, on: bool) -> gpui::Div {
