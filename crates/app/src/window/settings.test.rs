@@ -3313,7 +3313,6 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         "notion",
         "linear",
         "atlassian",
-        "calendly",
         "airtable",
         "monday",
         "miro",

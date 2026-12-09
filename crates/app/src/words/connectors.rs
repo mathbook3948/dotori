@@ -4,7 +4,6 @@
 
 use crate::window::parts::AIRTABLE_ICON;
 use crate::window::parts::ATLASSIAN_ICON;
-use crate::window::parts::CALENDLY_ICON;
 use crate::window::parts::CONTEXT7_ICON;
 use crate::window::parts::EXA_ICON;
 use crate::window::parts::FIRECRAWL_ICON;
@@ -43,7 +42,7 @@ pub(crate) struct Preset {
     pub(crate) asks: bool,
 }
 
-pub(crate) const PRESETS: [Preset; 14] = [
+pub(crate) const PRESETS: [Preset; 13] = [
     Preset {
         name: "kakao",
         title: "Kakao PlayMCP",
@@ -82,14 +81,6 @@ pub(crate) const PRESETS: [Preset; 14] = [
         address: "https://mcp.atlassian.com/v2/mcp",
         sign_in: SignIn::Registers,
         icon: ATLASSIAN_ICON,
-        asks: true,
-    },
-    Preset {
-        name: "calendly",
-        title: "Calendly",
-        address: "https://mcp.calendly.com",
-        sign_in: SignIn::Registers,
-        icon: CALENDLY_ICON,
         asks: true,
     },
     Preset {
@@ -175,7 +166,6 @@ pub(crate) const KOREAN: Abouts = [
     "할 일을 보고 정리해요.",
     "이슈와 프로젝트를 다뤄요.",
     "Jira 이슈와 Confluence 문서를 다뤄요.",
-    "일정과 예약을 보고 잡아요.",
     "베이스의 표를 읽고 써요.",
     "보드와 항목을 다뤄요.",
     "보드를 읽고 그려요.",
@@ -192,7 +182,6 @@ pub(crate) const ENGLISH: Abouts = [
     "View and organize your tasks.",
     "Work with issues and projects.",
     "Work with Jira issues and Confluence pages.",
-    "View and book meetings.",
     "Read and write your bases.",
     "Work with boards and items.",
     "Read and draw on boards.",
