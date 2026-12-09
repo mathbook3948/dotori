@@ -1,5 +1,6 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
@@ -35,6 +36,8 @@ use crate::llm::transcript::Turn;
 const PROVIDER: &str = "openai-compatible";
 const ASSUMED_MAX_TOKENS: u32 = 16_000;
 const PARALLEL: &str = "parallel_tool_calls";
+const CACHE_CONTROL: &str = "cache_control";
+const CACHE: Duration = Duration::from_secs(5 * 60);
 
 /// Settings for any server that speaks the OpenAI chat completions API.
 /// The user always picks the address and the model.
@@ -81,6 +84,25 @@ pub struct OpenAiCompatible {
     client: Client,
     retry: Retry,
     parallel: AtomicBool,
+    cache_control: AtomicBool,
+    caches: AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+struct Extras {
+    parallel: bool,
+    cache_control: bool,
+}
+
+impl Extras {
+    fn without_refused(self, error: &ModelError) -> Option<Extras> {
+        let refused = |field: &str| error.failure == Failure::Other && error.detail.contains(field);
+        let left = Extras {
+            parallel: self.parallel && !refused(PARALLEL),
+            cache_control: self.cache_control && !refused(CACHE_CONTROL),
+        };
+        (left.parallel != self.parallel || left.cache_control != self.cache_control).then_some(left)
+    }
 }
 
 impl OpenAiCompatible {
@@ -91,6 +113,8 @@ impl OpenAiCompatible {
             client,
             retry: http::RETRY,
             parallel: AtomicBool::new(true),
+            cache_control: AtomicBool::new(true),
+            caches: AtomicBool::new(false),
         })
     }
 
@@ -105,20 +129,58 @@ impl OpenAiCompatible {
         listing::model_ids(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
     }
 
-    async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        let parallel = self.parallel.load(Ordering::Relaxed);
-        let answer = match self.post(body(&self.config, &request, parallel)?).await {
-            Err(error) if parallel && turns_down_parallel(&error) => {
-                self.parallel.store(false, Ordering::Relaxed);
-                self.post(body(&self.config, &request, false)?).await
+    fn extras(&self) -> Extras {
+        Extras {
+            parallel: self.parallel.load(Ordering::Relaxed),
+            cache_control: self.cache_control.load(Ordering::Relaxed),
+        }
+    }
+
+    async fn post_with(
+        &self,
+        write: impl Fn(Extras) -> Result<String, ModelError>,
+    ) -> Result<String, ModelError> {
+        let mut extras = self.extras();
+        loop {
+            let answer = self.post(write(extras)?).await;
+            if let Ok(text) = &answer
+                && shows_a_cache(text)
+            {
+                self.caches.store(true, Ordering::Relaxed);
             }
-            answer => answer,
-        };
-        parse(&answer?)
+            match answer {
+                Err(error) => match extras.without_refused(&error) {
+                    Some(left) => {
+                        self.parallel.store(left.parallel, Ordering::Relaxed);
+                        self.cache_control
+                            .store(left.cache_control, Ordering::Relaxed);
+                        extras = left;
+                    }
+                    None => return Err(error),
+                },
+                answer => return answer,
+            }
+        }
+    }
+
+    async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
+        parse(
+            &self
+                .post_with(|extras| body(&self.config, &request, extras))
+                .await?,
+        )
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        parse_summary(&self.post(summary_body(&self.config, &request)).await?)
+        let answer = self
+            .post_with(|extras| summary_body(&self.config, &request, extras))
+            .await?;
+        if request.branch.is_some()
+            && let Some(line) = cache_line(&answer)
+        {
+            eprintln!("dotori: {line}");
+        }
+        parse_summary(&answer)
     }
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
@@ -165,6 +227,10 @@ impl Model for OpenAiCompatible {
         self.config.room()
     }
 
+    fn cache(&self) -> Option<Duration> {
+        self.caches.load(Ordering::Relaxed).then_some(CACHE)
+    }
+
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         let url = format!("{}/models", self.config.base_url.trim_end_matches('/'));
         let request = self.client.get(url);
@@ -176,15 +242,27 @@ impl Model for OpenAiCompatible {
     }
 }
 
-fn turns_down_parallel(error: &ModelError) -> bool {
-    error.failure == Failure::Other && error.detail.contains(PARALLEL)
-}
-
 fn body(
     config: &OpenAiCompatibleConfig,
     request: &ModelRequest,
-    parallel: bool,
+    extras: Extras,
 ) -> Result<String, ModelError> {
+    let turns = transcript::build(
+        &request.conversation,
+        &request.attached,
+        PROVIDER,
+        &reply::zone(request.time_zone.as_deref()),
+        config.room(),
+    );
+    Ok(body_of(config, request, turns, extras)?.to_string())
+}
+
+fn body_of(
+    config: &OpenAiCompatibleConfig,
+    request: &ModelRequest,
+    turns: Vec<Turn>,
+    extras: Extras,
+) -> Result<Value, ModelError> {
     let mut tools = Vec::new();
     for spec in reply::tools(&request.tools) {
         let schema = RawValue::from_string(spec.input_schema).map_err(|error| {
@@ -205,30 +283,39 @@ fn body(
     let mut messages = vec![
         json!({ "role": "system", "content": reply::system(&config.system, request.context.as_deref()) }),
     ];
-    for turn in transcript::build(
-        &request.conversation,
-        &request.attached,
-        PROVIDER,
-        &reply::zone(request.time_zone.as_deref()),
-        config.room(),
-    ) {
-        messages.extend(turn_messages(turn));
-    }
+    messages.extend(turns.into_iter().flat_map(turn_messages));
     let mut body = json!({
         "model": config.model,
         "messages": messages,
         "tools": tools,
     });
-    if parallel {
+    if extras.parallel {
         body[PARALLEL] = json!(true);
+    }
+    if extras.cache_control {
+        body[CACHE_CONTROL] = json!({ "type": "ephemeral" });
     }
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }
-    Ok(body.to_string())
+    Ok(body)
 }
 
-fn summary_body(config: &OpenAiCompatibleConfig, request: &SummaryRequest) -> String {
+fn summary_body(
+    config: &OpenAiCompatibleConfig,
+    request: &SummaryRequest,
+    extras: Extras,
+) -> Result<String, ModelError> {
+    if let Some(branch) = &request.branch
+        && let Some(turns) = transcript::branched(
+            branch,
+            PROVIDER,
+            &reply::zone(branch.request.time_zone.as_deref()),
+            config.room(),
+        )
+    {
+        return Ok(body_of(config, &branch.request, turns, extras)?.to_string());
+    }
     let input = transcript::summary_input(
         request.previous.as_deref(),
         &request.conversation,
@@ -244,7 +331,7 @@ fn summary_body(config: &OpenAiCompatibleConfig, request: &SummaryRequest) -> St
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }
-    body.to_string()
+    Ok(body.to_string())
 }
 
 fn task_body(config: &OpenAiCompatibleConfig, request: &TaskRequest) -> Result<String, ModelError> {
@@ -376,6 +463,7 @@ struct Message {
 #[derive(Deserialize)]
 struct Written {
     content: Option<String>,
+    tool_calls: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -392,6 +480,44 @@ struct Function {
 
 fn unreadable(error: serde_json::Error) -> ModelError {
     ModelError::other(format!("{PROVIDER} reply unreadable: {error}"))
+}
+
+#[derive(Deserialize)]
+struct Counted {
+    usage: Usage,
+}
+
+#[derive(Deserialize)]
+struct Usage {
+    #[serde(default)]
+    prompt_tokens: u64,
+    prompt_tokens_details: Option<PromptDetails>,
+}
+
+#[derive(Deserialize)]
+struct PromptDetails {
+    #[serde(default)]
+    cached_tokens: u64,
+    #[serde(default)]
+    cache_write_tokens: u64,
+}
+
+fn shows_a_cache(text: &str) -> bool {
+    serde_json::from_str::<Counted>(text)
+        .ok()
+        .and_then(|counted| counted.usage.prompt_tokens_details)
+        .is_some_and(|details| details.cached_tokens > 0 || details.cache_write_tokens > 0)
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
+    let cached = usage
+        .prompt_tokens_details
+        .map_or(0, |details| details.cached_tokens);
+    Some(format!(
+        "{PROVIDER} summary read {cached} of {} input tokens from the cache",
+        usage.prompt_tokens
+    ))
 }
 
 fn choice(text: &str) -> Result<Choice, ModelError> {
@@ -422,6 +548,16 @@ fn choice(text: &str) -> Result<Choice, ModelError> {
 
 fn parse_summary(text: &str) -> Result<String, ModelError> {
     let written: Written = serde_json::from_str(choice(text)?.message.get()).map_err(unreadable)?;
+    if written
+        .tool_calls
+        .as_ref()
+        .is_some_and(|calls| !calls.as_array().is_some_and(Vec::is_empty))
+    {
+        return Err(ModelError {
+            failure: Failure::Unfinished,
+            detail: format!("{PROVIDER} called a tool instead of writing the summary"),
+        });
+    }
     let summary = written.content.unwrap_or_default();
     let summary = summary.trim();
     if summary.is_empty() {

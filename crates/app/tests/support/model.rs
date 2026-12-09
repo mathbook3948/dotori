@@ -197,6 +197,9 @@ fn embeddings(asked: &Value) -> Value {
     json!({ "data": data })
 }
 
+/// What a summary asked at the end of the main conversation says before the message it stops at.
+const SUMMARY_STOPS_BEFORE: &str = "The summary stops before this message:";
+
 /// The summary of a conversation of `count` messages.
 pub fn summary(count: usize) -> String {
     format!("Summary of {count} messages.")
@@ -219,6 +222,20 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
+        return json!({ "role": "assistant", "content": summary(count) });
+    }
+    if let Some((before, kept)) = text_of(last).split_once(SUMMARY_STOPS_BEFORE) {
+        let earlier: String = messages[..messages.len() - 1]
+            .iter()
+            .map(text_of)
+            .chain([before.to_owned()])
+            .collect();
+        let count = earlier
+            .split(kept.trim())
+            .next()
+            .unwrap_or_default()
+            .matches("<message ")
+            .count();
         return json!({ "role": "assistant", "content": summary(count) });
     }
     let to_owner = |text: &str| match owner {

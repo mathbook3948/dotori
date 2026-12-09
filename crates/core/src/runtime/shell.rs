@@ -9,11 +9,13 @@ use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 use tokio::task::JoinSet;
 use tokio::time;
+use tokio::time::Instant;
 
 use crate::agent::AgentState;
 use crate::agent::CallId;
 use crate::agent::Effect;
 use crate::agent::Event;
+use crate::agent::SummaryId;
 use crate::agent::step;
 use crate::channel::AppWindow;
 use crate::channel::Channel;
@@ -40,6 +42,7 @@ use crate::tool::asked_from;
 
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 
 /// The only impure part of the agent. Receives events, runs `step`, and executes the effects.
 /// Slow work is spawned into `tasks` and returns as an event, so the loop never waits on a port.
@@ -60,6 +63,9 @@ pub(crate) struct Shell {
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
+    summaries: HashMap<SummaryId, AbortHandle>,
+    sent: Option<Instant>,
+    quiet: Option<AbortHandle>,
 }
 
 /// Who waits to hear whether a result handed in from outside was taken, by the number its event
@@ -112,13 +118,23 @@ impl Shell {
             tasks,
             senders,
             model_calls: HashMap::new(),
+            summaries: HashMap::new(),
+            sent: None,
+            quiet: None,
         }
     }
 
     pub(crate) async fn run(mut self, mut state: AgentState) {
         'events: while let Some(event) = self.rx.recv().await {
-            if let Event::ModelDone { call, .. } = &event {
-                self.model_calls.remove(call);
+            match &event {
+                Event::ModelDone { call, .. } => {
+                    self.model_calls.remove(call);
+                }
+                Event::SummaryDone { summary, .. } => {
+                    self.summaries.remove(summary);
+                }
+                Event::Quiet => self.sent = None,
+                _ => {}
             }
             let recorded = state.conversation.len();
             state.room = self.model.room();
@@ -130,6 +146,7 @@ impl Shell {
                 .max(recorded);
             self.record(state.conversation.get(recorded..end).unwrap_or_default());
             self.tell_working(state.working());
+            self.wait_for_quiet(state.working());
             for effect in effects {
                 if matches!(effect, Effect::Stop) {
                     break 'events;
@@ -146,6 +163,31 @@ impl Shell {
             self.working = busy;
             self.app.working(busy);
         }
+    }
+
+    fn wait_for_quiet(&mut self, working: bool) {
+        if working {
+            if let Some(quiet) = self.quiet.take() {
+                quiet.abort();
+            }
+            return;
+        }
+        if self.quiet.is_some() {
+            return;
+        }
+        let (Some(sent), Some(cache)) = (self.sent, self.model.cache()) else {
+            return;
+        };
+        let ends = sent + cache;
+        if Instant::now() >= ends {
+            return;
+        }
+        let tx = self.tx.clone();
+        let at = ends - BEFORE_THE_CACHE_ENDS.min(cache);
+        self.quiet = Some(self.tasks.spawn(async move {
+            time::sleep_until(at).await;
+            let _ = tx.send(Event::Quiet).await;
+        }));
     }
 
     async fn stop(mut self) {
@@ -183,6 +225,10 @@ impl Shell {
                 let _ = self.shows.send(traffic);
             }
             Effect::CallModel { call, conversation } => {
+                self.sent = Some(Instant::now());
+                if let Some(quiet) = self.quiet.take() {
+                    quiet.abort();
+                }
                 let model = Arc::clone(&self.model);
                 let toolbox = Arc::clone(&self.toolbox);
                 let tx = self.tx.clone();
@@ -202,15 +248,27 @@ impl Shell {
                 });
                 self.model_calls.insert(call, handle);
             }
-            Effect::Summarize { summary, request } => {
+            Effect::Summarize {
+                summary,
+                mut request,
+            } => {
+                if let Some(branch) = &mut request.branch {
+                    branch.request.tools = self.toolbox.specs();
+                }
                 let model = Arc::clone(&self.model);
                 let tx = self.tx.clone();
-                self.tasks.spawn(async move {
+                let handle = self.tasks.spawn(async move {
                     let result = caught(|| model.summarize(request))
                         .await
                         .unwrap_or_else(|detail| Err(ModelError::other(detail)));
                     let _ = tx.send(Event::SummaryDone { summary, result }).await;
                 });
+                self.summaries.insert(summary, handle);
+            }
+            Effect::CancelSummary(summary) => {
+                if let Some(handle) = self.summaries.remove(&summary) {
+                    handle.abort();
+                }
             }
             Effect::CancelModel(call) => {
                 if let Some(handle) = self.model_calls.remove(&call) {

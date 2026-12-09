@@ -2,10 +2,12 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Branch;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -18,6 +20,7 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
+use crate::llm::BRANCH_SUMMARY;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
@@ -291,6 +294,7 @@ fn summary_request() -> SummaryRequest {
         previous: None,
         conversation: vec![heard("hi")],
         time_zone: None,
+        branch: None,
     }
 }
 
@@ -300,7 +304,8 @@ fn the_summary_request_has_its_own_instructions_and_one_user_message_without_too
     config.max_tokens = Some(900);
 
     let body: Value =
-        serde_json::from_str(&summary_body(&config, &summary_request())).expect("json");
+        serde_json::from_str(&summary_body(&config, &summary_request()).expect("body"))
+            .expect("json");
 
     assert_eq!(body["instructions"], SUMMARY_SYSTEM);
     let input = body["input"].as_array().expect("input");
@@ -401,5 +406,106 @@ fn the_model_reports_the_room_its_context_window_leaves() {
     assert_eq!(
         OpenAi::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
+    );
+}
+
+fn said_back(answered: usize) -> Entry {
+    Entry::Acted {
+        actions: vec![Action::Say {
+            thread: ThreadRef::new(0),
+            text: String::from("noted"),
+            privately: false,
+        }],
+        answered,
+        trace: None,
+    }
+}
+
+fn last_asked() -> Vec<Entry> {
+    vec![heard("one"), said_back(1), heard("two")]
+}
+
+fn branched(kept: &str) -> SummaryRequest {
+    let mut conversation = last_asked();
+    conversation.push(said_back(3));
+    SummaryRequest {
+        previous: None,
+        conversation: vec![heard("one")],
+        time_zone: None,
+        branch: Some(Branch {
+            request: request(conversation),
+            kept: MessageRef {
+                channel: ChannelId::parse("app").expect("valid"),
+                id: ExternalMessageId::new(kept),
+            },
+        }),
+    }
+}
+
+#[test]
+fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
+    let main = sent(&config(), &request(last_asked()));
+
+    let branch: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("two")).expect("body"))
+            .expect("json");
+
+    for field in [
+        "model",
+        "instructions",
+        "tools",
+        "parallel_tool_calls",
+        "include",
+        "store",
+    ] {
+        assert_eq!(branch[field], main[field], "{field}");
+    }
+    let (main, branch) = (
+        main["input"].as_array().expect("input"),
+        branch["input"].as_array().expect("input"),
+    );
+    assert_eq!(branch[..main.len()], main[..]);
+    let ask = branch.last().expect("an item");
+    assert_eq!(ask["role"], "user");
+    let ask = ask["content"].as_str().expect("text");
+    assert!(ask.contains(BRANCH_SUMMARY));
+    assert!(ask.ends_with(">\ntwo\n</message>"));
+}
+
+#[test]
+fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
+    let body: Value =
+        serde_json::from_str(&summary_body(&config(), &branched("gone")).expect("body"))
+            .expect("json");
+
+    assert_eq!(body["instructions"], SUMMARY_SYSTEM);
+    assert!(body.get("tools").is_none());
+}
+
+#[test]
+fn a_summary_that_calls_a_tool_is_a_failure() {
+    let error = parse_summary(TOOL_REPLY).expect_err("a tool call");
+
+    assert_eq!(error.failure, Failure::Unfinished);
+    assert!(error.detail.contains("called a tool"));
+}
+
+#[test]
+fn the_cache_the_provider_read_is_told_from_its_usage() {
+    let line = cache_line(
+        r#"{"status":"completed","output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":896}}}"#,
+    );
+
+    assert_eq!(
+        line.as_deref(),
+        Some("openai summary read 896 of 1000 input tokens from the cache")
+    );
+}
+
+#[test]
+fn openai_keeps_a_request_cached_for_thirty_minutes() {
+    assert_eq!(
+        connector("http://localhost").cache(),
+        Some(Duration::from_secs(1800))
     );
 }

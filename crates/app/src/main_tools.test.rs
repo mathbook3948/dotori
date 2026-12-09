@@ -609,6 +609,11 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                 })
             })
         }
+
+        fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+            *self.0.lock().expect("unpoisoned") = request.branch.map(|branch| branch.request);
+            Box::pin(async { Ok(String::from("earlier things")) })
+        }
     }
     let folder = folder();
     std::fs::create_dir_all(&folder).expect("a folder");
@@ -699,6 +704,32 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     );
     model.complete(ask()).await.expect("answered");
     assert_eq!(told().as_deref(), Some(with_skills.as_str()));
+    let replied = seen.0.lock().expect("unpoisoned").clone().expect("asked");
+
+    model
+        .summarize(SummaryRequest {
+            previous: None,
+            conversation: Vec::new(),
+            time_zone: None,
+            branch: Some(Branch {
+                request: ask(),
+                kept: MessageRef {
+                    channel: ChannelId::parse("app").expect("valid"),
+                    id: ExternalMessageId::new("m"),
+                },
+            }),
+        })
+        .await
+        .expect("summarized");
+    let branched = seen
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .clone()
+        .expect("a branch");
+    assert_eq!(branched.context, replied.context);
+    assert_eq!(branched.attached, replied.attached);
+    assert_eq!(branched.time_zone, replied.time_zone);
     let _ = std::fs::remove_dir_all(folder);
 }
 

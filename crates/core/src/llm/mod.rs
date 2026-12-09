@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
 use crate::BoxFuture;
 use crate::carried::Room;
@@ -38,6 +39,20 @@ pub struct SummaryRequest {
     pub conversation: Vec<Entry>,
     /// Same meaning as [`ModelRequest::time_zone`].
     pub time_zone: Option<String>,
+    /// The main request the summary is asked at the end of, so the provider reads it from its
+    /// cache. `None` asks for the summary on its own, from `previous` and `conversation`.
+    pub branch: Option<Branch>,
+}
+
+/// A summary asked as the next turn of the main conversation. The request is the one the main
+/// session would send now, so it starts with what the provider cached of the last one.
+#[derive(Clone, Debug)]
+pub struct Branch {
+    /// Filled like a request for a reply: the shell adds the tools, and the app what it adds to
+    /// every main request.
+    pub request: ModelRequest,
+    /// The message the summary stops before. It and everything after it stay word for word.
+    pub kept: MessageRef,
 }
 
 /// A one-off task apart from the conversation, such as reading part of it for facts. The model
@@ -142,6 +157,12 @@ pub trait Model: Send + Sync + 'static {
     /// How much of the conversation a request to this model carries.
     fn room(&self) -> Room {
         Room::DEFAULT
+    }
+
+    /// How long the provider keeps a request cached, counted from when it is sent. `None` when
+    /// it keeps nothing, so a quiet conversation is never summarized to save rereading it.
+    fn cache(&self) -> Option<Duration> {
+        None
     }
 
     /// Whether the model answers with its address and key, asked in a way that costs nothing,
