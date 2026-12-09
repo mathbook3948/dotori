@@ -2,6 +2,7 @@
 //! about, and the records of the owner's words it rests on.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use rhizodb::Parameters;
 use rhizodb::Value;
@@ -20,6 +21,7 @@ use super::graph::Graph;
 use super::graph::fail;
 use super::graph::int;
 use super::graph::text;
+use super::local::Asking;
 use super::made;
 use super::vectors;
 use super::when;
@@ -84,6 +86,13 @@ pub struct FoundFact {
     pub about: Vec<String>,
     /// The numbers of the raw records it rests on.
     pub evidence: Vec<String>,
+}
+
+/// The embedding model held loaded for a search by meaning on its way. Records wait until it
+/// is dropped.
+#[derive(Debug)]
+pub struct QueryTurn {
+    _asking: Option<Asking>,
 }
 
 /// The facts a search found, best first.
@@ -242,6 +251,19 @@ impl Memory {
         })
         .await
         .map_err(|error| error.to_string())?
+    }
+
+    /// Gets the embedding model ready for a search by meaning, so the time to load it does not
+    /// count toward the search. Records wait while the returned turn is held.
+    pub async fn ready_for_meaning(&self) -> Result<QueryTurn, String> {
+        let Some(embedder) = self.embedder() else {
+            return Ok(QueryTurn { _asking: None });
+        };
+        if !self.meaning_ready.load(Ordering::SeqCst) {
+            return Ok(QueryTurn { _asking: None });
+        }
+        let asking = embedder.ready_for_query().await?;
+        Ok(QueryTurn { _asking: asking })
     }
 
     /// Finds the `limit` facts that have not ended, nearest in meaning to `query`, best first.

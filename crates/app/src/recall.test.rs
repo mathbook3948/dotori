@@ -1,3 +1,6 @@
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use dotori_core::conversation::ThreadRef;
@@ -74,6 +77,24 @@ fn fact(id: &str, text: &str) -> FoundFact {
     }
 }
 
+fn loaded() -> Ready {
+    Arc::new(|| Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) }))
+}
+
+fn instant_facts() -> Find {
+    Arc::new(|_| {
+        Box::pin(async { Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]) })
+    })
+}
+
+struct Held(Arc<AtomicBool>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 fn reference(id: &str) -> MessageRef {
     MessageRef {
         channel: ChannelId::parse("app").expect("valid"),
@@ -96,11 +117,14 @@ impl Asked {
 
     fn recall(self: &Arc<Self>) -> Recall {
         let asked = Arc::clone(self);
-        Recall::new(Arc::new(move |query| {
-            asked.queries.lock().expect("unpoisoned").push(query);
-            let facts = asked.facts.lock().expect("unpoisoned").clone();
-            Box::pin(async move { facts })
-        }))
+        Recall::new(
+            Arc::new(move |query| {
+                asked.queries.lock().expect("unpoisoned").push(query);
+                let facts = asked.facts.lock().expect("unpoisoned").clone();
+                Box::pin(async move { facts })
+            }),
+            loaded(),
+        )
     }
 
     fn queries(&self) -> Vec<String> {
@@ -253,7 +277,9 @@ async fn no_facts_or_a_failed_lookup_attach_nothing_and_keep_it_so() {
 async fn a_lookup_that_takes_too_long_attaches_nothing() {
     let recall = Recall {
         find: Arc::new(|_| Box::pin(std::future::pending())),
+        ready: loaded(),
         wait: Duration::from_millis(50),
+        load_wait: LOAD_WAIT,
         kept: Mutex::default(),
     };
     let started = Instant::now();
@@ -284,7 +310,9 @@ async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
                 })
             }
         }),
+        ready: loaded(),
         wait: Duration::from_millis(50),
+        load_wait: LOAD_WAIT,
         kept: Mutex::default(),
     };
 
@@ -302,4 +330,103 @@ async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
             .collect::<Vec<_>>(),
         [reference("m2")]
     );
+}
+
+#[tokio::test]
+async fn loading_the_model_does_not_count_toward_the_lookup_wait() {
+    let recall = Recall {
+        find: instant_facts(),
+        ready: Arc::new(|| {
+            Box::pin(async {
+                time::sleep(Duration::from_millis(150)).await;
+                Ok(Box::new(()) as Box<dyn Send>)
+            })
+        }),
+        wait: Duration::from_millis(50),
+        load_wait: Duration::from_secs(5),
+        kept: Mutex::default(),
+    };
+
+    let attached = recall
+        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .await;
+
+    assert_eq!(attached.len(), 1);
+}
+
+#[tokio::test]
+async fn a_model_that_does_not_load_in_time_still_lets_the_lookups_run() {
+    let recall = Recall {
+        find: instant_facts(),
+        ready: Arc::new(|| Box::pin(std::future::pending())),
+        wait: Duration::from_millis(50),
+        load_wait: Duration::from_millis(50),
+        kept: Mutex::default(),
+    };
+    let started = Instant::now();
+
+    let attached = recall
+        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .await;
+
+    assert_eq!(attached.len(), 1);
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn the_model_stays_ready_while_the_lookups_run() {
+    let held = Arc::new(AtomicBool::new(false));
+    let seen_held = Arc::new(AtomicBool::new(false));
+    let recall = Recall {
+        find: {
+            let held = Arc::clone(&held);
+            let seen_held = Arc::clone(&seen_held);
+            Arc::new(move |_| {
+                seen_held.store(held.load(Ordering::SeqCst), Ordering::SeqCst);
+                Box::pin(async { Ok(Vec::new()) })
+            })
+        },
+        ready: {
+            let held = Arc::clone(&held);
+            Arc::new(move || {
+                held.store(true, Ordering::SeqCst);
+                let turn = Held(Arc::clone(&held));
+                Box::pin(async move { Ok(Box::new(turn) as Box<dyn Send>) })
+            })
+        },
+        wait: WAIT,
+        load_wait: LOAD_WAIT,
+        kept: Mutex::default(),
+    };
+
+    recall
+        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .await;
+
+    assert!(seen_held.load(Ordering::SeqCst), "held during the lookup");
+    assert!(!held.load(Ordering::SeqCst), "let go after it");
+}
+
+#[tokio::test]
+async fn messages_already_looked_up_do_not_load_the_model() {
+    let loads = Arc::new(AtomicUsize::new(0));
+    let recall = Recall {
+        find: instant_facts(),
+        ready: {
+            let loads = Arc::clone(&loads);
+            Arc::new(move || {
+                loads.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) })
+            })
+        },
+        wait: WAIT,
+        load_wait: LOAD_WAIT,
+        kept: Mutex::default(),
+    };
+    let conversation = [owner("m1", "아이스로")];
+
+    recall.attach(&conversation, &TimeZone::UTC).await;
+    recall.attach(&conversation, &TimeZone::UTC).await;
+
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
 }

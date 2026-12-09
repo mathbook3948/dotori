@@ -6,6 +6,7 @@ use reqwest::Client;
 use serde_json::Value;
 use serde_json::json;
 
+use super::local::Asking;
 use super::local::Local;
 use super::local::LocalModel;
 
@@ -100,6 +101,15 @@ impl Embedder {
         match self {
             Self::Api(_) => Ok(()),
             Self::Local(local) => local.prepare().await,
+        }
+    }
+
+    /// Gets a model on this PC loaded for a query to come, and holds records back while the
+    /// query is held. An API needs nothing.
+    pub(crate) async fn ready_for_query(&self) -> Result<Option<Asking>, Refused> {
+        match self {
+            Self::Api(_) => Ok(None),
+            Self::Local(local) => local.ready_for_query().await.map(Some),
         }
     }
 
