@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
@@ -195,7 +196,8 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    models_seq: usize,
+    runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
+    runner_models_reading: HashSet<ModelsOf>,
     provider_form: Folding<ProviderForm>,
     hidden: HashMap<Provider, Form>,
     slack_on: bool,
@@ -690,7 +692,13 @@ struct ProviderForm {
     note: Option<SharedString>,
     bad_label: bool,
     signing: Option<Signing>,
-    models: Vec<provider_status::Model>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ModelsOf {
+    kind: RunnerKind,
+    program: Option<PathBuf>,
+    account: Option<PathBuf>,
 }
 
 struct Signing {
@@ -941,7 +949,8 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            models_seq: 0,
+            runner_models: HashMap::new(),
+            runner_models_reading: HashSet::new(),
             provider_form: Folding::default(),
             hidden,
             slack_on: slack.on,
@@ -2219,11 +2228,7 @@ impl SettingsView {
             Some(form) => form.item.label.read(cx).text().to_owned(),
             None => provider.label.clone(),
         };
-        let model = if provider.model.is_empty() {
-            said.provider_default_model
-        } else {
-            provider.model.as_str()
-        };
+        let model = self.runner_model_caption(at);
         let who = match &status {
             ProviderStatus::Ready {
                 account: Some(who), ..
@@ -2266,7 +2271,7 @@ impl SettingsView {
         Row::new(
             format!("provider-{at}"),
             vec![
-                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, model),
+                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, &model),
                 account,
             ],
         )
@@ -2936,7 +2941,6 @@ impl SettingsView {
             note: None,
             bad_label: false,
             signing: None,
-            models: Vec::new(),
         };
         let key = provider_key(at.and_then(|at| self.providers.get(at)));
         self.provider_form.open_only(key, form, cx);
@@ -3074,42 +3078,52 @@ impl SettingsView {
         if cfg!(test) {
             return;
         }
-        let home = self.home.clone();
         let hidden = self.earlier.secret_names();
-        let snapshot: Vec<(RunnerKind, Option<PathBuf>, Option<PathBuf>)> = self
+        let snapshot: Vec<(ModelsOf, bool)> = self
             .providers
             .iter()
             .map(|provider| {
-                let typed = provider.command.trim();
                 (
-                    provider.kind,
-                    (!typed.is_empty()).then(|| PathBuf::from(typed)),
-                    provider.account.as_deref().map(|id| home.account(id)),
+                    self.models_of(
+                        provider.kind,
+                        &provider.command,
+                        provider.account.as_deref(),
+                    ),
+                    !provider.model.trim().is_empty(),
                 )
             })
             .collect();
         self.provider_status_tasks = snapshot
             .into_iter()
             .enumerate()
-            .map(|(at, (kind, program, account))| {
+            .map(|(at, (of, named))| {
                 let hidden = hidden.clone();
                 cx.spawn(async move |view, cx| {
+                    let asked = of.clone();
                     let status = cx
                         .background_spawn(async move {
                             provider_status::read(
-                                kind,
-                                program.as_deref(),
-                                account.as_deref(),
+                                asked.kind,
+                                asked.program.as_deref(),
+                                asked.account.as_deref(),
                                 &hidden,
                             )
                         })
                         .await;
                     let _ = view.update(cx, |view, cx| {
-                        if view.provider_status_seq == seq
-                            && let Some(slot) = view.provider_status.get_mut(at)
-                        {
+                        if view.provider_status_seq != seq {
+                            return;
+                        }
+                        let runs = matches!(
+                            status,
+                            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
+                        );
+                        if let Some(slot) = view.provider_status.get_mut(at) {
                             *slot = status;
                             cx.notify();
+                        }
+                        if named && runs && !view.runner_models.contains_key(&of) {
+                            view.read_models_of(of, cx);
                         }
                     });
                 })
@@ -3117,33 +3131,74 @@ impl SettingsView {
             .collect();
     }
 
+    fn models_of(&self, kind: RunnerKind, command: &str, account: Option<&str>) -> ModelsOf {
+        let typed = command.trim();
+        ModelsOf {
+            kind,
+            program: (!typed.is_empty()).then(|| PathBuf::from(typed)),
+            account: account.map(|id| self.home.account(id)),
+        }
+    }
+
+    fn form_models_of(&self, cx: &App) -> Option<ModelsOf> {
+        let form = self.provider_form.get()?;
+        Some(self.models_of(
+            form.kind,
+            form.command.read(cx).text(),
+            form.account.as_deref(),
+        ))
+    }
+
+    fn form_models(&self, cx: &App) -> &[provider_status::Model] {
+        self.form_models_of(cx)
+            .and_then(|of| self.runner_models.get(&of))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn runner_model_caption(&self, at: usize) -> SharedString {
+        let Some(provider) = self.providers.get(at) else {
+            return SharedString::default();
+        };
+        let of = self.models_of(
+            provider.kind,
+            &provider.command,
+            provider.account.as_deref(),
+        );
+        let models = self.runner_models.get(&of).map_or(&[][..], Vec::as_slice);
+        runner_model_name(models, &provider.model)
+    }
+
     fn read_models(&mut self, cx: &mut Context<Self>) {
-        self.models_seq = self.models_seq.wrapping_add(1);
-        let seq = self.models_seq;
-        if cfg!(test) {
+        if let Some(of) = self.form_models_of(cx) {
+            self.read_models_of(of, cx);
+        }
+    }
+
+    fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
+        if cfg!(test) || !self.runner_models_reading.insert(of.clone()) {
             return;
         }
-        let Some(form) = self.provider_form.get() else {
-            return;
-        };
-        let kind = form.kind;
-        let typed = form.command.read(cx).text().trim().to_owned();
-        let program = (!typed.is_empty()).then(|| PathBuf::from(typed));
-        let account = form.account.as_deref().map(|id| self.home.account(id));
         let hidden = self.earlier.secret_names();
         cx.spawn(async move |view, cx| {
+            let asked = of.clone();
             let models = cx
                 .background_spawn(async move {
-                    provider_status::models(kind, program.as_deref(), account.as_deref(), &hidden)
+                    provider_status::models(
+                        asked.kind,
+                        asked.program.as_deref(),
+                        asked.account.as_deref(),
+                        &hidden,
+                    )
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                if view.models_seq == seq
-                    && let Some(form) = view.provider_form.get_mut()
-                {
-                    form.models = models;
-                    cx.notify();
+                view.runner_models_reading.remove(&of);
+                if models.is_empty() {
+                    view.runner_models.remove(&of);
+                } else {
+                    view.runner_models.insert(of, models);
                 }
+                cx.notify();
             });
         })
         .detach();
@@ -6540,6 +6595,7 @@ mod search;
 
 use picker::Served;
 use picker::Sits;
+use picker::runner_model_name;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]
