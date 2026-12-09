@@ -24,7 +24,7 @@ impl Render for Host {
             .text_color(theme.text)
             .text_sm()
             .line_height(px(21.))
-            .child(self.modal.render(&theme))
+            .child(self.modal.render(window, &theme))
     }
 }
 

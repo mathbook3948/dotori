@@ -205,13 +205,13 @@ impl SkillsView {
         }
     }
 
-    /// The name of the skill whose page is open.
     /// The fingerprint of the open skill as it was when it was opened, which a save or a removal
     /// must still find in the folder.
     pub(crate) fn open_base(&self) -> Option<&str> {
         self.open.as_ref().map(|detail| detail.base.as_str())
     }
 
+    /// The name of the skill whose page is open.
     pub(crate) fn open_name(&self) -> Option<&str> {
         self.open.as_ref().map(|detail| detail.skill.name.as_str())
     }

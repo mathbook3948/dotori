@@ -49,25 +49,66 @@ fn indentation_and_runs_of_spaces_stay_with_the_words() {
     assert_eq!(words_keeping_spaces("one two"), vec!["one", "two"]);
 }
 
+struct Asking(Option<modal::Modal>);
+
+impl Render for Asking {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        div()
+            .size_full()
+            .children(self.0.as_ref().map(|ask| ask.render(window, &theme)))
+    }
+}
+
+fn shown(tip: &Tip, shown_in: gpui::WindowHandle<Asking>, cx: &mut gpui::TestAppContext) -> usize {
+    shown_in
+        .update(cx, |_, window, _| tip.shown(window).len())
+        .expect("a window")
+}
+
+fn drawn(shown_in: gpui::WindowHandle<Asking>, cx: &mut gpui::TestAppContext) {
+    shown_in
+        .update(cx, |_, window, _| window.refresh())
+        .expect("a window");
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-fn a_tooltip_shows_nothing_while_a_modal_waits(cx: &mut gpui::TestAppContext) {
+fn a_tooltip_shows_nothing_while_a_modal_waits_in_its_own_window(cx: &mut gpui::TestAppContext) {
     let tip = Tip {
         lines: vec![SharedString::from("스킬 지우기")],
     };
-    assert_eq!(tip.shown(), ["스킬 지우기"]);
-
-    let modal = cx.update(|cx| {
-        modal::Modal::new(
+    let asking = cx.add_window(|_, cx| {
+        Asking(Some(modal::Modal::new(
             SharedString::from("지울까요?"),
             (
                 SharedString::from("지우기"),
                 std::rc::Rc::new(|_: &gpui::ClickEvent, _, _| {}),
             ),
             cx,
-        )
+        )))
     });
-    assert!(tip.shown().is_empty());
+    let other = cx.add_window(|_, _| Asking(None));
+    drawn(asking, cx);
+    drawn(other, cx);
 
-    drop(modal);
-    assert_eq!(tip.shown(), ["스킬 지우기"]);
+    assert_eq!(shown(&tip, asking, cx), 0);
+    assert_eq!(
+        shown(&tip, other, cx),
+        1,
+        "another window keeps its tooltips"
+    );
+
+    asking
+        .update(cx, |view, _, cx| {
+            view.0 = None;
+            cx.notify();
+        })
+        .expect("a window");
+    drawn(asking, cx);
+    assert_eq!(
+        shown(&tip, asking, cx),
+        1,
+        "an answered modal lets them back"
+    );
 }

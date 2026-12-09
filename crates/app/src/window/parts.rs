@@ -1003,14 +1003,18 @@ pub(crate) struct Tip {
 }
 
 impl Tip {
-    fn shown(&self) -> &[SharedString] {
-        if modal::is_open() { &[] } else { &self.lines }
+    fn shown(&self, window: &Window) -> &[SharedString] {
+        if modal::is_open(window) {
+            &[]
+        } else {
+            &self.lines
+        }
     }
 }
 
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        if self.shown().is_empty() {
+        if self.shown(window).is_empty() {
             return div();
         }
         let theme = Theme::of(window);

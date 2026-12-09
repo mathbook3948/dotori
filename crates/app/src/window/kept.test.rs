@@ -382,6 +382,12 @@ fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut Test
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn modal_open(cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|window, _| crate::window::modal::is_open(window))
+}
+
 #[gpui::test]
 fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAppContext) {
     let (home, root) = a_home("tooltips-under-modal");
@@ -393,21 +399,18 @@ fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAp
     )
     .expect("a skill");
     let (view, cx, _said) = opened(cx, home, Kept::Skills);
-    assert!(!crate::window::modal::is_open());
+    assert!(!modal_open(cx));
 
     click(cx, "skill-expense-report");
     click(cx, "skill-remove");
-    assert!(crate::window::modal::is_open());
+    assert!(modal_open(cx));
 
     click(cx, "modal-decline");
-    assert!(!crate::window::modal::is_open());
+    assert!(!modal_open(cx));
 
     view.update(cx, |view, cx| {
         view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
     });
-    assert!(
-        crate::window::modal::is_open(),
-        "the memory's erase modal silences them too"
-    );
+    assert!(modal_open(cx), "the memory's erase modal silences them too");
     let _ = std::fs::remove_dir_all(&root);
 }

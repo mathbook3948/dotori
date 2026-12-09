@@ -383,7 +383,7 @@ impl Render for KeptView {
             .children(
                 self.ask
                     .as_ref()
-                    .map(|ask| div().absolute().inset_0().child(ask.render(&theme))),
+                    .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
             )
     }
 }
