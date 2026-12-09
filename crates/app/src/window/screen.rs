@@ -1214,22 +1214,34 @@ impl ScreenView {
         self.say(json!({ "kind": "wheel", "x": x, "y": y, "dx": -dx, "dy": -dy }));
     }
 
-    fn top(&self, frame: Frame, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        frame.strip(
-            theme,
-            div(),
+    fn pill(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let action = self.action(theme, cx)?;
+        Some(
             div()
+                .absolute()
+                .bottom_5()
+                .left_0()
+                .right_0()
+                .px_5()
                 .flex()
-                .items_center()
-                .gap_3()
-                .child(div().flex_1())
-                .child(self.site(theme))
+                .justify_center()
                 .child(
                     div()
+                        .id("pill")
+                        .occlude()
                         .flex()
-                        .flex_1()
-                        .justify_end()
-                        .children(self.action(theme, cx)),
+                        .items_center()
+                        .gap_3()
+                        .max_w_full()
+                        .min_w_0()
+                        .pl_4()
+                        .pr_1()
+                        .py_1()
+                        .rounded_full()
+                        .bg(theme.surface)
+                        .lifted(theme)
+                        .child(self.site(theme))
+                        .child(action),
                 ),
         )
     }
@@ -1270,7 +1282,7 @@ impl ScreenView {
             .items_center()
             .h(px(ICON_BUTTON_SIDE))
             .px_3()
-            .rounded_md()
+            .rounded_full()
             .cursor_pointer()
             .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD);
@@ -1521,7 +1533,7 @@ impl Render for ScreenView {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.top(Frame::of(window), &theme, cx))
+            .child(Frame::of(window).strip(&theme, div(), div()))
             .children(self.asked.clone().filter(|_| !owner).map(|asked| {
                 div()
                     .flex()
@@ -1633,6 +1645,7 @@ impl Render for ScreenView {
                     )
                     .child(screen)
                     .children(marker)
+                    .children(self.pill(&theme, cx))
                     .children(picker)
                     .children(login),
             )

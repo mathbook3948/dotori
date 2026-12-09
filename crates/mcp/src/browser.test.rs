@@ -1076,7 +1076,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome"]
-async fn the_page_fills_the_owners_window_until_they_give_it_back() {
+async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_back() {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
     let (screen, _) = Screen::new();
@@ -1113,6 +1113,12 @@ async fn the_page_fills_the_owners_window_until_they_give_it_back() {
     assert_eq!(mode(&browser), "owner");
     let before = laid_out(&browser).await;
 
+    for width in 600..640 {
+        asks.send(Ask::Input(
+            json!({ "kind": "size", "width": width, "height": 500, "scale": 1 }),
+        ))
+        .expect("sent");
+    }
     asks.send(Ask::Input(
         json!({ "kind": "size", "width": 900, "height": 600, "scale": 2 }),
     ))

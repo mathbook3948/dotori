@@ -244,6 +244,7 @@ pub struct Browser {
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
+    sizes: watch::Sender<Option<Fit>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,9 +445,11 @@ impl Browser {
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
             carried: std::sync::Mutex::new(None),
+            sizes: watch::Sender::new(None),
         });
         if tokio::runtime::Handle::try_current().is_ok() {
             tokio::spawn(Arc::clone(&browser).listen(asks));
+            tokio::spawn(Arc::clone(&browser).follow_sizes());
         }
         browser
     }
@@ -560,7 +563,8 @@ impl Browser {
             return self.pick(&cdp, &session, input).await;
         }
         if input.get("kind").and_then(Value::as_str) == Some("size") {
-            return self.fit(&cdp, &session, Fit::of(input)).await;
+            self.sizes.send_replace(Fit::of(input));
+            return Ok(());
         }
         if input.get("kind").and_then(Value::as_str) == Some("mouse")
             && input.get("event").and_then(Value::as_str) == Some("down")
@@ -763,6 +767,24 @@ impl Browser {
                 .await?;
         }
         Ok(())
+    }
+
+    async fn follow_sizes(self: Arc<Self>) {
+        let mut sizes = self.sizes.subscribe();
+        while sizes.changed().await.is_ok() {
+            let fit = *sizes.borrow_and_update();
+            let owner = self.owner.lock().await;
+            if owner.is_none() {
+                continue;
+            }
+            let shown = self.shown.lock().expect("unpoisoned").clone();
+            if let Some(shown) = shown
+                && let Err(error) = self.fit(&shown.cdp, shown.session(), fit).await
+            {
+                self.screen.update(json!({ "error": error }));
+            }
+            drop(owner);
+        }
     }
 
     async fn unfit(&self) {
@@ -1697,6 +1719,9 @@ impl Browser {
             main: session.clone(),
             popup: None,
         });
+        if let Some(fit) = self.screen.fit() {
+            page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+        }
         if self.screen.watched() {
             page("Page.startScreencast", screencast(self.screen.fit())).await?;
         }
