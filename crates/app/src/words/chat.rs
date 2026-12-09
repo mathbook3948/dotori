@@ -207,6 +207,14 @@ pub(crate) struct Chat {
     /// What the card says once the owner allowed it, and once they declined it.
     pub(crate) grant_kept: fn(&str) -> String,
     pub(crate) grant_declined: fn(&str) -> String,
+    /// The title of a card that adds a connector, given its name.
+    pub(crate) connector_title: fn(&str) -> String,
+    pub(crate) connect: &'static str,
+    /// What the card says once the connector was added, given its name.
+    pub(crate) connector_kept: fn(&str) -> String,
+    pub(crate) connector_failed: &'static str,
+    /// The note when the server signs in only an app registered with it beforehand.
+    pub(crate) connector_needs_client_id: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -412,6 +420,11 @@ pub(crate) const KOREAN: Chat = Chat {
     grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
     grant_kept: |routine| format!("{routine} 루틴이 금고의 값을 쓰도록 허락했어요"),
     grant_declined: |routine| format!("{routine} 루틴이 금고의 값을 쓰지 못하게 했어요"),
+    connector_title: |name| format!("{name} 커넥터를 연결할까요?"),
+    connect: "연결",
+    connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
+    connector_failed: "커넥터를 추가하지 못했어요. 다시 부탁해 보세요",
+    connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 설정의 커넥터에서 클라이언트 ID를 넣고 추가해 주세요.",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -626,4 +639,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     grant_line: |name, hosts| format!("{name}: sent only to {hosts}"),
     grant_kept: |routine| format!("Let the {routine} routine use the vault"),
     grant_declined: |routine| format!("Kept the vault from the {routine} routine"),
+    connector_title: |name| format!("Connect the {name} connector?"),
+    connect: "Connect",
+    connector_kept: |name| format!("Connected the {name} connector"),
+    connector_failed: "Couldn't add the connector. Try asking again.",
+    connector_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID under Connectors in the settings and add it there.",
 };

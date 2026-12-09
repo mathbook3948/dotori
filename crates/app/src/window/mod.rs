@@ -24,6 +24,7 @@ mod screen;
 mod select;
 mod settings;
 mod side;
+mod sign_in;
 mod sign_in_page;
 mod skeleton;
 mod skill_card;
