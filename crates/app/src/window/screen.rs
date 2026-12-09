@@ -1218,17 +1218,13 @@ impl ScreenView {
         let action = self.action(theme, cx)?;
         Some(
             div()
-                .absolute()
-                .bottom_5()
-                .left_0()
-                .right_0()
-                .px_5()
                 .flex()
+                .flex_none()
                 .justify_center()
+                .py_3()
+                .px_5()
                 .child(
                     div()
-                        .id("pill")
-                        .occlude()
                         .flex()
                         .items_center()
                         .gap_3()
@@ -1645,10 +1641,10 @@ impl Render for ScreenView {
                     )
                     .child(screen)
                     .children(marker)
-                    .children(self.pill(&theme, cx))
                     .children(picker)
                     .children(login),
             )
+            .children(self.pill(&theme, cx))
     }
 }
 
