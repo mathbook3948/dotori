@@ -264,3 +264,98 @@ fn turning_to_a_page_reads_the_memory_only_while_it_is_in_front(cx: &mut TestApp
     assert!(!shown(&view, cx), "the conversation hides the memory");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_skills_page_lists_the_skills_and_opens_one_behind_a_back_arrow(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-open");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+
+    assert!(cx.debug_bounds("page-skills").is_some());
+    assert!(cx.debug_bounds("skill-back").is_none());
+    click(cx, "skill-expense-report");
+    assert!(cx.debug_bounds("skill-back").is_some());
+    assert!(cx.debug_bounds("kept-close").is_some());
+    click(cx, "skill-back");
+    let open = view.read_with(cx, |view, cx| {
+        view.skills
+            .as_ref()
+            .and_then(|skills| skills.read(cx).open_name().map(str::to_owned))
+    });
+    assert_eq!(open, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_a_skill_asks_first_and_the_modal_decides(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-remove");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-remove");
+    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    assert!(
+        folder.exists(),
+        "nothing is removed before the owner answers"
+    );
+
+    click(cx, "modal-decline");
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(folder.exists());
+
+    click(cx, "skill-remove");
+    click(cx, "modal-allow");
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(!folder.exists());
+    let open = view.read_with(cx, |view, cx| {
+        view.skills
+            .as_ref()
+            .and_then(|skills| skills.read(cx).open_name().map(str::to_owned))
+    });
+    assert_eq!(open, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_body_editor_keeps_the_focus_inside_the_card(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-focus");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    cx.run_until_parked();
+    cx.simulate_input(" 끝");
+    let typed = view.read_with(cx, |view, cx| {
+        view.skills
+            .as_ref()
+            .map(|skills| skills.read(cx).is_editing())
+    });
+    assert_eq!(typed, Some(true));
+    let text = view.read_with(cx, |view, cx| {
+        view.skills
+            .as_ref()
+            .and_then(|skills| skills.read(cx).typed(cx))
+    });
+    assert_eq!(text.as_deref(), Some("영수증을 붙여요. 끝"));
+    let _ = std::fs::remove_dir_all(&root);
+}

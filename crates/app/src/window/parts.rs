@@ -102,7 +102,7 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
 }
 
 /// A part with nothing in it yet: the assistant's picture, a title, and under it one line on
-/// how the part fills. Every part that starts empty says so this way.
+/// how the part fills, when it has one. Every part that starts empty says so this way.
 pub(crate) fn empty_state(theme: &Theme, title: &'static str, hint: &'static str) -> Div {
     div()
         .flex()
@@ -118,14 +118,16 @@ pub(crate) fn empty_state(theme: &Theme, title: &'static str, hint: &'static str
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(
-            div()
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(theme.muted)
-                .text_center()
-                .child(hint),
-        )
+        .when(!hint.is_empty(), |empty| {
+            empty.child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(theme.muted)
+                    .text_center()
+                    .child(hint),
+            )
+        })
 }
 
 /// How long a copy button shows its check after copying.
@@ -604,7 +606,13 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
-const ICONS: [(&str, &str); 49] = [
+/// An open book, for the skills dotori kept.
+pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
+const ICONS: [(&str, &str); 50] = [
+    (
+        SKILL_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7C10.5 5.4 8 4.8 4.5 4.8v12.6c3.5 0 6 .6 7.5 2.2 1.5-1.6 4-2.2 7.5-2.2V4.8C16 4.8 13.5 5.4 12 7zM12 7v12.6"/></svg>"#,
+    ),
     (
         PERSON_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>"#,

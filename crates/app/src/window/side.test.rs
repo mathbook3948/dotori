@@ -119,3 +119,31 @@ fn a_long_fact_is_cut_after_a_whole_word_with_an_ellipsis() {
     assert_eq!(cut, "one two…");
     assert!(cut.chars().count() <= 13);
 }
+
+#[test]
+fn a_skill_is_listed_by_the_first_sentence_of_what_it_does() {
+    assert_eq!(
+        first_sentence("경비 보고서를 올려요. 영수증을 보내 주면 써요."),
+        "경비 보고서를 올려요."
+    );
+    assert_eq!(first_sentence("Files the report."), "Files the report.");
+    assert_eq!(first_sentence("v1.2 notes"), "v1.2 notes");
+}
+
+#[gpui::test]
+fn the_skills_come_by_name_and_at_most_three(cx: &mut gpui::TestAppContext) {
+    let (home, root) = home("skills");
+    for name in ["delta", "alpha", "charlie", "bravo"] {
+        let folder = home.skill_files().join(name);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(
+            folder.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: Does {name}. And more.\n---\n\nBody\n"),
+        )
+        .expect("a skill");
+    }
+    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
+
+    assert_eq!(held.skills, ["Does alpha.", "Does bravo.", "Does charlie."]);
+    let _ = std::fs::remove_dir_all(&root);
+}

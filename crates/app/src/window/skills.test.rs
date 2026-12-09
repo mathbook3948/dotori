@@ -1,0 +1,310 @@
+use gpui::Modifiers;
+use gpui::TestAppContext;
+use gpui::VisualTestContext;
+
+use super::*;
+
+fn no_icons(_: &Path, _: &[Source]) -> bool {
+    false
+}
+
+fn a_home(name: &str) -> (Home, PathBuf) {
+    let root = std::env::temp_dir().join(format!("dotori-skills-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    (Home { root: root.clone() }, root)
+}
+
+fn write(home: &Home, name: &str, file: &str, text: &str) {
+    let path = home.skill_files().join(name).join(file);
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    std::fs::write(path, text).expect("written");
+}
+
+fn skill_text(name: &str, description: &str, origin: Option<&str>, body: &str) -> String {
+    let site = origin
+        .map(|origin| format!("metadata:\n  dotori-origin: {origin}\n"))
+        .unwrap_or_default();
+    format!("---\nname: {name}\ndescription: {description}\n{site}---\n\n{body}\n")
+}
+
+fn seeded(name: &str) -> (Home, PathBuf) {
+    let (home, root) = a_home(name);
+    write(
+        &home,
+        "expense-report",
+        "SKILL.md",
+        &skill_text(
+            "expense-report",
+            "경비 보고서를 올려요.",
+            None,
+            "# 경비\n\n영수증을 붙여요.",
+        ),
+    );
+    write(
+        &home,
+        "expense-report",
+        "references/steps.md",
+        "1. 포털을 열어요.",
+    );
+    write(
+        &home,
+        "meeting-notes",
+        "SKILL.md",
+        &skill_text(
+            "meeting-notes",
+            "회의록을 정리해요.",
+            None,
+            "결정과 할 일로 나눠요.",
+        ),
+    );
+    write(
+        &home,
+        "coupang-com",
+        "SKILL.md",
+        &skill_text(
+            "coupang-com",
+            "쿠팡 주문 내역을 찾아요.",
+            Some("https://www.coupang.com"),
+            "주문 목록을 열어요.",
+        ),
+    );
+    write(&home, "draft-notes", "README.md", "# memo");
+    (home, root)
+}
+
+fn opened<'a>(
+    cx: &'a mut TestAppContext,
+    home: &Home,
+) -> (Entity<SkillsView>, &'a mut VisualTestContext) {
+    let home = home.clone();
+    let (view, cx) = cx.add_window_view(move |_, cx| SkillsView::with(&home, no_icons, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(1400.)));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_list_is_one_table_of_every_skill_and_the_broken_folder(cx: &mut TestAppContext) {
+    let (home, root) = seeded("one-table");
+    let (view, cx) = opened(cx, &home);
+
+    let mut rows = view.read_with(cx, |view, _| view.rows());
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            "coupang-com",
+            "draft-notes",
+            "expense-report",
+            "meeting-notes"
+        ]
+    );
+    assert!(cx.debug_bounds("skills-table").is_some());
+    for row in [
+        "skill-expense-report",
+        "skill-meeting-notes",
+        "skill-coupang-com",
+    ] {
+        assert!(cx.debug_bounds(row).is_some(), "{row}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_folder_with_no_skills_shows_the_empty_state(cx: &mut TestAppContext) {
+    let (home, root) = a_home("empty");
+    let (view, cx) = opened(cx, &home);
+
+    assert!(view.read_with(cx, |view, _| view.holds_nothing()));
+    assert!(cx.debug_bounds("skills-empty").is_some());
+    assert!(cx.debug_bounds("skills-table").is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_row_opens_the_skill_and_a_file_row_shows_its_text(cx: &mut TestAppContext) {
+    let (home, root) = seeded("detail");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.open_name().map(str::to_owned)),
+        Some(String::from("expense-report"))
+    );
+    assert!(cx.debug_bounds("skill-body").is_some());
+    assert!(cx.debug_bounds("skill-file-text-1").is_none());
+    click(cx, "skill-file-1");
+    assert!(view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .is_some_and(|detail| detail.viewing.contains("references/steps.md"))
+    }));
+    assert!(cx.debug_bounds("skill-file-text-1").is_some());
+    click(cx, "skill-file-1");
+    assert!(view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .is_some_and(|detail| detail.viewing.is_empty())
+    }));
+
+    view.update(cx, |view, cx| view.go_back(cx));
+    assert!(view.read_with(cx, |view, _| view.open_name().is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_skill_with_an_origin_shows_its_site(cx: &mut TestAppContext) {
+    let (home, root) = seeded("site");
+    let (_view, cx) = opened(cx, &home);
+
+    click(cx, "skill-coupang-com");
+    assert!(cx.debug_bounds("skill-site").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_edited_body_is_saved_through_the_store_against_the_shown_fingerprint(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = seeded("edit");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    assert!(view.read_with(cx, |view, _| view.is_editing()));
+    let field = view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .map(|edit| edit.field.clone())
+            .expect("an editor")
+    });
+    field.update(cx, |field, cx| {
+        field.set_text("# 경비\n\n영수증을 한 장씩 붙여요.", cx)
+    });
+    click(cx, "skill-save");
+
+    assert!(!view.read_with(cx, |view, _| view.is_editing()));
+    let kept = skills::read(&home.skill_files(), "expense-report").expect("still a skill");
+    assert_eq!(kept.body, "# 경비\n\n영수증을 한 장씩 붙여요.");
+    assert_eq!(kept.description, "경비 보고서를 올려요.");
+    let shown = view.read_with(cx, |view, _| {
+        view.open.as_ref().map(|detail| detail.skill.body.clone())
+    });
+    assert_eq!(shown.as_deref(), Some("# 경비\n\n영수증을 한 장씩 붙여요."));
+    let store = Skills::of(&home);
+    let copies = store.scan(1).expect("scanned");
+    assert!(
+        copies
+            .iter()
+            .any(|copy| copy.name == "expense-report" && !copy.removed)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_body_with_a_vault_secret_is_refused_and_nothing_is_written(cx: &mut TestAppContext) {
+    let (home, root) = seeded("secret");
+    Vault::new(&home)
+        .set("service-key", "sk-test-1234567890abcdef", 1)
+        .expect("kept");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    let field = view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .map(|edit| edit.field.clone())
+            .expect("an editor")
+    });
+    field.update(cx, |field, cx| {
+        field.set_text("키는 sk-test-1234567890abcdef 예요.", cx)
+    });
+    click(cx, "skill-save");
+
+    assert!(view.read_with(cx, |view, _| view.is_editing()));
+    assert!(cx.debug_bounds("skill-refused").is_some());
+    let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
+    assert!(!kept.body.contains("sk-test"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_skill_that_changed_since_it_was_shown_is_not_overwritten(cx: &mut TestAppContext) {
+    let (home, root) = seeded("stale");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    write(
+        &home,
+        "expense-report",
+        "SKILL.md",
+        &skill_text(
+            "expense-report",
+            "경비 보고서를 올려요.",
+            None,
+            "다른 PC에서 고쳤어요.",
+        ),
+    );
+    let field = view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .map(|edit| edit.field.clone())
+            .expect("an editor")
+    });
+    field.update(cx, |field, cx| field.set_text("내가 고쳤어요.", cx));
+    click(cx, "skill-save");
+
+    assert!(cx.debug_bounds("skill-refused").is_some());
+    let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
+    assert_eq!(kept.body, "다른 PC에서 고쳤어요.");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppContext) {
+    let (home, root) = seeded("remove");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-meeting-notes");
+    view.update(cx, |view, cx| view.remove("meeting-notes", cx));
+    cx.run_until_parked();
+
+    assert!(!home.skill_files().join("meeting-notes").exists());
+    assert!(view.read_with(cx, |view, _| view.open_name().is_none()));
+    let rows = view.read_with(cx, |view, _| view.rows());
+    assert!(!rows.contains(&String::from("meeting-notes")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn typing_after_the_edit_icon_goes_to_the_body_field(cx: &mut TestAppContext) {
+    let (home, root) = seeded("typing");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    cx.simulate_input(" 끝");
+    let typed = view.read_with(cx, |view, cx| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .map(|edit| edit.field.read(cx).text().to_owned())
+            .expect("an editor")
+    });
+    assert!(typed.ends_with(" 끝"), "{typed}");
+    let _ = std::fs::remove_dir_all(&root);
+}

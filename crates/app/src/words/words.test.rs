@@ -30,7 +30,7 @@ fn functions_in(words: &Words) -> usize {
 }
 
 fn every_function(words: &Words) -> Vec<(&'static str, String)> {
-    let (chat, common, memory, onboarding, pcs, routines, screen, settings) = (
+    let (chat, common, memory, onboarding, pcs, routines, screen, settings, skills) = (
         &words.chat,
         &words.common,
         &words.memory,
@@ -39,6 +39,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         &words.routines,
         &words.screen,
         &words.settings,
+        &words.skills,
     );
     let mut said = vec![
         ("chat.asking", (chat.asking)("Dotori")),
@@ -323,6 +324,9 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .join(" "),
         ),
     ];
+    said.push(("skills.files", (skills.files)(3)));
+    said.push(("skills.save_failed", (skills.save_failed)("a reason")));
+    said.push(("skills.remove_failed", (skills.remove_failed)("a reason")));
     said.push(("every string", format!("{words:?}")));
     said
 }
