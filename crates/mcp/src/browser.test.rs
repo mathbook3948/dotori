@@ -1311,7 +1311,12 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                     .map(|(_, html)| html.clone());
                 let reply = match body {
                     Some(body) => format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        if body.starts_with('{') {
+                            "application/json"
+                        } else {
+                            "text/html"
+                        },
                         body.len()
                     ),
                     None => String::from(
@@ -3403,6 +3408,58 @@ async fn a_passkey_request_is_turned_down_on_the_page_its_frames_and_its_windows
     }
     assert_eq!(told["frame"], "NotAllowedError NotAllowedError", "{told}");
     assert_eq!(told["window"], "NotAllowedError NotAllowedError", "{told}");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+const SIGN_IN_ASKS: &str = "<html><body><script>\
+const ended = (asked) => asked.then(() => 'given', (error) => error.name);\
+const platform = () => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();\
+const autofill = () => PublicKeyCredential.isConditionalMediationAvailable();\
+const account = () => ended(navigator.credentials.get({ identity: { providers: [\
+  { configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } }));\
+const wallet = () => ended(navigator.credentials.get({ digital: { requests: [\
+  { protocol: 'openid4vp', data: {} }] } }));\
+</script></body></html>";
+
+const WEB_IDENTITY: &str = "{\"provider_urls\": [\"https://shop.test/fedcm.json\"]}";
+
+const FEDCM_CONFIG: &str = "{\"accounts_endpoint\": \"/accounts\", \"client_metadata_endpoint\": \"/client\", \
+\"id_assertion_endpoint\": \"/assert\", \"login_url\": \"/login\"}";
+
+const FEDCM_ACCOUNTS: &str =
+    "{\"accounts\": [{\"id\": \"1\", \"name\": \"Owner\", \"email\": \"owner@shop.test\"}]}";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
+    let site = site(&[
+        ("/sign-in", SIGN_IN_ASKS),
+        ("/.well-known/web-identity", WEB_IDENTITY),
+        ("/fedcm.json", FEDCM_CONFIG),
+        ("/accounts", FEDCM_ACCOUNTS),
+        ("/client", "{}"),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/sign-in")
+        .await
+        .expect("opened");
+    let ended = |expression: &'static str| {
+        let running = &running;
+        async move {
+            time::timeout(Duration::from_secs(10), in_page(running, expression))
+                .await
+                .unwrap_or_else(|_| panic!("{expression} ended"))
+        }
+    };
+
+    assert_eq!(ended("platform()").await, false);
+    assert!(ended("autofill()").await.is_boolean());
+    assert_eq!(ended("account()").await, "NotSupportedError");
+    assert_eq!(ended("wallet()").await, "NotSupportedError");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
 }

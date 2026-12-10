@@ -1597,6 +1597,7 @@ impl Browser {
                 .arg("--no-first-run")
                 .arg("--no-default-browser-check")
                 .arg("--disable-blink-features=AutomationControlled")
+                .arg("--disable-features=FedCm,WebIdentityDigitalCredentials")
                 .arg("about:blank")
                 .kill_on_drop(true);
             command
@@ -3089,7 +3090,7 @@ async fn decline_passkeys(cdp: &Cdp, session: &str) -> Result<(), String> {
         json!({ "options": {
             "protocol": "ctap2",
             "ctap2Version": "ctap2_1",
-            "transport": "internal",
+            "transport": "usb",
             "hasResidentKey": true,
             "hasUserVerification": true,
             "isUserConsenting": false,
