@@ -107,10 +107,13 @@ fn starting_or_stopping_work_moves_on_from_where_it_is() {
     head.work(false, mid_hop);
 
     assert!(apart(head.pose(mid_hop), before) < 1e-3, "no jump");
-    assert_eq!(head.still_for(mid_hop), None, "it settles first");
+    assert_eq!(head.next(mid_hop, true), Next::Now, "it settles first");
     let settled = mid_hop + SETTLE.duration;
     assert!(apart(head.pose(settled), idle(SETTLE.duration.as_secs_f32())) < 1e-3);
-    assert!(head.still_for(settled).is_some(), "then rests");
+    assert!(
+        matches!(head.next(settled, true), Next::After(_)),
+        "then rests"
+    );
 }
 
 #[test]
@@ -147,4 +150,24 @@ fn a_pieces_movement_lands_where_its_pose_puts_it() {
             "{drawn:?} vs {wanted:?}"
         );
     }
+}
+
+#[test]
+fn a_window_not_in_front_never_wakes_the_resting_character() {
+    let start = Instant::now();
+    let mut head = Head::new();
+    head.since = start;
+    let blinking = start + Duration::from_secs_f32(BLINKS[0] + 0.05);
+    let still = start + Duration::from_secs(2);
+
+    assert_eq!(
+        head.next(blinking, false),
+        Next::Now,
+        "it finishes the blink"
+    );
+    assert_eq!(head.next(still, false), Next::Never);
+    assert!(matches!(head.next(still, true), Next::After(_)));
+
+    head.work(true, still);
+    assert_eq!(head.next(still, false), Next::Now, "work shows anyway");
 }

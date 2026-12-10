@@ -10,6 +10,7 @@ use gpui::Context;
 use gpui::Div;
 use gpui::Hsla;
 use gpui::Render;
+use gpui::Subscription;
 use gpui::Task;
 use gpui::Transformation;
 use gpui::Window;
@@ -39,6 +40,18 @@ pub(crate) struct Head {
     since: Instant,
     from: Pose,
     wake: Option<Task<()>>,
+    watching: Option<Subscription>,
+}
+
+/// When the character needs its next frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Next {
+    /// It moves, so at once.
+    Now,
+    /// It stands still until then.
+    After(Duration),
+    /// It stands still until the window comes to the front or dotori starts working.
+    Never,
 }
 
 impl Head {
@@ -48,6 +61,7 @@ impl Head {
             since: Instant::now(),
             from: REST,
             wake: None,
+            watching: None,
         }
     }
 
@@ -74,13 +88,19 @@ impl Head {
         self.from.toward(target, SETTLE.at(elapsed))
     }
 
-    /// How long the character stays as it is from `now`, or `None` while it moves.
-    pub(crate) fn still_for(&self, now: Instant) -> Option<Duration> {
+    /// When the character needs its next frame after `now`. At rest in a window that is not in
+    /// front it finishes what it was doing and then waits, so a window nobody looks at never
+    /// wakes.
+    pub(crate) fn next(&self, now: Instant, in_front: bool) -> Next {
         let elapsed = now.saturating_duration_since(self.since);
         if self.working || SETTLE.moving(elapsed) {
-            return None;
+            return Next::Now;
         }
-        idle_still_for(elapsed.as_secs_f32()).map(Duration::from_secs_f32)
+        match idle_still_for(elapsed.as_secs_f32()) {
+            None => Next::Now,
+            Some(_) if !in_front => Next::Never,
+            Some(wait) => Next::After(Duration::from_secs_f32(wait)),
+        }
     }
 }
 
@@ -89,12 +109,14 @@ impl Render for Head {
         let theme = Theme::of(window);
         let now = Instant::now();
         let pose = self.pose(now);
-        match self.still_for(now) {
-            None => {
-                self.wake = None;
-                window.request_animation_frame();
-            }
-            Some(wait) => {
+        if self.watching.is_none() {
+            self.watching = Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
+        }
+        self.wake = None;
+        match self.next(now, window.is_window_active()) {
+            Next::Now => window.request_animation_frame(),
+            Next::Never => {}
+            Next::After(wait) => {
                 self.wake = Some(cx.spawn(async move |head, cx| {
                     cx.background_executor().timer(wait).await;
                     let _ = head.update(cx, |_, cx| cx.notify());
