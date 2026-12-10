@@ -20,6 +20,7 @@ use dotori_core::tool::ToolSpec;
 
 use super::*;
 use crate::llm::BRANCH_SUMMARY;
+use crate::llm::files::Files;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello"}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
@@ -62,7 +63,7 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
 }
 
 fn sent(config: &AnthropicConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, &Files::default()).expect("body")).expect("json")
 }
 
 #[test]
@@ -119,7 +120,8 @@ fn an_invalid_tool_schema_fails_the_request_before_sending() {
     let mut request = request(vec![heard("hi")]);
     request.tools[0].input_schema = String::from("not json");
 
-    let error = body(&AnthropicConfig::new("key"), &request).expect_err("rejected");
+    let error =
+        body(&AnthropicConfig::new("key"), &request, &Files::default()).expect_err("rejected");
 
     assert!(error.detail.contains("read_file"));
 }
@@ -455,7 +457,12 @@ fn summary_request() -> SummaryRequest {
 #[test]
 fn the_summary_request_has_the_prompt_the_input_and_nothing_else() {
     let body: Value = serde_json::from_str(
-        &summary_body(&AnthropicConfig::new("key"), &summary_request()).expect("body"),
+        &summary_body(
+            &AnthropicConfig::new("key"),
+            &summary_request(),
+            &Files::default(),
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -688,9 +695,10 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
     let config = AnthropicConfig::new("key");
     let main = sent(&config, &request(last_asked()));
 
-    let branch: Value =
-        serde_json::from_str(&summary_body(&config, &branched("two")).expect("body"))
-            .expect("json");
+    let branch: Value = serde_json::from_str(
+        &summary_body(&config, &branched("two"), &Files::default()).expect("body"),
+    )
+    .expect("json");
 
     for field in [
         "model",
@@ -720,7 +728,12 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 #[test]
 fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
     let body: Value = serde_json::from_str(
-        &summary_body(&AnthropicConfig::new("key"), &branched("gone")).expect("body"),
+        &summary_body(
+            &AnthropicConfig::new("key"),
+            &branched("gone"),
+            &Files::default(),
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -753,4 +766,24 @@ fn claude_keeps_a_request_cached_for_five_minutes() {
     let model = Anthropic::new(AnthropicConfig::new("key")).expect("client");
 
     assert_eq!(model.cache(), Some(Duration::from_secs(300)));
+}
+
+#[test]
+fn a_picture_the_owner_sent_goes_as_an_image_block_after_the_message() {
+    let (heard, files) = Files::picture_sent(heard("look"));
+    let body: Value = serde_json::from_str(
+        &body(&AnthropicConfig::new("key"), &request(vec![heard]), &files).expect("body"),
+    )
+    .expect("json");
+
+    let content = &body["messages"][0]["content"];
+    assert_eq!(content[0]["type"], "text");
+    assert_eq!(
+        content[1],
+        json!({
+            "type": "image",
+            "source": { "type": "base64", "media_type": "image/png", "data": "AAAA" },
+            "cache_control": { "type": "ephemeral" },
+        })
+    );
 }

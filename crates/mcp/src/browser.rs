@@ -103,6 +103,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 * 60);
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 const PRESS_PAUSE: Duration = Duration::from_millis(150);
 const SEAL_WAIT: Duration = Duration::from_secs(2);
+const PENDING_WAIT: Duration = Duration::from_secs(10 * 60);
 const TOUCHED: &str = "code ran on this page since it loaded, so dotori shows no card and fills \
                        nothing on it. Load it again with read_page and its `url`, then call this again \
                        without running evaluate on it first.";
@@ -130,6 +131,9 @@ const WINDOWS_CLOSED: &str = "The owner closed every dotori window while they he
                               in the chat if it is unclear.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
+const PUT_OFF: &str = "The owner put this off without taking the browser, so nothing was done \
+                       there. Do not ask them again until they ask you to; go on with what they \
+                       say in the chat.";
 const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
                            ask_owner_in_browser, their handing it back arrives on the `decision` \
                            channel: go on then";
@@ -239,11 +243,14 @@ pub struct Browser {
     gave: watch::Sender<u64>,
     handed: watch::Sender<(u64, Back)>,
     asked: watch::Sender<u64>,
+    put_off: watch::Sender<u64>,
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
+    pending: Arc<std::sync::Mutex<Option<Pending>>>,
+    news: std::sync::Mutex<Vec<String>>,
     sizes: watch::Sender<Option<Fit>>,
 }
 
@@ -270,14 +277,38 @@ struct Checked {
     path: String,
     url: String,
     ticked: Vec<(u64, bool)>,
+    account: Option<String>,
     loader: String,
     roles: Vec<(u64, Role)>,
     nodes: Vec<(u64, i64)>,
 }
 
+struct Pending {
+    accounts: Arc<dyn Accounts>,
+    account: card::Account,
+    origin: String,
+    at: Instant,
+}
+
+#[derive(Debug, Default)]
+struct Looked {
+    origin: Option<String>,
+    href: String,
+    loader: Option<String>,
+    asks: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Login {
+    Past,
+    Asks,
+    Left,
+    Stays,
+}
+
 struct Ran {
     page: String,
-    past_login: bool,
+    login: Option<Login>,
 }
 
 enum Step {
@@ -440,11 +471,14 @@ impl Browser {
             gave: watch::Sender::new(0),
             handed: watch::Sender::new((0, Back::Given)),
             asked: watch::Sender::new(0),
+            put_off: watch::Sender::new(0),
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
             carried: std::sync::Mutex::new(None),
+            pending: Arc::default(),
+            news: std::sync::Mutex::default(),
             sizes: watch::Sender::new(None),
         });
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -487,6 +521,15 @@ impl Browser {
                 }
                 Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("auth") => {
                     self.auth(&input).await
+                }
+                Ask::Input(input)
+                    if input.get("kind").and_then(Value::as_str) == Some("ask")
+                        && input.get("later").and_then(Value::as_bool) == Some(true) =>
+                {
+                    if let Some(ask) = input.get("id").and_then(Value::as_u64) {
+                        self.put_off.send_replace(ask);
+                    }
+                    Ok(())
                 }
                 Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("fill") => {
                     self.answer_card(&input);
@@ -659,6 +702,46 @@ impl Browser {
             .collect()
     }
 
+    fn hold(&self, pending: Pending) {
+        let at = pending.at;
+        *self.pending.lock().expect("unpoisoned") = Some(pending);
+        let held = Arc::clone(&self.pending);
+        tokio::spawn(async move {
+            time::sleep(PENDING_WAIT).await;
+            let mut held = held.lock().expect("unpoisoned");
+            if held.as_ref().is_some_and(|pending| pending.at == at) {
+                *held = None;
+            }
+        });
+    }
+
+    async fn settle_pending(&self, page: &Page<'_>) {
+        let Some(pending) = self.pending.lock().expect("unpoisoned").take() else {
+            return;
+        };
+        if pending.at.elapsed() > PENDING_WAIT {
+            return;
+        }
+        let told = match settled(&look(page).await, &pending.origin) {
+            Login::Past => match pending.accounts.keep(&pending.account) {
+                Ok(()) => card::kept_now(&pending.account.site),
+                Err(error) => format!("계정은 금고에 넣지 못했어요: {error}"),
+            },
+            Login::Asks => card::kept_never(&pending.account.site),
+            Login::Left | Login::Stays => card::kept_away(&pending.account.site),
+        };
+        self.news.lock().expect("unpoisoned").push(told);
+    }
+
+    fn told_with_news(&self, text: String) -> String {
+        let news = std::mem::take(&mut *self.news.lock().expect("unpoisoned"));
+        if news.is_empty() {
+            text
+        } else {
+            format!("{text}\n\n{}", news.join("\n"))
+        }
+    }
+
     fn released(&self, text: &str, stored: &[Kept]) -> Result<String, String> {
         let hidden = self.hidden.lock().expect("unpoisoned").with(stored);
         let origins = hidden.found_in(text);
@@ -717,7 +800,8 @@ impl Browser {
         let ask = *asked.borrow_and_update();
         let mut handed = self.handed.subscribe();
         let (since, _) = *handed.borrow_and_update();
-        self.screen.update(json!({ "asked": reason }));
+        let mut put_off = self.put_off.subscribe();
+        self.screen.update(json!({ "asked": reason, "ask": ask }));
         tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
                 Ok(back) => String::from(if back.is_ok_and(|back| back.1 == Back::Closed) {
@@ -735,6 +819,10 @@ impl Browser {
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
+            _ = put_off.wait_for(|off| *off == ask) => {
+                self.screen.update(json!({ "asked": null }));
+                String::from(PUT_OFF)
+            }
         }
     }
 
@@ -868,6 +956,7 @@ impl Browser {
         let _acting = self.acting.lock().await;
         let running = self.page().await?;
         let page = Page { running: &running };
+        self.settle_pending(&page).await;
         let (frame, loader) = page.document().await?;
         let marked = page.marked(&loader);
         if marked.touched || marked.sealed {
@@ -911,6 +1000,10 @@ impl Browser {
             path: text("path").unwrap_or_default(),
             url: text("href")?,
             ticked,
+            account: checked
+                .get("account")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             loader,
             roles: roles.to_vec(),
             nodes,
@@ -951,8 +1044,11 @@ impl Browser {
         let page = Page { running: &running };
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
-        let past_login =
-            logs_in && !typed.is_empty() && done.is_ok() && past_login(&page, card).await;
+        let login = if logs_in && !typed.is_empty() && done.is_ok() {
+            Some(after_button(&look(&page).await, &card.loader, &card.url))
+        } else {
+            None
+        };
         let cleared = if typed.is_empty() {
             Ok(())
         } else {
@@ -983,7 +1079,7 @@ impl Browser {
             } else {
                 shown
             },
-            past_login,
+            login,
         })
     }
 
@@ -1154,13 +1250,11 @@ impl Browser {
         self.card_seen()?;
         let id = self.next_card.fetch_add(1, Ordering::SeqCst);
         let card = self.check_card(id, &spec.roles()).await?;
-        let carried = self
-            .carried
-            .lock()
-            .expect("unpoisoned")
-            .take()
+        let carried = spec
+            .login()
+            .and_then(|_| self.carried.lock().expect("unpoisoned").take())
             .and_then(|carried| carried.to(&card.origin, Instant::now()));
-        let offer = self.offer(&spec, &card.origin, carried);
+        let offer = self.offer(&spec, &card.origin, card.account.clone().or(carried));
         let mut shown = spec.shown(
             id,
             &card.host,
@@ -1240,10 +1334,21 @@ impl Browser {
         }
         let keeping = match to_keep {
             Err(keeping) => keeping,
-            Ok(_) if !ran.past_login => Keeping::Unfinished,
-            Ok((accounts, account)) => match accounts.keep(&account) {
-                Ok(()) => Keeping::Kept(account.site),
-                Err(error) => Keeping::Failed(error),
+            Ok((accounts, account)) => match ran.login {
+                Some(Login::Past) => match accounts.keep(&account) {
+                    Ok(()) => Keeping::Kept(account.site),
+                    Err(error) => Keeping::Failed(error),
+                },
+                Some(Login::Asks) => Keeping::Refused(account.site),
+                Some(Login::Left | Login::Stays) | None => {
+                    self.hold(Pending {
+                        accounts,
+                        account,
+                        origin: card.origin.clone(),
+                        at: Instant::now(),
+                    });
+                    Keeping::Waiting
+                }
             },
         };
         let told = card::pressed(&spec, at, &filled, &set, &keeping);
@@ -1254,13 +1359,13 @@ impl Browser {
         &self,
         spec: &FillSpec,
         origin: &str,
-        carried: Option<String>,
+        known: Option<String>,
     ) -> Option<(Arc<dyn Accounts>, Offer)> {
         let accounts = self.config.accounts.clone()?;
         spec.login()?;
         accounts.room(origin).ok()?;
         let kept = accounts.find(origin).ok()?;
-        let offer = Offer::of(spec, &kept, carried)?;
+        let offer = Offer::of(spec, &kept, known)?;
         Some((accounts, offer))
     }
 
@@ -2253,16 +2358,40 @@ async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(
     ))
 }
 
-async fn past_login(page: &Page<'_>, card: &Checked) -> bool {
-    let Ok((_, loader)) = page.document().await else {
-        return false;
-    };
-    let Ok(now) = page.evaluate(ASKS_PASSWORD).await else {
-        return false;
-    };
-    let moved =
-        loader != card.loader || now.get("href").and_then(Value::as_str) != Some(card.url.as_str());
-    moved && now.get("asks").and_then(Value::as_bool) == Some(false)
+async fn look(page: &Page<'_>) -> Looked {
+    let loader = page.document().await.ok().map(|(_, loader)| loader);
+    let now = page.evaluate(ASKS_PASSWORD).await.unwrap_or_default();
+    let href = now
+        .get("href")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Looked {
+        origin: Url::parse(&href)
+            .ok()
+            .map(|url| url.origin().ascii_serialization()),
+        href,
+        loader,
+        asks: now.get("asks").and_then(Value::as_bool),
+    }
+}
+
+fn after_button(looked: &Looked, loader: &str, url: &str) -> Login {
+    let moved = looked.loader.as_deref().is_some_and(|now| now != loader) || looked.href != url;
+    match (looked.asks, moved) {
+        (Some(true), true) => Login::Asks,
+        (Some(false), true) if looked.origin.as_deref().is_some_and(card::keepable) => Login::Past,
+        _ => Login::Stays,
+    }
+}
+
+fn settled(looked: &Looked, origin: &str) -> Login {
+    match looked.asks {
+        _ if looked.origin.as_deref() != Some(origin) => Login::Left,
+        Some(false) => Login::Past,
+        Some(true) => Login::Asks,
+        None => Login::Left,
+    }
 }
 
 async fn other_pages(page: &Page<'_>) -> Result<Vec<String>, String> {
@@ -2420,11 +2549,15 @@ impl BrowserTool {
             Action::Run | Action::Read | Action::Ask => self.drive(arguments).await,
         };
         match done {
-            Ok(text) => self.browser.released(&text, &[]),
-            Err(error) => Err(self
+            Ok(text) => self
                 .browser
-                .released(&error, &[])
-                .unwrap_or_else(|withheld| withheld)),
+                .released(&text, &[])
+                .map(|text| self.browser.told_with_news(text)),
+            Err(error) => Err(self.browser.told_with_news(
+                self.browser
+                    .released(&error, &[])
+                    .unwrap_or_else(|withheld| withheld),
+            )),
         }
     }
 
@@ -2475,6 +2608,7 @@ impl BrowserTool {
         if open.is_none() {
             self.browser.locked_here(&page).await?;
         }
+        self.browser.settle_pending(&page).await;
         self.browser.screen.update(json!({ "mode": "agent" }));
         let mut stored = self.browser.stored_secrets(&page).await;
         let before = self.browser.origin_of_page(&page).await;

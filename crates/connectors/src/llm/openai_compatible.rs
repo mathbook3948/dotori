@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -23,6 +24,9 @@ use serde_json::value::RawValue;
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
+use crate::llm::files;
+use crate::llm::files::Files;
+use crate::llm::files::Picture;
 use crate::llm::http;
 use crate::llm::http::Retry;
 use crate::llm::listing;
@@ -164,16 +168,18 @@ impl OpenAiCompatible {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
+        let files = files::look(&request.conversation).await;
         parse(
             &self
-                .post_with(|extras| body(&self.config, &request, extras))
+                .post_with(|extras| body(&self.config, &request, &files, extras))
                 .await?,
         )
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
+        let files = files::look_branch(&request).await;
         let answer = self
-            .post_with(|extras| summary_body(&self.config, &request, extras))
+            .post_with(|extras| summary_body(&self.config, &request, &files, extras))
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -245,11 +251,13 @@ impl Model for OpenAiCompatible {
 fn body(
     config: &OpenAiCompatibleConfig,
     request: &ModelRequest,
+    files: &Files,
     extras: Extras,
 ) -> Result<String, ModelError> {
     let turns = transcript::build(
         &request.conversation,
         &request.attached,
+        files,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
         config.room(),
@@ -304,11 +312,13 @@ fn body_of(
 fn summary_body(
     config: &OpenAiCompatibleConfig,
     request: &SummaryRequest,
+    files: &Files,
     extras: Extras,
 ) -> Result<String, ModelError> {
     if let Some(branch) = &request.branch
         && let Some(turns) = transcript::branched(
             branch,
+            files,
             PROVIDER,
             &reply::zone(branch.request.time_zone.as_deref()),
             config.room(),
@@ -390,11 +400,12 @@ fn turn_messages(turn: Turn) -> Vec<Value> {
                             "content": content,
                         }));
                     }
-                    Part::Note(text) => notes.push(text),
+                    Part::Note(text) => notes.push(Piece::Text(text)),
+                    Part::Image(picture) => notes.push(Piece::Image(picture)),
                 }
             }
-            if !notes.is_empty() {
-                messages.push(json!({ "role": "user", "content": notes.join("\n\n") }));
+            if let Some(content) = content(notes) {
+                messages.push(json!({ "role": "user", "content": content }));
             }
             messages
         }
@@ -646,6 +657,52 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
         }),
         unsent,
     })
+}
+
+enum Piece {
+    Text(String),
+    Image(Arc<Picture>),
+}
+
+fn content(pieces: Vec<Piece>) -> Option<Value> {
+    if pieces.is_empty() {
+        return None;
+    }
+    if pieces.iter().all(|piece| matches!(piece, Piece::Text(_))) {
+        let texts: Vec<String> = pieces
+            .into_iter()
+            .filter_map(|piece| match piece {
+                Piece::Text(text) => Some(text),
+                Piece::Image(_) => None,
+            })
+            .collect();
+        return Some(Value::String(texts.join("\n\n")));
+    }
+    let mut parts: Vec<Value> = Vec::new();
+    let mut text: Option<String> = None;
+    for piece in pieces {
+        match piece {
+            Piece::Text(more) => match &mut text {
+                Some(text) => {
+                    text.push_str("\n\n");
+                    text.push_str(&more);
+                }
+                None => text = Some(more),
+            },
+            Piece::Image(picture) => {
+                if let Some(text) = text.take() {
+                    parts.push(json!({ "type": "text", "text": text }));
+                }
+                parts.push(
+                    json!({ "type": "image_url", "image_url": { "url": picture.data_url() } }),
+                );
+            }
+        }
+    }
+    if let Some(text) = text {
+        parts.push(json!({ "type": "text", "text": text }));
+    }
+    Some(Value::Array(parts))
 }
 
 #[cfg(test)]

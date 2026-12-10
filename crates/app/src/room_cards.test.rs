@@ -636,7 +636,6 @@ fn fill_state(id: u64, ticket: u64, keep: bool) -> Value {
                 { "ref": 4, "label": "비밀번호", "kind": "secret" },
             ],
             "submit": { "ref": 5, "label": "로그인" },
-            "note": "secret",
             "keep": keep.then(|| json!({ "on": true, "ask_id": null })),
         },
     })
@@ -932,6 +931,7 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
             at: 1,
         },
         ToWindow::Owner {
+            files: Vec::new(),
             text: String::from("hi"),
             at: 1,
         },

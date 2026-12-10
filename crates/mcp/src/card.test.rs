@@ -60,8 +60,6 @@ fn a_login_card_is_read_with_what_each_element_must_be() {
             (19, Role::Link)
         ]
     );
-    assert_eq!(spec.note(true), Some(Note::Kept));
-    assert_eq!(spec.note(false), Some(Note::Secret));
 }
 
 #[test]
@@ -237,37 +235,6 @@ fn a_card_the_model_cannot_prefill_or_misname_is_refused() {
 }
 
 #[test]
-fn each_card_says_what_happens_to_what_the_owner_types() {
-    let code = FillSpec::parse(&json!({
-        "title": "쿠팡 본인 확인",
-        "fields": [{ "ref": 3, "label": "인증번호", "kind": "code" }],
-        "submit": { "ref": 4, "label": "확인" }
-    }))
-    .expect("read");
-    let forgot = FillSpec::parse(&json!({
-        "title": "쿠팡 비밀번호 찾기",
-        "fields": [{ "ref": 3, "label": "이름" }, { "ref": 5, "label": "이메일" }],
-        "submit": { "ref": 4, "label": "다음" }
-    }))
-    .expect("read");
-
-    let reset = FillSpec::parse(&json!({
-        "title": "쿠팡 새 비밀번호",
-        "fields": [{ "ref": 3, "label": "새 비밀번호", "kind": "secret" }],
-        "submit": { "ref": 4, "label": "바꾸기" }
-    }))
-    .expect("read");
-
-    assert_eq!(code.note(false), Some(Note::Code));
-    assert_eq!(reset.note(false), Some(Note::Secret));
-    assert_eq!(
-        forgot.note(false),
-        None,
-        "a card with no secret field says nothing"
-    );
-}
-
-#[test]
 fn what_the_model_is_told_names_the_fields_but_never_their_values() {
     let spec = FillSpec::parse(&coupang()).expect("read");
 
@@ -302,13 +269,13 @@ fn what_the_model_is_told_names_the_fields_but_never_their_values() {
 
     let left = pressed(&spec, 16, &[12, 13], &[], &Keeping::Left);
     assert!(left.contains("금고에 넣지 않기로 했어요"), "{left}");
-    let unfinished = pressed(&spec, 16, &[12, 13], &[], &Keeping::Unfinished);
+    let waiting = pressed(&spec, 16, &[12, 13], &[], &Keeping::Waiting);
     assert!(
-        unfinished.contains("로그인이 끝나지 않은 것 같아 계정은 금고에 넣지 않았어요"),
-        "{unfinished}"
+        waiting.contains("로그인이 끝나면 계정을 금고에 넣어요"),
+        "{waiting}"
     );
     assert!(matches!(
-        Shown::read(&unfinished),
+        Shown::read(&waiting),
         Some((Shown::Pressed { kept: None, .. }, _))
     ));
 

@@ -47,6 +47,7 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::parts::CHECK_ICON;
+use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::COPY_ICON;
 use crate::window::parts::MONO;
@@ -56,6 +57,7 @@ use crate::window::parts::empty_state;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
+use crate::window::pinned::pinned;
 use crate::window::rich::rich;
 use crate::window::select::Selection;
 use crate::window::skeleton::Skeleton;
@@ -73,6 +75,7 @@ use crate::words::words;
 const REFRESH: Duration = Duration::from_secs(5);
 const FILES: f32 = 72.;
 const BODY_RADIUS: f32 = 8.;
+const BODY_HEAD: f32 = 28.;
 const SECTION_GAP: f32 = 32.;
 const DETAIL_LABEL: f32 = 72.;
 
@@ -99,6 +102,8 @@ pub(crate) enum AfterEdit {
     Read,
     /// The list of skills.
     List,
+    /// The conversation, with the skill's text as it was.
+    Chat,
 }
 
 struct Edit {
@@ -308,18 +313,14 @@ impl SkillsView {
         self.leave(AfterEdit::List, cx);
     }
 
-    fn changed(&self, cx: &gpui::App) -> bool {
+    /// Whether the text being changed differs from the skill's.
+    pub(crate) fn changed(&self, cx: &gpui::App) -> bool {
         self.open.as_ref().is_some_and(|detail| {
             detail
                 .edit
                 .as_ref()
                 .is_some_and(|edit| edit.field.read(cx).text() != detail.skill.body)
         })
-    }
-
-    /// Stops changing the text, once the owner lets go of what they changed.
-    pub(crate) fn stop_editing(&mut self, cx: &mut Context<Self>) {
-        self.leave(AfterEdit::Read, cx);
     }
 
     fn leave(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
@@ -343,7 +344,7 @@ impl SkillsView {
     /// Lets go of the text being changed and goes on to `then`.
     pub(crate) fn discard(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
         match then {
-            AfterEdit::Read => {
+            AfterEdit::Read | AfterEdit::Chat => {
                 if let Some(detail) = &mut self.open {
                     detail.edit = None;
                 }
@@ -679,10 +680,8 @@ impl SkillsView {
                     .child(rich(&detail.skill.body, theme, &self.selection.pen(1))),
             ),
         };
-        let tools = detail.edit.is_none().then(|| {
-            div()
-                .flex()
-                .gap_1()
+        let tools = match &detail.edit {
+            None => div()
                 .child(
                     icon_button(
                         "skill-copy",
@@ -697,8 +696,36 @@ impl SkillsView {
                     icon_button("skill-edit", PENCIL_ICON, said.edit, theme)
                         .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.begin_edit(cx))),
+                ),
+            Some(_) => div()
+                .child(
+                    icon_button("skill-save", CHECK_ICON, said.save, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.save(cx))),
                 )
-        });
+                .child(
+                    icon_button("skill-cancel", CLOSE_ICON, said.cancel, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| view.leave(AfterEdit::Read, cx))),
+                ),
+        };
+        let tools = pinned(
+            &self.page,
+            div().flex().justify_end().pr_0p5().child(
+                tools
+                    .debug_selector(|| "skill-tools".to_owned())
+                    .block_mouse_except_scroll()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(BODY_HEAD))
+                    .pl_1()
+                    .rounded_md()
+                    .bg(theme.surface),
+            ),
+        )
+        .absolute()
+        .inset_0();
         let label = |text: &'static str| {
             div()
                 .text_xs()
@@ -726,6 +753,7 @@ impl SkillsView {
             )
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .gap_3()
@@ -733,12 +761,11 @@ impl SkillsView {
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .h(px(28.))
-                            .child(label(said.body_title))
-                            .children(tools),
+                            .h(px(BODY_HEAD))
+                            .child(label(said.body_title)),
                     )
-                    .child(body),
+                    .child(body)
+                    .child(tools),
             )
             .children(files)
     }

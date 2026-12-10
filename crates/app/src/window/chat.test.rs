@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use dotori_mcp::card::Note;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -173,6 +172,7 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            files: Vec::new(),
             text: String::from("안녕")
         })
     );
@@ -455,6 +455,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
 
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
+        files: Vec::new(),
         text: text.to_owned(),
         at: 0,
     })
@@ -1416,7 +1417,7 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "결제 전에 로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
     let windows = cx.update(|_, cx| cx.windows().len());
@@ -1450,23 +1451,28 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
 
 #[gpui::test]
 fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
+    let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     browser_state(
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
 
     click(cx, "browser-later");
     assert_eq!(asks(&view, cx), "nothing");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true})),
+        "dotori hears the ask was put off"
+    );
 
     browser_state(
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
 
@@ -1476,7 +1482,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(
         asks(&view, cx),
@@ -1499,7 +1505,7 @@ fn dotori_still_shows_it_works_after_the_owner_puts_the_card_away(cx: &mut TestA
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
     view.read_with(cx, |view, _| {
         assert!(!view.shows_working(), "the card asks instead")
@@ -1518,7 +1524,7 @@ fn a_dropped_browser_asks_nothing(cx: &mut TestAppContext) {
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "로그인해 주세요"}),
     );
 
     wired
@@ -1570,23 +1576,9 @@ fn fill_card() -> serde_json::Value {
             "checks": [{ "ref": 15, "label": "로그인 상태 유지", "on": false }],
             "submit": { "ref": 16, "label": "로그인" },
             "links": [{ "ref": 18, "label": "비밀번호 찾기" }],
-            "note": "kept",
             "keep": { "on": true, "ask_id": null }
         }
     })
-}
-
-#[gpui::test]
-fn a_fill_card_takes_its_note_as_a_kind_the_window_words(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    browser_state(&view, cx, &wired, fill_card());
-
-    let note = view.read_with(cx, |view, cx| match view.browser_ask(cx) {
-        Some(BrowserAsk::Card(CardShown::Fill { note, .. })) => note,
-        _ => panic!("a fill card"),
-    });
-    assert_eq!(note, Some(Note::Kept));
 }
 
 fn card_fields(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Vec<Entity<TextInput>> {
@@ -1612,7 +1604,9 @@ fn a_card_takes_the_keyboard_when_the_composer_is_empty(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them(cx: &mut TestAppContext) {
+fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_put_off(
+    cx: &mut TestAppContext,
+) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
@@ -1627,14 +1621,98 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them(cx: &mut
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            files: Vec::new(),
             text: String::from("내일 일정도 알려 줘")
         })
     );
-    let typed: Vec<String> = card_fields(&view, cx)
-        .iter()
-        .map(|field| field.read_with(cx, |field, _| field.text().to_owned()))
-        .collect();
-    assert!(typed.iter().all(String::is_empty), "{typed:?}");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "fill", "id": 7, "later": true})),
+        "nothing the owner typed reaches the card, which is put off"
+    );
+    assert_eq!(asks(&view, cx), "nothing");
+}
+
+#[gpui::test]
+fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Form;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for (id, form) in [
+        (
+            5,
+            Form::Secret {
+                name: String::from("todoist"),
+                hosts: vec![String::from("api.todoist.com")],
+                login: false,
+                replaces: None,
+            },
+        ),
+        (
+            6,
+            Form::Grant {
+                routine: String::from("morning"),
+                secrets: vec![dotori_connectors::channel::form::Lent {
+                    name: String::from("todoist"),
+                    hosts: vec![String::from("api.todoist.com")],
+                }],
+            },
+        ),
+    ] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Form { id, form, at: 0 }))
+            .expect("sent");
+    }
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "다른 방법으로 로그인해 주세요"}),
+    );
+
+    type_and_send(&view, cx, "그걸 너가 해야지");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("그걸 너가 해야지"),
+            files: Vec::new(),
+        })
+    );
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 5,
+            values: None
+        })
+    );
+    assert!(
+        wired.said.try_recv().is_err(),
+        "a grant waits for its own answer"
+    );
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true}))
+    );
+    assert_eq!(asks(&view, cx), "nothing");
+}
+
+#[gpui::test]
+fn a_message_leaves_the_browser_the_owner_holds(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "owner", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
+    );
+
+    type_and_send(&view, cx, "잠깐만");
+
+    assert!(wired.browser.try_recv().is_err());
 }
 
 #[gpui::test]
@@ -2977,4 +3055,105 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
         );
         assert!(view.at_bottom());
     });
+}
+
+fn files_folder(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("dotori-chat-files-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+#[gpui::test]
+fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("drop");
+    let report = dir.join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    let shot = dir.join("shot.png");
+    std::fs::write(&shot, b"png").expect("written");
+
+    view.update(cx, |view, cx| {
+        view.attach(
+            vec![
+                report.clone(),
+                dir.clone(),
+                std::path::PathBuf::from("relative.pdf"),
+                dir.join("gone.pdf"),
+                shot.clone(),
+                report.clone(),
+            ],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.drafts,
+            [report.clone(), shot.clone()],
+            "only files, once each"
+        )
+    });
+
+    click(cx, "send");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::new(),
+            files: vec![
+                report.to_string_lossy().into_owned(),
+                shot.to_string_lossy().into_owned(),
+            ],
+        })
+    );
+    view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
+}
+
+#[gpui::test]
+fn a_file_waiting_to_be_sent_can_be_taken_off(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("take-off");
+    let notes = dir.join("notes.txt");
+    std::fs::write(&notes, b"hi").expect("written");
+    view.update(cx, |view, cx| view.attach(vec![notes], cx));
+    cx.run_until_parked();
+
+    click(cx, "take-off");
+
+    view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
+    click(cx, "send");
+    assert_eq!(wired.said.try_recv().ok(), None, "nothing left to send");
+}
+
+#[gpui::test]
+fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("sent");
+    let kept = dir.join("kept.pdf");
+    std::fs::write(&kept, b"%PDF").expect("written");
+    let gone = dir.join("gone.pdf");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Owner {
+            text: String::from("이거 봐 줘"),
+            files: vec![
+                kept.to_string_lossy().into_owned(),
+                gone.to_string_lossy().into_owned(),
+            ],
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&kept), Some(&true));
+        assert_eq!(view.sent_files.get(&gone), Some(&false));
+    });
+    assert!(cx.debug_bounds("sent-0-1").is_some());
 }

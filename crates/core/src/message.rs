@@ -27,21 +27,84 @@ pub struct Address {
     pub place: Place,
 }
 
-/// Non-empty message text.
+/// What the owner said: text, files, or both, never neither.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Content(String);
+pub struct Content {
+    text: String,
+    attachments: Vec<Attachment>,
+}
 
 impl Content {
     pub fn parse(text: impl Into<String>) -> Result<Self, EmptyContentError> {
+        Self::with_attachments(text, Vec::new())
+    }
+
+    /// Blank text is kept when files came with it, since the files are what was said.
+    pub fn with_attachments(
+        text: impl Into<String>,
+        attachments: Vec<Attachment>,
+    ) -> Result<Self, EmptyContentError> {
         let text = text.into();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && attachments.is_empty() {
             return Err(EmptyContentError);
         }
-        Ok(Self(text))
+        Ok(Self { text, attachments })
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
+    }
+
+    pub fn attachments(&self) -> &[Attachment] {
+        &self.attachments
+    }
+}
+
+/// A file the owner sent, named by where it was, not copied. `size` and `modified_ms` are what
+/// the file was when sent, so a reader can tell it changed or went away since.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    /// Absolute, on the PC the owner sent it from.
+    pub path: String,
+    pub size: u64,
+    pub modified_ms: u64,
+    /// Set when the file is a picture a model can look at.
+    pub image: Option<ImageFormat>,
+    /// The PC the file is on, when that is not the PC that heard the message.
+    pub pc: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+}
+
+impl ImageFormat {
+    /// The format a file starts with, from its first bytes.
+    pub fn sniff(head: &[u8]) -> Option<Self> {
+        if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some(Self::Png)
+        } else if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some(Self::Jpeg)
+        } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+            Some(Self::Gif)
+        } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
+            Some(Self::Webp)
+        } else {
+            None
+        }
+    }
+
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+        }
     }
 }
 

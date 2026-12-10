@@ -4,9 +4,52 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod desktop;
+
 use std::time::Duration;
 
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+const RESERVE: &str = "MIMALLOC_RESERVE_OS_MEMORY";
+const ONLY_RESERVED: &str = "MIMALLOC_DISALLOW_OS_ALLOC";
+
+/// The environment a helper process starts with to take at most `memory` bytes: mimalloc
+/// reserves that much up front and takes nothing more from the operating system, so an
+/// allocation past it fails and the process ends.
+#[must_use]
+pub fn memory_cap(memory: u64) -> [(&'static str, String); 2] {
+    [
+        (RESERVE, format!("{}KiB", memory.div_ceil(1024))),
+        (ONLY_RESERVED, String::from("1")),
+    ]
+}
+
+/// Whether this process started with an environment [`memory_cap`] gives, so a helper may run
+/// in it.
+#[must_use]
+pub fn memory_capped() -> bool {
+    std::env::var(ONLY_RESERVED).is_ok_and(|only| only == "1")
+        && std::env::var(RESERVE).is_ok_and(|reserve| {
+            reserve
+                .strip_suffix("KiB")
+                .and_then(|kib| kib.parse::<u64>().ok())
+                .is_some_and(|kib| kib > 0)
+        })
+}
+
+/// Holds this process to `memory` bytes in all, what the operating system allocates for it
+/// included, past which an allocation fails. On Windows it puts the process in a job with that
+/// limit. Elsewhere it does nothing, and only [`memory_cap`] holds what Rust allocates.
+pub fn limit_process_memory(memory: u64) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_job::limit(memory)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = memory;
+        Ok(())
+    }
+}
 
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
 /// a large unloaded model leaves behind. Where mimalloc is not the allocator, it has nothing to
@@ -166,6 +209,48 @@ mod macos_app {
                 return Ok(());
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_job {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::JobObjects::AssignProcessToJobObject;
+    use windows::Win32::System::JobObjects::CreateJobObjectW;
+    use windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    use windows::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
+    use windows::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
+    use windows::Win32::System::JobObjects::SetInformationJobObject;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    use windows::core::PCWSTR;
+
+    pub(super) fn limit(memory: u64) -> Result<(), String> {
+        let memory = usize::try_from(memory).map_err(|error| error.to_string())?;
+        // ast-grep-ignore
+        // SAFETY: a job with no name and default security, whose handle is closed below.
+        let job =
+            unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|error| error.message())?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = memory;
+        // ast-grep-ignore
+        // SAFETY: `limits` is a live struct of the class named and of the size given.
+        let set = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        // ast-grep-ignore
+        // SAFETY: `job` is the handle made above, and GetCurrentProcess names this process.
+        let assigned =
+            set.and_then(|()| unsafe { AssignProcessToJobObject(job, GetCurrentProcess()) });
+        // ast-grep-ignore
+        // SAFETY: `job` is the handle made above, closed once here; the job lives on with this process in it.
+        let _ = unsafe { CloseHandle(job) };
+        assigned.map_err(|error| error.message())
     }
 }
 

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use dotori_core::carried::Room;
 use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
@@ -10,8 +12,10 @@ use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Attached;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
+use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
@@ -24,6 +28,9 @@ use dotori_core::tool::ToolError;
 use serde_json::value::RawValue;
 
 use super::*;
+use crate::llm::files::Files;
+use crate::llm::files::Now;
+use crate::llm::files::Picture;
 use crate::llm::reply::Rejected;
 
 fn heard(thread: u32, text: &str) -> Entry {
@@ -104,7 +111,7 @@ fn notes(turn: &Turn) -> Vec<&str> {
             .iter()
             .filter_map(|part| match part {
                 Part::Note(text) => Some(text.as_str()),
-                Part::Result(_) => None,
+                Part::Result(_) | Part::Image(_) => None,
             })
             .collect(),
         Turn::Assistant(_) => panic!("expected a user turn"),
@@ -117,7 +124,7 @@ fn results(turn: &Turn) -> Vec<(&str, &str, bool)> {
             .iter()
             .filter_map(|part| match part {
                 Part::Result(o) => Some((o.id.as_str(), o.text.as_str(), o.failed)),
-                Part::Note(_) => None,
+                Part::Note(_) | Part::Image(_) => None,
             })
             .collect(),
         Turn::Assistant(_) => panic!("expected a user turn"),
@@ -146,6 +153,7 @@ fn a_reply_follows_what_it_answered_and_precedes_what_arrived_while_thinking() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -182,6 +190,7 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
     let turns = build(
         &conversation,
         &attached,
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -212,6 +221,7 @@ fn tool_results_pair_with_their_calls_before_any_note() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -233,6 +243,7 @@ fn a_call_without_a_result_gets_one_so_the_transcript_stays_valid() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -256,6 +267,7 @@ fn a_trace_from_the_same_provider_is_replayed_with_its_ids_and_rejections() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -287,6 +299,7 @@ fn a_trace_from_another_provider_is_ignored() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -306,6 +319,7 @@ fn an_empty_reply_leaves_no_turn_and_its_neighbours_merge() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -327,6 +341,7 @@ fn the_transcript_starts_and_ends_with_the_user() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -344,6 +359,7 @@ fn message_text_cannot_close_its_own_tag() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -370,6 +386,7 @@ fn a_trace_that_does_not_match_its_actions_is_ignored() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -418,6 +435,7 @@ fn a_message_says_who_can_read_its_room() {
         let turns = build(
             &[heard_by(audience)],
             &[],
+            &Files::default(),
             "anthropic",
             &TimeZone::UTC,
             Room::DEFAULT,
@@ -428,6 +446,7 @@ fn a_message_says_who_can_read_its_room() {
     let unknown = build(
         &[heard(1, "old")],
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -451,7 +470,14 @@ fn a_private_reply_is_replayed_with_its_flag() {
         heard(1, "thanks"),
     ];
 
-    let turns = build(&conversation, &[], "openai", &TimeZone::UTC, Room::DEFAULT);
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "openai",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
 
     let (_, name, input) = calls(&turns[1])[0];
     assert_eq!(name, "say");
@@ -511,6 +537,7 @@ fn a_short_conversation_is_carried_whole() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -527,6 +554,7 @@ fn a_long_conversation_leaves_out_its_start_and_says_so() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -550,6 +578,7 @@ fn a_reply_to_something_left_out_comes_first() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -568,6 +597,7 @@ fn the_newest_message_is_carried_however_long_it_is() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -585,6 +615,7 @@ fn a_summary_comes_first_and_the_request_starts_at_the_message_it_names() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -621,6 +652,7 @@ fn a_summary_never_appears_as_a_block_of_its_own() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -642,6 +674,7 @@ fn a_summary_whose_message_is_missing_is_carried_with_the_cut_over_the_whole_con
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -664,6 +697,7 @@ fn a_long_stretch_after_the_summarys_message_adds_a_note_that_some_of_it_is_left
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -693,6 +727,7 @@ fn a_reply_still_follows_what_it_answered_after_a_summary() {
     let turns = build(
         &conversation,
         &[],
+        &Files::default(),
         "anthropic",
         &TimeZone::UTC,
         Room::DEFAULT,
@@ -721,7 +756,14 @@ fn what_came_of_a_call_the_owner_decided_is_not_the_owners_message() {
         };
     }
 
-    let turns = build(&[decided], &[], "anthropic", &TimeZone::UTC, Room::DEFAULT);
+    let turns = build(
+        &[decided],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
 
     assert_eq!(
         notes(&turns[0]),
@@ -741,6 +783,7 @@ fn a_message_names_when_it_was_heard_in_the_zone_given() {
     let turns = build(
         &[timed, heard(0, "untimed")],
         &[],
+        &Files::default(),
         "anthropic",
         &seoul,
         Room::DEFAULT,
@@ -913,4 +956,173 @@ fn a_summary_input_clips_what_dotori_could_not_run_or_start() {
     let clipped = format!("{}…", "가".repeat(CLIPPED_AT));
     assert_eq!(input.matches(&clipped).count(), 2);
     assert!(!input.contains(&"가".repeat(CLIPPED_AT + 1)));
+}
+
+fn sent_with(text: &str, attachments: Vec<Attachment>) -> Entry {
+    let Entry::Heard {
+        thread,
+        mut message,
+    } = heard(0, "files")
+    else {
+        unreachable!("heard is a heard message")
+    };
+    message.content = Content::with_attachments(text, attachments).expect("files");
+    Entry::Heard { thread, message }
+}
+
+fn file_at(path: &str, image: Option<ImageFormat>, pc: Option<&str>) -> Attachment {
+    Attachment {
+        path: path.to_owned(),
+        size: 2048,
+        modified_ms: 1,
+        image,
+        pc: pc.map(str::to_owned),
+    }
+}
+
+#[test]
+fn files_go_inside_the_message_and_pictures_right_after_it() {
+    let picture = Arc::new(Picture {
+        media_type: "image/png",
+        data: String::from("AAAA"),
+    });
+    let conversation = vec![sent_with(
+        "이거 봐 줘",
+        vec![
+            file_at("/home/me/shot.png", Some(ImageFormat::Png), None),
+            file_at("/home/me/report.pdf", None, None),
+            file_at("/home/me/old.docx", None, None),
+            file_at("/home/me/moved.pdf", None, None),
+            file_at("C:\\Users\\me\\plan.pdf", None, Some("work laptop")),
+        ],
+    )];
+    let files = Files::with(vec![
+        ("/home/me/shot.png", Now::Same(Some(Arc::clone(&picture)))),
+        ("/home/me/report.pdf", Now::Same(None)),
+        ("/home/me/old.docx", Now::Changed),
+        ("/home/me/moved.pdf", Now::Gone),
+    ]);
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let Turn::User(parts) = &turns[0] else {
+        panic!("a user turn")
+    };
+    let Part::Note(message) = &parts[0] else {
+        panic!("the message first")
+    };
+    assert!(message.contains("이거 봐 줘\n<file path=\"/home/me/shot.png\" bytes=\"2048\" type=\"image/png\"/>\n<file path=\"/home/me/report.pdf\" bytes=\"2048\"/>"), "{message}");
+    assert!(
+        message.contains(
+            "<file path=\"C:\\Users\\me\\plan.pdf\" bytes=\"2048\" pc=\"work laptop\"/>\n</message>"
+        ),
+        "{message}"
+    );
+    assert_eq!(parts.len(), 1, "nothing looked at, nothing added");
+
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let Turn::User(parts) = &turns[0] else {
+        panic!("a user turn")
+    };
+    assert_eq!(parts[1], Part::Image(picture));
+    assert_eq!(notes(&turns[0]).len(), 3);
+    assert!(notes(&turns[0])[1].starts_with("<file_changed path=\"/home/me/old.docx\">"));
+    assert!(notes(&turns[0])[2].starts_with("<file_gone path=\"/home/me/moved.pdf\">"));
+}
+
+fn pictures_in(turns: &[Turn]) -> Vec<&Picture> {
+    turns
+        .iter()
+        .flat_map(|turn| match turn {
+            Turn::User(parts) => parts.as_slice(),
+            _ => &[],
+        })
+        .filter_map(|part| match part {
+            Part::Image(picture) => Some(picture.as_ref()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pictures_sent(count: usize, bytes: usize) -> (Vec<Entry>, Files) {
+    let mut conversation = Vec::new();
+    let mut seen = Vec::new();
+    for n in 0..count {
+        let path = format!("/home/me/shot-{n}.png");
+        conversation.push(sent_with(
+            "",
+            vec![file_at(&path, Some(ImageFormat::Png), None)],
+        ));
+        seen.push((
+            path,
+            Now::Same(Some(Arc::new(Picture {
+                media_type: "image/png",
+                data: format!("{}{n:02}", "A".repeat(bytes - 2)),
+            }))),
+        ));
+    }
+    let files = Files::with(
+        seen.iter()
+            .map(|(path, now)| (path.as_str(), now.clone()))
+            .collect(),
+    );
+    (conversation, files)
+}
+
+#[test]
+fn a_request_carries_the_newest_pictures_up_to_its_bytes_and_names_the_rest() {
+    let (conversation, files) = pictures_sent(30, 1024 * 1024);
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let pictures = pictures_in(&turns);
+    let bytes: usize = pictures.iter().map(|picture| picture.data.len()).sum();
+    assert!(bytes <= MOST_PICTURE_BYTES, "{bytes} bytes of pictures");
+    assert_eq!(pictures.len(), MOST_PICTURE_BYTES / (1024 * 1024));
+    assert!(pictures[0].data.ends_with("14"), "the oldest that fits");
+    assert!(pictures[15].data.ends_with("29"), "the newest");
+    let notes = all_notes(&turns);
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("<picture_left_out path=\"/home/me/shot-0.png\">"))
+    );
+    assert!(!notes.iter().any(|note| note.contains("shot-29.png\">")));
+}
+
+#[test]
+fn a_request_carries_no_more_pictures_than_its_count() {
+    let (conversation, files) = pictures_sent(MOST_PICTURES + 5, 4);
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    assert_eq!(pictures_in(&turns).len(), MOST_PICTURES);
+    let left_out = all_notes(&turns)
+        .iter()
+        .filter(|note| note.contains("<picture_left_out"))
+        .count();
+    assert_eq!(left_out, 5);
 }

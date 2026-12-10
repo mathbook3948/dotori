@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use dotori_mcp::card::Note;
 use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
 use gpui::App;
@@ -88,7 +87,6 @@ pub(crate) enum CardShown {
         checks: Vec<(u64, String, bool)>,
         submit: (u64, String),
         links: Vec<(u64, String)>,
-        note: Option<Note>,
         keep: Option<CardKeep>,
     },
     LogIn {
@@ -116,7 +114,7 @@ pub(crate) struct ScreenView {
     page: (f64, f64),
     mode: Mode,
     url: Option<SharedString>,
-    asked: Option<SharedString>,
+    asked: Option<(u64, SharedString)>,
     error: Option<SharedString>,
     picker: Option<Value>,
     prompted: bool,
@@ -210,7 +208,7 @@ impl ScreenView {
         if self.down {
             return None;
         }
-        self.asked.clone().or_else(|| {
+        self.asked.clone().map(|(_, asked)| asked).or_else(|| {
             self.wants_files()
                 .then(|| SharedString::new_static(words().screen.files_asked))
         })
@@ -294,9 +292,6 @@ impl ScreenView {
                     .collect(),
                 submit: card.get("submit").and_then(named)?,
                 links: list("links").iter().filter_map(named).collect(),
-                note: card
-                    .get("note")
-                    .and_then(|note| serde_json::from_value(note.clone()).ok()),
                 keep: self.card_keep.clone(),
             }),
             Some("log_in") => Some(CardShown::LogIn {
@@ -387,6 +382,19 @@ impl ScreenView {
         };
         self.say(json!({ "kind": "fill", "id": id, "later": true }));
         self.close_card(id, cx);
+    }
+
+    /// Puts off what dotori asked the owner to do in the browser, unless they took it already.
+    pub(crate) fn put_off_ask(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.asked else {
+            return;
+        };
+        if matches!(self.mode, Mode::Owner | Mode::Waiting) {
+            return;
+        }
+        self.say(json!({ "kind": "ask", "id": id, "later": true }));
+        self.asked = None;
+        cx.notify();
     }
 
     /// Picks the account `chosen` of those the card lists.
@@ -541,7 +549,7 @@ impl ScreenView {
                     self.fit.set(None);
                 }
                 self.url = text("url").or(self.url.take());
-                self.asked = text("asked");
+                self.asked = state.get("ask").and_then(Value::as_u64).zip(text("asked"));
                 self.error = text("error");
                 let picker = state
                     .get("picker")
@@ -1530,7 +1538,7 @@ impl Render for ScreenView {
             .flex_col()
             .size_full()
             .child(Frame::of(window).strip(&theme, div(), div()))
-            .children(self.asked.clone().filter(|_| !owner).map(|asked| {
+            .children(self.asked.clone().filter(|_| !owner).map(|(_, asked)| {
                 div()
                     .flex()
                     .items_center()

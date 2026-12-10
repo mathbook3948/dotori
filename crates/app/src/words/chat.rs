@@ -1,5 +1,4 @@
 use dotori_core::llm::Failure;
-use dotori_mcp::card::Note;
 
 use crate::window::identity;
 use crate::window::identity::Particle;
@@ -78,6 +77,12 @@ pub(crate) struct Chat {
     pub(crate) other_build: fn() -> String,
     /// The welcome's heading, and the composer's placeholder once the welcome has gone.
     pub(crate) welcome: &'static str,
+    /// The composer's button that picks files to send.
+    pub(crate) attach: &'static str,
+    /// The button on a file waiting to be sent that takes it off.
+    pub(crate) take_off: &'static str,
+    /// A sent file's second line once the file is not where it was.
+    pub(crate) file_gone: &'static str,
     /// The lines under the welcome, one per line.
     pub(crate) one_chat: &'static [&'static str],
     /// How a call the owner allowed reads once it went well, and once it did not.
@@ -143,8 +148,6 @@ pub(crate) struct Chat {
     /// Where a log-in card's account goes, given the assistant with its particle, the host and
     /// the path, and that the model never sees its password.
     pub(crate) log_in_note: fn(&str, &str, &str) -> String,
-    /// What a fill card tells the owner about where their words go.
-    pub(crate) fill_note: fn(Note) -> &'static str,
     pub(crate) choose_account: &'static str,
     pub(crate) account: &'static str,
     pub(crate) stop_asking: &'static str,
@@ -284,6 +287,9 @@ pub(crate) const KOREAN: Chat = Chat {
         )
     },
     welcome: "무엇을 도와드릴까요?",
+    attach: "파일 첨부",
+    take_off: "빼기",
+    file_gone: "옮겼거나 지운 파일",
     one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요."],
     succeeded: "성공했어요",
     failed: "실패했어요",
@@ -363,13 +369,6 @@ pub(crate) const KOREAN: Chat = Chat {
             "{subject} {host}{path} 로그인 칸에 직접 채워 넣어요. 대화하는 AI는 비밀번호를 보지 못해요."
         )
     },
-    fill_note: |note| match note {
-        Note::Kept => {
-            "저장한 비밀번호는 금고에 안전하게 보관돼요. 대화하는 AI는 비밀번호를 보지 못해요."
-        }
-        Note::Secret => "대화하는 AI는 비밀번호를 보지 못해요.",
-        Note::Code => "인증번호는 보관하지 않아요.",
-    },
     choose_account: "계정 고르기",
     account: "계정",
     stop_asking: "이 계정은 다음부터 묻지 않기",
@@ -382,7 +381,7 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_id: "저장할 아이디",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
-    side_skills: "스킬",
+    side_skills: "최근 스킬",
     pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
     code_entered: "인증번호를 넣었어요",
     filled: |title| format!("{title} 정보를 넣었어요"),
@@ -487,6 +486,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         )
     },
     welcome: "What can I help with?",
+    attach: "Attach files",
+    take_off: "Remove",
+    file_gone: "Moved or deleted",
     one_chat: &["Talk here or in Slack,", "it's the same conversation."],
     succeeded: "Succeeded",
     failed: "Failed",
@@ -573,13 +575,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     log_in_note: |_, host, path| {
         format!("I fill in the login on {host}{path} myself. The AI model never sees the password.")
     },
-    fill_note: |note| match note {
-        Note::Kept => {
-            "A saved password stays safe in the vault. The AI model never sees the password."
-        }
-        Note::Secret => "The AI model never sees the password.",
-        Note::Code => "The code isn't kept.",
-    },
     choose_account: "Choose an account",
     account: "Account",
     stop_asking: "Don't ask again for this account",
@@ -597,7 +592,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_id: "ID to save",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
-    side_skills: "Skills",
+    side_skills: "Recent skills",
     pressed: |label| format!("You selected {label}"),
     code_entered: "You entered the code",
     filled: |title| format!("You filled in {title}"),

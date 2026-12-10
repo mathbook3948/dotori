@@ -21,6 +21,7 @@ use dotori_core::tool::ToolSpec;
 
 use super::*;
 use crate::llm::BRANCH_SUMMARY;
+use crate::llm::files::Files;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
@@ -70,7 +71,8 @@ fn config() -> OpenAiCompatibleConfig {
 }
 
 fn sent(config: &OpenAiCompatibleConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, ALL).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, &Files::default(), ALL).expect("body"))
+        .expect("json")
 }
 
 #[test]
@@ -467,9 +469,10 @@ fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
     let mut config = config();
     config.max_tokens = Some(900);
 
-    let body: Value =
-        serde_json::from_str(&summary_body(&config, &summary_request(), ALL).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &summary_body(&config, &summary_request(), &Files::default(), ALL).expect("body"),
+    )
+    .expect("json");
 
     let messages = body["messages"].as_array().expect("messages");
     assert_eq!(messages.len(), 2);
@@ -701,9 +704,10 @@ fn branched(kept: &str) -> SummaryRequest {
 fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
     let main = sent(&config(), &request(last_asked()));
 
-    let branch: Value =
-        serde_json::from_str(&summary_body(&config(), &branched("two"), ALL).expect("body"))
-            .expect("json");
+    let branch: Value = serde_json::from_str(
+        &summary_body(&config(), &branched("two"), &Files::default(), ALL).expect("body"),
+    )
+    .expect("json");
 
     for field in ["model", "tools", "parallel_tool_calls", "cache_control"] {
         assert_eq!(branch[field], main[field], "{field}");
@@ -722,9 +726,10 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 
 #[test]
 fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
-    let body: Value =
-        serde_json::from_str(&summary_body(&config(), &branched("gone"), ALL).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &summary_body(&config(), &branched("gone"), &Files::default(), ALL).expect("body"),
+    )
+    .expect("json");
 
     assert_eq!(body["messages"][0]["content"], SUMMARY_SYSTEM);
     assert!(body.get("tools").is_none());
@@ -816,4 +821,20 @@ async fn a_server_is_taken_to_cache_for_five_minutes_once_its_usage_shows_a_cach
         .expect("reply");
 
     assert_eq!(connector.cache(), Some(Duration::from_secs(300)));
+}
+
+#[test]
+fn a_picture_the_owner_sent_goes_as_an_image_url_part_after_the_message() {
+    let (heard, files) = Files::picture_sent(heard("look"));
+    let body: Value =
+        serde_json::from_str(&body(&config(), &request(vec![heard]), &files, ALL).expect("body"))
+            .expect("json");
+
+    let content = &body["messages"][1]["content"];
+    assert_eq!(content[0]["type"], "text");
+    assert!(content[0]["text"].as_str().expect("text").contains("look"));
+    assert_eq!(
+        content[1],
+        json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } })
+    );
 }

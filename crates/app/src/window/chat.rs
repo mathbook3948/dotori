@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -21,10 +23,12 @@ use gpui::Context;
 use gpui::Div;
 use gpui::ElementId;
 use gpui::Entity;
+use gpui::ExternalPaths;
 use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::Hsla;
+use gpui::Image;
 use gpui::ImageSource;
 use gpui::KeyBinding;
 use gpui::MouseButton;
@@ -32,6 +36,7 @@ use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
 use gpui::ObjectFit;
+use gpui::PathPromptOptions;
 use gpui::Pixels;
 use gpui::RenderImage;
 use gpui::Rgba;
@@ -39,6 +44,7 @@ use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::StyleRefinement;
+use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -70,6 +76,7 @@ use crate::routines::ROUTINE;
 use crate::screen_link::ScreenLink;
 use crate::settings::Settings;
 use crate::window::Title;
+use crate::window::attach;
 use crate::window::browser;
 use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
@@ -84,6 +91,7 @@ use crate::window::identity;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::window::input::Copy;
+use crate::window::input::PastedPicture;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::kept::Kept;
@@ -105,6 +113,7 @@ use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::NOTEBOOK_ICON;
+use crate::window::parts::PAPERCLIP_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
@@ -158,6 +167,7 @@ const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
 const STATUS_HEIGHT: f32 = 20.;
+const SEND_SIDE: f32 = 34.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
 pub(super) const TOP_GAP: f32 = 4.;
@@ -215,7 +225,6 @@ pub(crate) struct ChatView {
     card_picture: Option<usize>,
     preview_at: Option<Instant>,
     preview_pending: bool,
-    dismissed: Option<SharedString>,
     preview: Option<Arc<RenderImage>>,
     focus_card: bool,
     focus_composer: bool,
@@ -223,6 +232,11 @@ pub(crate) struct ChatView {
     _uncopy: Option<Task<()>>,
     title: Title,
     _pump: Task<()>,
+    _pasted: Subscription,
+    drafts: Vec<PathBuf>,
+    sent_files: HashMap<PathBuf, bool>,
+    looked_at: usize,
+    thumbs: HashMap<PathBuf, attach::Thumb>,
     home: Option<Home>,
     pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
@@ -471,6 +485,10 @@ impl ChatView {
         let screen = cx.new(|cx| ScreenView::new(screen, cx));
         cx.observe(&screen, |view, _, cx| view.screen_changed(cx))
             .detach();
+        let input = cx.new(|cx| TextInput::multiline(words().chat.welcome, cx).taking_pictures());
+        let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
+            view.keep_pasted(pasted.0.clone(), cx)
+        });
         let closed = cx.entity().downgrade();
         cx.on_window_closed(move |cx| {
             let closed = closed.clone();
@@ -517,7 +535,7 @@ impl ChatView {
             screen,
             link: LinkState::Opening,
             browser_at: None,
-            input: cx.new(|cx| TextInput::multiline(words().chat.welcome, cx)),
+            input,
             say,
             scroll: Feed::new(),
             marks: Vec::new(),
@@ -549,7 +567,6 @@ impl ChatView {
             card_picture: None,
             preview_at: None,
             preview_pending: false,
-            dismissed: None,
             preview: None,
             focus_card: false,
             focus_composer: false,
@@ -557,6 +574,11 @@ impl ChatView {
             _uncopy: None,
             title: Title::new(identity::name),
             _pump: pump,
+            _pasted: pasted,
+            drafts: Vec::new(),
+            sent_files: HashMap::new(),
+            looked_at: 0,
+            thumbs: HashMap::new(),
             home: None,
             settings: None,
             kept: None,
@@ -571,6 +593,8 @@ impl ChatView {
                 self.selection.forget();
                 self.scroll.forget();
                 self.marked = None;
+                self.looked_at = 0;
+                self.sent_files.clear();
                 self.forms.clear();
                 self.came.clear();
                 self.copied = None;
@@ -737,16 +761,199 @@ impl ChatView {
         if !matches!(self.link, LinkState::Connected) {
             return;
         }
+        let files = !self.drafts.is_empty();
         let text = self.input.update(cx, |input, cx| {
-            if input.composing() || input.text().trim().is_empty() {
+            if input.composing() || (input.text().trim().is_empty() && !files) {
                 None
             } else {
                 Some(input.take(cx))
             }
         });
         if let Some(text) = text {
-            let _ = self.say.send(FromWindow::Say { text });
+            let files = self
+                .drafts
+                .drain(..)
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            let _ = self.say.send(FromWindow::Say { text, files });
+            self.put_off_cards(cx);
+            cx.notify();
         }
+    }
+
+    fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        cx.spawn(async move |view, cx| {
+            let paths = cx
+                .background_spawn(async move { attach::sendable(paths) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                for path in paths {
+                    if !view.drafts.contains(&path) {
+                        view.drafts.push(path);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choose_files(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Ok(Some(paths))) = chosen.await {
+                let _ = view.update(cx, |view, cx| view.attach(paths, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn keep_pasted(&mut self, picture: Image, cx: &mut Context<Self>) {
+        let Some(work) = self.home.as_ref().map(Home::work) else {
+            return;
+        };
+        cx.spawn(async move |view, cx| {
+            let kept = cx
+                .background_spawn(async move {
+                    dotori_mcp::downloads::pasted(
+                        &work,
+                        attach::extension(picture.format()),
+                        picture.bytes(),
+                    )
+                })
+                .await;
+            if let Ok(path) = kept {
+                let _ = view.update(cx, |view, cx| view.attach(vec![path], cx));
+            }
+        })
+        .detach();
+    }
+
+    fn take_off(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.drafts.retain(|draft| draft != path);
+        cx.notify();
+    }
+
+    fn look_at_sent(&mut self, cx: &mut Context<Self>) {
+        let from = self.looked_at.min(self.lines.len());
+        self.looked_at = self.lines.len();
+        let unseen: Vec<PathBuf> = self.lines[from..]
+            .iter()
+            .filter_map(|line| match line {
+                ToWindow::Owner { files, .. } => Some(files),
+                _ => None,
+            })
+            .flatten()
+            .map(PathBuf::from)
+            .filter(|path| !self.sent_files.contains_key(path))
+            .collect();
+        if unseen.is_empty() {
+            return;
+        }
+        for path in &unseen {
+            self.sent_files.insert(path.clone(), true);
+        }
+        cx.spawn(async move |view, cx| {
+            let there = cx
+                .background_spawn(async move {
+                    unseen
+                        .into_iter()
+                        .map(|path| {
+                            let there = path.is_file();
+                            (path, there)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.sent_files.extend(there);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_thumbs(&mut self, cx: &mut Context<Self>) {
+        let wanted: Vec<PathBuf> = self
+            .drafts
+            .iter()
+            .chain(
+                self.sent_files
+                    .iter()
+                    .filter(|(_, there)| **there)
+                    .map(|(path, _)| path),
+            )
+            .filter(|path| attach::is_picture(path) && !self.thumbs.contains_key(*path))
+            .cloned()
+            .collect();
+        for path in wanted {
+            self.thumbs.insert(path.clone(), attach::Thumb::Loading);
+            cx.spawn(async move |view, cx| {
+                let read = path.clone();
+                let thumb = cx
+                    .background_spawn(async move { attach::thumbnail(&read) })
+                    .await;
+                let _ = view.update(cx, |view, cx| {
+                    view.thumbs.insert(
+                        path,
+                        thumb.map_or(attach::Thumb::Unreadable, attach::Thumb::Ready),
+                    );
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn shown(&self, path: &Path) -> attach::Shown {
+        if attach::is_picture(path) {
+            attach::Thumb::shown(self.thumbs.get(path))
+        } else {
+            attach::Shown::File
+        }
+    }
+
+    fn sent_chips(&self, theme: &Theme, n: usize, files: &[String], cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap_2()
+            .children(files.iter().enumerate().map(|(at, file)| {
+                let path = PathBuf::from(file);
+                let there = self.sent_files.get(&path).copied().unwrap_or(true);
+                let shown = if there {
+                    self.shown(&path)
+                } else {
+                    attach::Shown::Gone
+                };
+                attach::chip(
+                    ElementId::from(SharedString::from(format!("sent-{n}-{at}"))),
+                    &path,
+                    shown,
+                    theme,
+                    None,
+                )
+                .when(there, |chip| {
+                    chip.cursor_pointer().in_tab_order(theme).on_click(
+                        cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&path)),
+                    )
+                })
+            }))
+    }
+
+    fn put_off_cards(&mut self, cx: &mut Context<Self>) {
+        self.screen.update(cx, |screen, cx| {
+            screen.card_later(cx);
+            screen.put_off_ask(cx);
+        });
+        self.put_off_forms(cx);
+        self.screen_changed(cx);
     }
 
     fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
@@ -1011,25 +1218,31 @@ impl ChatView {
                     };
                     self.under(theme, n, copied.as_deref(), mark, cx)
                 }),
-            ToWindow::Owner { text, .. } => div()
+            ToWindow::Owner { text, files, .. } => div()
                 .flex()
                 .flex_col()
                 .items_end()
-                .child(
-                    hug(
-                        ("owner", n),
-                        text,
-                        Edge::End,
-                        div()
-                            .px_3p5()
-                            .py_2()
-                            .rounded_2xl()
-                            .bg(theme.bubble)
-                            .text_color(theme.text)
-                            .child(prose_in(text, Some(&pen))),
+                .gap_2()
+                .when(!files.is_empty(), |line| {
+                    line.child(self.sent_chips(theme, n, files, cx).max_w(relative(0.8)))
+                })
+                .when(!text.trim().is_empty(), |line| {
+                    line.child(
+                        hug(
+                            ("owner", n),
+                            text,
+                            Edge::End,
+                            div()
+                                .px_3p5()
+                                .py_2()
+                                .rounded_2xl()
+                                .bg(theme.bubble)
+                                .text_color(theme.text)
+                                .child(prose_in(text, Some(&pen))),
+                        )
+                        .max_w(relative(0.8)),
                     )
-                    .max_w(relative(0.8)),
-                )
+                })
                 .child(self.under(theme, n, Some(text), mark, cx).justify_end()),
             ToWindow::Reply { text, .. } => div()
                 .flex()
@@ -1768,10 +1981,6 @@ impl ChatView {
     }
 
     fn screen_changed(&mut self, cx: &mut Context<Self>) {
-        let asked = self.screen.read(cx).asked();
-        if self.dismissed.is_some() && asked != self.dismissed {
-            self.dismissed = None;
-        }
         let ask = self.browser_ask(cx);
         let key = CardKey::of(ask.as_ref());
         let picture = match &ask {
@@ -1837,9 +2046,7 @@ impl ChatView {
                 secret,
             });
         }
-        let asked = screen
-            .asked()
-            .filter(|asked| self.dismissed.as_ref() != Some(asked))?;
+        let asked = screen.asked()?;
         Some(BrowserAsk::Page {
             asked,
             picture: screen.picture(),
@@ -2067,7 +2274,6 @@ impl ChatView {
                     .object_fit(ObjectFit::Contain)
             }));
         preview.style().aspect_ratio = Some(16. / 10.);
-        let later = asked.clone();
         Some(
             card(theme.warn_soft)
                 .child(title(SharedString::new_static(
@@ -2090,8 +2296,8 @@ impl ChatView {
                         .child(
                             button("browser-later", words().chat.later, false)
                                 .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                    view.dismissed = Some(later.clone());
+                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                    view.screen.update(cx, |screen, cx| screen.put_off_ask(cx));
                                     view.screen_changed(cx);
                                 })),
                         )
@@ -2124,7 +2330,6 @@ impl ChatView {
                 checks,
                 submit,
                 links,
-                note,
                 keep,
             } => {
                 if self.focus_card {
@@ -2213,23 +2418,26 @@ impl ChatView {
                         .child(div().flex().child(tick))
                         .children(id)
                 });
-                let links = links.into_iter().map(|(at, label)| {
-                    let screen = self.screen.clone();
-                    div()
-                        .id(("card-link", at))
-                        .debug_selector(move || format!("card-link-{at}"))
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .text_color(theme.muted)
-                        .underline()
-                        .cursor_pointer()
-                        .hover(|link| link.text_color(theme.text))
-                        .child(SharedString::from(label))
-                        .in_tab_order(theme)
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.press_card(at, cx));
-                        })
-                });
+                let links: Vec<_> = links
+                    .into_iter()
+                    .map(|(at, label)| {
+                        let screen = self.screen.clone();
+                        div()
+                            .id(("card-link", at))
+                            .debug_selector(move || format!("card-link-{at}"))
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(theme.muted)
+                            .underline()
+                            .cursor_pointer()
+                            .hover(|link| link.text_color(theme.text))
+                            .child(SharedString::from(label))
+                            .in_tab_order(theme)
+                            .on_click(move |_, _, cx| {
+                                screen.update(cx, |screen, cx| screen.press_card(at, cx));
+                            })
+                    })
+                    .collect();
                 let press = self.screen.clone();
                 let later = self.screen.clone();
                 div()
@@ -2273,17 +2481,10 @@ impl ChatView {
                             .children(rows)
                             .children(checks)
                             .children(keep)
-                            .child(div().flex().flex_wrap().gap_x_3().children(links))
-                            .children(note.map(|note| {
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(lock(theme, 12.))
-                                    .child(SharedString::from((words().chat.fill_note)(note)))
-                            }))
+                            .children(
+                                (!links.is_empty())
+                                    .then(|| div().flex().flex_wrap().gap_x_3().children(links)),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -2612,7 +2813,7 @@ impl ChatView {
 
     fn composer(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = matches!(self.link, LinkState::Connected)
-            && !self.input.read(cx).text().trim().is_empty();
+            && (!self.input.read(cx).text().trim().is_empty() || !self.drafts.is_empty());
         let status = self.status();
         let focus = self.input.focus_handle(cx);
         let ring =
@@ -2637,10 +2838,9 @@ impl ChatView {
                     .id("composer")
                     .debug_selector(|| String::from("composer"))
                     .flex()
-                    .items_end()
+                    .flex_col()
                     .gap_2()
-                    .pl_4()
-                    .pr_1p5()
+                    .px_1p5()
                     .py_1p5()
                     .rounded(px(COMPOSER_RADIUS - width))
                     .card(theme)
@@ -2655,34 +2855,83 @@ impl ChatView {
                             }
                         }),
                     )
+                    .when(!self.drafts.is_empty(), |composer| {
+                        composer.child(div().flex().flex_wrap().gap_2().p_1().children(
+                            self.drafts.iter().enumerate().map(|(at, path)| {
+                                let taken = path.clone();
+                                let view = cx.entity().downgrade();
+                                attach::chip(
+                                    ElementId::from(SharedString::from(format!("draft-{at}"))),
+                                    path,
+                                    self.shown(path),
+                                    theme,
+                                    Some(Box::new(move |_, _, cx| {
+                                        let _ =
+                                            view.update(cx, |view, cx| view.take_off(&taken, cx));
+                                    })),
+                                )
+                            }),
+                        ))
+                    })
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .py(px(6.))
-                            .child(self.input.clone()),
-                    )
-                    .child(
-                        div()
-                            .id("send")
-                            .debug_selector(|| String::from("send"))
                             .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(px(34.))
-                            .rounded_full()
-                            .bg(theme.bubble)
-                            .text_color(theme.muted)
-                            .font_weight(FontWeight::BOLD)
-                            .when(ready, |send| {
-                                send.main_button(theme)
-                                    .cursor_pointer()
-                                    .hover(|send| send.opacity(0.9))
-                            })
-                            .child("↑")
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx))),
+                            .items_end()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(SEND_SIDE))
+                                    .child(
+                                        icon_button(
+                                            "attach",
+                                            PAPERCLIP_ICON,
+                                            words().chat.attach,
+                                            theme,
+                                        )
+                                        .in_tab_order(theme)
+                                        .on_click(
+                                            cx.listener(|view, _: &ClickEvent, _, cx| {
+                                                cx.stop_propagation();
+                                                view.choose_files(cx)
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .py(px(6.))
+                                    .child(self.input.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id("send")
+                                    .debug_selector(|| String::from("send"))
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(SEND_SIDE))
+                                    .rounded_full()
+                                    .bg(theme.bubble)
+                                    .text_color(theme.muted)
+                                    .font_weight(FontWeight::BOLD)
+                                    .when(ready, |send| {
+                                        send.main_button(theme)
+                                            .cursor_pointer()
+                                            .hover(|send| send.opacity(0.9))
+                                    })
+                                    .child("↑")
+                                    .in_tab_order(theme)
+                                    .on_click(
+                                        cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx)),
+                                    ),
+                            ),
                     ),
             ))
             .children(status.map(|status| {
@@ -2713,6 +2962,8 @@ impl Render for ChatView {
             window.focus(&self.input.focus_handle(cx));
         }
         let theme = Theme::of(window);
+        self.look_at_sent(cx);
+        self.load_thumbs(cx);
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
         let following = self.step_follow();
@@ -2778,6 +3029,9 @@ impl Render for ChatView {
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::submit))
+            .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
+                view.attach(dropped.paths().to_vec(), cx)
+            }))
             .child(
                 div().flex_1().min_h_0().flex().justify_center().child(
                     div()

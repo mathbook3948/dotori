@@ -1,4 +1,5 @@
 pub(crate) mod app_icon;
+mod attach;
 mod browser;
 mod chat;
 mod chrome;
@@ -20,6 +21,7 @@ mod motion;
 mod pages;
 pub(crate) mod parts;
 mod pcs;
+mod pinned;
 mod place;
 mod rich;
 mod routines;

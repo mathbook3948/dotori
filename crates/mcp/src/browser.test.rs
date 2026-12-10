@@ -546,6 +546,45 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
 }
 
 #[tokio::test]
+async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = browser.screen.state.lock().expect("unpoisoned")["ask"].clone();
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask.as_u64().expect("numbered") + 1, "later": true }),
+    ))
+    .expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err(),
+        "putting off another ask leaves this one"
+    );
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask, "later": true }),
+    ))
+    .expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, PUT_OFF);
+    assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
+}
+
+#[tokio::test]
 async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so() {
     let (screen, _) = Screen::new();
     let (asks, heard) = mpsc::unbounded_channel();
@@ -2732,6 +2771,15 @@ onsubmit=\"event.preventDefault();history.pushState({}, '', '/done');this.remove
 <input type=email aria-label=Email><input type=password aria-label=Password>\
 <button>Log in</button></form></body></html>";
 
+const LATER: &str = "<html><body><form id=f method=post action=\"/session\" \
+onsubmit=\"event.preventDefault();setTimeout(() => { history.pushState({}, '', '/done'); this.remove(); }, 2500)\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const NAMED_PASSWORD: &str = "<html><body><form method=post action=\"/home\">\
+<input type=email autocomplete=username value=\"page@example.com\" hidden>\
+<input type=password aria-label=Password><button>Log in</button></form></body></html>";
+
 const EMAIL: &str = "<html><body><form method=post action=\"/password\">\
 <input type=email aria-label=Email><button>Next</button></form></body></html>";
 
@@ -2850,6 +2898,8 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
             ("/two-factor", TWO_FACTOR),
             ("/code", CODE),
             ("/app", SPA),
+            ("/later", LATER),
+            ("/home", HOME),
         ],
         Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
     )
@@ -2864,6 +2914,23 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
             json!({}),
         )
         .await;
+    assert!(
+        stayed.contains("로그인이 끝나면 계정을 금고에 넣어요"),
+        "{stayed}"
+    );
+    let went = window
+        .call(READ, json!({ "url": "https://shop.test/home" }))
+        .await
+        .expect("joined")
+        .expect("read");
+    assert!(
+        went.contains("shop.test 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
+        "the page the login left is judged once, before the model moves it: {went}"
+    );
+    let after = window.read().await;
+    assert!(!after.contains("금고"), "{after}");
+    assert!(ids(&accounts).is_empty());
+
     window.open("https://shop.test/retry").await;
     let (_, asked_again) = window
         .press(
@@ -2873,11 +2940,33 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
         )
         .await;
     assert!(
-        stayed.contains("로그인이 끝나지 않은 것 같아")
-            && asked_again.contains("로그인이 끝나지 않은 것 같아"),
-        "{stayed}\n{asked_again}"
+        asked_again
+            .contains("shop.test 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
+        "{asked_again}"
     );
     assert!(ids(&accounts).is_empty());
+
+    window.open("https://shop.test/later").await;
+    let (_, waits) = window
+        .press(
+            login.clone(),
+            &[(1, "slow@example.com"), (2, "right!")],
+            json!({}),
+        )
+        .await;
+    assert!(
+        waits.contains("로그인이 끝나면 계정을 금고에 넣어요"),
+        "{waits}"
+    );
+    assert!(ids(&accounts).is_empty());
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let later = window.read().await;
+    assert!(
+        later.contains("금고에 shop.test 계정을 넣었어요"),
+        "a page that moves on a moment after the button still keeps the account: {later}"
+    );
+    assert_eq!(ids(&accounts).len(), 1);
+    accounts.0.lock().expect("unpoisoned").clear();
 
     window.open("https://shop.test/two-factor").await;
     let (_, code) = window
@@ -2912,6 +3001,8 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
         &[
             ("/email", EMAIL),
             ("/password", PASSWORD),
+            ("/code", CODE),
+            ("/named", NAMED_PASSWORD),
             ("/login", POSTS_HOME),
             ("/home", HOME),
         ],
@@ -2972,7 +3063,7 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
 
     window.open("https://shop.test/email").await;
     window
-        .press(email, &[(1, "family@example.com")], Value::Null)
+        .press(email.clone(), &[(1, "family@example.com")], Value::Null)
         .await;
     window.open("https://shop.test/login").await;
     let (own, _) = window
@@ -2996,7 +3087,7 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
     window.open("https://shop.test/password").await;
     let (_, told) = window
         .press(
-            password,
+            password.clone(),
             &[(1, "typed!")],
             json!({ "id": "typed@example.com" }),
         )
@@ -3011,6 +3102,32 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
             Some(String::from("typed@example.com"))
         ],
         "the id the owner gives on a password card is kept, whoever typed it on the page before"
+    );
+
+    window.open("https://shop.test/email").await;
+    window
+        .press(email, &[(1, "late@example.com")], Value::Null)
+        .await;
+    window.open("https://shop.test/code").await;
+    window
+        .press(card_of(&[(1, "code")], 2), &[(1, "123456")], Value::Null)
+        .await;
+    window.open("https://shop.test/password").await;
+    let (between, _) = window
+        .press(password.clone(), &[(1, "x!")], Value::Null)
+        .await;
+    assert_eq!(
+        between["keep"]["ask_id"],
+        json!("late@example.com"),
+        "a card that is no login leaves the carried id for the next one"
+    );
+
+    window.open("https://shop.test/named").await;
+    let (named, _) = window.press(password, &[(1, "x!")], Value::Null).await;
+    assert_eq!(
+        named["keep"]["ask_id"],
+        json!("page@example.com"),
+        "the page's own username field names the account"
     );
 }
 
@@ -3525,4 +3642,85 @@ async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
     assert_eq!(told["frame"], "NetworkError", "{told}");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+#[test]
+fn a_login_is_judged_once_on_the_page_it_left_and_only_on_its_own_origin() {
+    let looked = |origin: Option<&str>, href: &str, loader: &str, asks: Option<bool>| Looked {
+        origin: origin.map(str::to_owned),
+        href: href.to_owned(),
+        loader: Some(loader.to_owned()),
+        asks,
+    };
+    let shop = "https://shop.test";
+    let at = "https://shop.test/login";
+
+    assert_eq!(
+        after_button(&looked(Some(shop), at, "a", Some(true)), "a", at),
+        Login::Stays,
+        "a page still on the password may be about to move on"
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some(shop), "https://shop.test/again", "b", Some(true)),
+            "a",
+            at
+        ),
+        Login::Asks
+    );
+    assert_eq!(
+        after_button(
+            &looked(
+                Some("https://sso.test"),
+                "https://sso.test/app",
+                "b",
+                Some(false)
+            ),
+            "a",
+            at
+        ),
+        Login::Past,
+        "a server redirect to another site with no password is a login"
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some("null"), "about:blank", "b", Some(false)),
+            "a",
+            at
+        ),
+        Login::Stays
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some(shop), "https://shop.test/x", "b", None),
+            "a",
+            at
+        ),
+        Login::Stays
+    );
+
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", Some(false)), shop),
+        Login::Past
+    );
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", Some(true)), shop),
+        Login::Asks
+    );
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", None), shop),
+        Login::Left
+    );
+    assert_eq!(
+        settled(
+            &looked(
+                Some("https://other.test"),
+                "https://other.test/",
+                "b",
+                Some(false)
+            ),
+            shop
+        ),
+        Login::Left
+    );
 }

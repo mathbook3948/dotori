@@ -21,6 +21,7 @@ use dotori_core::tool::ToolSpec;
 
 use super::*;
 use crate::llm::BRANCH_SUMMARY;
+use crate::llm::files::Files;
 use crate::llm::mock;
 
 const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
@@ -77,7 +78,7 @@ fn connector(base_url: &str) -> OpenAi {
 }
 
 fn sent(config: &OpenAiConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, &Files::default()).expect("body")).expect("json")
 }
 
 #[test]
@@ -303,9 +304,10 @@ fn the_summary_request_has_its_own_instructions_and_one_user_message_without_too
     let mut config = config();
     config.max_tokens = Some(900);
 
-    let body: Value =
-        serde_json::from_str(&summary_body(&config, &summary_request()).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &summary_body(&config, &summary_request(), &Files::default()).expect("body"),
+    )
+    .expect("json");
 
     assert_eq!(body["instructions"], SUMMARY_SYSTEM);
     let input = body["input"].as_array().expect("input");
@@ -446,9 +448,10 @@ fn branched(kept: &str) -> SummaryRequest {
 fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its_end() {
     let main = sent(&config(), &request(last_asked()));
 
-    let branch: Value =
-        serde_json::from_str(&summary_body(&config(), &branched("two")).expect("body"))
-            .expect("json");
+    let branch: Value = serde_json::from_str(
+        &summary_body(&config(), &branched("two"), &Files::default()).expect("body"),
+    )
+    .expect("json");
 
     for field in [
         "model",
@@ -474,9 +477,10 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 
 #[test]
 fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
-    let body: Value =
-        serde_json::from_str(&summary_body(&config(), &branched("gone")).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &summary_body(&config(), &branched("gone"), &Files::default()).expect("body"),
+    )
+    .expect("json");
 
     assert_eq!(body["instructions"], SUMMARY_SYSTEM);
     assert!(body.get("tools").is_none());
@@ -507,5 +511,21 @@ fn openai_keeps_a_request_cached_for_thirty_minutes() {
     assert_eq!(
         connector("http://localhost").cache(),
         Some(Duration::from_secs(1800))
+    );
+}
+
+#[test]
+fn a_picture_the_owner_sent_goes_as_an_input_image_after_the_message() {
+    let (heard, files) = Files::picture_sent(heard("look"));
+    let body: Value =
+        serde_json::from_str(&body(&config(), &request(vec![heard]), &files).expect("body"))
+            .expect("json");
+
+    let content = &body["input"][0]["content"];
+    assert_eq!(content[0]["type"], "input_text");
+    assert!(content[0]["text"].as_str().expect("text").contains("look"));
+    assert_eq!(
+        content[1],
+        json!({ "type": "input_image", "image_url": "data:image/png;base64,AAAA" })
     );
 }

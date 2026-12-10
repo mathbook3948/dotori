@@ -80,6 +80,7 @@ impl Window {
 
     async fn say(&mut self, text: &str) {
         let line = serde_json::to_string(&FromWindow::Say {
+            files: Vec::new(),
             text: text.to_owned(),
         })
         .expect("json");
@@ -110,7 +111,7 @@ impl Window {
 
 fn untimed(line: ToWindow) -> ToWindow {
     match line {
-        ToWindow::Owner { text, .. } => ToWindow::Owner { text, at: 0 },
+        ToWindow::Owner { text, files, .. } => ToWindow::Owner { text, files, at: 0 },
         ToWindow::Reply { text, .. } => ToWindow::Reply { text, at: 0 },
         ToWindow::Traffic {
             channel,
@@ -147,6 +148,7 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
     assert_eq!(incoming.sender_id.as_str(), OWNER);
     let echo = ToWindow::Owner {
         text: String::from("hello"),
+        files: Vec::new(),
         at: 0,
     };
     assert_eq!(first.next_untimed().await, Some(echo.clone()));
@@ -373,6 +375,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
         window.next().await,
         Some(ToWindow::Owner {
             text: String::from("from an older dotori"),
+            files: Vec::new(),
             at: 0,
         })
     );
@@ -389,6 +392,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
     channel.show_earlier(&[
         ToWindow::Owner {
             text: String::from("yesterday"),
+            files: Vec::new(),
             at: 1,
         },
         ToWindow::Reply {
@@ -402,6 +406,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
         window.next().await,
         Some(ToWindow::Owner {
             text: String::from("yesterday"),
+            files: Vec::new(),
             at: 1,
         })
     );

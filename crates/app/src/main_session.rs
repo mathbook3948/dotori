@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
@@ -23,6 +24,8 @@ use dotori_core::channel::InboxClosedError;
 use dotori_core::channel::Traffic;
 use dotori_core::id::ChannelId;
 use dotori_core::llm::Failure;
+use dotori_core::message::Attachment;
+use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::runtime::Retries;
@@ -40,7 +43,7 @@ use crate::room_cards::RoomCards;
 pub(crate) const MAIN_JOB: &str = "main";
 const WAITING: usize = 100;
 
-type Said = (String, Option<String>, Option<SystemTime>);
+type Said = (Content, Option<String>, Option<SystemTime>);
 
 /// The other PCs and who among them runs which job. Without them this PC runs everything.
 #[derive(Clone, Debug)]
@@ -98,12 +101,12 @@ impl Route {
         };
         let own = self.linked.as_ref().map(|linked| linked.own.clone());
         let waiting: Vec<Said> = self.waiting.lock().expect("unpoisoned").drain(..).collect();
-        for (text, origin, at) in waiting {
+        for (content, origin, at) in waiting {
             let incoming = match origin {
                 Some(origin) if Some(&origin) != own.as_ref() => {
-                    app.heard_elsewhere(text, origin, at)
+                    app.heard_elsewhere(content, origin, at)
                 }
-                _ => app.incoming(text, at),
+                _ => Some(app.incoming(content, at)),
             };
             if let Some(incoming) = incoming {
                 let _ = inbox.push(incoming).await;
@@ -150,13 +153,24 @@ impl Route {
             return;
         };
         let mut waiting = self.waiting.lock().expect("unpoisoned");
-        while let Some((text, origin, at)) = waiting.front() {
+        while let Some((content, origin, at)) = waiting.front() {
             let origin = origin.as_deref().unwrap_or(&linked.own);
             let at = at.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
             let at = at.map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
+            let files: Vec<AttachmentForm> = content
+                .attachments()
+                .iter()
+                .map(AttachmentForm::of)
+                .collect();
             if !linked.hub.send(
                 &main,
-                json!({ "kind": "owner_said", "text": text, "origin": origin, "at": at }),
+                json!({
+                    "kind": "owner_said",
+                    "text": content.as_str(),
+                    "files": files,
+                    "origin": origin,
+                    "at": at,
+                }),
             ) {
                 return;
             }
@@ -166,17 +180,17 @@ impl Route {
 
     /// Passes on words the owner said on the PC `origin` that reached this PC when it no longer
     /// ran the main session, or did not run the agent yet.
-    pub(crate) fn forward(&self, text: String, origin: String, at: Option<SystemTime>) {
-        self.wait(text, Some(origin), at);
+    pub(crate) fn forward(&self, content: Content, origin: String, at: Option<SystemTime>) {
+        self.wait(content, Some(origin), at);
         self.flush();
     }
 
-    fn wait(&self, text: String, origin: Option<String>, at: Option<SystemTime>) {
+    fn wait(&self, content: Content, origin: Option<String>, at: Option<SystemTime>) {
         let mut waiting = self.waiting.lock().expect("unpoisoned");
         if waiting.len() == WAITING {
             waiting.pop_front();
         }
-        waiting.push_back((text, origin, at));
+        waiting.push_back((content, origin, at));
     }
 }
 
@@ -190,7 +204,7 @@ impl Inbox for Route {
             if let Some(inbox) = agent {
                 return inbox.push(incoming).await;
             }
-            self.wait(incoming.content.as_str().to_owned(), None, incoming.at);
+            self.wait(incoming.content, None, incoming.at);
             self.flush();
             Ok(())
         })
@@ -321,26 +335,42 @@ fn still_main(linked: Option<&Linked>) -> Result<(), ChannelError> {
 pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard: &Heard) -> bool {
     match heard.message.get("kind").and_then(Value::as_str) {
         Some("owner_said") => {
-            let Some(text) = heard.message.get("text").and_then(Value::as_str) else {
-                return true;
-            };
+            let text = heard.message.get("text").and_then(Value::as_str);
             let origin = heard
                 .message
                 .get("origin")
                 .and_then(Value::as_str)
                 .unwrap_or(&heard.public_key)
                 .to_owned();
+            let files = heard
+                .message
+                .get("files")
+                .cloned()
+                .and_then(|files| serde_json::from_value::<Vec<AttachmentForm>>(files).ok())
+                .unwrap_or_default();
+            let on = linked.hub.name_of(&origin);
+            let attachments = files
+                .into_iter()
+                .map(|file| Attachment {
+                    pc: Some(on.clone()),
+                    ..file.into_attachment()
+                })
+                .collect();
+            let Ok(content) = Content::with_attachments(text.unwrap_or_default(), attachments)
+            else {
+                return true;
+            };
             let at = heard
                 .message
                 .get("at")
                 .and_then(Value::as_u64)
                 .map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
             if linked.runs_main() && route.runs_agent() {
-                if let Some(incoming) = app.heard_elsewhere(text.to_owned(), origin, at) {
+                if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
                     let _ = route.push(incoming).await;
                 }
             } else {
-                route.forward(text.to_owned(), origin, at);
+                route.forward(content, origin, at);
             }
             true
         }

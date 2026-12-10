@@ -192,9 +192,11 @@ colors:
     light:
       cap: "#5B3A1E"
       nut: "#C98A4B"
+      tile: "#F7F3EE"
     dark:
       cap: "#8B5A2B"
       nut: "#D99A5B"
+      tile: "#1B1714"
 typography:
   body:
     fontSize: 14px
@@ -268,6 +270,8 @@ size:
   tile: 72px
   avatar: 60px
   field-tall: 96px
+  attachment: 56px
+  attachment-file: 200px
 motion:
   hover:
     duration: 120ms
@@ -329,7 +333,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
-- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. dotori's character, the assistant's picture until the owner gives it another, wears the same colors, and its eyes are holes that show its tile.
+- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. In the Dock it sits on `logo.light.tile` in the rounded square of macOS's icon grid, whatever the theme, since the Dock icon does not follow it. `logo.dark.tile` is the ground of the logo for dark pages, such as the README's. dotori's character, the assistant's picture until the owner gives it another, wears the logo's colors, and its eyes are holes that show its tile.
 - Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
 - A row that stands for a site, such as a linked account, opens with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
 

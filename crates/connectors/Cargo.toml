@@ -13,10 +13,14 @@ publish = false
 
 [dependencies]
 dotori-core = { path = "../core" }
+dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
+dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+base64 = "0.22.1"
 jiff = "1.0.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
@@ -28,9 +32,6 @@ snow = "0.10.0"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros", "process", "fs"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
 uuid = { version = "1.29.3", features = ["v7"] }
-
-[target.'cfg(windows)'.dependencies]
-dotori-native = { path = "../native" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs"] }

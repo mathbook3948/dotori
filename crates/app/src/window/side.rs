@@ -4,7 +4,6 @@
 //! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
 //! its heading, with a line under it that says it holds nothing yet.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use dotori_mcp::skills;
@@ -27,6 +26,7 @@ use jiff::civil::DateTime;
 
 use crate::home::Home;
 use crate::routines::Routines;
+use crate::skills::Skills;
 use crate::window::chat::ChatView;
 use crate::window::chat::EDGE;
 use crate::window::chat::TOP_GAP;
@@ -82,7 +82,7 @@ pub(crate) struct Held {
     pub(crate) today: Date,
     pub(crate) routines: Vec<Coming>,
     pub(crate) remembered: Vec<Learned>,
-    /// What the newest skills do, each in one line.
+    /// The names of the skills that changed last, newest first.
     pub(crate) skills: Vec<String>,
 }
 
@@ -91,7 +91,7 @@ pub(crate) struct Held {
 pub(crate) struct Keeper {
     routines: Arc<Routines>,
     memory: Arc<Memory>,
-    skills: PathBuf,
+    skills: Arc<Skills>,
 }
 
 impl Keeper {
@@ -99,7 +99,7 @@ impl Keeper {
         Self {
             routines: Routines::of(home),
             memory: memory::shared(home, cx),
-            skills: home.skill_files(),
+            skills: Skills::of(home),
         }
     }
 
@@ -137,8 +137,14 @@ impl Keeper {
                 })
             })
             .collect();
-        let mut found = skills::list(&self.skills).skills;
-        found.sort_by(|a, b| a.name.cmp(&b.name));
+        let changed = self.skills.changed_ms().unwrap_or_default();
+        let mut found = skills::list(self.skills.folder()).skills;
+        found.sort_by_key(|skill| {
+            (
+                std::cmp::Reverse(changed.get(&skill.name).copied().unwrap_or(0)),
+                skill.name.clone(),
+            )
+        });
         Held {
             today: now.to_zoned_datetime(zone).date(),
             routines,
@@ -146,7 +152,7 @@ impl Keeper {
             skills: found
                 .iter()
                 .take(SKILLS)
-                .map(|skill| first_sentence(&skill.summary()))
+                .map(|skill| skill.name.clone())
                 .collect(),
         }
     }
@@ -212,11 +218,10 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
             )
             .children(day.map(|day| quiet(day, theme)))
     });
-    let known = held.skills.iter().map(|summary| {
-        prose(&cut_at_word(summary, FACT_CHARS))
-            .max_h(px(2. * SMALL.1))
-            .overflow_hidden()
-    });
+    let known = held
+        .skills
+        .iter()
+        .map(|name| div().min_w_0().child(line(name.clone())));
     let sections = [
         section(
             theme,
@@ -386,16 +391,6 @@ fn section(
         .child(title)
         .children(nothing)
         .children(rows)
-}
-
-fn first_sentence(text: &str) -> String {
-    let ends = text
-        .char_indices()
-        .find(|&(at, char)| char == '.' && text[at + 1..].starts_with(' '));
-    match ends {
-        Some((at, _)) => text[..=at].to_owned(),
-        None => text.to_owned(),
-    }
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {

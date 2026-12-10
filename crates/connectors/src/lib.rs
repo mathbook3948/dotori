@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+pub mod attachment;
 pub mod channel;
+pub mod desktop;
 pub mod llm;
 pub mod peer;
 mod process;

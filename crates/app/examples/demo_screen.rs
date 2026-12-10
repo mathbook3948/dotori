@@ -52,7 +52,10 @@ fn main() {
                         state[key] = value;
                     }
                 }
-                _ => state["asked"] = serde_json::json!(asked),
+                _ => {
+                    state["ask"] = serde_json::json!(1);
+                    state["asked"] = serde_json::json!(asked);
+                }
             }
             let frame = serde_json::json!({
                 "kind": "frame",
