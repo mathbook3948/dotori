@@ -187,31 +187,15 @@ impl ScreenView {
 
     /// Whether dotori asked the owner to do something in the browser or to log in.
     pub(crate) fn asking(&self) -> bool {
-        !self.down
-            && (self.asked.is_some()
-                || self.asked_login.is_some()
-                || self.card.is_some()
-                || self.wants_files())
+        !self.down && (self.asked.is_some() || self.asked_login.is_some() || self.card.is_some())
     }
 
-    fn wants_files(&self) -> bool {
-        self.picker
-            .as_ref()
-            .and_then(|picker| picker.get("kind"))
-            .and_then(Value::as_str)
-            == Some("files")
-    }
-
-    /// What dotori asked the owner to do in the browser, if anything, or that the page wants a
-    /// file only the owner can pick.
+    /// What dotori asked the owner to do in the browser, if anything.
     pub(crate) fn asked(&self) -> Option<SharedString> {
         if self.down {
             return None;
         }
-        self.asked.clone().map(|(_, asked)| asked).or_else(|| {
-            self.wants_files()
-                .then(|| SharedString::new_static(words().screen.files_asked))
-        })
+        self.asked.clone().map(|(_, asked)| asked)
     }
 
     /// The page as dotori's browser shows it now.

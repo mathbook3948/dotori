@@ -88,8 +88,8 @@ impl Toolbox for Echo {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(call.name) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(call.name)) })
     }
 }
 
@@ -125,7 +125,10 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
         tools: Arc::new(Echo),
         linked: None,
     };
-    assert_eq!(alone.run(call()).await.expect("ran"), "mail__send");
+    assert_eq!(
+        alone.run(call()).await.expect("ran"),
+        ToolOutput::from("mail__send")
+    );
     let fenced = FencedTools {
         tools: Arc::new(Echo),
         linked: Some(linked),

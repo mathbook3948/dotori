@@ -28,13 +28,18 @@ const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
 const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+const _: () = assert!(
+    dotori_desktop::LONG_EDGE <= LONGEST_SIDE && dotori_desktop::MOST_BYTES <= MOST_BYTES,
+    "a picture of a window must reach the model as the helper made it"
+);
+
 /// The most pictures one request carries. Older ones past it are named but not shown.
 pub(crate) const MOST_PICTURES: usize = 20;
 /// The most base64 bytes of pictures one request carries, well under every provider's limit
 /// on a whole request.
 pub(crate) const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How each file the owner sent is now, by path, as the model is about to read the
+/// How each file the owner sent or a tool made is now, by path, as the model is about to read the
 /// conversation. A file missing from it was not looked at, such as one on another PC.
 #[derive(Debug, Default)]
 pub(crate) struct Files(HashMap<String, Now>);
@@ -106,15 +111,11 @@ impl Files {
     }
 }
 
-/// Looks at every file sent on this PC in `conversation`, off the async threads.
+/// Looks at every file sent or made on this PC in `conversation`, off the async threads.
 pub(crate) async fn look(conversation: &[Entry]) -> Files {
     let sent: Vec<Attachment> = conversation
         .iter()
-        .filter_map(|entry| match entry {
-            Entry::Heard { message, .. } => Some(message.content.attachments()),
-            _ => None,
-        })
-        .flatten()
+        .flat_map(files_of)
         .filter(|attachment| attachment.pc.is_none())
         .cloned()
         .collect();
@@ -122,9 +123,20 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
         return Files::default();
     }
     static ALBUM: Mutex<Album> = Mutex::new(Album::new());
-    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::pasted_folder()))
+    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::attachments_folder()))
         .await
         .unwrap_or_default()
+}
+
+/// The files `entry` brought: the ones the owner sent with a message, or the ones a tool made.
+pub(crate) fn files_of(entry: &Entry) -> &[Attachment] {
+    match entry {
+        Entry::Heard { message, .. } => message.content.attachments(),
+        Entry::ToolReturned {
+            result: Ok(output), ..
+        } => &output.attachments,
+        _ => &[],
+    }
 }
 
 /// What [`look`] finds for the main conversation a summary is asked at the end of, if any.
@@ -135,15 +147,15 @@ pub(crate) async fn look_branch(request: &SummaryRequest) -> Files {
     }
 }
 
-fn looked(sent: &[Attachment], album: &Mutex<Album>, pasted: Option<&Path>) -> Files {
+fn looked(sent: &[Attachment], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
     Files(
         sent.iter()
-            .map(|attachment| (attachment.path.clone(), now(attachment, album, pasted)))
+            .map(|attachment| (attachment.path.clone(), now(attachment, album, kept)))
             .collect(),
     )
 }
 
-fn now(sent: &Attachment, album: &Mutex<Album>, pasted: Option<&Path>) -> Now {
+fn now(sent: &Attachment, album: &Mutex<Album>, kept: Option<&Path>) -> Now {
     let Ok(meta) = fs::metadata(&sent.path) else {
         return Now::Gone;
     };
@@ -153,7 +165,7 @@ fn now(sent: &Attachment, album: &Mutex<Album>, pasted: Option<&Path>) -> Now {
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
         return Now::Changed;
     }
-    if pasted.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
+    if kept.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
         touch(Path::new(&sent.path), &meta, SystemTime::now());
     }
     Now::Same(sent.image.and_then(|format| picture(sent, format, album)))

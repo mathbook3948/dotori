@@ -16,6 +16,7 @@ use crate::message::Place;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 /// The single inbound queue item. Crate-private, so outside code reaches the queue only
 /// through an `Inbox` and cannot forge a model reply or a sub-session outcome.
@@ -37,7 +38,7 @@ pub(crate) enum Event {
     },
     ToolDone {
         run: ToolRunId,
-        result: Result<String, ToolError>,
+        result: Result<ToolOutput, ToolError>,
         asked_owner: bool,
     },
     SubSessionDone {

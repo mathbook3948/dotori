@@ -14,6 +14,7 @@ use dotori_connectors::tool::mcp::McpTools;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
@@ -302,7 +303,7 @@ impl Toolbox for OwnerTools {
             .clone()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
             let owner = self
                 .shared
@@ -383,7 +384,7 @@ impl SharedTools {
         ))
     }
 
-    async fn call(&self, call: ToolCall) -> Result<String, ToolError> {
+    async fn call(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let (tools, _, _) = self
             .current()
             .await
@@ -406,7 +407,7 @@ impl Toolbox for SharedTools {
             .clone()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(self.call(call))
     }
 }

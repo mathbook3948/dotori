@@ -13,6 +13,7 @@ use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Sender;
+use dotori_core::tool::ToolOutput;
 
 use super::*;
 use crate::record::samples::every_entry;
@@ -781,7 +782,7 @@ async fn what_carries_a_forgotten_number_goes_with_it_and_a_wrong_maker_is_refus
                 at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026 + 1),
                 entry: Entry::ToolReturned {
                     call: dotori_core::tool::ToolCallId::new("search"),
-                    result: Ok(format!("[record {id}] card 1234")),
+                    result: Ok(ToolOutput::from(format!("[record {id}] card 1234"))),
                 },
             },
             failed_at(JAN_1_2026 + 2, &format!("I said {id} once")),

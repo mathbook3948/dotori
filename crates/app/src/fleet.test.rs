@@ -7,8 +7,8 @@ impl Toolbox for Nothing {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(format!("ran {}", call.name)) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(format!("ran {}", call.name))) })
     }
 }
 
@@ -57,9 +57,14 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
 
     fleet.set_own(vec![listed("work-id", "Work")]);
     let names: Vec<String> = listing.specs().into_iter().map(|spec| spec.name).collect();
-    let listed: Value =
-        serde_json::from_str(&listing.run(call(LIST_PROVIDERS)).await.expect("listed"))
-            .expect("json");
+    let listed: Value = serde_json::from_str(
+        &listing
+            .run(call(LIST_PROVIDERS))
+            .await
+            .expect("listed")
+            .text,
+    )
+    .expect("json");
 
     assert_eq!(names, [LIST_PROVIDERS]);
     assert_eq!(listed[0]["id"], "work-id");
@@ -68,7 +73,7 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
     assert_eq!(listed[0]["here"], true);
     assert_eq!(
         listing.run(call("read_file")).await.expect("ran"),
-        "ran read_file"
+        ToolOutput::from("ran read_file")
     );
 }
 

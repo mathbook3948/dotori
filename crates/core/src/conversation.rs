@@ -8,6 +8,7 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 /// Short handle core gives each place it has heard from.
 /// The model replies by handle and never writes connector ids.
@@ -61,7 +62,7 @@ pub enum Entry {
     },
     ToolReturned {
         call: ToolCallId,
-        result: Result<String, ToolError>,
+        result: Result<ToolOutput, ToolError>,
     },
     SubSessionReturned {
         spec: SubSessionSpec,

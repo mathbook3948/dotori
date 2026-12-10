@@ -7,6 +7,7 @@ use dotori_native::desktop::Element;
 use dotori_native::desktop::ElementInfo;
 use dotori_native::desktop::Ends;
 use dotori_native::desktop::Kind;
+use dotori_native::desktop::Pixels;
 use dotori_native::desktop::Reader;
 use dotori_native::desktop::Unread;
 
@@ -104,6 +105,10 @@ impl Desktop for Native {
         let mut source = Opened(&reader);
         walk::read(&mut source, &root, budget, &mut clock).ok_or(Failure::Gone)
     }
+
+    fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
+        dotori_native::desktop::capture(&window.id).map_err(failure)
+    }
 }
 
 struct Opened<'r>(&'r Reader);
@@ -124,7 +129,9 @@ fn failure(unread: Unread) -> Failure {
     match unread {
         Unread::NotAllowed => Failure::NotAllowed,
         Unread::Gone => Failure::Gone,
+        Unread::ScreenNotAllowed => Failure::ScreenNotAllowed,
         Unread::Unsupported => Failure::Unsupported,
+        Unread::NoCapture => Failure::NoCapture,
         Unread::Failed(why) => Failure::Other(why),
     }
 }

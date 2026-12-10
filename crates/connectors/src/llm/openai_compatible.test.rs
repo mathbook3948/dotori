@@ -17,6 +17,7 @@ use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
@@ -110,7 +111,7 @@ fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
         },
         Entry::ToolReturned {
             call: ToolCallId::new("call_2"),
-            result: Ok(String::from("contents")),
+            result: Ok(ToolOutput::from("contents")),
         },
         heard("thanks"),
     ];

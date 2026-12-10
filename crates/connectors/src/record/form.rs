@@ -23,6 +23,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -51,6 +52,8 @@ enum EntryForm {
     ToolReturned {
         call: String,
         result: OutcomeForm,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentForm>,
     },
     #[serde(rename = "sub_task_returned")]
     SubSessionReturned {
@@ -223,8 +226,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
         Entry::ToolReturned { call, result } => EntryForm::ToolReturned {
             call: call.as_str().to_owned(),
             result: match result {
-                Ok(output) => OutcomeForm::Ok(output.clone()),
+                Ok(output) => OutcomeForm::Ok(output.text.clone()),
                 Err(error) => OutcomeForm::Failed(error.detail.clone()),
+            },
+            attachments: match result {
+                Ok(output) => output.attachments.iter().map(AttachmentForm::of).collect(),
+                Err(_) => Vec::new(),
             },
         },
         Entry::SubSessionReturned { spec, outcome } => EntryForm::SubSessionReturned {
@@ -341,10 +348,20 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 data: trace.data,
             }),
         },
-        EntryForm::ToolReturned { call, result } => Entry::ToolReturned {
+        EntryForm::ToolReturned {
+            call,
+            result,
+            attachments,
+        } => Entry::ToolReturned {
             call: ToolCallId::new(call),
             result: match result {
-                OutcomeForm::Ok(output) => Ok(output),
+                OutcomeForm::Ok(text) => Ok(ToolOutput {
+                    text,
+                    attachments: attachments
+                        .into_iter()
+                        .map(AttachmentForm::into_attachment)
+                        .collect(),
+                }),
                 OutcomeForm::Failed(detail) => Err(ToolError { detail }),
             },
         },

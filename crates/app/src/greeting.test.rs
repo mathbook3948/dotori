@@ -7,6 +7,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolOutput;
 
 use super::*;
 
@@ -53,7 +54,7 @@ impl RecordStore for Earlier {
                 at: SystemTime::now(),
                 entry: Entry::ToolReturned {
                     call: ToolCallId::new("c"),
-                    result: Ok(String::from("done")),
+                    result: Ok(ToolOutput::from("done")),
                 },
             }]
         } else {

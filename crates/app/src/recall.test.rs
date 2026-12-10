@@ -14,6 +14,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolOutput;
 use dotori_memory::FactSource;
 
 use super::*;
@@ -212,7 +213,7 @@ async fn only_messages_get_memory() {
         said(0, "안녕하세요"),
         Entry::ToolReturned {
             call: ToolCallId::new("t"),
-            result: Ok(String::from("커피")),
+            result: Ok(ToolOutput::from("커피")),
         },
         message(DECISION, "d", "allowed"),
         message("routine", "r1", "커피 주문 시간이에요"),

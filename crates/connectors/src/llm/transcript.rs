@@ -28,6 +28,7 @@ use crate::llm::files::MOST_PICTURE_BYTES;
 use crate::llm::files::MOST_PICTURES;
 use crate::llm::files::Now;
 use crate::llm::files::Picture;
+use crate::llm::files::files_of;
 use crate::llm::reply::DELEGATE;
 use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
@@ -56,6 +57,8 @@ const LEFT_OUT_AFTER_SUMMARY: &str = "<conversation_left_out>Some of the convers
 const CLIPPED_AT: usize = 2000;
 const PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
      Ask the owner to send it again if you need to see it.";
+const MADE_PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
+     Take it again if you need to see it.";
 
 /// The conversation as alternating turns, each reply placed right after what it answered.
 #[derive(Debug, PartialEq)]
@@ -129,9 +132,7 @@ pub(crate) fn build(
             continue;
         }
         builder.add(index, entry, provider, zone);
-        if let Entry::Heard { message, .. } = entry {
-            builder.files(index, message.content.attachments(), files, &shown);
-        }
+        builder.files(index, entry, files, &shown);
         if let Entry::Heard { message, .. } = entry
             && let Some(added) = attached.iter().find(|added| {
                 added.message.channel == message.address.channel && added.message.id == message.id
@@ -217,7 +218,7 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
                 attributes.push(("tool", name));
             }
             let (body, failed) = match result {
-                Ok(output) => (output, false),
+                Ok(output) => (&output.text, false),
                 Err(error) => (&error.detail, true),
             };
             if failed {
@@ -319,10 +320,7 @@ fn shown(conversation: &[Entry], start: usize, files: &Files) -> HashSet<(usize,
     let mut shown = HashSet::new();
     let mut bytes = 0;
     for (index, entry) in conversation.iter().enumerate().skip(start).rev() {
-        let Entry::Heard { message, .. } = entry else {
-            continue;
-        };
-        for (k, attachment) in message.content.attachments().iter().enumerate().rev() {
+        for (k, attachment) in files_of(entry).iter().enumerate().rev() {
             let Some(Now::Same(Some(picture))) = files.now(attachment) else {
                 continue;
             };
@@ -353,7 +351,7 @@ impl Builder {
             Entry::ToolReturned { call, result } => {
                 let id = call.as_str();
                 let (text, failed) = match result {
-                    Ok(output) => (output.clone(), false),
+                    Ok(output) => (output.text.clone(), false),
                     Err(error) => (error.detail.clone(), true),
                 };
                 if self.expected.iter().any(|expected| expected == id)
@@ -380,24 +378,32 @@ impl Builder {
     fn files(
         &mut self,
         index: usize,
-        attachments: &[Attachment],
+        entry: &Entry,
         files: &Files,
         shown: &HashSet<(usize, usize)>,
     ) {
-        for (k, attachment) in attachments.iter().enumerate() {
+        let made = matches!(entry, Entry::ToolReturned { .. });
+        for (k, attachment) in files_of(entry).iter().enumerate() {
             match files.now(attachment) {
                 Some(Now::Same(Some(picture))) if shown.contains(&(index, k)) => {
+                    if made {
+                        self.notes.push(Part::Note(file(attachment)));
+                    }
                     self.notes.push(Part::Image(Arc::clone(picture)))
                 }
                 Some(Now::Same(Some(_))) => self.notes.push(Part::Note(tagged(
                     "picture_left_out",
                     &[("path", &attachment.path)],
-                    PICTURE_LEFT_OUT,
+                    if made { MADE_PICTURE_LEFT_OUT } else { PICTURE_LEFT_OUT },
                 ))),
                 Some(Now::Changed) => self.notes.push(Part::Note(tagged(
                     "file_changed",
                     &[("path", &attachment.path)],
-                    "This file changed after the owner sent it, so it may not be what they meant.",
+                    if made {
+                        "This file changed after the tool made it."
+                    } else {
+                        "This file changed after the owner sent it, so it may not be what they meant."
+                    },
                 ))),
                 Some(Now::Gone) => self.notes.push(Part::Note(tagged(
                     "file_gone",

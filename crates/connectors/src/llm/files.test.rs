@@ -10,6 +10,9 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use image::GenericImageView;
 use image::RgbaImage;
 
@@ -136,6 +139,35 @@ async fn a_file_on_another_pc_is_not_looked_at() {
     assert_eq!(files.now(&message.content.attachments()[0]), None);
 }
 
+#[tokio::test]
+async fn a_picture_a_tool_made_is_looked_at_like_one_the_owner_sent() {
+    let dir = folder("made");
+    let path = dir.join("window.png");
+    RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 255]))
+        .save(&path)
+        .expect("saved");
+    let made = attachment::describe(&path).expect("described");
+    let conversation = vec![
+        Entry::ToolReturned {
+            call: ToolCallId::new("c1"),
+            result: Ok(ToolOutput {
+                text: String::from("a window"),
+                attachments: vec![made.clone()],
+            }),
+        },
+        Entry::ToolReturned {
+            call: ToolCallId::new("c2"),
+            result: Err(ToolError {
+                detail: String::from("failed"),
+            }),
+        },
+    ];
+
+    let files = look(&conversation).await;
+
+    assert!(matches!(files.now(&made), Some(Now::Same(Some(_)))));
+}
+
 #[test]
 fn a_file_that_only_claims_to_be_a_picture_is_not_sent() {
     let dir = folder("claims");
@@ -192,7 +224,7 @@ fn the_album_keeps_no_more_bytes_than_a_request_carries_and_drops_the_least_used
 }
 
 #[test]
-fn a_file_in_the_pasted_folder_is_marked_read_and_one_elsewhere_is_left_alone() {
+fn a_file_in_the_attachments_folder_is_marked_read_and_one_elsewhere_is_left_alone() {
     let root = folder("touch");
     let attachments = root.join("work").join("attachments");
     let lookalike = root.join("mine").join("work").join("attachments");

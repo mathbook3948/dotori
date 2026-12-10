@@ -12,6 +12,7 @@ use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
 use crate::skill_tools::Shown;
 use crate::words::words;
+use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
 use dotori_mcp::skills::MAIN;
 
@@ -26,10 +27,22 @@ const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
+const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 
 /// Whether `tool` is one of dotori's own, whose card says what it does without naming the tool.
 pub(crate) fn is_own(tool: &str) -> bool {
-    matches!(tool, "run_shell" | "write_file" | "edit_file" | FORGET) || is_skill_tool(tool)
+    matches!(
+        tool,
+        "run_shell" | "write_file" | "edit_file" | FORGET | UPLOAD
+    ) || is_skill_tool(tool)
+}
+
+/// Whether a card shows what `tool` returned once it ran. dotori's own tools and the browser
+/// tools answer the model, as with a file's new version or the page as the model reads it, so
+/// their cards show only how the call ended. A command shows its output, and another server's
+/// tool what that server answered.
+pub(crate) fn shows_output(tool: &str) -> bool {
+    tool == "run_shell" || !(is_own(tool) || dotori_mcp::browser::TOOLS.contains(&tool))
 }
 
 /// Whether `tool` is one that saves, changes or removes a skill.
@@ -185,6 +198,8 @@ pub(crate) fn field_label(key: &str) -> &str {
         "command" => chat.command_field,
         "folder" => chat.folder_field,
         "path" => chat.path_field,
+        "files" => chat.files_field,
+        "site" => chat.site_field,
         "content" => chat.content_field,
         "old" => chat.old_field,
         "new" => chat.new_field,
@@ -211,6 +226,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         FORGET => &HIDDEN_FIELDS,
         "run_shell" => &SHELL_HIDDEN,
         "write_file" | "edit_file" => &FILE_HIDDEN,
+        UPLOAD => &UPLOAD_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
@@ -222,6 +238,15 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .map(|(key, value)| {
                 let shown = match value {
                     serde_json::Value::String(text) => text,
+                    serde_json::Value::Array(items)
+                        if items.iter().all(serde_json::Value::is_string) =>
+                    {
+                        items
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }
                     other => other.to_string(),
                 };
                 (key, shown)
@@ -270,6 +295,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         skill_tools::EDIT => (chat.asking_to_edit_skill)(subject),
         skill_tools::REMOVE => (chat.asking_to_remove_skill)(subject),
         skill_tools::ADD => (chat.asking_to_add_skill)(subject),
+        UPLOAD => (chat.asking_to_upload)(subject),
         _ => (chat.asking)(subject),
     }
 }

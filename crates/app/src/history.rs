@@ -74,7 +74,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
             Entry::ToolReturned {
                 call,
                 result: Ok(returned),
-            } if returned == WAITING => {
+            } if returned.text == WAITING => {
                 let Some(asking) = called.get(call) else {
                     continue;
                 };

@@ -37,6 +37,7 @@ use image::ImageFormat;
 use image::imageops::FilterType;
 
 use crate::window::focus::TabStopExt;
+use crate::window::head;
 use crate::window::hug::placed;
 use crate::window::identity;
 use crate::window::input::TextInput;
@@ -54,9 +55,6 @@ use crate::window::surface::hairline;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
-use crate::window::tokens::FADE;
-use crate::window::tokens::FADED_EDGE;
-use crate::window::tokens::TILE_FILL;
 use crate::window::tokens::TOOLTIP;
 use crate::words::words;
 
@@ -65,27 +63,6 @@ use crate::words::words;
 /// shows the assistant this way.
 pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
     face(theme, size, radius).lifted(theme)
-}
-
-/// The assistant's picture on a round tile whose edge fades into the canvas, `FADED_EDGE` wider on
-/// each side than `size` so the fade leaves the picture its size. The chat window shows the
-/// assistant this way at its top.
-pub(crate) fn faded_picture(theme: &Theme, size: f32) -> Div {
-    let size = size + 2. * FADED_EDGE;
-    let shown = match identity::icon() {
-        Some(icon) => img(faded_owner_picture(&icon, size)).size_full(),
-        None => img(format!(
-            "{}/{}.svg",
-            if theme.is_dark() {
-                DARK_FADED
-            } else {
-                LIGHT_FADED
-            },
-            side(size)
-        ))
-        .size_full(),
-    };
-    div().flex_none().size(px(size)).child(shown)
 }
 
 fn face(theme: &Theme, size: f32, radius: f32) -> Div {
@@ -439,14 +416,6 @@ pub(crate) fn picture(path: &Path, size: f32) -> SharedString {
     format!("{PICTURE}/{}/{name}", side(size)).into()
 }
 
-fn faded_owner_picture(path: &Path, size: f32) -> SharedString {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    format!("{FADED_PICTURE}/{}/{name}", side(size)).into()
-}
-
 fn side(size: f32) -> u32 {
     (size * 2.).ceil().max(1.) as u32
 }
@@ -466,18 +435,8 @@ impl AssetSource for Assets {
         if let Some((side, name)) = sized(path, PICTURE) {
             return Ok(shrunk(side, name).map(Cow::Owned));
         }
-        if let Some((side, name)) = sized(path, FADED_PICTURE) {
-            return Ok(faded_owner(side, name).map(Cow::Owned));
-        }
-        if let Some((side, "")) = sized(path, LIGHT_FADED) {
-            return Ok(Some(Cow::Owned(
-                faded_in(LOGO.0, TILE_FILL.0, side).into_bytes(),
-            )));
-        }
-        if let Some((side, "")) = sized(path, DARK_FADED) {
-            return Ok(Some(Cow::Owned(
-                faded_in(LOGO.1, TILE_FILL.1, side).into_bytes(),
-            )));
+        if let Some(piece) = head::piece(path) {
+            return Ok(Some(Cow::Owned(piece.into_bytes())));
         }
         let (colors, side) = match (sized(path, LIGHT_CHARACTER), sized(path, DARK_CHARACTER)) {
             (Some((side, "")), _) => (LOGO.0, side),
@@ -529,34 +488,13 @@ impl AssetSource for Assets {
 }
 
 const LIGHT_CHARACTER: &str = "character/light";
-const LIGHT_FADED: &str = "character/faded-light";
-const DARK_FADED: &str = "character/faded-dark";
 const PICTURE: &str = "picture";
-const FADED_PICTURE: &str = "picture-faded";
 
 fn sized<'a>(path: &'a str, folder: &str) -> Option<(u32, &'a str)> {
     let rest = path.strip_prefix(folder)?.strip_prefix('/')?;
     match rest.split_once('/') {
         Some((side, name)) => Some((side.parse().ok()?, name)),
         None => Some((rest.strip_suffix(".svg")?.parse().ok()?, "")),
-    }
-}
-
-fn faded_owner(side: u32, name: &str) -> Option<Vec<u8>> {
-    let image = image::load_from_memory(&owner_picture(name)?).ok()?;
-    let mut image = image
-        .resize_to_fill(side, side, FilterType::Lanczos3)
-        .to_rgba8();
-    fade_edge(&mut image);
-    png(image.into())
-}
-
-fn fade_edge(image: &mut image::RgbaImage) {
-    let radius = image.width() as f32 / 2.;
-    for (x, y, pixel) in image.enumerate_pixels_mut() {
-        let from_center = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius) / radius;
-        let kept = ((1. - from_center) / FADE).clamp(0., 1.);
-        pixel[3] = (f32::from(pixel[3]) * kept).round() as u8;
     }
 }
 
@@ -985,25 +923,8 @@ fn character_in(colors: Logo, side: u32) -> String {
         .replace("{nut}", &css(colors.nut))
 }
 
-const CHARACTER: &str = include_str!("character.svg");
-
-fn faded_in(colors: Logo, tile: Rgba, side: u32) -> String {
-    let character = character_in(colors, side);
-    let open = character.find('>').map_or(0, |at| at + 1);
-    let close = character.rfind("</svg>").unwrap_or(character.len());
-    format!(
-        concat!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="{side}" height="{side}">"#,
-            r#"<defs><radialGradient id="fade" cx="256" cy="256" r="256" gradientUnits="userSpaceOnUse">"#,
-            r#"<stop offset="{from}" stop-color="{tile}"/><stop offset="1" stop-color="{tile}" stop-opacity="0"/>"#,
-            r#"</radialGradient></defs><circle cx="256" cy="256" r="256" fill="url(#fade)"/>{inner}</svg>"#
-        ),
-        side = side,
-        from = 1. - FADE,
-        tile = css(tile),
-        inner = &character[open..close],
-    )
-}
+/// dotori's character, with `{side}`, `{cap}` and `{nut}` to fill in.
+pub(crate) const CHARACTER: &str = include_str!("character.svg");
 
 /// Text that wraps only between words. GPUI breaks Korean between any two syllables, so each
 /// word is laid out on its own and lines break at the spaces. Runs of spaces and indentation keep

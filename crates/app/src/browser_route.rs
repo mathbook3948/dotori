@@ -14,9 +14,10 @@ use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
-use dotori_mcp::browser::OWNER_TOOLS;
+use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Browse;
 use serde_json::Value;
@@ -90,15 +91,15 @@ impl BrowserRoute {
         })
     }
 
-    fn here(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if OWNER_TOOLS.contains(&call.name.as_str()) {
+    fn here(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if MAIN_TOOLS.contains(&call.name.as_str()) {
             self.owner.run(call)
         } else {
             self.local.run(call)
         }
     }
 
-    async fn routed(&self, call: ToolCall) -> Result<String, ToolError> {
+    async fn routed(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.browser_pc(&call.name) {
             Where::Here => self.here(call).await,
             Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, false).await,
@@ -122,7 +123,7 @@ impl BrowserRoute {
     /// call that finds the browser here has crossed a move and is tried again.
     pub(crate) async fn for_sub_session(&self, browse: Browse) -> Result<String, String> {
         let name = browse.name.as_str();
-        if !dotori_mcp::browser::TOOLS.contains(&name) || OWNER_TOOLS.contains(&name) {
+        if !dotori_mcp::browser::TOOLS.contains(&name) || MAIN_TOOLS.contains(&name) {
             return Err(format!("`{name}` is not a browser tool a sub-session has"));
         }
         let call = ToolCall {
@@ -135,6 +136,7 @@ impl BrowserRoute {
             Where::Elsewhere(linked, pc) => self
                 .elsewhere(linked, &pc, call, true)
                 .await
+                .map(|output| output.text)
                 .map_err(|error| error.detail),
             Where::Nowhere => Err(String::from(
                 "no PC holds the browser right now; try again in a few seconds",
@@ -166,7 +168,7 @@ impl BrowserRoute {
         pc: &str,
         call: ToolCall,
         sub_session: bool,
-    ) -> Result<String, ToolError> {
+    ) -> Result<ToolOutput, ToolError> {
         let wait = ANSWER_WAIT + owner_wait(&call.name);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -210,7 +212,7 @@ impl BrowserRoute {
             answer = time::timeout(wait, rx) => match answer {
                 Ok(Ok(result)) => {
                     abandoned.answered = true;
-                    result.map_err(failed)
+                    result.map(ToolOutput::from).map_err(failed)
                 }
                 Ok(Err(_)) => Err(failed(String::from("the browser's PC stopped answering"))),
                 Err(_) => Err(failed(String::from("the browser's PC did not answer in time"))),
@@ -307,7 +309,7 @@ impl BrowserRoute {
             .unwrap_or(false);
         let result = if !dotori_mcp::browser::TOOLS.contains(&name) {
             Err(String::from("only browser tools are run for another PC"))
-        } else if sub_session && OWNER_TOOLS.contains(&name) {
+        } else if sub_session && MAIN_TOOLS.contains(&name) {
             Err(format!("`{name}` is the main session's alone"))
         } else if sub_session && !self.runs_job(&heard.public_key).await {
             Err(String::from(
@@ -331,7 +333,10 @@ impl BrowserRoute {
                     .unwrap_or("{}")
                     .to_owned(),
             };
-            self.here(call).await.map_err(|error| error.detail)
+            self.here(call)
+                .await
+                .map(|output| output.text)
+                .map_err(|error| error.detail)
         };
         let reply = match result {
             Ok(result) => json!({ "kind": "tool_result", "id": id, "result": result }),
@@ -346,8 +351,8 @@ impl Toolbox for BrowserRoute {
         self.local.specs()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if OWNER_TOOLS.contains(&call.name.as_str()) {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if MAIN_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
                 Err(ToolError {
                     detail: format!("`{}` is not one of these tools", call.name),
@@ -367,8 +372,8 @@ impl Toolbox for OwnerRoute {
         self.route.owner.specs()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        if !OWNER_TOOLS.contains(&call.name.as_str()) {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if !MAIN_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
                 Err(ToolError {
                     detail: format!("`{}` is not one of these tools", call.name),

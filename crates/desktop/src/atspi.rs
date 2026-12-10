@@ -1,14 +1,17 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use atspi_common::CoordType;
 use atspi_common::Interface;
 use atspi_common::Role as AtspiRole;
 use atspi_common::State;
 use atspi_proxies::accessible::AccessibleProxyBlocking;
 use atspi_proxies::bus::BusProxyBlocking;
+use atspi_proxies::component::ComponentProxyBlocking;
 use atspi_proxies::text::TextProxyBlocking;
 use atspi_proxies::value::ValueProxyBlocking;
 use dotori_native::desktop::Ends;
+use dotori_native::desktop::Pixels;
 use dotori_native::desktop::Text;
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
@@ -26,6 +29,7 @@ use crate::walk;
 use crate::walk::Budget;
 use crate::walk::Source;
 use crate::walk::Wall;
+use crate::x11;
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
@@ -139,6 +143,28 @@ impl Desktop for Atspi {
         let root = (id[..at].to_owned(), id[at..].to_owned());
         let mut tree = Tree { bus };
         walk::read(&mut tree, &root, budget, &mut clock).ok_or(Failure::Gone)
+    }
+
+    fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
+        let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
+        let on_x = std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty());
+        if on_wayland || !on_x {
+            return Err(Failure::NoCapture);
+        }
+        if window.pid == 0 {
+            return Err(Failure::Other(String::from(
+                "which program shows this window is unknown, so its picture is not taken",
+            )));
+        }
+        let bus = self.bus()?;
+        let at = window.id.find('/').ok_or(Failure::Gone)?;
+        let extents = ComponentProxyBlocking::builder(&bus)
+            .destination(window.id[..at].to_owned())
+            .ok()
+            .and_then(|builder| builder.path(window.id[at..].to_owned()).ok())
+            .and_then(|builder| builder.build().ok())
+            .and_then(|component| component.get_extents(CoordType::Screen).ok());
+        x11::capture(window.pid, &window.title, extents)
     }
 }
 

@@ -175,8 +175,8 @@ pub(crate) async fn serve(
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
     keep_to_itself();
-    dotori_connectors::attachment::pasted_into(
-        home.work().join(dotori_mcp::downloads::PASTED_FOLDER),
+    dotori_connectors::attachment::attachments_in(
+        home.work().join(dotori_mcp::downloads::ATTACHMENTS_FOLDER),
     );
     dotori_native::return_freed_memory_at_once();
     let _lock = Exclusive::take(&home.lock())?;
@@ -243,7 +243,7 @@ pub(crate) async fn serve(
     };
     let handoff = Arc::new(Handoff::default());
     let fleet = Arc::new(Fleet::default());
-    let desktops = Desktops::new(Desktops::helper());
+    let desktops = Desktops::new(Desktops::helper(), home.work());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();

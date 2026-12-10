@@ -92,9 +92,9 @@ impl Toolbox for Kept {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         self.0.lock().expect("unpoisoned").push(call);
-        Box::pin(async { Ok(String::from("waiting")) })
+        Box::pin(async { Ok(ToolOutput::from("waiting")) })
     }
 }
 
@@ -192,7 +192,9 @@ fn result_carrying(id: &str, ms: u64) -> Record {
         at: UNIX_EPOCH + Duration::from_millis(ms),
         entry: Entry::ToolReturned {
             call: ToolCallId::new(format!("search-{ms}")),
-            result: Ok(format!("[record {id}] 내 카드 번호는 1234야")),
+            result: Ok(ToolOutput::from(format!(
+                "[record {id}] 내 카드 번호는 1234야"
+            ))),
         },
     }
 }

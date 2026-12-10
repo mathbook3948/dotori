@@ -18,6 +18,7 @@ use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use serde_json::Value;
@@ -32,7 +33,7 @@ impl Toolbox for Nothing {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
             Err(ToolError {
                 detail: format!("no {}", call.name),
@@ -139,6 +140,7 @@ async fn call(tools: &WithBasic, name: &str, input: Value) -> Result<String, Str
             input: input.to_string(),
         })
         .await
+        .map(|output| output.text)
         .map_err(|error| error.detail)
 }
 
