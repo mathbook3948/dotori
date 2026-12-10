@@ -4,6 +4,7 @@ mod chat;
 mod chrome;
 mod cut;
 mod event_loop;
+mod feed;
 mod focus;
 mod fold;
 mod form;

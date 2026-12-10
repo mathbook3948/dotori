@@ -35,7 +35,6 @@ use gpui::ObjectFit;
 use gpui::Pixels;
 use gpui::RenderImage;
 use gpui::Rgba;
-use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::Stateful;
@@ -48,6 +47,7 @@ use gpui::div;
 use gpui::img;
 use gpui::linear_color_stop;
 use gpui::linear_gradient;
+use gpui::list;
 use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
@@ -74,6 +74,7 @@ use crate::window::browser;
 use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
+use crate::window::feed::Feed;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
@@ -139,6 +140,7 @@ use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
 use form_card::FormCard;
+use jiff::civil::Date;
 
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 18.;
@@ -173,8 +175,10 @@ pub(crate) struct ChatView {
     browser_at: Option<(String, bool)>,
     input: Entity<TextInput>,
     say: mpsc::UnboundedSender<FromWindow>,
-    scroll: ScrollHandle,
+    scroll: Feed,
     zone: TimeZone,
+    marks: Vec<Mark>,
+    marked: Option<(usize, Date)>,
     copied: Option<usize>,
     form_copied: Copied,
     hovered: Option<usize>,
@@ -505,7 +509,9 @@ impl ChatView {
             browser_at: None,
             input: cx.new(|cx| TextInput::multiline(say_to(), cx)),
             say,
-            scroll: ScrollHandle::new(),
+            scroll: Feed::new(),
+            marks: Vec::new(),
+            marked: None,
             zone: TimeZone::system(),
             copied: None,
             form_copied: Copied::default(),
@@ -552,6 +558,7 @@ impl ChatView {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
+                self.selection.forget();
                 self.forms.clear();
                 self.came.clear();
                 self.copied = None;
@@ -667,15 +674,14 @@ impl ChatView {
 
     fn working_top(&self) -> Option<Pixels> {
         let viewport = self.scroll.bounds();
-        let content = self.scroll.bounds_for_item(0)?;
-        let scrolled = self
-            .scroll
-            .offset()
-            .y
-            .clamp(-self.scroll.max_offset().height, px(0.));
-        let top = content.bottom() + scrolled - viewport.top();
+        let end = self.scroll.bounds_for_item(self.items() - 1)?;
+        let top = end.top() - viewport.top();
         let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
         (top <= lowest + px(0.5)).then_some(top.min(lowest))
+    }
+
+    fn items(&self) -> usize {
+        self.lines.len() + 2 + usize::from(self.card.kind.is_some())
     }
 
     fn shows_working(&self) -> bool {
@@ -704,7 +710,12 @@ impl ChatView {
         if self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window) {
             return;
         }
-        if let Some(text) = self.selection.copied() {
+        if let Some(text) = self.selection.copied(|n| match self.lines.get(n)? {
+            ToWindow::Owner { text, .. }
+            | ToWindow::Reply { text, .. }
+            | ToWindow::Traffic { text, .. } => Some(text.clone()),
+            _ => None,
+        }) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             cx.stop_propagation();
         }
@@ -748,22 +759,11 @@ impl ChatView {
         cx.notify();
     }
 
-    fn pane(&mut self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let card = self.browser_card(theme, window, cx);
+    fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         self.selection.begin(theme.selection.into());
-        div()
+        let pane = div()
             .id("conversation")
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .px(px(EDGE))
-            .pt(px(TOP_HEIGHT + TOP_GAP))
-            .pb(px(BOTTOM_GAP
-                + if self.shows_working() {
-                    WORKING_ROW
-                } else {
-                    0.
-                }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseDownEvent, _, cx| {
@@ -776,38 +776,83 @@ impl ChatView {
                 if view.shows_working() {
                     cx.notify();
                 }
-            }))
-            .child(self.conversation(theme, card.is_some(), window, cx))
-            .children(card)
-            .into_any_element()
+            }));
+        if self.lines.is_empty()
+            && self.link == LinkState::Connected
+            && !self.busy
+            && self.card.kind.is_none()
+        {
+            return pane
+                .px(px(EDGE))
+                .pt(px(TOP_HEIGHT + TOP_GAP))
+                .child(empty(theme))
+                .into_any_element();
+        }
+        let today = today(&self.zone);
+        if self.marked != Some((self.lines.len(), today)) {
+            self.marks = marks(&self.lines, &self.zone, today);
+            self.marked = Some((self.lines.len(), today));
+        }
+        self.scroll.hold(self.items());
+        let chat = cx.entity().downgrade();
+        pane.child(
+            list(self.scroll.list(), move |n, window, cx| {
+                chat.update(cx, |chat, cx| chat.item(n, window, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
+            })
+            .size_full(),
+        )
+        .into_any_element()
     }
 
-    fn conversation(
+    fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window);
+        let lines = self.lines.len();
+        if n == 0 {
+            return div().h(px(TOP_HEIGHT + TOP_GAP)).into_any_element();
+        }
+        if n <= lines {
+            return div()
+                .px(px(EDGE))
+                .children(self.row(&theme, n - 1, window, cx))
+                .into_any_element();
+        }
+        if n == lines + 1
+            && self.card.kind.is_some()
+            && let Some(card) = self.browser_card(&theme, window, cx)
+        {
+            return div().px(px(EDGE)).child(card).into_any_element();
+        }
+        let working = if self.shows_working() {
+            WORKING_ROW
+        } else {
+            0.
+        };
+        div().h(px(BOTTOM_GAP + working)).into_any_element()
+    }
+
+    fn row(
         &self,
         theme: &Theme,
-        asking: bool,
+        n: usize,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if self.lines.is_empty() && self.link == LinkState::Connected && !self.busy && !asking {
-            return empty(theme).into_any_element();
+    ) -> Vec<AnyElement> {
+        let Some(mark) = self.marks.get(n) else {
+            return Vec::new();
+        };
+        let mut row = Vec::with_capacity(2);
+        if let Some(day) = &mark.day {
+            row.push(day_line(theme, day).into_any_element());
         }
-        let marks = marks(&self.lines, &self.zone, today(&self.zone));
-        let mut rows = Vec::with_capacity(self.lines.len() + 1);
-        for (n, (event, mark)) in self.lines.iter().zip(&marks).enumerate() {
-            if let Some(day) = &mark.day {
-                rows.push(day_line(theme, day).into_any_element());
-            }
-            let Some(row) = self.line(theme, n, event, mark, window, cx) else {
-                continue;
+        if let Some(line) = self.line(theme, n, &self.lines[n], mark, window, cx) {
+            let line = match self.entered.get(&n) {
+                Some(at) => entering(div().child(line), MESSAGE_ENTER.at(at.elapsed())),
+                None => div().child(line),
             };
-            let row = match self.entered.get(&n) {
-                Some(at) => entering(div().child(row), MESSAGE_ENTER.at(at.elapsed())),
-                None => div().child(row),
-            };
-            rows.push(row.into_any_element());
+            row.push(line.into_any_element());
         }
-        div().flex().flex_col().children(rows).into_any_element()
+        row
     }
 
     fn meta(
@@ -1021,8 +1066,8 @@ impl ChatView {
             } => self.traffic(theme, n, (channel, place, who, text), mark, &pen, cx),
         };
         Some(
-            row.id(("line", n))
-                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+            pen.seal(row.id(("line", n)).on_hover(cx.listener(
+                move |view, hovered: &bool, _, cx| {
                     if *hovered {
                         view.hovered = Some(n);
                         view.leaving.remove(&n);
@@ -1031,8 +1076,9 @@ impl ChatView {
                         view.let_go(n, cx);
                     }
                     cx.notify();
-                }))
-                .into_any_element(),
+                },
+            )))
+            .into_any_element(),
         )
     }
 
@@ -2702,7 +2748,7 @@ impl Render for ChatView {
         }
         self.working_shown = working;
         let working_at = if working {
-            if self.scroll.bounds_for_item(0).is_none() {
+            if !self.scroll.laid_out() {
                 window.request_animation_frame();
             }
             self.working_top()
@@ -3020,7 +3066,7 @@ impl Render for Rows {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         self.chat
-            .update(cx, |chat, cx| chat.pane(&theme, window, cx))
+            .update(cx, |chat, cx| chat.pane(&theme, cx))
             .unwrap_or_else(|_| div().into_any_element())
     }
 }

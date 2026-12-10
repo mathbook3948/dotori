@@ -6,6 +6,7 @@
 
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -18,6 +19,7 @@ use gpui::Point;
 use gpui::SharedString;
 use gpui::StyledText;
 use gpui::TextLayout;
+use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -46,20 +48,27 @@ struct Spot {
     byte: usize,
 }
 
+struct Written {
+    text: SharedString,
+    joint: Joint,
+}
+
 struct Piece {
     key: Key,
     text: SharedString,
-    joint: Joint,
     layout: TextLayout,
 }
 
 #[derive(Default)]
 struct State {
-    pieces: Vec<Piece>,
+    written: BTreeMap<usize, Vec<Written>>,
+    shown: Vec<Piece>,
     anchor: Option<Spot>,
     head: Option<Spot>,
     dragging: bool,
     marked: Option<Hsla>,
+    #[cfg(test)]
+    pens: usize,
 }
 
 impl State {
@@ -80,7 +89,7 @@ impl State {
 
     fn spot_at(&self, position: Point<Pixels>, between: bool) -> Option<(Spot, bool)> {
         let mut best: Option<(Pixels, Pixels, &Piece, Bounds<Pixels>)> = None;
-        for piece in &self.pieces {
+        for piece in &self.shown {
             let bounds = piece.layout.bounds();
             let dy = distance(position.y, bounds.top(), bounds.bottom());
             let dx = distance(position.x, bounds.left(), bounds.right());
@@ -109,16 +118,16 @@ impl State {
     }
 
     fn word_around(&self, at: Spot) -> (Spot, Spot) {
-        let Some(found) = self.pieces.iter().position(|piece| piece.key == at.key) else {
+        let Some(line) = self
+            .written
+            .get(&at.key.line)
+            .filter(|line| at.key.piece < line.len())
+        else {
             return (at, at);
         };
-        let text = |index: usize| self.pieces[index].text.as_ref();
-        let joined = |index: usize| {
-            index > 0
-                && self.pieces[index].joint == Joint::Joined
-                && self.pieces[index - 1].key.line == self.pieces[index].key.line
-        };
-        let here = text(found);
+        let text = |index: usize| line[index].text.as_ref();
+        let joined = |index: usize| index > 0 && line[index].joint == Joint::Joined;
+        let here = text(at.key.piece);
         let kind = match (
             here[at.byte..].chars().next(),
             here[..at.byte].chars().last(),
@@ -126,7 +135,7 @@ impl State {
             (Some(char), _) | (None, Some(char)) => Kind::of(char),
             (None, None) => return (at, at),
         };
-        let (mut first, mut start) = (found, at.byte);
+        let (mut first, mut start) = (at.key.piece, at.byte);
         loop {
             match text(first)[..start].chars().last() {
                 Some(char) if Kind::of(char) == kind => start -= char.len_utf8(),
@@ -138,56 +147,59 @@ impl State {
                 None => break,
             }
         }
-        let (mut last, mut end) = (found, at.byte);
+        let (mut last, mut end) = (at.key.piece, at.byte);
         loop {
             match text(last)[end..].chars().next() {
                 Some(char) if Kind::of(char) == kind => end += char.len_utf8(),
                 Some(_) => break,
-                None if last + 1 < self.pieces.len() && joined(last + 1) => {
+                None if last + 1 < line.len() && joined(last + 1) => {
                     last += 1;
                     end = 0;
                 }
                 None => break,
             }
         }
-        (
-            Spot {
-                key: self.pieces[first].key,
-                byte: start,
+        let spot = |piece, byte| Spot {
+            key: Key {
+                line: at.key.line,
+                piece,
             },
-            Spot {
-                key: self.pieces[last].key,
-                byte: end,
-            },
-        )
+            byte,
+        };
+        (spot(first, start), spot(last, end))
     }
 
     fn line_around(&self, at: Spot) -> (Spot, Spot) {
-        let Some(found) = self.pieces.iter().position(|piece| piece.key == at.key) else {
+        let Some(line) = self
+            .written
+            .get(&at.key.line)
+            .filter(|line| at.key.piece < line.len())
+        else {
             return (at, at);
         };
-        let starts = |index: usize| {
-            let piece = &self.pieces[index];
-            piece.key.piece == 0 || piece.joint == Joint::Newline
-        };
-        let mut first = found;
-        while !starts(first) && first > 0 {
+        let starts = |index: usize| index == 0 || line[index].joint == Joint::Newline;
+        let mut first = at.key.piece;
+        while !starts(first) {
             first -= 1;
         }
-        let mut last = found;
-        while last + 1 < self.pieces.len() && !starts(last + 1) {
+        let mut last = at.key.piece;
+        while last + 1 < line.len() && !starts(last + 1) {
             last += 1;
         }
-        (
-            Spot {
-                key: self.pieces[first].key,
-                byte: 0,
+        let spot = |piece, byte| Spot {
+            key: Key {
+                line: at.key.line,
+                piece,
             },
-            Spot {
-                key: self.pieces[last].key,
-                byte: self.pieces[last].text.len(),
-            },
-        )
+            byte,
+        };
+        (spot(first, 0), spot(last, line[last].text.len()))
+    }
+
+    fn show(&mut self, line: usize, pieces: Vec<Piece>) {
+        self.shown.retain(|piece| piece.key.line != line);
+        let at = self.shown.partition_point(|piece| piece.key.line < line);
+        self.shown.splice(at..at, pieces);
     }
 }
 
@@ -244,7 +256,8 @@ fn distance(at: Pixels, from: Pixels, to: Pixels) -> Pixels {
 }
 
 /// The selection of one chat window, shared by what draws the conversation and what takes the
-/// mouse.
+/// mouse. It keeps the words of every line it was handed, so a selection copies lines that have
+/// scrolled out of sight, and the places of only the words drawn in the last frame.
 #[derive(Clone, Default)]
 pub(crate) struct Selection(Rc<RefCell<State>>);
 
@@ -252,17 +265,30 @@ impl Selection {
     /// Starts a frame of the conversation, whose pieces are marked with `marked`.
     pub(crate) fn begin(&self, marked: Hsla) {
         let mut state = self.0.borrow_mut();
-        state.pieces.clear();
+        state.shown.clear();
         state.marked = Some(marked);
     }
 
-    /// What draws the pieces of the conversation's line `line`.
+    /// What draws the pieces of the conversation's line `line`, from its first piece.
     pub(crate) fn pen(&self, line: usize) -> Pen {
+        let mut state = self.0.borrow_mut();
+        state.written.insert(line, Vec::new());
+        #[cfg(test)]
+        {
+            state.pens += 1;
+        }
+        drop(state);
         Pen {
             selection: self.clone(),
             line,
             next: Cell::new(0),
+            drawn: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Forgets every line, for a conversation that starts over.
+    pub(crate) fn forget(&self) {
+        *self.0.borrow_mut() = State::default();
     }
 
     /// Starts selecting at `position` if a word is there, and says whether one was. The second
@@ -320,33 +346,49 @@ impl Selection {
         had
     }
 
-    /// The selected words as they were written, or nothing when no word is selected.
-    pub(crate) fn copied(&self) -> Option<String> {
+    /// The selected words as they were written, or nothing when no word is selected. A line
+    /// selected whole that was never drawn is copied as `unseen` gives it.
+    pub(crate) fn copied(&self, unseen: impl Fn(usize) -> Option<String>) -> Option<String> {
         let state = self.0.borrow();
-        let (start, _) = state.ends()?;
+        let (start, end) = state.ends()?;
         let mut text = String::new();
-        for piece in &state.pieces {
-            let Some(range) = state.marked_in(piece.key, piece.text.len()) else {
+        for line in start.key.line..=end.key.line {
+            let Some(pieces) = state.written.get(&line) else {
+                if let Some(whole) = unseen(line).filter(|_| line != start.key.line) {
+                    text.push_str("\n\n");
+                    text.push_str(&whole);
+                }
                 continue;
             };
-            if piece.key != start.key {
-                text.push_str(match piece.joint {
-                    _ if piece.key.piece == 0 => "\n\n",
-                    Joint::Joined => "",
-                    Joint::Space => " ",
-                    Joint::Newline => "\n",
-                });
+            for (piece, written) in pieces.iter().enumerate() {
+                let key = Key { line, piece };
+                let Some(range) = state.marked_in(key, written.text.len()) else {
+                    continue;
+                };
+                if key != start.key {
+                    text.push_str(match written.joint {
+                        _ if piece == 0 => "\n\n",
+                        Joint::Joined => "",
+                        Joint::Space => " ",
+                        Joint::Newline => "\n",
+                    });
+                }
+                text.push_str(&written.text[range]);
             }
-            text.push_str(&piece.text[range]);
         }
         (!text.is_empty()).then_some(text)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pens(&self) -> usize {
+        self.0.borrow().pens
     }
 
     #[cfg(test)]
     pub(crate) fn bounds_of(&self, word: &str) -> Option<Bounds<Pixels>> {
         self.0
             .borrow()
-            .pieces
+            .shown
             .iter()
             .find(|piece| piece.text.as_ref() == word)
             .map(|piece| piece.layout.bounds())
@@ -358,6 +400,7 @@ pub(crate) struct Pen {
     selection: Selection,
     line: usize,
     next: Cell<usize>,
+    drawn: RefCell<Vec<Piece>>,
 }
 
 impl Pen {
@@ -389,10 +432,13 @@ impl Pen {
                 )
             });
         let styled = StyledText::new(text.clone()).with_highlights(marked);
-        state.pieces.push(Piece {
+        state.written.entry(self.line).or_default().push(Written {
+            text: text.clone(),
+            joint,
+        });
+        self.drawn.borrow_mut().push(Piece {
             key,
             text,
-            joint,
             layout: styled.layout().clone(),
         });
         div().min_w_0().cursor_text().child(styled).when_some(
@@ -408,6 +454,26 @@ impl Pen {
                         .bg(color),
                 )
             },
+        )
+    }
+
+    /// The line's row, whose words the mouse finds once the row is drawn. A row only measured
+    /// and never drawn leaves the words of the last frame in place.
+    pub(crate) fn seal(self, row: impl IntoElement) -> Div {
+        let Self {
+            selection,
+            line,
+            drawn,
+            ..
+        } = self;
+        let pieces = drawn.into_inner();
+        div().relative().child(row).child(
+            canvas(
+                move |_, _, _| selection.0.borrow_mut().show(line, pieces),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_0(),
         )
     }
 }
