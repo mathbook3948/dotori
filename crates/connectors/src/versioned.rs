@@ -14,7 +14,9 @@ const BUSY: Duration = Duration::from_secs(5);
 /// wrote is refused. A file from before formats were marked holds the first format. While another
 /// process writes, the connection waits a few seconds rather than failing. Every file is kept in
 /// WAL mode, so a write appends to one log instead of making and removing a journal file, and a
-/// read never waits on it.
+/// read never waits on it. A commit is flushed to the disk at the next checkpoint rather than at
+/// once, unless `pragmas` say otherwise: a crash of dotori loses nothing, and a power cut can lose
+/// only the last writes.
 pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Connection, String> {
     upgrading(path, pragmas, schema, version, |_, _| Ok(()))
 }
@@ -44,6 +46,9 @@ pub fn upgrading(
     connection.busy_timeout(BUSY).map_err(fail)?;
     connection
         .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+        .map_err(fail)?;
+    connection
+        .execute_batch("PRAGMA synchronous = NORMAL")
         .map_err(fail)?;
     connection.execute_batch(pragmas).map_err(fail)?;
     let mut found = kept_version(&connection).map_err(fail)?;

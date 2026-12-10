@@ -200,4 +200,8 @@ fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
         .expect("read");
     assert_eq!(mode, "wal");
     assert!(!path.with_extension("sqlite3-journal").exists());
+    let synchronous: i64 = opened
+        .query_row("PRAGMA synchronous", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(synchronous, 1, "flushed at checkpoints");
 }

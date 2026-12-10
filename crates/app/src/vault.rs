@@ -231,7 +231,15 @@ impl Vault {
 
     fn write(&self, name: &str, sealed: Option<&[u8]>, now_ms: i64) -> Result<(), String> {
         let written = self.with(|connection| {
-            let written = immediate(connection, |connection| {
+            let (written, replaced) = immediate(connection, |connection| {
+                let replaced = connection
+                    .query_row(
+                        "SELECT 1 FROM secrets WHERE name = ?1 AND sealed IS NOT NULL",
+                        [name],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
                 let written = connection.execute(
                     &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
                     params![name, sealed, now_ms, MAX_SECRETS],
@@ -239,9 +247,11 @@ impl Vault {
                 if written > 0 {
                     bump(connection)?;
                 }
-                Ok(written)
+                Ok((written, replaced))
             })?;
-            versioned::scrub(connection)?;
+            if replaced {
+                versioned::scrub(connection)?;
+            }
             Ok(written)
         })?;
         if written == 0 {
