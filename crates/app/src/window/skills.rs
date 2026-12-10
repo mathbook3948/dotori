@@ -102,9 +102,16 @@ pub(crate) enum AfterEdit {
 }
 
 struct Edit {
+    id: u64,
     field: Entity<TextInput>,
     refused: Option<String>,
     saving: bool,
+    save_again: bool,
+}
+
+struct Sent {
+    edit: u64,
+    text: String,
 }
 
 struct Detail {
@@ -174,6 +181,7 @@ pub(crate) struct SkillsView {
     failed: Option<String>,
     selection: Selection,
     page: ScrollHandle,
+    edits: u64,
     _refresh: Task<()>,
 }
 
@@ -231,6 +239,7 @@ impl SkillsView {
             failed: None,
             selection: Selection::default(),
             page,
+            edits: 0,
             _refresh: refresh,
         }
     }
@@ -395,6 +404,8 @@ impl SkillsView {
     }
 
     fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        self.edits += 1;
+        let id = self.edits;
         let Some(detail) = &mut self.open else {
             return;
         };
@@ -406,9 +417,11 @@ impl SkillsView {
         });
         detail.focus_edit = true;
         detail.edit = Some(Edit {
+            id,
             field,
             refused: None,
             saving: false,
+            save_again: false,
         });
         cx.notify();
     }
@@ -418,12 +431,20 @@ impl SkillsView {
         let Some(detail) = &mut self.open else {
             return;
         };
-        let Some(edit) = detail.edit.as_mut().filter(|edit| !edit.saving) else {
+        let Some(edit) = &mut detail.edit else {
             return;
         };
+        if edit.saving {
+            edit.save_again = true;
+            return;
+        }
         edit.saving = true;
+        edit.save_again = false;
         let typed = edit.field.read(cx).text().to_owned();
-        let sent = typed.clone();
+        let sent = Sent {
+            edit: edit.id,
+            text: typed.clone(),
+        };
         let (name, base, description) = (
             detail.skill.name.clone(),
             detail.base.clone(),
@@ -440,7 +461,7 @@ impl SkillsView {
                     Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons)))
                 })
                 .await;
-            let _ = view.update(cx, |view, cx| view.saved(saved, &sent, cx));
+            let _ = view.update(cx, |view, cx| view.saved(saved, sent, cx));
         })
         .detach();
     }
@@ -448,34 +469,49 @@ impl SkillsView {
     fn saved(
         &mut self,
         saved: Result<(Skill, Shelf), Refusal>,
-        sent: &str,
+        sent: Sent,
         cx: &mut Context<Self>,
     ) {
-        match (saved, &mut self.open) {
-            (Ok((skill, shelf)), Some(detail)) => {
-                detail.base = skills::fingerprint(&skill.files);
-                detail.skill = skill;
-                let typed_on = detail
-                    .edit
-                    .as_ref()
-                    .is_some_and(|edit| edit.field.read(cx).text() != sent);
-                match &mut detail.edit {
-                    Some(edit) if typed_on => {
-                        edit.saving = false;
-                        edit.refused = None;
-                    }
-                    _ => detail.edit = None,
-                }
+        let saved = match saved {
+            Ok((skill, shelf)) => {
                 self.show(shelf, cx);
+                Ok(skill)
             }
-            (Err(refusal), Some(detail)) => {
+            Err(refusal) => {
                 eprintln!("dotori: a skill was not saved: {refusal}");
-                if let Some(edit) = &mut detail.edit {
-                    edit.saving = false;
-                    edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
-                }
+                Err(refusal)
             }
-            _ => {}
+        };
+        let Some(detail) = &mut self.open else {
+            return;
+        };
+        if let Ok(skill) = &saved
+            && detail.skill.name == skill.name
+        {
+            detail.base = skills::fingerprint(&skill.files);
+            detail.skill = skill.clone();
+        }
+        let Some(edit) = detail.edit.as_mut().filter(|edit| edit.id == sent.edit) else {
+            cx.notify();
+            return;
+        };
+        edit.saving = false;
+        let again = match saved {
+            Ok(_) if edit.field.read(cx).text() == sent.text => {
+                detail.edit = None;
+                false
+            }
+            Ok(_) => {
+                edit.refused = None;
+                edit.save_again
+            }
+            Err(refusal) => {
+                edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
+                false
+            }
+        };
+        if again {
+            self.save(cx);
         }
         cx.notify();
     }
