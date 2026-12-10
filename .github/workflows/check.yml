@@ -10,8 +10,6 @@ permissions:
 
 concurrency:
   group: check-${{ github.ref }}
-  # A run on main always finishes, so every OS saves the cache for each Cargo.lock that lands.
-  # A newer push waits, and replaces any push already waiting.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -35,10 +33,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: mise run check
-      # On a partial cache match, rust-cache deletes each package folder under target/debug/build
-      # older than a week. Cargo keeps every unit of a package in that folder and only adds to it,
-      # so its time is when the package was first built, not last used. Touch every package folder
-      # before the cache is saved, so a Cargo.lock change rebuilds only the units that changed.
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+      - name: Mark every cached package as used, so a partial cache match next time keeps it
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         shell: bash
         run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
