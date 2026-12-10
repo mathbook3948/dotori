@@ -123,7 +123,8 @@ fn every_tool_has_a_distinct_name_and_an_object_schema() {
             "read_page",
             "ask_owner_in_browser",
             "ask_owner_to_fill",
-            "fill_login"
+            "fill_login",
+            "upload_files"
         ]
     );
     for tool in &tools {
@@ -1579,7 +1580,7 @@ fn the_tools_that_reach_the_owner_are_kept_apart_from_the_shared_ones() {
         .collect();
 
     assert_eq!(shared, ["run_in_browser", "read_page"]);
-    assert_eq!(owner, OWNER_TOOLS);
+    assert_eq!(owner, MAIN_TOOLS);
 }
 
 #[tokio::test]
@@ -3722,5 +3723,209 @@ fn a_login_is_judged_once_on_the_page_it_left_and_only_on_its_own_origin() {
             shop
         ),
         Login::Left
+    );
+}
+
+const UPLOADS: &str = "<html><body>\
+<input type=file id=one aria-label=One><input type=file id=many multiple aria-label=Many>\
+<label role=button tabindex=0>Pick<input type=file id=labeled style=\"display:none\"></label>\
+<input type=file id=hid style=\"display:none\">\
+<button onclick=\"document.getElementById('hid').click()\">Open</button>\
+<button>Nothing</button>\
+<div id=zone role=button tabindex=0 style=\"width:300px;height:80px\">Drop here</div>\
+<div id=dead role=button tabindex=0 style=\"width:300px;height:80px\">No drop</div>\
+<p id=said></p>\
+<script>\
+const say = (text) => { document.getElementById('said').textContent += text + ';'; };\
+const names = (files) => Array.from(files).map((file) => file.name + '/' + file.size).join(',');\
+for (const id of ['one', 'many', 'labeled', 'hid']) document.getElementById(id).addEventListener('change', (event) => say(id + ':' + names(event.target.files)));\
+const zone = document.getElementById('zone');\
+zone.addEventListener('dragover', (event) => event.preventDefault());\
+zone.addEventListener('drop', (event) => { event.preventDefault(); say('zone:' + names(event.dataTransfer.files)); });\
+</script></body></html>";
+
+fn uploadable(folder: &Path) -> (String, String) {
+    let first = folder.join("first.txt");
+    let second = folder.join("second.txt");
+    std::fs::write(&first, "12345").expect("written");
+    std::fs::write(&second, "123").expect("written");
+    (
+        first.to_string_lossy().into_owned(),
+        second.to_string_lossy().into_owned(),
+    )
+}
+
+fn ref_of(read: &str, name: &str) -> u64 {
+    read.lines()
+        .find(|line| line.contains(name))
+        .and_then(|line| line.trim().strip_prefix('['))
+        .and_then(|line| line.split(']').next())
+        .and_then(|at| at.parse().ok())
+        .unwrap_or_else(|| panic!("{name} in {read}"))
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn files_go_to_an_input_its_label_and_the_chooser_a_button_opens() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, second) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+    let read = window.read().await;
+    let upload = |input: Value| async { window.call(UPLOAD, input).await.expect("joined") };
+
+    let told =
+        upload(json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "One") }))
+            .await
+            .expect("put");
+    assert!(told.contains("Put into the page: first.txt"), "{told}");
+    upload(json!({ "files": [first, second], "site": "shop.test", "ref": ref_of(&read, "Many") }))
+        .await
+        .expect("put");
+    upload(json!({ "files": [second], "site": "shop.test", "ref": ref_of(&read, "button: Pick") }))
+        .await
+        .expect("put");
+    upload(json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "button: Open") }))
+        .await
+        .expect("put");
+
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "one:first.txt/5;many:first.txt/5,second.txt/3;labeled:second.txt/3;hid:first.txt/5;"
+    );
+    assert!(window.browser.chooser().is_none());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_chooser_the_models_click_left_open_is_told_and_takes_the_files() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, second) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+
+    let ran = window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('button', { name: 'Open' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(
+        ran.contains("file chooser open and waits for a file"),
+        "{ran}"
+    );
+    let refused = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first, second], "site": "shop.test" }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("one file only");
+    assert!(refused.contains("takes one file"), "{refused}");
+    window
+        .call(UPLOAD, json!({ "files": [second], "site": "shop.test" }))
+        .await
+        .expect("joined")
+        .expect("put");
+
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "hid:second.txt/3;"
+    );
+    let none = window
+        .call(UPLOAD, json!({ "files": [second], "site": "shop.test" }))
+        .await
+        .expect("joined")
+        .expect_err("nothing open");
+    assert!(none.contains("no file chooser open"), "{none}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn files_are_dropped_only_where_the_page_takes_a_drop() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, second) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+    let read = window.read().await;
+
+    window
+        .call(
+            UPLOAD,
+            json!({ "files": [first, second], "site": "shop.test", "ref": ref_of(&read, "Drop here"), "drop": true }),
+        )
+        .await
+        .expect("joined")
+        .expect("dropped");
+    let refused = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "No drop"), "drop": true }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("not taken");
+
+    assert!(refused.contains("does not take dropped files"), "{refused}");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "zone:first.txt/5,second.txt/3;"
+    );
+    assert_eq!(
+        window.in_page("location.href").await,
+        "https://shop.test/up"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn no_file_goes_in_on_another_host_or_through_a_button_with_no_chooser() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, _) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+    let read = window.read().await;
+
+    let elsewhere = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first], "site": "other.test", "ref": ref_of(&read, "One") }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("another host");
+    let no_chooser = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "button: Nothing") }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("no chooser");
+    let scripted = window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByLabel('One').setInputFiles('/etc/hostname');" }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("refused");
+
+    assert!(elsewhere.contains("not on other.test"), "{elsewhere}");
+    assert!(
+        no_chooser.contains("opened no file chooser"),
+        "{no_chooser}"
+    );
+    assert!(scripted.contains("only through upload_files"), "{scripted}");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        ""
     );
 }

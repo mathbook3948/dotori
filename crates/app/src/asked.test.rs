@@ -61,6 +61,26 @@ fn a_card_asks_in_the_owners_words() {
 }
 
 #[test]
+fn an_upload_card_lists_the_files_and_the_site_and_nothing_only_the_page_knows() {
+    speak(Language::Korean);
+    let input = r#"{"files":["/Users/me/Downloads/a.pdf","/Users/me/b.png"],"site":"drive.google.com","ref":12,"drop":true}"#;
+    let (fields, _) = asked_fields(UPLOAD, input, false);
+
+    assert!(is_own(UPLOAD));
+    assert_eq!(title(UPLOAD, "별이"), "별이 이 파일을 올려도 될지 물어요");
+    assert_eq!(
+        fields
+            .iter()
+            .map(|(key, value)| (field_label(key), value.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("파일", "/Users/me/Downloads/a.pdf\n/Users/me/b.png"),
+            ("사이트", "drive.google.com")
+        ]
+    );
+}
+
+#[test]
 fn what_a_command_does_comes_first_on_its_card() {
     speak(Language::Korean);
     let (fields, _) = asked_fields(

@@ -23,6 +23,7 @@ mod script;
 pub mod server;
 pub mod skills;
 pub mod trail;
+mod upload;
 
 use std::future::Future;
 use std::pin::Pin;
