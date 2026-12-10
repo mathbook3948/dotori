@@ -544,20 +544,12 @@ fn sized<'a>(path: &'a str, folder: &str) -> Option<(u32, &'a str)> {
 }
 
 fn faded_owner(side: u32, name: &str) -> Option<Vec<u8>> {
-    let path = identity::icon()?;
-    if path.file_name()?.to_str()? != name {
-        return None;
-    }
-    let image = image::load_from_memory(&std::fs::read(&path).ok()?).ok()?;
+    let image = image::load_from_memory(&owner_picture(name)?).ok()?;
     let mut image = image
         .resize_to_fill(side, side, FilterType::Lanczos3)
         .to_rgba8();
     fade_edge(&mut image);
-    let mut png = Vec::new();
-    image
-        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-        .ok()?;
-    Some(png)
+    png(image.into())
 }
 
 fn fade_edge(image: &mut image::RgbaImage) {
@@ -570,18 +562,25 @@ fn fade_edge(image: &mut image::RgbaImage) {
 }
 
 fn shrunk(side: u32, name: &str) -> Option<Vec<u8>> {
-    let path = identity::icon()?;
-    if path.file_name()?.to_str()? != name {
-        return None;
-    }
-    let bytes = std::fs::read(&path).ok()?;
+    let bytes = owner_picture(name)?;
     let image = image::load_from_memory(&bytes).ok()?;
     if image.width() <= side {
         return Some(bytes);
     }
+    png(image.resize_exact(side, side, FilterType::Lanczos3))
+}
+
+fn owner_picture(name: &str) -> Option<Vec<u8>> {
+    let path = identity::icon()?;
+    if path.file_name()?.to_str()? != name {
+        return None;
+    }
+    std::fs::read(&path).ok()
+}
+
+fn png(image: image::DynamicImage) -> Option<Vec<u8>> {
     let mut png = Vec::new();
     image
-        .resize_exact(side, side, FilterType::Lanczos3)
         .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
         .ok()?;
     Some(png)
