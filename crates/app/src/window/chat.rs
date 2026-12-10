@@ -112,12 +112,13 @@ use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::NOTEBOOK_ICON;
-use crate::window::parts::PAPERCLIP_ICON;
+use crate::window::parts::PLUS_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
+use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
@@ -145,7 +146,9 @@ use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
 use crate::window::tokens::FORM;
+use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
+use crate::window::tokens::RING;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
@@ -2879,9 +2882,9 @@ impl ChatView {
                                     .justify_center()
                                     .size(px(SEND_SIDE))
                                     .child(
-                                        icon_button(
+                                        glyph_button(
                                             "attach",
-                                            PAPERCLIP_ICON,
+                                            PLUS_ICON,
                                             words().chat.attach,
                                             theme,
                                         )
@@ -3022,9 +3025,6 @@ impl Render for ChatView {
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::submit))
-            .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
-                view.attach(dropped.paths().to_vec(), cx)
-            }))
             .child(
                 div().flex_1().min_h_0().flex().justify_center().child(
                     div()
@@ -3088,7 +3088,11 @@ impl Render for ChatView {
                         self.glancing
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, frame, cx)),
-                    ),
+                    )
+                    .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
+                        view.attach(dropped.paths().to_vec(), cx)
+                    }))
+                    .child(drop_frame(&theme)),
             ),
         };
         let root = div()
@@ -3123,6 +3127,21 @@ impl Render for ChatView {
             .child(body);
         frame.resizable(root).into_any_element()
     }
+}
+
+fn drop_frame(theme: &Theme) -> Stateful<Div> {
+    let ring = theme.primary;
+    div()
+        .id("drop-frame")
+        .absolute()
+        .top_2()
+        .left_2()
+        .right_2()
+        .bottom_2()
+        .rounded(px(GROUP_RADIUS))
+        .border(px(RING))
+        .border_color(gpui::transparent_black())
+        .drag_over::<ExternalPaths>(move |frame, _, _, _| frame.border_color(ring))
 }
 
 fn card_button(
