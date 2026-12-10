@@ -808,3 +808,65 @@ fn every_prompt_that_writes_facts_leaves_the_owner_unnamed() {
     assert!(INSTRUCTIONS.contains(owner_unnamed!()));
     assert!(!INSTRUCTIONS.contains("word for owner"));
 }
+
+#[tokio::test]
+async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_as_it_was() {
+    let mut setup = Setup::new();
+    let said = setup.owner("내 강아지 이름은 보리야").await;
+    let mut ids = Vec::new();
+    for n in 0..4 {
+        ids.push(
+            setup
+                .memory
+                .add_fact(NewFact {
+                    text: format!("주인의 강아지 {n}"),
+                    valid_from_ms: 0,
+                    source: FactSource::Told,
+                    about: Vec::new(),
+                    mentions: Vec::new(),
+                    evidence: vec![said.clone()],
+                    style: 0,
+                })
+                .await
+                .expect("added"),
+        );
+    }
+    ids.sort();
+    let model = Scripted::new(|request| {
+        Ok(if request.input.contains("주인의 강아지 0") {
+            String::from("not json")
+        } else {
+            let shown = request.input.matches("<fact id=").count();
+            let facts: Vec<Value> = (1..=shown)
+                .map(|n| json!({ "id": format!("f{n}"), "text": "강아지" }))
+                .collect();
+            json!({ "facts": facts }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+    let first = setup.memory.facts(&ids[..1]).expect("read")[0].text.clone();
+    assert_eq!(first, "주인의 강아지 0");
+
+    for _ in 0..4 {
+        assert!(extraction.reword().await.is_err());
+    }
+    assert!(extraction.reword().await.expect("left alone"));
+
+    let shown: Vec<usize> = model
+        .asked()
+        .iter()
+        .map(|asked| asked.input.matches("<fact id=").count())
+        .collect();
+    assert_eq!(shown, [4, 2, 1, 1, 1]);
+    assert_eq!(setup.memory.facts(&ids[..1]).expect("read")[0].text, first);
+    while extraction.reword().await.expect("reworded") {}
+    let texts: Vec<String> = setup
+        .memory
+        .facts(&ids)
+        .expect("read")
+        .into_iter()
+        .map(|fact| fact.text)
+        .collect();
+    assert_eq!(texts, ["주인의 강아지 0", "강아지", "강아지", "강아지"]);
+    assert!(!extraction.reword().await.expect("done"));
+}

@@ -15,6 +15,8 @@ use super::graph::fail;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldFact {
     pub fact: FoundFact,
+    /// The names of what it mentions.
+    pub mentions: Vec<String>,
     /// The texts of the records it rests on.
     pub said: Vec<String>,
 }
@@ -53,12 +55,21 @@ impl Memory {
                 .found_facts(&graph::ids(&found)?)?
                 .into_iter()
                 .map(|fact| {
+                    let mut mentions = graph::ids(&graph.execute(
+                        "MATCH (:Fact {id: $id})-[:MENTIONS]->(e:Entity) RETURN e.name",
+                        &Parameters::from([("id", fact.id.as_str())]),
+                    )?)?;
+                    mentions.sort();
                     let said = graph
                         .hits(&fact.evidence)?
                         .into_iter()
                         .filter_map(|hit| hit.text)
                         .collect();
-                    Ok(OldFact { fact, said })
+                    Ok(OldFact {
+                        fact,
+                        mentions,
+                        said,
+                    })
                 })
                 .collect()
         })

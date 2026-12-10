@@ -9,18 +9,20 @@ use super::super::tests::rows;
 use super::*;
 
 fn fact(text: &str, style: i64, about: &[&str]) -> NewFact {
+    with_mentions(text, style, about, &[])
+}
+
+fn with_mentions(text: &str, style: i64, about: &[&str], mentions: &[&str]) -> NewFact {
+    let person = |name: &&str| EntityName {
+        kind: String::from("person"),
+        name: (*name).to_owned(),
+    };
     NewFact {
         text: text.to_owned(),
         valid_from_ms: 1_000,
         source: FactSource::Told,
-        about: about
-            .iter()
-            .map(|name| EntityName {
-                kind: String::from("person"),
-                name: (*name).to_owned(),
-            })
-            .collect(),
-        mentions: Vec::new(),
+        about: about.iter().map(person).collect(),
+        mentions: mentions.iter().map(person).collect(),
         evidence: vec![String::from("r0001")],
         style,
     }
@@ -107,4 +109,41 @@ async fn a_reworded_fact_keeps_its_number_and_drops_the_names_it_no_longer_links
         .await
         .expect("searched");
     assert_eq!(found.facts[0].id, reworded);
+}
+
+#[tokio::test]
+async fn a_reworded_fact_drops_the_owner_from_what_it_mentions_too() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("유노"), Some("민지는 내 여동생이야"))],
+    );
+    let memory = memory(config);
+    let id = memory
+        .add_fact(with_mentions(
+            "민지는 주인의 여동생이다",
+            0,
+            &["민지"],
+            &["주인"],
+        ))
+        .await
+        .expect("added");
+    let old = memory.facts_written_before(1, 10).await.expect("found");
+    assert_eq!(old[0].mentions, ["주인"]);
+
+    memory
+        .reword_facts(
+            1,
+            vec![id.clone()],
+            vec![Reworded {
+                id: id.clone(),
+                text: String::from("민지는 여동생이다"),
+                unlinked: vec![String::from("주인")],
+            }],
+        )
+        .await
+        .expect("reworded");
+
+    assert_eq!(entity_names(&memory), ["민지"]);
+    assert_eq!(memory.facts(&[id]).expect("read")[0].about, ["민지"]);
 }

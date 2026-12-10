@@ -5,6 +5,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::llm::Model;
@@ -16,6 +19,8 @@ use dotori_memory::FactSource;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::NewFact;
+use dotori_memory::OldFact;
+use dotori_memory::Reworded;
 use dotori_memory::Unread;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -32,6 +37,7 @@ use crate::confirm::DECISION;
 use crate::fact_style;
 use crate::fact_style::owner_unnamed;
 use crate::greeting::GREETING;
+use crate::instructions::escape;
 use crate::instructions::one_line;
 use crate::main_tools::KINDS;
 use crate::main_tools::MAX_ABOUT;
@@ -144,6 +150,8 @@ pub(crate) struct Extraction {
     model: Arc<dyn Model>,
     routines: Arc<Routines>,
     narrowed: Mutex<Option<Narrowed>>,
+    reword_narrowed: Mutex<Option<Narrowed>>,
+    restyled: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,6 +228,8 @@ impl Extraction {
             model,
             routines,
             narrowed: Mutex::default(),
+            reword_narrowed: Mutex::default(),
+            restyled: AtomicBool::new(false),
         }
     }
 
@@ -237,10 +247,68 @@ impl Extraction {
     }
 
     async fn step(&self) -> Result<bool, String> {
-        if fact_style::reword_some(&self.memory, self.model.as_ref()).await? {
+        if self.reword().await? {
             return Ok(true);
         }
         self.batch().await
+    }
+
+    /// Writes again the next facts written in an older way. Says whether there were any. After
+    /// a batch fails, the next one from the same fact holds half as many facts, and a fact that
+    /// still fails alone is left as it is. Once none are left, this process asks no more, since
+    /// every fact it writes is in the way facts are written now.
+    pub(crate) async fn reword(&self) -> Result<bool, String> {
+        if self.restyled.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        let mut old = self
+            .memory
+            .facts_written_before(fact_style::STYLE, fact_style::AT_ONCE)
+            .await?;
+        let Some(first) = old.first().map(|old| old.fact.id.clone()) else {
+            self.restyled.store(true, Ordering::SeqCst);
+            return Ok(false);
+        };
+        let narrowed = held(&self.reword_narrowed)
+            .clone()
+            .filter(|narrowed| narrowed.first == first);
+        old.truncate(narrowed.as_ref().map_or(old.len(), |it| it.most));
+        let reworded = match self.ask_reword(&old).await {
+            Ok(reworded) => reworded,
+            Err(error) => {
+                let failed_alone =
+                    narrowed.map_or(0, |it| it.failed_alone) + u32::from(old.len() == 1);
+                if failed_alone < TRIES_ALONE {
+                    *held(&self.reword_narrowed) = Some(Narrowed {
+                        first,
+                        most: (old.len() / 2).max(1),
+                        failed_alone,
+                    });
+                    return Err(error);
+                }
+                eprintln!("dotori: memory rewording leaves a fact as it was written: {error}");
+                Vec::new()
+            }
+        };
+        let read = old.into_iter().map(|old| old.fact.id).collect();
+        self.memory
+            .reword_facts(fact_style::STYLE, read, reworded)
+            .await?;
+        *held(&self.reword_narrowed) = None;
+        Ok(true)
+    }
+
+    async fn ask_reword(&self, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
+        let answer = self
+            .model
+            .task(TaskRequest {
+                instructions: String::from(fact_style::INSTRUCTIONS),
+                input: fact_style::input(old),
+                tool: fact_style::spec(),
+            })
+            .await
+            .map_err(|error| error.detail)?;
+        fact_style::decide(&answer, old)
     }
 
     /// Reads the next batch of records and keeps what the owner stated in it. Says whether
@@ -251,8 +319,7 @@ impl Extraction {
         let Some(first) = unread.first().map(|record| record.id.clone()) else {
             return Ok(false);
         };
-        let narrowed = self
-            .narrowed()
+        let narrowed = held(&self.narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         let batch = Batch::of(&unread, narrowed.as_ref().map_or(usize::MAX, |it| it.most));
@@ -266,7 +333,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(batch.read.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *self.narrowed() = Some(Narrowed {
+                    *held(&self.narrowed) = Some(Narrowed {
                         first,
                         most: (batch.read.len() / 2).max(1),
                         failed_alone,
@@ -278,7 +345,7 @@ impl Extraction {
             }
         };
         self.memory.keep_extracted(batch.read, found).await?;
-        *self.narrowed() = None;
+        *held(&self.narrowed) = None;
         Ok(true)
     }
 
@@ -295,12 +362,6 @@ impl Extraction {
             .await
             .map_err(|error| error.detail)?;
         decide(&answer, batch, &known, &zone)
-    }
-
-    fn narrowed(&self) -> std::sync::MutexGuard<'_, Option<Narrowed>> {
-        self.narrowed
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
@@ -613,11 +674,10 @@ fn entities(listed: &[Value]) -> Vec<EntityName> {
     named
 }
 
-pub(crate) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+fn held(narrowed: &Mutex<Option<Narrowed>>) -> MutexGuard<'_, Option<Narrowed>> {
+    narrowed
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn day(at_ms: i64, zone: &TimeZone) -> String {
