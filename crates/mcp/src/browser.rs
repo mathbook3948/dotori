@@ -1597,6 +1597,7 @@ impl Browser {
                 .arg("--no-first-run")
                 .arg("--no-default-browser-check")
                 .arg("--disable-blink-features=AutomationControlled")
+                .arg("--disable-features=FedCm,WebIdentityDigitalCredentials")
                 .arg("about:blank")
                 .kill_on_drop(true);
             command
@@ -1686,6 +1687,7 @@ impl Browser {
         };
         page("Page.enable", json!({})).await?;
         guard_documents(&cdp, &session).await?;
+        keep_sign_in_in_page(&cdp, &session).await?;
         if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
             && agent.contains("HeadlessChrome")
         {
@@ -1899,6 +1901,7 @@ async fn watch(
     ),
     navigated: watch::Sender<Option<String>>,
 ) {
+    let mut outside_checked = false;
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
         let params = event.get("params").cloned().unwrap_or(Value::Null);
@@ -1910,6 +1913,10 @@ async fn watch(
                 );
                 Some(("Page.handleJavaScriptDialog", json!({ "accept": accept })))
             }
+            Some("FedCm.dialogShown") => Some((
+                "FedCm.dismissDialog",
+                json!({ "dialogId": params.get("dialogId").cloned().unwrap_or(Value::Null) }),
+            )),
             Some("Target.attachedToTarget") => {
                 let info = params.get("targetInfo").cloned().unwrap_or(Value::Null);
                 let attached = params
@@ -1943,7 +1950,11 @@ async fn watch(
                                 screen.update(json!({ "error": error }));
                             }
                         } else if frame {
-                            if let Err(error) = guard_documents(&cdp, &attached).await {
+                            let guarded = match guard_documents(&cdp, &attached).await {
+                                Ok(()) => close_account_choosers(&cdp, &attached).await,
+                                failed => failed,
+                            };
+                            if let Err(error) = guarded {
                                 if let Some(current) = current {
                                     marks.lock().expect("unpoisoned").touched.insert(current);
                                 }
@@ -2038,6 +2049,23 @@ async fn watch(
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
                     navigated.send_replace(Some(loader.to_owned()));
+                }
+                if !outside_checked
+                    && session == Some(main_session.as_str())
+                    && params.pointer("/frame/secureContextType") == Some(&json!("Secure"))
+                {
+                    outside_checked = true;
+                    let cdp = Arc::clone(&cdp);
+                    let main = main_session.clone();
+                    tokio::spawn(async move {
+                        if let Ok(outside) = in_world(&cdp, &main, OUTSIDE_SIGN_IN).await
+                            && outside.as_array().is_some_and(|names| !names.is_empty())
+                        {
+                            eprintln!(
+                                "dotori: this browser still offers {outside}, which can ask outside the page"
+                            );
+                        }
+                    });
                 }
                 if let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
                     screen.update(json!({ "url": url }));
@@ -2938,7 +2966,9 @@ impl Tool for BrowserTool {
                  keeps one account or you name it with `account`; on the password page that follows, \
                  call fill_login again with that `account`. Only on the origin the account was kept \
                  for, and you never see the password. Same page rules as ask_owner_to_fill. Fails \
-                 when the vault keeps no account for the page."
+                 when the vault keeps no account for the page. Your browser holds no passkey and \
+                 turns every passkey request down at once, so when a site asks for one, choose its \
+                 other way to sign in, such as a password."
             }
         }
     }
@@ -3074,6 +3104,43 @@ async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), String> {
     Ok(())
 }
 
+const OUTSIDE_SIGN_IN: &str =
+    "['IdentityCredential', 'DigitalCredential'].filter((name) => name in globalThis)";
+
+async fn close_account_choosers(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "FedCm.enable",
+        json!({ "disableRejectionDelay": true }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn keep_sign_in_in_page(cdp: &Cdp, session: &str) -> Result<(), String> {
+    close_account_choosers(cdp, session).await?;
+    cdp.send(
+        "WebAuthn.enable",
+        json!({ "enableUI": false }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "WebAuthn.addVirtualAuthenticator",
+        json!({ "options": {
+            "protocol": "ctap2",
+            "ctap2Version": "ctap2_1",
+            "transport": "usb",
+            "hasResidentKey": true,
+            "hasUserVerification": true,
+            "isUserConsenting": false,
+        } }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
@@ -3087,6 +3154,7 @@ async fn follow_popup(
         async move { cdp.send(method, params, Some(&session)).await }
     };
     guard_documents(cdp, &session).await?;
+    keep_sign_in_in_page(cdp, &session).await?;
     page("Runtime.runIfWaitingForDebugger", json!({})).await?;
     let version = cdp.send("Browser.getVersion", json!({}), None).await?;
     if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
