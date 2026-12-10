@@ -385,3 +385,35 @@ async fn a_tool_named_after_start_waits_without_starting_again() {
     asking.run(call("notes__read")).await.expect("asked");
     assert_eq!(counting.0.load(Ordering::SeqCst), 0, "it did not run");
 }
+
+#[tokio::test]
+async fn an_upload_waits_for_the_owner_and_runs_with_the_tools_only_the_main_session_has() {
+    let (asking, counting, app) = asking();
+    let mut published = app.published();
+    let owner = Arc::new(Counting(AtomicUsize::new(0)));
+    let (outcomes, _heard) = mpsc::unbounded_channel();
+    let waits = Waits {
+        forms: forms(&app),
+        asking: Arc::new(asking),
+        owner: Arc::clone(&owner) as Arc<dyn Toolbox>,
+        outcomes,
+    };
+
+    assert!(waits.waits_for_owner(&call(UPLOAD)));
+    assert_eq!(waits.run(call(UPLOAD)).await.expect("waits"), WAITING);
+    assert_eq!(owner.0.load(Ordering::SeqCst), 0);
+    let ToWindow::Ask { id, tool, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    assert_eq!(tool, UPLOAD);
+
+    let outcome = waits.asking.decide(id, true).await.expect("waiting");
+
+    assert!(
+        outcome.text.ends_with("ran upload_files"),
+        "{}",
+        outcome.text
+    );
+    assert_eq!(owner.0.load(Ordering::SeqCst), 1);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 0);
+}

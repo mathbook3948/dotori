@@ -5,7 +5,6 @@ use crate::window::identity::name;
 /// Strings of the browser window.
 #[derive(Debug)]
 pub(crate) struct Screen {
-    pub(crate) files_asked: &'static str,
     pub(crate) upload_prompt: &'static str,
     pub(crate) select_title: &'static str,
     pub(crate) value_title: &'static str,
@@ -32,7 +31,6 @@ pub(crate) struct Screen {
 }
 
 pub(crate) const KOREAN: Screen = Screen {
-    files_asked: "페이지가 파일을 골라 달라고 해요",
     upload_prompt: "브라우저에 올릴 파일",
     select_title: "고르기",
     value_title: "값 넣기",
@@ -61,7 +59,6 @@ pub(crate) const KOREAN: Screen = Screen {
 };
 
 pub(crate) const ENGLISH: Screen = Screen {
-    files_asked: "The page wants you to pick a file",
     upload_prompt: "Files to upload",
     select_title: "Choose an option",
     value_title: "Enter a value",

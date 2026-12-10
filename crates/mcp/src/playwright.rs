@@ -542,6 +542,7 @@ impl Driver<'_> {
                     "screenshots are not available; read the page instead",
                 ));
             }
+            "setInputFiles" | "drop" => return Err(String::from(UPLOAD_ONLY)),
             _ => return Err(format!("locators here have no `{method}`")),
         })
     }
@@ -649,11 +650,15 @@ impl Driver<'_> {
                 let chain = vec![json!({ "css": string(&first) })];
                 self.locator_call(&chain, method, &args[1..]).await?
             }
+            "setInputFiles" => return Err(String::from(UPLOAD_ONLY)),
             _ => return Err(format!("`page.{method}` is not supported here")),
         })
     }
 }
 
+const UPLOAD_ONLY: &str = "files go into the page only through upload_files, which the owner \
+                           allows on a card; name the file input, the button or the drop area \
+                           there by its [n]";
 const LEAVES_PAGE: [&str; 10] = [
     "goto",
     "reload",
