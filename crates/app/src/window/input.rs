@@ -16,6 +16,7 @@ use gpui::Action;
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
+use gpui::ClipboardEntry;
 use gpui::ClipboardItem;
 use gpui::ContentMask;
 use gpui::Context;
@@ -25,9 +26,11 @@ use gpui::ElementId;
 use gpui::ElementInputHandler;
 use gpui::Entity;
 use gpui::EntityInputHandler;
+use gpui::EventEmitter;
 use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::GlobalElementId;
+use gpui::Image;
 use gpui::KeyBinding;
 use gpui::KeyBindingContextPredicate;
 use gpui::LayoutId;
@@ -182,7 +185,14 @@ pub(crate) struct TextInput {
     redo: Vec<Snapshot>,
     run: Option<(Change, usize)>,
     killed: String,
+    pictures: bool,
 }
+
+/// A picture the owner pasted into a field that takes pictures, instead of any text that came
+/// with it.
+pub(crate) struct PastedPicture(pub(crate) Image);
+
+impl EventEmitter<PastedPicture> for TextInput {}
 
 impl TextInput {
     fn snapshot(&self) -> Snapshot {
@@ -516,7 +526,18 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let picture = item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::Image(picture) if self.pictures => Some(picture.clone()),
+            _ => None,
+        });
+        if let Some(picture) = picture {
+            cx.emit(PastedPicture(picture));
+            return;
+        }
+        if let Some(text) = item.text() {
             let text = text.replace("\r\n", "\n");
             let text = if self.multiline {
                 text
@@ -656,6 +677,7 @@ impl TextInput {
             redo: Vec::new(),
             run: None,
             killed: String::new(),
+            pictures: false,
         }
     }
 
@@ -700,6 +722,14 @@ impl TextInput {
         Self {
             multiline: true,
             ..Self::new(placeholder, cx)
+        }
+    }
+
+    /// A pasted picture is handed on as [`PastedPicture`] rather than dropped.
+    pub(crate) fn taking_pictures(self) -> Self {
+        Self {
+            pictures: true,
+            ..self
         }
     }
 

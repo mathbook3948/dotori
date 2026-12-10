@@ -78,6 +78,12 @@ pub(crate) struct Chat {
     pub(crate) other_build: fn() -> String,
     /// The welcome's heading, and the composer's placeholder once the welcome has gone.
     pub(crate) welcome: &'static str,
+    /// The composer's button that picks files to send.
+    pub(crate) attach: &'static str,
+    /// The button on a file waiting to be sent that takes it off.
+    pub(crate) take_off: &'static str,
+    /// A sent file's second line once the file is not where it was.
+    pub(crate) file_gone: &'static str,
     /// The lines under the welcome, one per line.
     pub(crate) one_chat: &'static [&'static str],
     /// How a call the owner allowed reads once it went well, and once it did not.
@@ -284,6 +290,9 @@ pub(crate) const KOREAN: Chat = Chat {
         )
     },
     welcome: "무엇을 도와드릴까요?",
+    attach: "파일 첨부",
+    take_off: "빼기",
+    file_gone: "옮겼거나 지운 파일",
     one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요."],
     succeeded: "성공했어요",
     failed: "실패했어요",
@@ -487,6 +496,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         )
     },
     welcome: "What can I help with?",
+    attach: "Attach files",
+    take_off: "Remove",
+    file_gone: "Moved or deleted",
     one_chat: &["Talk here or in Slack,", "it's the same conversation."],
     succeeded: "Succeeded",
     failed: "Failed",

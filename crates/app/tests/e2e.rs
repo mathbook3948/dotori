@@ -111,6 +111,7 @@ impl Window {
 
     async fn say(&mut self, text: &str) {
         self.send(&FromWindow::Say {
+            files: Vec::new(),
             text: text.to_owned(),
         })
         .await;

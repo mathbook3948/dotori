@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use dotori_core::carried::Room;
@@ -10,6 +11,7 @@ use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Role;
 use dotori_core::sub_session::SubSessionOutcome;
@@ -20,6 +22,9 @@ use serde_json::value::RawValue;
 
 use crate::channel::DECISION;
 use crate::llm::BRANCH_SUMMARY;
+use crate::llm::files::Files;
+use crate::llm::files::Now;
+use crate::llm::files::Picture;
 use crate::llm::reply::DELEGATE;
 use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
@@ -59,6 +64,8 @@ pub(crate) enum Turn {
 pub(crate) enum Part {
     Result(Outcome),
     Note(String),
+    /// A picture the owner sent, right after the message it came with.
+    Image(Arc<Picture>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,6 +94,7 @@ impl PartialEq for Said {
 pub(crate) fn build(
     conversation: &[Entry],
     attached: &[Attached],
+    files: &Files,
     provider: &str,
     zone: &TimeZone,
     room: Room,
@@ -95,16 +103,18 @@ pub(crate) fn build(
     let mut builder = Builder::default();
     match carried.summary {
         Some(summary) => {
-            builder.notes.push(tagged(
+            builder.notes.push(Part::Note(tagged(
                 "earlier_conversation_summary",
                 &[],
                 &format!("{SUMMARY_INTRO}\n\n{summary}"),
-            ));
+            )));
             if carried.left_out {
-                builder.notes.push(String::from(LEFT_OUT_AFTER_SUMMARY));
+                builder
+                    .notes
+                    .push(Part::Note(String::from(LEFT_OUT_AFTER_SUMMARY)));
             }
         }
-        None if carried.left_out => builder.notes.push(String::from(LEFT_OUT)),
+        None if carried.left_out => builder.notes.push(Part::Note(String::from(LEFT_OUT))),
         None => {}
     }
     for index in order(conversation, carried.start) {
@@ -113,12 +123,17 @@ pub(crate) fn build(
             continue;
         }
         builder.add(index, entry, provider, zone);
+        if let Entry::Heard { message, .. } = entry {
+            builder.files(message.content.attachments(), files);
+        }
         if let Entry::Heard { message, .. } = entry
             && let Some(added) = attached.iter().find(|added| {
                 added.message.channel == message.address.channel && added.message.id == message.id
             })
         {
-            builder.notes.push(tagged("attached", &[], &added.text));
+            builder
+                .notes
+                .push(Part::Note(tagged("attached", &[], &added.text)));
         }
     }
     builder.finish()
@@ -129,6 +144,7 @@ pub(crate) fn build(
 /// summary stops before is not in the conversation.
 pub(crate) fn branched(
     branch: &Branch,
+    files: &Files,
     provider: &str,
     zone: &TimeZone,
     room: Room,
@@ -140,6 +156,7 @@ pub(crate) fn branched(
     let mut turns = build(
         &request.conversation,
         &request.attached,
+        files,
         provider,
         zone,
         room,
@@ -297,7 +314,7 @@ struct Builder {
     turns: Vec<Turn>,
     expected: Vec<String>,
     results: HashMap<String, Outcome>,
-    notes: Vec<String>,
+    notes: Vec<Part>,
 }
 
 impl Builder {
@@ -325,11 +342,30 @@ impl Builder {
                     );
                 } else {
                     self.notes
-                        .push(tagged("late_tool_result", &[("id", id)], &text));
+                        .push(Part::Note(tagged("late_tool_result", &[("id", id)], &text)));
                 }
             }
             Entry::Summarized { .. } => {}
-            other => self.notes.push(note(other, zone)),
+            other => self.notes.push(Part::Note(note(other, zone))),
+        }
+    }
+
+    fn files(&mut self, attachments: &[Attachment], files: &Files) {
+        for attachment in attachments {
+            match files.now(attachment) {
+                Some(Now::Same(Some(picture))) => self.notes.push(Part::Image(Arc::clone(picture))),
+                Some(Now::Changed) => self.notes.push(Part::Note(tagged(
+                    "file_changed",
+                    &[("path", &attachment.path)],
+                    "This file changed after the owner sent it, so it may not be what they meant.",
+                ))),
+                Some(Now::Gone) => self.notes.push(Part::Note(tagged(
+                    "file_gone",
+                    &[("path", &attachment.path)],
+                    "This file is no longer there.",
+                ))),
+                Some(Now::Same(None)) | None => {}
+            }
         }
     }
 
@@ -435,7 +471,7 @@ impl Builder {
                 }))
             })
             .collect();
-        parts.extend(self.notes.drain(..).map(Part::Note));
+        parts.append(&mut self.notes);
         if parts.is_empty() {
             return;
         }
@@ -483,7 +519,12 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             if let Some(readers) = &readers {
                 attributes.push(("readers", readers));
             }
-            tagged("message", &attributes, message.content.as_str())
+            let mut body = escape(message.content.as_str());
+            for attachment in message.content.attachments() {
+                body.push('\n');
+                body.push_str(&file(attachment));
+            }
+            element("message", &attributes, &body)
         }
         Entry::SubSessionReturned { spec, outcome } => {
             let (status, text) = sub_session_result(outcome);
@@ -565,11 +606,33 @@ fn local_time(at: SystemTime, zone: &TimeZone) -> Option<String> {
 }
 
 fn tagged(tag: &str, attributes: &[(&str, &str)], body: &str) -> String {
+    element(tag, attributes, &escape(body))
+}
+
+fn element(tag: &str, attributes: &[(&str, &str)], inner: &str) -> String {
+    format!("{}\n{inner}\n</{tag}>", opening(tag, attributes))
+}
+
+fn opening(tag: &str, attributes: &[(&str, &str)]) -> String {
     let mut text = format!("<{tag}");
     for (name, value) in attributes {
         text.push_str(&format!(" {name}=\"{}\"", escape(value)));
     }
-    text.push_str(&format!(">\n{}\n</{tag}>", escape(body)));
+    text.push('>');
+    text
+}
+
+fn file(attachment: &Attachment) -> String {
+    let size = attachment.size.to_string();
+    let mut attributes = vec![("path", attachment.path.as_str()), ("bytes", size.as_str())];
+    if let Some(format) = attachment.image {
+        attributes.push(("type", format.media_type()));
+    }
+    if let Some(pc) = &attachment.pc {
+        attributes.push(("pc", pc));
+    }
+    let mut text = opening("file", &attributes);
+    text.insert(text.len() - 1, '/');
     text
 }
 

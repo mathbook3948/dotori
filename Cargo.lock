@@ -1892,6 +1892,7 @@ dependencies = [
 name = "dotori-connectors"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "dotori-core",
  "dotori-document",
  "dotori-mcp",
@@ -1899,6 +1900,7 @@ dependencies = [
  "dotori-secret",
  "futures-util",
  "getrandom 0.4.3",
+ "image",
  "jiff 1.0.2",
  "regex",
  "reqwest",

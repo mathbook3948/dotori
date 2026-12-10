@@ -21,6 +21,8 @@ use serde_json::value::RawValue;
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
+use crate::llm::files;
+use crate::llm::files::Files;
 use crate::llm::http;
 use crate::llm::http::Retry;
 use crate::llm::reply;
@@ -111,11 +113,15 @@ impl Anthropic {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        parse(&self.post(body(&self.config, &request)?).await?)
+        let files = files::look(&request.conversation).await;
+        parse(&self.post(body(&self.config, &request, &files)?).await?)
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        let answer = self.post(summary_body(&self.config, &request)?).await?;
+        let files = files::look_branch(&request).await;
+        let answer = self
+            .post(summary_body(&self.config, &request, &files)?)
+            .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
         {
@@ -181,10 +187,15 @@ impl Model for Anthropic {
     }
 }
 
-fn body(config: &AnthropicConfig, request: &ModelRequest) -> Result<String, ModelError> {
+fn body(
+    config: &AnthropicConfig,
+    request: &ModelRequest,
+    files: &Files,
+) -> Result<String, ModelError> {
     let turns = transcript::build(
         &request.conversation,
         &request.attached,
+        files,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
         config.room(),
@@ -236,10 +247,15 @@ fn body_of(
     Ok(body)
 }
 
-fn summary_body(config: &AnthropicConfig, request: &SummaryRequest) -> Result<String, ModelError> {
+fn summary_body(
+    config: &AnthropicConfig,
+    request: &SummaryRequest,
+    files: &Files,
+) -> Result<String, ModelError> {
     if let Some(branch) = &request.branch
         && let Some(turns) = transcript::branched(
             branch,
+            files,
             PROVIDER,
             &reply::zone(branch.request.time_zone.as_deref()),
             config.room(),
@@ -315,6 +331,14 @@ fn message(turn: Turn) -> Value {
                         "is_error": outcome.failed,
                     }),
                     Part::Note(text) => json!({ "type": "text", "text": text }),
+                    Part::Image(picture) => json!({
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": picture.media_type,
+                            "data": picture.data,
+                        },
+                    }),
                 })
                 .collect();
             json!({ "role": "user", "content": content })

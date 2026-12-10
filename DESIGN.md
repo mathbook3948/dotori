@@ -267,6 +267,8 @@ size:
   tile: 72px
   avatar: 60px
   field-tall: 96px
+  attachment: 56px
+  attachment-file: 200px
 motion:
   hover:
     duration: 120ms

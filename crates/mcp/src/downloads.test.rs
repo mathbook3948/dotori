@@ -76,3 +76,14 @@ fn files_unchanged_for_a_month_are_dropped() {
     tidy(&downloads, SystemTime::now());
     assert!(downloads.join("new.pdf").exists());
 }
+
+#[test]
+fn a_pasted_picture_is_kept_in_attachments_under_a_new_name() {
+    let work = folder("pasted");
+    let first = pasted(&work, "png", b"one").expect("saved");
+    let second = pasted(&work, "png", b"two").expect("saved");
+    assert_eq!(first, work.join("attachments").join("pasted.png"));
+    assert_eq!(second, work.join("attachments").join("pasted-2.png"));
+    assert_eq!(std::fs::read(&first).expect("read"), b"one");
+    assert_eq!(std::fs::read(&second).expect("read"), b"two");
+}

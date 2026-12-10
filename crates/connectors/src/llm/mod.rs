@@ -6,6 +6,7 @@ pub mod openai;
 pub mod openai_compatible;
 
 pub(crate) mod failure;
+mod files;
 mod http;
 mod listing;
 #[cfg(test)]
@@ -26,6 +27,7 @@ Messages
 - Nobody sees your plain text. Reply only with `say`, to the thread of the message you answer.
 - When the readers include anyone besides the owner, say only what they may see, and send the owner's private matters with `privately`.
 - A sub-session's result comes back later in a <sub_session> tag. Tell the owner what came of it.
+- Files the owner sends come inside their message as <file> tags with an absolute path, not copied anywhere. A picture follows the message so you can look at it. Read a PDF or Word document with read_document and a text file with read_file. A file with a pc attribute is on that PC, so hand the reading to a sub-session there.
 - Before work that takes a while, such as opening pages, running commands or handing off a job, tell the owner in one short line what you will look into. Send it with `say` in the same reply as your first tool call. Skip it when you can answer right away.
 - After that line, always say how it turned out, even when it failed.
 

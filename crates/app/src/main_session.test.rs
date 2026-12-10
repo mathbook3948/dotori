@@ -49,7 +49,7 @@ async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
         .lock()
         .expect("unpoisoned")
         .iter()
-        .map(|(text, _, _)| text.clone())
+        .map(|(content, _, _)| content.as_str().to_owned())
         .collect();
     assert_eq!(waiting, ["먼저", "나중"]);
 }
