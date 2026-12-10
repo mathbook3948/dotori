@@ -85,6 +85,7 @@ use crate::window::feed::Feed;
 use crate::window::feed::Item;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::head::Head;
 use crate::window::hug::Edge;
 use crate::window::hug::hug;
 use crate::window::identity;
@@ -119,7 +120,6 @@ use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
-use crate::window::parts::faded_picture;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
@@ -146,7 +146,6 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
-use crate::window::tokens::FADED_EDGE;
 use crate::window::tokens::FORM;
 use crate::window::tokens::PICTURE;
 use crate::window::when::Mark;
@@ -176,7 +175,7 @@ const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
 const NAME_GAP: f32 = 4.;
 const NAME_LINE: f32 = 18.;
-const HEAD: f32 = HEAD_TOP + PICTURE + 2. * FADED_EDGE + NAME_GAP + NAME_LINE;
+const HEAD: f32 = HEAD_TOP + PICTURE + NAME_GAP + NAME_LINE;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// The keys of the chat window: copying what the owner selected in the conversation.
@@ -220,6 +219,7 @@ pub(crate) struct ChatView {
     working_shown: bool,
     rows: Entity<Rows>,
     working: Entity<WorkingView>,
+    head: Entity<Head>,
     browser: Option<WindowHandle<BrowserWindow>>,
     card: CardKey,
     card_picture: Option<usize>,
@@ -506,6 +506,7 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
+        let head = cx.new(|_| Head::new());
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
             async {}
@@ -562,6 +563,7 @@ impl ChatView {
             working_shown: false,
             rows,
             working,
+            head,
             browser: None,
             card: CardKey::default(),
             card_picture: None,
@@ -3014,6 +3016,8 @@ impl Render for ChatView {
             window.request_animation_frame();
         }
         self.working_shown = working;
+        self.head
+            .update(cx, |head, _| head.work(working, Instant::now()));
         let working_at = if working {
             if !self.scroll.laid_out() {
                 window.request_animation_frame();
@@ -3089,7 +3093,7 @@ impl Render for ChatView {
                                 linear_color_stop(canvas.opacity(0.), 1.),
                             )),
                     )
-                    .when(!self.welcomes(), |body| body.child(head(&theme, working)))
+                    .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
@@ -3363,19 +3367,7 @@ impl Render for WorkingView {
     }
 }
 
-fn head(theme: &Theme, working: bool) -> Div {
-    let picture = faded_picture(theme, PICTURE);
-    let picture = if working {
-        picture
-            .with_animation(
-                "head-breath",
-                WORKING.animation().repeat().with_easing(|t| t),
-                |picture, progress| picture.opacity(breath(progress)),
-            )
-            .into_any_element()
-    } else {
-        picture.into_any_element()
-    };
+fn head(picture: Entity<Head>) -> Div {
     div()
         .debug_selector(|| String::from("head"))
         .absolute()
