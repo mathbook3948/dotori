@@ -928,8 +928,6 @@ impl SettingsView {
                                 .overflow_y_scroll()
                                 .track_scroll(&self.picker_scroll)
                                 .p(px(MENU_EDGE))
-                                .flex()
-                                .flex_col()
                                 .children(rows)
                                 .when(nothing, |list| {
                                     list.child(

@@ -302,11 +302,8 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
                         .id("side-parts")
                         .flex_shrink()
                         .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(GAP))
                         .overflow_y_scroll()
-                        .children(sections),
+                        .child(div().flex().flex_col().gap(px(GAP)).children(sections)),
                 )
                 .child(settings),
         )

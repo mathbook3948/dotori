@@ -51,7 +51,6 @@ use crate::window::settings::FIELD_RADIUS;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
-use crate::window::surface::space;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
@@ -1087,7 +1086,7 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
         .children(text.split('\n').map(|paragraph| {
             let paragraph = paragraph.replace('\t', "    ");
             if paragraph.trim().is_empty() {
-                return space(10.);
+                return div().h(px(10.));
             }
             let words = words_keeping_spaces(&paragraph);
             let last = words.len().saturating_sub(1);

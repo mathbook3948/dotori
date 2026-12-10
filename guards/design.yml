@@ -72,17 +72,18 @@ constraints:
   N:
     regex: ^[0-9][0-9.]*$
 ---
-id: empty-room-is-space
+id: a-scroller-is-not-flex
 language: rust
 severity: error
-message: An empty part that only holds a height is squeezed away first when its column is too full for its pane, so the room it should keep disappears. Make the room with `space(...)` from window/surface.rs, which keeps its height.
+message: A part that scrolls lays its children out as flex items, so when they are taller than the part, flex shrinks them to fit and empty room or a fixed height is squeezed away. Leave the scrolling part a block, which keeps each child's own height, and put a column with its gap inside it.
+note: |
+  Instead of `div().id("list").overflow_y_scroll().flex().flex_col().gap_2().children(rows)`, write
+  `div().id("list").overflow_y_scroll().child(div().flex().flex_col().gap_2().children(rows))`.
+  To center a child of the block, give it `.mx_auto()`.
 files:
   - crates/app/src/window/**/*.rs
 rule:
+  kind: call_expression
   any:
-    - pattern: div().h($H)
-    - pattern: div().w_full().h($H)
-  not:
-    inside:
-      kind: field_expression
-      stopBy: neighbor
+    - regex: '\.flex\(\)[^;]*\.overflow_y_scroll\(\)$'
+    - regex: '\.overflow_y_scroll\(\)[^;]*\.flex\(\)$'

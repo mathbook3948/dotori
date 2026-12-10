@@ -160,9 +160,9 @@ pub(super) fn group(theme: &Theme, block: Div, opens: bool, closes: bool) -> Div
 /// The line between two parts that share a group card.
 pub(super) fn seam(theme: &Theme) -> Div {
     div()
-        .flex_none()
         .w_full()
         .max_w(px(PAGE))
+        .mx_auto()
         .bg(theme.raised)
         .border_color(theme.line)
         .border_l_1()
