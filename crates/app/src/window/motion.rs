@@ -93,6 +93,13 @@ pub(crate) const CROSS_FADE: Motion = Motion::new("cross-fade", 180, Curve::Ease
 pub(crate) const FOLLOW: Motion = Motion::new("follow", 180, Curve::EaseOut);
 /// One breath of the logo while dotori works or starts. It repeats.
 pub(crate) const WORKING: Motion = Motion::new("working", 1600, Curve::EaseInOut);
+/// One round of dotori's character at rest at the top of the chat window: a few blinks and a
+/// look to each side. It repeats.
+pub(crate) const IDLE: Motion = Motion::new("idle", 12000, Curve::EaseInOut);
+/// One round of dotori's character at work: hops, sways and rocks in turn. It repeats.
+pub(crate) const BUSY: Motion = Motion::new("busy", 8000, Curve::EaseInOut);
+/// dotori's character moving from rest into work or back.
+pub(crate) const SETTLE: Motion = Motion::new("settle", 320, Curve::EaseInOut);
 /// One turn of a spinner while dotori checks something. It repeats without a seam.
 pub(crate) const SPIN: Motion = Motion::new("spin", 800, Curve::Linear);
 /// One breath of a skeleton while a list waits for what it will show. It repeats.

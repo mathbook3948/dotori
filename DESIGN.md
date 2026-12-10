@@ -247,7 +247,6 @@ spacing:
 tile:
   light: "#FCE8CC"
   dark: "#30241A"
-  fade: 22%
 feature:
   time: "#D07A22"
   web: "#4C8DF6"
@@ -296,6 +295,15 @@ motion:
     timingFunction: linear
   skeleton:
     duration: 1200ms
+    timingFunction: ease-in-out
+  idle:
+    duration: 12000ms
+    timingFunction: ease-in-out
+  busy:
+    duration: 8000ms
+    timingFunction: ease-in-out
+  settle:
+    duration: 320ms
     timingFunction: ease-in-out
   greet:
     duration: 260ms
@@ -352,7 +360,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
-- The chat window alone shows who it is: the assistant's picture, centered at the top over the conversation, with its name under it on one line in `small` semibold. It leaves when the welcome already shows the picture.
+- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. It leaves when the welcome already shows the picture.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
@@ -396,12 +404,13 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- The only motions that repeat are the thinking mark, the splash's picture and the chat window's picture at the top while dotori works, breathing with `motion.working`, a spinner while dotori checks something, and a skeleton's breath while a list waits.
+- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, dotori's character at the top of the chat window, a spinner while dotori checks something, and a skeleton's breath while a list waits.
+- dotori's character at the top of the chat window is alive. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. While dotori works it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
-- Nothing bounces, overshoots or spins without a label. Apart from `motion.working`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character at the top of the chat window. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
@@ -463,7 +472,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the tile is round, `spacing.xs` wider on each side than the picture, and the outer `tile.fade` of its radius fades into the canvas, with no line or shadow around it. The owner's picture fills that round tile and fades the same way.
+- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the picture has no tile: the character stands on the canvas, its eyes in the canvas's color, and the owner's picture is cut round.
 
 ## Do's and Don'ts
 
@@ -475,6 +484,6 @@ These parts are shared by every window. Build a screen from them before making a
 - Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
 - Don't stretch a switch, a choice track or a picker across a wide window, and don't leave a settings section pinned to the left of a wide pane.
 - Don't put borders around cards or buttons. A group card and a table are the exception: they sit on a `surface` pane, where a shadow would not show them, so a `line` draws their edge. In the dark look the `rim` along a card's top edge is the one line they carry.
-- Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side. The faded edge of the assistant's tile at the top of the chat window is the one gradient.
+- Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
 - Don't fill large areas with `primary`, not even the owner's bubbles.
 - Don't let anything jump, flicker or wait for the network before it answers the owner.

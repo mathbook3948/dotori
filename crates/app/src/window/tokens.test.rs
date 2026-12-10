@@ -89,12 +89,6 @@ fn the_tile_and_feature_colors_match_design_md() {
 }
 
 #[test]
-fn the_faded_tile_matches_design_md() {
-    assert_eq!(token("tile", "fade"), format!("{}%", (FADE * 100.).round()));
-    assert_eq!(token("spacing", "xs"), format!("{FADED_EDGE}px"));
-}
-
-#[test]
 fn a_feature_icon_stands_out_from_its_tile() {
     for tile in [FEATURE.time, FEATURE.web, FEATURE.files] {
         assert!(

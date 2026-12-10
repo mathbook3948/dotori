@@ -56,13 +56,6 @@ pub(crate) const GROUP_INSET: f32 = 20.;
 /// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
 pub(crate) const RING_RADIUS: f32 = 8.;
 
-/// `spacing.xs`: how much wider the faded tile at the top of the chat window is on each side than
-/// the picture on it.
-pub(crate) const FADED_EDGE: f32 = 4.;
-
-/// `tile.fade`: how much of the faded tile's radius, from its edge in, fades into the canvas.
-pub(crate) const FADE: f32 = 0.22;
-
 /// `tile`: the fill of the picture tile in the light look and in the dark one.
 pub(crate) const TILE_FILL: (Rgba, Rgba) = (hex(0xFCE8CCFF), hex(0x30241AFF));
 

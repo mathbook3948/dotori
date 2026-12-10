@@ -1,0 +1,150 @@
+use super::*;
+
+fn apart(a: Pose, b: Pose) -> f32 {
+    [
+        a.lift - b.lift,
+        a.dx - b.dx,
+        a.tilt - b.tilt,
+        (a.pivot - b.pivot) / 20.,
+        (a.sx - b.sx) * 100.,
+        (a.sy - b.sy) * 100.,
+        a.cap_lift - b.cap_lift,
+        a.cap_tilt - b.cap_tilt,
+        a.look - b.look,
+        a.look_down - b.look_down,
+        (a.open - b.open) * 50.,
+        (a.ground - b.ground) * 100.,
+    ]
+    .into_iter()
+    .map(f32::abs)
+    .fold(0., f32::max)
+}
+
+fn never_jumps(motion: fn(f32) -> Pose, rounds: f32, length: Duration) {
+    let step = 1. / 120.;
+    let mut last = motion(0.);
+    let mut t = step;
+    while t < rounds * length.as_secs_f32() {
+        let now = motion(t);
+        assert!(
+            apart(last, now) < 12.,
+            "a jump at {t:.3}s: {last:?} to {now:?}"
+        );
+        last = now;
+        t += step;
+    }
+}
+
+#[test]
+fn at_rest_it_starts_and_ends_each_round_standing_still() {
+    let round = IDLE.duration.as_secs_f32();
+    assert_eq!(idle(0.), REST);
+    assert_eq!(idle(round - 0.01), REST);
+    assert_eq!(idle(round + 0.5), REST);
+}
+
+#[test]
+fn at_rest_it_blinks_and_looks_to_each_side() {
+    assert!(idle(BLINKS[0] + BLINK / 2.).open < 0.2, "the eyes close");
+    let left = idle(3.4);
+    let right = idle(8.2);
+    assert!(left.look > 10. && left.tilt < 0., "{left:?}");
+    assert!(right.look < -10. && right.tilt > 0., "{right:?}");
+}
+
+#[test]
+fn at_rest_it_moves_without_a_jump() {
+    never_jumps(idle, 2., IDLE.duration);
+}
+
+#[test]
+fn at_rest_it_sleeps_until_its_next_movement() {
+    assert_eq!(idle_still_for(0.), Some(BLINKS[0]));
+    assert_eq!(idle_still_for(BLINKS[0] + 0.05), None);
+    assert_eq!(idle_still_for(2.8), None, "a look aside is under way");
+    let held = idle_still_for(3.0).expect("it holds the look");
+    assert!((held - 1.2).abs() < 1e-3, "{held}");
+    let after_last = BLINKS[3] + BLINK + 0.1;
+    let round = IDLE.duration.as_secs_f32();
+    let wait = idle_still_for(after_last).expect("standing still");
+    assert!((wait - (round - after_last + BLINKS[0])).abs() < 1e-3);
+}
+
+#[test]
+fn at_work_it_hops_sways_and_rocks_in_turn() {
+    let hopping = busy(0.6 * 1.3);
+    assert!(hopping.lift > 20., "{hopping:?}");
+    let swaying = busy(HOPS + 0.2 + 0.8);
+    assert!(
+        swaying.tilt.abs() > 5. && swaying.look_down > 5.,
+        "{swaying:?}"
+    );
+    let rocking = busy(HOPS + SWAYS + 1.6 + 0.4);
+    assert!(rocking.tilt > 10. && rocking.dx > 20., "{rocking:?}");
+    assert_eq!(busy(0.).ground, 1., "it works over its shadow");
+}
+
+#[test]
+fn at_work_it_moves_from_one_motion_to_the_next_without_a_jump() {
+    never_jumps(busy, 2., BUSY.duration);
+    for seam in [0., HOPS, HOPS + SWAYS] {
+        let mut standing = busy(seam);
+        standing.ground = 0.;
+        assert!(apart(standing, REST) < 1e-3, "{seam}s: {standing:?}");
+    }
+}
+
+#[test]
+fn starting_or_stopping_work_moves_on_from_where_it_is() {
+    let start = Instant::now();
+    let mut head = Head::new();
+    head.since = start;
+    head.work(true, start);
+    let mid_hop = start + Duration::from_millis(1400);
+    let before = head.pose(mid_hop);
+    assert!(before.lift > 10.);
+
+    head.work(false, mid_hop);
+
+    assert!(apart(head.pose(mid_hop), before) < 1e-3, "no jump");
+    assert_eq!(head.still_for(mid_hop), None, "it settles first");
+    let settled = mid_hop + SETTLE.duration;
+    assert!(apart(head.pose(settled), idle(SETTLE.duration.as_secs_f32())) < 1e-3);
+    assert!(head.still_for(settled).is_some(), "then rests");
+}
+
+#[test]
+fn the_pieces_make_up_the_character() {
+    let cap = piece(CAP_PIECE).unwrap();
+    let nut = piece(NUT_PIECE).unwrap();
+    let eyes = piece(EYES_PIECE).unwrap();
+
+    assert!(cap.contains("<rect") && cap.matches("<path").count() == 1);
+    assert_eq!(nut.matches('M').count(), 1, "the nut is one shape");
+    assert_eq!(eyes.matches('M').count(), 2, "two eyes");
+    assert_eq!(piece("character/piece/tail.svg"), None);
+}
+
+#[test]
+fn a_pieces_movement_lands_where_its_pose_puts_it() {
+    let mut pose = rock(0.4);
+    pose.sy = 0.9;
+    let moved = pose.body().then(pose.eyes());
+    let turn = moved.b.atan2(moved.a);
+    let sx = moved.a.hypot(moved.b);
+    let sy = (moved.a * moved.d - moved.b * moved.c) / sx;
+    for (x, y) in [(209., 300.), (309., 330.), (256., 256.)] {
+        let (dx, dy) = (x - 256., y - 256.);
+        let (cos, sin) = (turn.cos(), turn.sin());
+        let (tx, ty) = moved.apply(256., 256.);
+        let drawn = (
+            tx + cos * sx * dx - sin * sy * dy,
+            ty + sin * sx * dx + cos * sy * dy,
+        );
+        let wanted = moved.apply(x, y);
+        assert!(
+            (drawn.0 - wanted.0).abs() < 0.5 && (drawn.1 - wanted.1).abs() < 0.5,
+            "{drawn:?} vs {wanted:?}"
+        );
+    }
+}
