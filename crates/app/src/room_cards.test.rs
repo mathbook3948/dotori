@@ -13,6 +13,7 @@ use dotori_core::message::Place;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::asked_from;
@@ -438,8 +439,8 @@ impl Toolbox for Ran {
         Vec::new()
     }
 
-    fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async { Ok(String::from("sent")) })
+    fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async { Ok(ToolOutput::from("sent")) })
     }
 }
 

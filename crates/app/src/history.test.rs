@@ -13,6 +13,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolOutput;
 
 use super::*;
 
@@ -194,7 +195,7 @@ fn called(seconds: u64, call: &str, tool: &str) -> [Record; 2] {
             at: at(seconds),
             entry: Entry::ToolReturned {
                 call: ToolCallId::new(call),
-                result: Ok(String::from(WAITING)),
+                result: Ok(ToolOutput::from(WAITING)),
             },
         },
     ]

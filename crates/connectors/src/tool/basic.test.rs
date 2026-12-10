@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolOutput;
 
 use super::*;
 
@@ -18,8 +19,8 @@ impl Toolbox for Nothing {
         }]
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(format!("rest ran {}", call.name)) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(format!("rest ran {}", call.name))) })
     }
 }
 
@@ -51,6 +52,7 @@ async fn run(tools: &WithBasic, name: &str, input: Value) -> Result<String, Stri
             input: input.to_string(),
         })
         .await
+        .map(|output| output.text)
         .map_err(|error| error.detail)
 }
 

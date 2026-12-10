@@ -7,6 +7,7 @@ use std::time::Duration;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_secret::Secret;
@@ -171,7 +172,7 @@ impl McpTools {
         request
     }
 
-    async fn call(&self, call: ToolCall) -> Result<String, ToolError> {
+    async fn call(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let arguments: Value = serde_json::from_str(&call.input).map_err(|error| ToolError {
             detail: format!("the input is not JSON: {error}"),
         })?;
@@ -205,7 +206,7 @@ impl McpTools {
         {
             Err(ToolError { detail: text })
         } else {
-            Ok(text)
+            Ok(ToolOutput::from(text))
         }
     }
 }
@@ -215,7 +216,7 @@ impl Toolbox for McpTools {
         self.specs.clone()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(self.call(call))
     }
 }

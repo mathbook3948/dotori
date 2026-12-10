@@ -14,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::runtime::Forgets;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
@@ -185,7 +186,7 @@ impl Toolbox for Previewed {
         self.inner.waits_for_owner(call)
     }
 
-    fn run(&self, mut call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, mut call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if call.name != FORGET {
             return self.inner.run(call);
         }

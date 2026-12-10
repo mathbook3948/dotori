@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::BoxFuture;
 use crate::message::Address;
+use crate::message::Attachment;
 use crate::message::Audience;
 
 /// The id the model provider gave one tool call, so its result can be paired with it.
@@ -29,9 +30,23 @@ pub struct ToolCall {
 
 /// The verbs a tool of dotori's own starts with. A tool is named as a verb, followed by what it
 /// acts on when the verb alone is unclear, such as `add_routine`, `read_page` or `say`.
-pub const TOOL_VERBS: [&str; 15] = [
-    "add", "remove", "read", "write", "edit", "run", "search", "erase", "fetch", "ask", "say",
-    "fill", "delegate", "list", "upload",
+pub const TOOL_VERBS: [&str; 16] = [
+    "add",
+    "remove",
+    "read",
+    "write",
+    "edit",
+    "run",
+    "search",
+    "erase",
+    "fetch",
+    "ask",
+    "say",
+    "fill",
+    "delegate",
+    "list",
+    "upload",
+    "screenshot",
 ];
 
 /// Whether `name` follows that rule: lowercase words joined by `_`, the first a verb of
@@ -80,6 +95,30 @@ pub struct ToolSpec {
     pub input_schema: String,
 }
 
+/// What a tool gives back: its text, and the files it made for the model to look at, such as a
+/// picture of a window. The files are named like the ones the owner sends, so the record keeps
+/// their paths and the model sees each picture right after the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolOutput {
+    pub text: String,
+    pub attachments: Vec<Attachment>,
+}
+
+impl From<String> for ToolOutput {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            attachments: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for ToolOutput {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_owned())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolError {
     pub detail: String,
@@ -97,7 +136,7 @@ pub trait Toolbox: Send + Sync + 'static {
     fn specs(&self) -> Vec<ToolSpec>;
 
     /// Core never cancels a running tool, except when it exceeds the configured timeout.
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>>;
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
 
     /// Whether `call` only asks the owner, so that a result that is not an error says just that
     /// the owner was asked. When every call of a reply only asked, the model is not called again

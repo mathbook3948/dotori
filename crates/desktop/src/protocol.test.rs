@@ -20,6 +20,9 @@ fn requests_and_answers_arrive_as_sent() {
             window: String::from("4242"),
             budget: Budget::MOST,
         },
+        Request::Capture {
+            window: String::from("4242"),
+        },
     ];
     let answers = [
         Answer::Windows(vec![window()]),

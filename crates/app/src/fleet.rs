@@ -13,6 +13,7 @@ use dotori_core::BoxFuture;
 use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use serde::Deserialize;
@@ -234,10 +235,10 @@ impl Toolbox for Listing {
         specs
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if call.name == LIST_PROVIDERS {
             let listing = self.fleet.listing().to_string();
-            return Box::pin(async move { Ok(listing) });
+            return Box::pin(async move { Ok(ToolOutput::from(listing)) });
         }
         self.rest.run(call)
     }

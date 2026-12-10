@@ -64,7 +64,7 @@ async fn the_servers_tools_become_specs_and_run() {
 
     assert_eq!(
         tools.run(call(r#"{"text":"안녕"}"#)).await.expect("ran"),
-        "안녕"
+        ToolOutput::from("안녕")
     );
     assert_eq!(
         tools.run(call("{}")).await.expect_err("failed").detail,

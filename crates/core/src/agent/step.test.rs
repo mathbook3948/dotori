@@ -1,3 +1,4 @@
+use crate::tool::ToolOutput;
 use std::collections::HashMap;
 use std::mem;
 use std::num::NonZeroUsize;
@@ -146,7 +147,7 @@ impl Harness {
         let run = self.running_tool();
         self.feed(Event::ToolDone {
             run,
-            result,
+            result: result.map(ToolOutput::from),
             asked_owner: false,
         });
     }
@@ -155,7 +156,7 @@ impl Harness {
         let run = self.running_tool();
         self.feed(Event::ToolDone {
             run,
-            result: Ok(String::from("the owner was asked")),
+            result: Ok(ToolOutput::from("the owner was asked")),
             asked_owner: true,
         });
     }
@@ -572,7 +573,7 @@ fn a_stale_tool_result_does_not_make_an_asking_reply_call_the_model() {
 
     h.feed(Event::ToolDone {
         run: stale,
-        result: Ok(String::from("from an earlier turn")),
+        result: Ok(ToolOutput::from("from an earlier turn")),
         asked_owner: false,
     });
     h.tool_asks_the_owner();

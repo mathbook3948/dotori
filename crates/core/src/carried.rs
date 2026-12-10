@@ -246,7 +246,7 @@ pub fn weight(entry: &Entry) -> usize {
                     .sum(),
             },
             Entry::ToolReturned { result, .. } => match result {
-                Ok(output) => chars(output),
+                Ok(output) => chars(&output.text),
                 Err(error) => chars(&error.detail),
             },
             Entry::SubSessionReturned { outcome, .. } => match outcome {

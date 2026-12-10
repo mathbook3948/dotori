@@ -32,6 +32,7 @@ use dotori_core::runtime::Retries;
 use dotori_core::tool::Origin;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use serde_json::Value;
@@ -309,7 +310,7 @@ impl Toolbox for FencedTools {
         self.tools.waits_for_owner(call)
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
             return Box::pin(async move {
                 Err(ToolError {

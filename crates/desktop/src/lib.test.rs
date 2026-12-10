@@ -9,6 +9,8 @@ struct Fake {
     read: Vec<String>,
 }
 
+const SHOWN: [u8; 4] = [10, 200, 30, 255];
+
 impl Desktop for Fake {
     fn windows(&mut self) -> Result<Vec<(Window, Program)>, Failure> {
         Ok(self.windows.clone())
@@ -27,6 +29,15 @@ impl Desktop for Fake {
             },
             Vec::new(),
         ))
+    }
+
+    fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
+        self.read.push(window.id.clone());
+        Ok(Pixels {
+            width: 3000,
+            height: 2000,
+            rgba: SHOWN.repeat(3000 * 2000),
+        })
     }
 }
 
@@ -139,4 +150,58 @@ fn a_budget_past_the_most_is_held_to_it() {
         },
     );
     assert!(matches!(answer, Answer::Read { .. }));
+}
+
+#[test]
+fn a_listed_window_is_captured_within_the_picture_bounds() {
+    let mut desktop = desktop();
+    let answer = answer(
+        &mut desktop,
+        own(),
+        Request::Capture {
+            window: String::from("1"),
+        },
+    );
+    let Answer::Captured {
+        window: shown,
+        picture,
+    } = answer
+    else {
+        panic!("not a picture: {answer:?}");
+    };
+    assert_eq!(shown, window("1", "Terminal"));
+    assert!(picture.width.max(picture.height) <= LONG_EDGE);
+    assert!(tokens(picture.width, picture.height) <= MOST_TOKENS);
+    let decoded = image::load_from_memory(&picture.bytes)
+        .expect("decodes")
+        .into_rgba8();
+    assert_eq!(decoded.dimensions(), (picture.width, picture.height));
+    let middle = decoded.get_pixel(picture.width / 2, picture.height / 2).0;
+    assert!(
+        middle
+            .iter()
+            .zip(SHOWN)
+            .all(|(got, sent)| got.abs_diff(sent) <= 3),
+        "{middle:?}"
+    );
+}
+
+#[test]
+fn a_blocked_or_unlisted_window_is_never_captured() {
+    for (id, failure) in [
+        ("2", Failure::Refused),
+        ("3", Failure::Refused),
+        ("99", Failure::Gone),
+    ] {
+        let mut desktop = desktop();
+        let answer = answer(
+            &mut desktop,
+            own(),
+            Request::Capture {
+                window: id.to_owned(),
+            },
+        );
+        assert_eq!(answer, Answer::Failed(failure));
+        assert!(desktop.read.is_empty(), "window {id} was never touched");
+    }
 }

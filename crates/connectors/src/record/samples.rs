@@ -11,8 +11,10 @@ use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Failure;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
+use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
@@ -23,6 +25,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 
 pub(crate) fn record(mut entry: Entry) -> Record {
     let at = UNIX_EPOCH + Duration::from_millis(1_700_000_000_123);
@@ -92,7 +95,20 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_1"),
-            result: Ok(String::from("contents")),
+            result: Ok(ToolOutput::from("contents")),
+        },
+        Entry::ToolReturned {
+            call: ToolCallId::new("toolu_3"),
+            result: Ok(ToolOutput {
+                text: String::from("a picture of the window"),
+                attachments: vec![Attachment {
+                    path: String::from("/work/attachments/window.png"),
+                    size: 1024,
+                    modified_ms: 1_700_000_000_000,
+                    image: Some(ImageFormat::Png),
+                    pc: None,
+                }],
+            }),
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_2"),

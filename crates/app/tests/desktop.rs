@@ -25,6 +25,7 @@ mod atspi {
     use dotori_connectors::desktop::Helper;
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
+    use dotori_desktop::Failure;
     use dotori_desktop::Request;
 
     fn helper() -> Helper {
@@ -83,5 +84,64 @@ mod atspi {
         );
         assert!(!summary.text.contains("hunter2"), "{}", summary.text);
         assert_eq!(summary.refs.len(), 4);
+    }
+
+    #[test]
+    #[ignore = "needs an X display and an accessibility bus; see docs/engineering/testing.md"]
+    fn the_window_reader_captures_a_gtk_window_within_its_memory_cap() {
+        let title = format!("dotori-helper-capture-{}", std::process::id());
+        let mut app = Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../desktop/fixtures/window.py"
+            ))
+            .arg(&title)
+            .spawn()
+            .expect("the GTK window starts");
+        let helper = helper();
+        let started = Instant::now();
+        let window = loop {
+            let Answer::Windows(windows) = helper.ask(&Request::List) else {
+                panic!("the windows are listed");
+            };
+            if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                break window;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        std::thread::sleep(Duration::from_millis(500));
+
+        let request = Request::Capture { window: window.id };
+        assert_eq!(
+            helper.ask(&request),
+            Answer::Failed(Failure::NoCapture),
+            "an X display without a compositing manager is never captured"
+        );
+        let mut compositor = Command::new("xcompmgr").spawn().expect("xcompmgr starts");
+        let started = Instant::now();
+        let answer = loop {
+            let answer = helper.ask(&request);
+            if answer != Answer::Failed(Failure::NoCapture)
+                || started.elapsed() > Duration::from_secs(10)
+            {
+                break answer;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        let _ = compositor.kill();
+        let _ = compositor.wait();
+        let _ = app.kill();
+        let _ = app.wait();
+
+        let Answer::Captured { window, picture } = answer else {
+            panic!("not a picture: {answer:?}");
+        };
+        assert_eq!(window.title, title);
+        assert!(picture.width > 50 && picture.height > 50);
+        assert!(!picture.bytes.is_empty());
     }
 }

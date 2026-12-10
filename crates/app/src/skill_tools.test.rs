@@ -72,7 +72,7 @@ impl Toolbox for Nothing {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
             Err(ToolError {
                 detail: format!("no tool {}", call.name),
@@ -167,7 +167,7 @@ impl Stack {
 
     async fn ask(&mut self, tool: &str, input: Value) -> (u64, String) {
         let waited = self.drafted.run(call(tool, input)).await.expect("waits");
-        assert_eq!(waited, confirm::WAITING);
+        assert_eq!(waited, ToolOutput::from(confirm::WAITING));
         let mut asked = self.asks();
         let (id, shown, input) = asked.pop().expect("a card");
         assert_eq!(shown, tool);
