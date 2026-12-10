@@ -219,9 +219,11 @@ pub(crate) const LOGO: (Logo, Logo) = (
     Logo {
         cap: hex(0x5B3A1EFF),
         nut: hex(0xC98A4BFF),
+        tile: hex(0xF7F3EEFF),
     },
     Logo {
         cap: hex(0x8B5A2BFF),
         nut: hex(0xD99A5BFF),
+        tile: hex(0x1B1714FF),
     },
 );
