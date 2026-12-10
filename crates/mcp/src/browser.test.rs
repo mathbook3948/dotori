@@ -1337,12 +1337,22 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
 
 impl Site {
     fn chrome(&self) -> PathBuf {
+        self.chrome_after("")
+    }
+
+    fn chrome_with_every_feature(&self) -> PathBuf {
+        self.chrome_after(
+            "for arg do shift; case \"$arg\" in --disable-features=*) ;; *) set -- \"$@\" \"$arg\" ;; esac; done\n",
+        )
+    }
+
+    fn chrome_after(&self, prelude: &str) -> PathBuf {
         let real = std::env::var("DOTORI_TEST_CHROME").expect("DOTORI_TEST_CHROME");
         let wrapper = self.folder.join("chrome.sh");
         std::fs::write(
             &wrapper,
             format!(
-                "#!/bin/sh\nexec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port
             ),
         )
@@ -3460,6 +3470,59 @@ async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
     assert!(ended("autofill()").await.is_boolean());
     assert_eq!(ended("account()").await, "NotSupportedError");
     assert_eq!(ended("wallet()").await, "NotSupportedError");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+const FEDCM_PAGE: &str = "<html><body><script>window.told = {};\
+addEventListener('message', (event) => { window.told[event.data[0]] = event.data[1]; });</script>\
+<iframe src=\"https://other.test/fedcm-frame\" allow=\"identity-credentials-get\"></iframe></body></html>";
+
+const FEDCM_FRAME: &str = "<html><body><script>\
+navigator.credentials.get({ identity: { providers: [{ configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } })\
+  .then(() => 'given', (error) => error.name).then((said) => parent.postMessage(['frame', said], '*'));\
+</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
+    let site = site(&[
+        ("/sign-in", SIGN_IN_ASKS),
+        ("/fedcm-page", FEDCM_PAGE),
+        ("/fedcm-frame", FEDCM_FRAME),
+        ("/.well-known/web-identity", WEB_IDENTITY),
+        ("/fedcm.json", FEDCM_CONFIG),
+        ("/accounts", FEDCM_ACCOUNTS),
+        ("/client", "{}"),
+    ])
+    .await;
+    let browser = Browser::new(config_in(
+        &site.folder,
+        Some(site.chrome_with_every_feature()),
+    ));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/sign-in")
+        .await
+        .expect("opened");
+    let said = time::timeout(Duration::from_secs(10), in_page(&running, "account()"))
+        .await
+        .expect("the chooser closed");
+    assert_eq!(said, "NetworkError");
+
+    Page { running: &running }
+        .go("https://shop.test/fedcm-page")
+        .await
+        .expect("opened");
+    let mut told = Value::Null;
+    for _ in 0..100 {
+        told = in_page(&running, "window.told").await;
+        if told["frame"].is_string() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(told["frame"], "NetworkError", "{told}");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
