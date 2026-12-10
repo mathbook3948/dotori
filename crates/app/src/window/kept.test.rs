@@ -528,9 +528,64 @@ fn save_stays_in_view_above_a_long_body_scrolled_to_its_end(cx: &mut TestAppCont
         "save stays in view: {save:?} in {page:?}"
     );
 
+    let tools = cx.debug_bounds("skill-tools").expect("the tools are drawn");
+    cx.simulate_click(
+        gpui::point(tools.left() + px(1.), tools.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    cx.simulate_input("Z");
+    let typed = view.read_with(cx, |view, cx| {
+        view.skills
+            .as_ref()
+            .and_then(|skills| skills.read(cx).typed(cx))
+    });
+    assert!(
+        typed
+            .as_deref()
+            .is_some_and(|typed| typed.starts_with("새 Z줄 1")),
+        "a press on the tools leaves the caret alone: {typed:?}"
+    );
+
     click(cx, "skill-save");
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
-    assert!(kept.contains("새 줄 1"), "{kept}");
+    assert!(kept.contains("새 Z줄 1"), "{kept}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_head_holds_neither_close_nor_remove_while_the_body_is_edited(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-head-editing");
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+    click(cx, "skill-expense-report");
+    let close = cx.debug_bounds("kept-close").expect("close is drawn");
+    let remove = cx.debug_bounds("skill-remove").expect("remove is drawn");
+    click(cx, "skill-edit");
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(true))
+            .detach();
+    });
+
+    for place in [close, remove] {
+        cx.simulate_click(place.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    assert!(!closed.get(), "no close while the body is edited");
+    assert!(
+        view.read_with(cx, |view, _| view.ask.is_none()),
+        "no remove while the body is edited"
+    );
+    assert!(folder.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
 

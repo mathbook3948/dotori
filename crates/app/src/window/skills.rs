@@ -265,7 +265,7 @@ impl SkillsView {
             .is_some_and(|shelf| shelf.listing.skills.is_empty() && shelf.listing.broken.is_empty())
     }
 
-    #[cfg(test)]
+    /// Whether the open skill's text is being changed.
     pub(crate) fn is_editing(&self) -> bool {
         self.open
             .as_ref()
@@ -711,6 +711,7 @@ impl SkillsView {
             div().flex().justify_end().pr_0p5().child(
                 tools
                     .debug_selector(|| "skill-tools".to_owned())
+                    .block_mouse_except_scroll()
                     .flex()
                     .items_center()
                     .gap_1()

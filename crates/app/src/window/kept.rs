@@ -327,10 +327,14 @@ impl KeptView {
                     view.ask_remove(name, base, cx);
                 }
             }));
+        let editing = self
+            .skills
+            .as_ref()
+            .is_some_and(|skills| skills.read(cx).is_editing());
         back_head(
             back,
             &name,
-            Some(div().flex().items_center().child(remove).child(close)),
+            (!editing).then(|| div().flex().items_center().child(remove).child(close)),
         )
     }
 }
