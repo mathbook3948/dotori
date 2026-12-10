@@ -571,3 +571,67 @@ fn a_connector_icon_reads_back_as_kept() {
 
     assert_eq!(store.connector_states().expect("read")["docs"], connected);
 }
+
+#[test]
+fn each_window_reads_back_where_it_was_left() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let chat = WindowPlace {
+        x: -1200.5,
+        y: 40.,
+        width: 1024.,
+        height: 700.25,
+        maximized: false,
+    };
+    let settings = WindowPlace {
+        maximized: true,
+        ..chat
+    };
+
+    assert_eq!(store.window_place("chat").expect("read"), None);
+    store.keep_window_place("chat", chat).expect("kept");
+    store.keep_window_place("settings", settings).expect("kept");
+    store
+        .keep_window_place("chat", WindowPlace { x: 10., ..chat })
+        .expect("kept");
+
+    assert_eq!(
+        store.window_place("chat").expect("read"),
+        Some(WindowPlace { x: 10., ..chat })
+    );
+    assert_eq!(
+        store.window_place("settings").expect("read"),
+        Some(settings)
+    );
+    assert_eq!(
+        scratch.store().window_place("onboarding").expect("read"),
+        None
+    );
+}
+
+#[test]
+fn a_store_at_format_four_gains_window_places_and_keeps_its_rows() {
+    let scratch = Scratch::new();
+    let path = scratch.home.pc();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    let old = Connection::open(&path).expect("opened");
+    old.execute_batch(
+        "CREATE TABLE jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
+         INSERT INTO jobs VALUES ('browser', 1);
+         PRAGMA user_version = 4;",
+    )
+    .expect("written");
+    drop(old);
+
+    let store = scratch.store();
+    let place = WindowPlace {
+        x: 0.,
+        y: 0.,
+        width: 900.,
+        height: 600.,
+        maximized: false,
+    };
+    store.keep_window_place("chat", place).expect("kept");
+    assert_eq!(store.window_place("chat").expect("read"), Some(place));
+    assert_eq!(store.job("browser").expect("read"), Some(true));
+}

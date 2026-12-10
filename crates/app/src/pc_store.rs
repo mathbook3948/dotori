@@ -37,7 +37,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
 
@@ -92,6 +92,14 @@ CREATE TABLE IF NOT EXISTS footprints (
 );
 CREATE INDEX IF NOT EXISTS footprints_origin ON footprints (origin, seq);
 CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS window_places (
+    window TEXT PRIMARY KEY,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    width REAL NOT NULL,
+    height REAL NOT NULL,
+    maximized INTEGER NOT NULL
+);
 ";
 
 const DEVICE: &str = "device";
@@ -158,6 +166,17 @@ pub(crate) struct Stored {
 pub(crate) struct Unread {
     pub(crate) origin: String,
     pub(crate) newest_ms: i64,
+}
+
+/// Where a window was last left on this PC's screens: its bounds when not maximized, and
+/// whether it was maximized.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WindowPlace {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+    pub(crate) maximized: bool,
 }
 
 /// The store of the dotori home it was made for. Every process keeps one connection to it.
@@ -261,6 +280,47 @@ impl PcStore {
 
     pub(crate) fn set_first_run(&self, code: &str) -> Result<(), String> {
         self.keep(FIRST_RUN, code)
+    }
+
+    /// Where the window `window` was last left, if it was ever left anywhere.
+    pub(crate) fn window_place(&self, window: &str) -> Result<Option<WindowPlace>, String> {
+        self.with(|connection| {
+            connection
+                .query_row(
+                    "SELECT x, y, width, height, maximized FROM window_places WHERE window = ?1",
+                    [window],
+                    |row| {
+                        Ok(WindowPlace {
+                            x: row.get(0)?,
+                            y: row.get(1)?,
+                            width: row.get(2)?,
+                            height: row.get(3)?,
+                            maximized: row.get(4)?,
+                        })
+                    },
+                )
+                .optional()
+        })
+    }
+
+    pub(crate) fn keep_window_place(&self, window: &str, place: WindowPlace) -> Result<(), String> {
+        self.with(|connection| {
+            connection.execute(
+                "INSERT INTO window_places (window, x, y, width, height, maximized) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT (window) DO UPDATE SET x = excluded.x, y = excluded.y, \
+                 width = excluded.width, height = excluded.height, maximized = excluded.maximized",
+                params![
+                    window,
+                    place.x,
+                    place.y,
+                    place.width,
+                    place.height,
+                    place.maximized
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     /// Where the running process `name` is reached, while it runs.
