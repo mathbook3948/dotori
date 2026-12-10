@@ -538,7 +538,7 @@ fn dotori_shows_it_works_while_the_daemon_says_so_and_not_while_it_waits_on_the_
 }
 
 #[gpui::test]
-fn the_keys_hint_gives_way_to_what_keeps_dotori_out_of_reach(cx: &mut TestAppContext) {
+fn the_line_under_the_composer_shows_only_what_keeps_dotori_out_of_reach(cx: &mut TestAppContext) {
     speak(Language::Korean);
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -566,6 +566,27 @@ fn the_keys_hint_gives_way_to_what_keeps_dotori_out_of_reach(cx: &mut TestAppCon
     wired.updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
     view.read_with(cx, |view, _| assert_eq!(view.status(), None));
+}
+
+#[gpui::test]
+fn the_composer_asks_only_once_the_welcome_has_gone(cx: &mut TestAppContext) {
+    speak(Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let placeholder = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.input.read(cx).placeholder().to_owned())
+    };
+    assert!(cx.debug_bounds("welcome").is_some());
+    assert_eq!(placeholder(cx), "", "the welcome already asks");
+
+    wired.updates.send(reply("안녕하세요")).expect("sent");
+    cx.run_until_parked();
+    assert_eq!(
+        placeholder(cx),
+        of(Language::Korean).chat.ask,
+        "the composer asks once the conversation began"
+    );
 }
 
 #[gpui::test]

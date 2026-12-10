@@ -547,6 +547,11 @@ impl TextInput {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
     /// Shows `placeholder` while the field is empty, from now on.
     pub(crate) fn set_placeholder(&mut self, placeholder: SharedString, cx: &mut Context<Self>) {
         if self.placeholder != placeholder {
