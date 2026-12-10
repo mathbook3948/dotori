@@ -22,3 +22,11 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
   - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'
+---
+id: a-scroller-is-not-flex
+valid:
+  - 'fn shown() -> Div { div().id("list").overflow_y_scroll().child(div().flex().flex_col().children(rows())) }'
+  - 'fn shown() -> Div { div().flex().flex_col().child(div().id("list").flex_1().overflow_y_scroll()) }'
+invalid:
+  - 'fn shown() -> Div { div().id("list").overflow_y_scroll().flex().flex_col().children(rows()) }'
+  - 'fn shown() -> Div { div().id("list").flex().flex_col().max_h(px(260.)).overflow_y_scroll() }'

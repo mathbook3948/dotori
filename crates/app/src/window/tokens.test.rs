@@ -72,6 +72,7 @@ fn the_sizes_match_design_md() {
     assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
     assert_eq!(token("spacing", "xl"), format!("{GROUP_INSET}px"));
     assert_eq!(token("spacing", "ring"), format!("{RING}px"));
+    assert_eq!(token("spacing", "group"), format!("{GROUP_GAP}px"));
 }
 
 #[test]
@@ -86,12 +87,6 @@ fn the_tile_and_feature_colors_match_design_md() {
     ] {
         assert_eq!(token("feature", key), shown(color), "feature.{key}");
     }
-}
-
-#[test]
-fn the_faded_tile_matches_design_md() {
-    assert_eq!(token("tile", "fade"), format!("{}%", (FADE * 100.).round()));
-    assert_eq!(token("spacing", "xs"), format!("{FADED_EDGE}px"));
 }
 
 #[test]

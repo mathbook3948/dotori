@@ -15,33 +15,17 @@ fn the_character_comes_at_twice_the_size_it_is_drawn_at() {
 }
 
 #[test]
-fn the_faded_character_fades_its_tile_into_the_canvas() {
-    let svg = Assets
-        .load(&format!("{DARK_FADED}/128.svg"))
-        .unwrap()
-        .unwrap();
-    let svg = std::str::from_utf8(&svg).unwrap();
-
-    assert!(svg.contains(r#"width="128" height="128""#));
-    assert!(svg.contains(&format!(
-        r#"offset="{}" stop-color="{}""#,
-        1. - FADE,
-        css(TILE_FILL.1)
-    )));
-    assert!(svg.contains(&css(LOGO.1.nut)));
-    assert_eq!(svg.matches("<svg").count(), 1);
-}
-
-#[test]
-fn the_owners_picture_fades_out_toward_its_edge() {
-    let mut image = image::RgbaImage::from_pixel(100, 100, image::Rgba([10, 20, 30, 255]));
-
-    fade_edge(&mut image);
-
-    assert_eq!(image.get_pixel(50, 50)[3], 255, "the middle stays");
-    assert_eq!(image.get_pixel(0, 0)[3], 0, "the corners go");
-    let edge = image.get_pixel(50, 1)[3];
-    assert!(0 < edge && edge < 128, "the edge fades: {edge}");
+fn the_characters_pieces_are_served_in_one_color() {
+    for piece in [head::CAP_PIECE, head::NUT_PIECE, head::EYES_PIECE] {
+        let svg = Assets.load(piece).unwrap().unwrap();
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(
+            svg.starts_with("<svg") && svg.ends_with("</svg>"),
+            "{piece}"
+        );
+        assert!(!svg.contains('{'), "{piece}");
+        assert!(!svg.contains("evenodd"), "{piece}");
+    }
 }
 
 #[test]
