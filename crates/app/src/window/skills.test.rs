@@ -223,7 +223,8 @@ fn an_edited_body_is_saved_through_the_store_against_the_shown_fingerprint(
     field.update(cx, |field, cx| {
         field.set_text("# 경비\n\n영수증을 한 장씩 붙여요.", cx)
     });
-    click(cx, "skill-save");
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
 
     assert!(!view.read_with(cx, |view, _| view.is_editing()));
     let kept = skills::read(&home.skill_files(), "expense-report").expect("still a skill");
@@ -263,7 +264,8 @@ fn a_body_with_a_vault_secret_is_refused_and_nothing_is_written(cx: &mut TestApp
     field.update(cx, |field, cx| {
         field.set_text("키는 sk-test-1234567890abcdef 예요.", cx)
     });
-    click(cx, "skill-save");
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
 
     assert!(view.read_with(cx, |view, _| view.is_editing()));
     assert!(cx.debug_bounds("skill-refused").is_some());
@@ -302,7 +304,8 @@ fn a_skill_that_changed_since_it_was_shown_is_not_overwritten(cx: &mut TestAppCo
             .expect("an editor")
     });
     field.update(cx, |field, cx| field.set_text("내가 고쳤어요.", cx));
-    click(cx, "skill-save");
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
 
     assert!(cx.debug_bounds("skill-refused").is_some());
     assert_eq!(
@@ -324,7 +327,8 @@ fn a_body_that_breaks_the_skill_format_says_so_in_one_sentence_without_the_reaso
     click(cx, "skill-expense-report");
     click(cx, "skill-edit");
     type_into_editor(&view, cx, "가".repeat(skills::MAX_SKILL_MD));
-    click(cx, "skill-save");
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
 
     let shown = refused_text(&view, cx);
     assert_eq!(shown, (words().skills.save_failed)(Trouble::Format));
@@ -344,7 +348,8 @@ fn a_save_that_fails_for_another_reason_says_so_without_the_reason(cx: &mut Test
     let _ = std::fs::remove_file(home.skills());
     std::fs::create_dir_all(home.skills()).expect("a folder where the file belongs");
     type_into_editor(&view, cx, String::from("새 본문이에요."));
-    click(cx, "skill-save");
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
 
     let shown = refused_text(&view, cx);
     assert_eq!(shown, (words().skills.save_failed)(Trouble::Other));

@@ -47,7 +47,6 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::parts::CHECK_ICON;
-use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::COPIED_FOR;
 use crate::window::parts::COPY_ICON;
 use crate::window::parts::MONO;
@@ -253,7 +252,7 @@ impl SkillsView {
             .is_some_and(|shelf| shelf.listing.skills.is_empty() && shelf.listing.broken.is_empty())
     }
 
-    #[cfg(test)]
+    /// Whether the open skill's text is being changed.
     pub(crate) fn is_editing(&self) -> bool {
         self.open
             .as_ref()
@@ -306,6 +305,11 @@ impl SkillsView {
                 .as_ref()
                 .is_some_and(|edit| edit.field.read(cx).text() != detail.skill.body)
         })
+    }
+
+    /// Stops changing the text, once the owner lets go of what they changed.
+    pub(crate) fn stop_editing(&mut self, cx: &mut Context<Self>) {
+        self.leave(AfterEdit::Read, cx);
     }
 
     fn leave(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
@@ -407,7 +411,8 @@ impl SkillsView {
         cx.notify();
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
+    /// Keeps the text being changed, if the store takes it.
+    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
         let Some(detail) = &self.open else {
             return;
         };
@@ -612,15 +617,14 @@ impl SkillsView {
                 theme,
                 None,
                 window,
-                div().debug_selector(|| "skill-body".to_owned()).child(rich(
-                    &detail.skill.body,
-                    theme,
-                    &self.selection.pen(1),
-                )),
+                div()
+                    .debug_selector(|| "skill-body".to_owned())
+                    .w_full()
+                    .child(rich(&detail.skill.body, theme, &self.selection.pen(1))),
             ),
         };
-        let tools = match &detail.edit {
-            None => div()
+        let tools = detail.edit.is_none().then(|| {
+            div()
                 .flex()
                 .gap_1()
                 .child(
@@ -637,21 +641,8 @@ impl SkillsView {
                     icon_button("skill-edit", PENCIL_ICON, said.edit, theme)
                         .in_tab_order(theme)
                         .on_click(cx.listener(|view, _, _, cx| view.begin_edit(cx))),
-                ),
-            Some(_) => div()
-                .flex()
-                .gap_1()
-                .child(
-                    icon_button("skill-save", CHECK_ICON, said.save, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.save(cx))),
                 )
-                .child(
-                    icon_button("skill-cancel", CLOSE_ICON, said.cancel, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.leave(AfterEdit::Read, cx))),
-                ),
-        };
+        });
         let label = |text: &'static str| {
             div()
                 .text_xs()
@@ -689,7 +680,7 @@ impl SkillsView {
                             .justify_between()
                             .h(px(28.))
                             .child(label(said.body_title))
-                            .child(tools),
+                            .children(tools),
                     )
                     .child(body),
             )
@@ -705,6 +696,7 @@ impl SkillsView {
         };
         let field = div()
             .debug_selector(|| "skill-field".to_owned())
+            .w_full()
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&focus);
@@ -878,6 +870,7 @@ impl Render for SkillsView {
             (Some(shelf), None) => self.list(shelf, &theme, cx).into_any_element(),
         };
         div()
+            .w_full()
             .flex()
             .flex_col()
             .gap_4()

@@ -493,6 +493,35 @@ fn the_save_key_keeps_the_body(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_card_head_holds_save_and_cancel_while_the_body_is_edited(cx: &mut TestAppContext) {
+    let (view, cx, folder, root) = editing_skill(cx, "skills-head-save");
+    let editing = |view: &Entity<KeptView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.skills
+                .as_ref()
+                .is_some_and(|skills| skills.read(cx).is_editing())
+        })
+    };
+    let head = cx.debug_bounds("section-title").expect("the head is drawn");
+    let save = cx.debug_bounds("skill-save").expect("save is drawn");
+    assert!(
+        head.contains(&save.center()),
+        "save sits in the card's head"
+    );
+
+    click(cx, "skill-cancel");
+    assert!(!editing(&view, cx));
+
+    click(cx, "skill-edit");
+    cx.simulate_input("새 ");
+    click(cx, "skill-save");
+    assert!(!editing(&view, cx));
+    let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
+    assert!(kept.contains("새 영수증을 붙여요."), "{kept}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn modal_open(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
