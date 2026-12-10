@@ -1,15 +1,47 @@
 use super::*;
 
 #[test]
-fn the_logo_comes_at_twice_the_size_it_is_drawn_at() {
-    let asked = logo_named(56.);
+fn the_character_comes_at_twice_the_size_it_is_drawn_at() {
+    let asked = character_named(56.);
 
     let svg = Assets.load(&asked).unwrap().unwrap();
     let svg = std::str::from_utf8(&svg).unwrap();
 
-    assert_eq!(asked, "logo/light/112.svg");
-    assert!(svg.contains(r#"height="56""#));
-    assert!(svg.contains(&format!(r#"width="{}""#, 56. * ACORN_WIDTH / ACORN_HEIGHT)));
+    assert_eq!(asked, "character/light/112.svg");
+    assert!(svg.contains(r#"width="112" height="112""#));
+    assert!(svg.contains(&css(LOGO.0.cap)));
+    assert!(svg.contains(&css(LOGO.0.nut)));
+    assert!(!svg.contains('{'));
+}
+
+#[test]
+fn the_faded_character_fades_its_tile_into_the_canvas() {
+    let svg = Assets
+        .load(&format!("{DARK_FADED}/128.svg"))
+        .unwrap()
+        .unwrap();
+    let svg = std::str::from_utf8(&svg).unwrap();
+
+    assert!(svg.contains(r#"width="128" height="128""#));
+    assert!(svg.contains(&format!(
+        r#"offset="{}" stop-color="{}""#,
+        1. - FADE,
+        css(TILE_FILL.1)
+    )));
+    assert!(svg.contains(&css(LOGO.1.nut)));
+    assert_eq!(svg.matches("<svg").count(), 1);
+}
+
+#[test]
+fn the_owners_picture_fades_out_toward_its_edge() {
+    let mut image = image::RgbaImage::from_pixel(100, 100, image::Rgba([10, 20, 30, 255]));
+
+    fade_edge(&mut image);
+
+    assert_eq!(image.get_pixel(50, 50)[3], 255, "the middle stays");
+    assert_eq!(image.get_pixel(0, 0)[3], 0, "the corners go");
+    let edge = image.get_pixel(50, 1)[3];
+    assert!(0 < edge && edge < 128, "the edge fades: {edge}");
 }
 
 #[test]
@@ -31,12 +63,12 @@ fn a_picture_is_named_for_its_size_and_only_the_chosen_one_is_served() {
         sized("picture/40/acorn.png", PICTURE),
         Some((40, "acorn.png"))
     );
-    assert_eq!(sized("logo/light.svg", LIGHT_LOGO), None);
+    assert_eq!(sized("character/light.svg", LIGHT_CHARACTER), None);
     assert!(Assets.load("picture/40/not-chosen.png").unwrap().is_none());
 }
 
-fn logo_named(size: f32) -> String {
-    format!("{LIGHT_LOGO}/{}.svg", side(size))
+fn character_named(size: f32) -> String {
+    format!("{LIGHT_CHARACTER}/{}.svg", side(size))
 }
 
 #[test]
