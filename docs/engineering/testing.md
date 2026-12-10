@@ -30,6 +30,8 @@
 - 데모의 가짜 모델은 답하기 전에 1.5초 생각해서, 일하는 동안의 창도 찍을 수 있다.
 - 화면 캡처는 CI에서 비교하지 않는다.
 - AT-SPI로 실제 창을 읽는 테스트는 `#[ignore]`이고, GTK 3과 python3-gi를 깐 Linux에서 `xvfb-run -a dbus-run-session -- cargo test -p dotori-desktop -- --ignored`와 `xvfb-run -a dbus-run-session -- cargo test -p dotori --test desktop -- --ignored`로 돌린다.
+- main의 CI 검사는 다음 푸시가 와도 취소하지 않아서, 운영체제마다 Cargo.lock이 바뀔 때마다 빌드 캐시를 새로 남긴다.
+- main의 CI 검사는 캐시를 저장하기 전에 의존성 빌드 폴더의 시각을 갱신해서, Cargo.lock이 바뀐 검사도 바뀐 의존성만 다시 빌드한다.
 
 ## 미정
 

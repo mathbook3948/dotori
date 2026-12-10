@@ -15,6 +15,7 @@ mod local;
 mod raw;
 mod redo;
 mod replication;
+mod restyle;
 mod vectors;
 
 use std::path::Path;
@@ -57,6 +58,8 @@ pub use redo::Redo;
 pub use replication::Answer;
 pub use replication::Mark;
 pub use replication::lsn_of;
+pub use restyle::OldFact;
+pub use restyle::Reworded;
 
 const BATCH: i64 = 200;
 const FORGET_BATCH: usize = 200;

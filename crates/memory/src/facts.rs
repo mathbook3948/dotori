@@ -72,6 +72,10 @@ pub struct NewFact {
     pub mentions: Vec<EntityName>,
     /// The numbers of the raw records of the owner's words it rests on, at least one.
     pub evidence: Vec<String>,
+    /// How its text is written, as the caller counts the ways. [`Memory::facts_written_before`]
+    /// finds the facts written in an older way.
+    #[serde(default)]
+    pub style: i64,
 }
 
 /// A fact a search found.
@@ -555,7 +559,7 @@ impl Graph {
         )
     }
 
-    fn found_facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+    pub(crate) fn found_facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
         let found = self.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids \
              OPTIONAL MATCH (f)-[:ABOUT]->(e:Entity) \
@@ -682,7 +686,7 @@ pub(crate) fn put_in(
     };
     tx.execute(
         "INSERT (:Fact {id: $id, text: $text, words: $words, vector: $vector, model: $model, \
-         valid_from_ms: $from, source: $source, created_ms: $created})",
+         valid_from_ms: $from, source: $source, created_ms: $created, style: $style})",
         &Parameters::from([
             ("id", Value::from(id)),
             ("text", Value::from(fact.text.as_str())),
@@ -692,6 +696,7 @@ pub(crate) fn put_in(
             ("from", Value::from(fact.valid_from_ms)),
             ("source", Value::from(fact.source.name())),
             ("created", Value::from(created_ms)),
+            ("style", Value::from(fact.style)),
         ]),
     )
     .map_err(fail)?;

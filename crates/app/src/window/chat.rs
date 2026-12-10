@@ -116,6 +116,7 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
 use crate::window::screen::ScreenView;
@@ -207,7 +208,6 @@ pub(crate) struct ChatView {
     card_picture: Option<usize>,
     preview_at: Option<Instant>,
     preview_pending: bool,
-    dismissed: Option<SharedString>,
     preview: Option<Arc<RenderImage>>,
     focus_card: bool,
     focus_composer: bool,
@@ -541,7 +541,6 @@ impl ChatView {
             card_picture: None,
             preview_at: None,
             preview_pending: false,
-            dismissed: None,
             preview: None,
             focus_card: false,
             focus_composer: false,
@@ -738,7 +737,17 @@ impl ChatView {
         });
         if let Some(text) = text {
             let _ = self.say.send(FromWindow::Say { text });
+            self.put_off_cards(cx);
         }
+    }
+
+    fn put_off_cards(&mut self, cx: &mut Context<Self>) {
+        self.screen.update(cx, |screen, cx| {
+            screen.card_later(cx);
+            screen.put_off_ask(cx);
+        });
+        self.put_off_forms(cx);
+        self.screen_changed(cx);
     }
 
     fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
@@ -1033,7 +1042,7 @@ impl ChatView {
                         text,
                         Edge::Start,
                         div()
-                            .px_4()
+                            .px(px(REPLY_PAD))
                             .py_2p5()
                             .rounded_2xl()
                             .raised(theme)
@@ -1760,10 +1769,6 @@ impl ChatView {
     }
 
     fn screen_changed(&mut self, cx: &mut Context<Self>) {
-        let asked = self.screen.read(cx).asked();
-        if self.dismissed.is_some() && asked != self.dismissed {
-            self.dismissed = None;
-        }
         let ask = self.browser_ask(cx);
         let key = CardKey::of(ask.as_ref());
         let picture = match &ask {
@@ -1829,9 +1834,7 @@ impl ChatView {
                 secret,
             });
         }
-        let asked = screen
-            .asked()
-            .filter(|asked| self.dismissed.as_ref() != Some(asked))?;
+        let asked = screen.asked()?;
         Some(BrowserAsk::Page {
             asked,
             picture: screen.picture(),
@@ -2059,7 +2062,6 @@ impl ChatView {
                     .object_fit(ObjectFit::Contain)
             }));
         preview.style().aspect_ratio = Some(16. / 10.);
-        let later = asked.clone();
         Some(
             card(theme.warn_soft)
                 .child(title(SharedString::new_static(
@@ -2082,8 +2084,8 @@ impl ChatView {
                         .child(
                             button("browser-later", words().chat.later, false)
                                 .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                    view.dismissed = Some(later.clone());
+                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                    view.screen.update(cx, |screen, cx| screen.put_off_ask(cx));
                                     view.screen_changed(cx);
                                 })),
                         )
@@ -2116,7 +2118,6 @@ impl ChatView {
                 checks,
                 submit,
                 links,
-                note,
                 keep,
             } => {
                 if self.focus_card {
@@ -2205,23 +2206,26 @@ impl ChatView {
                         .child(div().flex().child(tick))
                         .children(id)
                 });
-                let links = links.into_iter().map(|(at, label)| {
-                    let screen = self.screen.clone();
-                    div()
-                        .id(("card-link", at))
-                        .debug_selector(move || format!("card-link-{at}"))
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .text_color(theme.muted)
-                        .underline()
-                        .cursor_pointer()
-                        .hover(|link| link.text_color(theme.text))
-                        .child(SharedString::from(label))
-                        .in_tab_order(theme)
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.press_card(at, cx));
-                        })
-                });
+                let links: Vec<_> = links
+                    .into_iter()
+                    .map(|(at, label)| {
+                        let screen = self.screen.clone();
+                        div()
+                            .id(("card-link", at))
+                            .debug_selector(move || format!("card-link-{at}"))
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(theme.muted)
+                            .underline()
+                            .cursor_pointer()
+                            .hover(|link| link.text_color(theme.text))
+                            .child(SharedString::from(label))
+                            .in_tab_order(theme)
+                            .on_click(move |_, _, cx| {
+                                screen.update(cx, |screen, cx| screen.press_card(at, cx));
+                            })
+                    })
+                    .collect();
                 let press = self.screen.clone();
                 let later = self.screen.clone();
                 div()
@@ -2265,17 +2269,10 @@ impl ChatView {
                             .children(rows)
                             .children(checks)
                             .children(keep)
-                            .child(div().flex().flex_wrap().gap_x_3().children(links))
-                            .children(note.map(|note| {
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(lock(theme, 12.))
-                                    .child(SharedString::from((words().chat.fill_note)(note)))
-                            }))
+                            .children(
+                                (!links.is_empty())
+                                    .then(|| div().flex().flex_wrap().gap_x_3().children(links)),
+                            )
                             .child(
                                 div()
                                     .flex()

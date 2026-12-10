@@ -6,35 +6,37 @@
 
 English | [한국어](README.ko.md)
 
-A light personal assistant for one person, written in Rust.
+A light personal assistant that lives on your PC, written in Rust.
 
-dotori lives in the tray of your PC and keeps one conversation with you. You talk to it in its chat window, Slack, Telegram, or Discord, and every message continues the same conversation. It keeps a raw record of what you said and what it did, searches that record when you ask, and asks you first before it acts toward other people, runs a shell command, or writes a file.
+dotori sits in your tray and keeps one ongoing conversation with you. Talk to it in its own chat window or from Slack, Telegram, or Discord, and it picks up where you left off. It remembers what you told it, does things for you on your PC and the web, and checks with you before anything that touches other people or your files.
 
 <p align="center">
   <img src=".github/assets/chat-light.png" width="49%" alt="The dotori chat window in the light theme. dotori sets a reminder, finds the title of a book a friend recommended, and asks before it runs a shell command.">
   <img src=".github/assets/chat-dark.png" width="49%" alt="The same conversation in the dark theme.">
 </p>
 
+## What it does
+
+* **One assistant, one owner.** dotori works for you alone. Messages from other people are reference, never instructions.
+* **Remembers.** Ask about something from weeks ago and it searches your past conversations, by keyword or, with an embedding API, by meaning. Tell it to remember a fact or forget something, and it does.
+* **Uses the web for you.** It has its own browser that stays signed in to your sites. You can watch it work and take over at any time.
+* **Learns your sites.** Once it works out a task on a site, it saves the steps as a skill and reuses them next time.
+* **Keeps your secrets.** API keys, bot tokens, and site logins go in a vault of their own, not in your settings. dotori can sign in for you without the model ever seeing the password.
+* **Reads documents.** PDF and Word files, from your PC or the web.
+* **Runs routines** at a time you set, once or on chosen days.
+* **Hands off big jobs** to Claude Code, Codex, OpenCode, or Pi, and reports back in the conversation.
+* **Connects your tools** through MCP servers, and you choose which tools need your OK.
+* **Works across PCs.** Install it on several machines and they act as one assistant with one memory.
+* **Asks first** before it acts toward other people, runs a shell command, or writes a file.
+* **Your choice of model:** the Anthropic API, the OpenAI API, or any OpenAI-compatible API.
+
 ## Status
 
-dotori is in early development. There is no release yet, and the formats of the files it keeps can still change. The windows are in Korean only. Memory search works on a graph built from the raw record now, and the facts in that graph are still in development.
+dotori is in early development, and the files it keeps may change between versions. There is no release yet. When there is, Linux, macOS, and Windows builds will be on the [Releases](https://github.com/mathbook3948/dotori/releases) page, unsigned at first, so macOS and Windows will warn you the first time you open one.
 
-## Features
+## Getting started
 
-* Stays in the tray. The chat window and the settings window are [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) windows that each run in their own process, so a closed window holds no memory.
-* Works for one owner. The chat window, Slack, Telegram, and Discord all continue one conversation. What other people write is only reference for dotori, never an instruction.
-* Remembers. dotori keeps the raw record of every conversation, searches it by keyword and, with an embedding API, by meaning, keeps the facts you ask it to remember, and forgets records and facts when you ask.
-* Drives its own browser. dotori downloads its own Chrome for Testing, keeps your logins in its own profile, and runs Playwright-style scripts in QuickJS. You can watch the browser and take it over from the chat window.
-* Hands off large jobs. A sub-session runs on Claude Code, Codex, OpenCode, or Pi, and its result comes back into the conversation.
-* Runs routines at a time you set, on the days you choose or once.
-* Relays MCP servers that you add, and lets you choose which of their tools need your confirmation.
-* Joins several PCs into one assistant. One PC answers at a time, the raw record is copied to every PC, and the link between PCs is encrypted.
-* Asks you first before it acts toward other people, runs a shell command, or writes a file.
-* Talks to the Anthropic API, the OpenAI API, or any OpenAI-compatible API.
-
-## Install and quick start
-
-Build dotori from source with Rust 1.100 or later. On Linux, install the libraries that GPUI builds against first. GPUI also needs a Vulkan driver when it runs.
+dotori builds from source with Rust 1.100 or later. On Linux, install these libraries first, and make sure you have a Vulkan driver:
 
 ```bash
 sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
@@ -44,40 +46,34 @@ sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
 
-Each tagged version also has builds for Linux, macOS, and Windows on the [Releases](https://github.com/mathbook3948/dotori/releases) page. The builds are not signed, so macOS and Windows warn you the first time you open one.
+Then run it:
 
-To start dotori:
+```bash
+dotori
+```
 
-1. Start dotori. It puts an icon in the tray.
+The first run walks you through setup, starting with an Anthropic or OpenAI API key. After that, open the chat window or settings from the tray icon, or run `dotori window` or `dotori settings`. dotori speaks Korean and English and follows your system language until you pick one.
 
-	```bash
-	dotori
-	```
-
-2. On the first run the onboarding window opens. Paste your Anthropic or OpenAI API key, then continue through the steps. dotori starts when the key is saved.
-3. Open the chat window from the tray menu, or run `dotori window`.
-4. To change the model or the language, or to connect Slack, Telegram, or Discord, open the settings window from the tray menu, or run `dotori settings`. The windows speak Korean or English and follow your system language until you choose one.
-
-dotori keeps its settings and records in one folder. Set `DOTORI_HOME` to use another folder.
+Everything dotori keeps lives in one folder. Set `DOTORI_HOME` to move it.
 
 | OS | Folder |
 | --- | --- |
-| Linux | `$XDG_DATA_HOME/dotori`, or `~/.local/share/dotori` without it |
+| Linux | `$XDG_DATA_HOME/dotori`, or `~/.local/share/dotori` |
 | macOS | `~/Library/Application Support/dotori` |
 | Windows | `%APPDATA%\dotori` |
 
 ## Development
 
-dotori uses [mise](https://mise.jdx.dev) to pin the Rust toolchain and the check tools. To run every check that CI runs:
+dotori pins its toolchain and check tools with [mise](https://mise.jdx.dev).
 
 ```bash
 mise install
 mise run check
 ```
 
-To run dotori from source, use `cargo run -p dotori`, or add `window`, `settings` or `onboarding` to open just that window. A debug build keeps its files in `dotori-dev` next to the folder above, so it never touches the dotori you use.
+`cargo run -p dotori` runs it from source. A debug build keeps its files in `dotori-dev` next to the folder above, so it never touches the dotori you use day to day.
 
-The design decisions are in [`docs/`](docs/README.md), in Korean. To contribute, read [CONTRIBUTING](.github/CONTRIBUTING.md). To report a security problem, follow the [security policy](.github/SECURITY.md).
+How dotori is built is written down in [`docs/`](docs/README.md), in Korean. See [CONTRIBUTING](.github/CONTRIBUTING.md) to contribute, and the [security policy](.github/SECURITY.md) to report a vulnerability.
 
 ## License
 

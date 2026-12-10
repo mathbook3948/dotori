@@ -64,6 +64,15 @@ where
     })
 }
 
+/// `text` with the characters that open, close or quote markup written as entities, to set it
+/// inside a prompt's tags.
+pub(crate) fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 /// `text` as one line: line breaks and other control characters become spaces, and the ends
 /// are trimmed.
 pub(crate) fn one_line(text: &str) -> String {

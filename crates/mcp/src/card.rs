@@ -36,19 +36,6 @@ pub enum Kind {
     Code,
 }
 
-/// What a fill card tells the owner about where their words go. The window says it in the
-/// owner's language.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Note {
-    /// The vault keeps the account, and the model never sees the password.
-    Kept,
-    /// The model never sees the password.
-    Secret,
-    /// The one-time code is not kept.
-    Code,
-}
-
 /// A page element a card shows, by its number on the page and the label the card gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Named {
@@ -187,21 +174,6 @@ impl FillSpec {
             .collect()
     }
 
-    /// What the card tells the owner about where their words go, given whether it offers to
-    /// keep the account.
-    pub(crate) fn note(&self, offered: bool) -> Option<Note> {
-        let has = |kind: Kind| self.fields.iter().any(|field| field.kind == kind);
-        if offered {
-            Some(Note::Kept)
-        } else if has(Kind::Secret) {
-            Some(Note::Secret)
-        } else if has(Kind::Code) {
-            Some(Note::Code)
-        } else {
-            None
-        }
-    }
-
     /// The card as the chat window draws it, with the host the browser is on now, whether each
     /// checkbox is ticked on the page, and what it offers to keep.
     pub(crate) fn shown(
@@ -229,7 +201,6 @@ impl FillSpec {
             "checks": checks,
             "submit": self.submit,
             "links": self.links,
-            "note": self.note(offer.is_some()),
             "keep": offer.map(|offer| json!({ "on": offer.on, "ask_id": offer.ask_id })),
         })
     }
@@ -263,7 +234,7 @@ impl FillSpec {
 
 /// A card's offer to keep the account it logs in with: ticked or not to begin with, and, for a
 /// card with no id field, the id the window asks the owner to keep it under, filled in with
-/// the id carried from the card before.
+/// the id the page or the card before already gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Offer {
     pub(crate) on: bool,
@@ -271,14 +242,14 @@ pub(crate) struct Offer {
 }
 
 impl Offer {
-    /// What `spec` offers, given the accounts the vault keeps for its origin and the id carried
-    /// from the card before it. Keeping starts ticked only while the origin has none, so a
-    /// password that works is not replaced unless the owner says so.
-    pub(crate) fn of(spec: &FillSpec, kept: &[Account], carried: Option<String>) -> Option<Self> {
+    /// What `spec` offers, given the accounts the vault keeps for its origin and the id already
+    /// known for it. Keeping starts ticked only while the origin has none, so a password that
+    /// works is not replaced unless the owner says so.
+    pub(crate) fn of(spec: &FillSpec, kept: &[Account], known: Option<String>) -> Option<Self> {
         let (id_field, _) = spec.login()?;
         Some(Self {
             on: kept.is_empty(),
-            ask_id: id_field.is_none().then(|| carried.unwrap_or_default()),
+            ask_id: id_field.is_none().then(|| known.unwrap_or_default()),
         })
     }
 }
@@ -540,8 +511,11 @@ pub(crate) enum Keeping {
     Unoffered,
     /// The owner left keeping off.
     Left,
-    /// The page still asked for a password, or stayed where it was, after the button.
-    Unfinished,
+    /// The page had not moved past the login when dotori looked, so the account waits for the
+    /// page to.
+    Waiting,
+    /// The page asked for the password again, so the account under this site name was let go.
+    Refused(String),
     /// The account went into the vault under this site name.
     Kept(String),
     /// The vault refused the account, or the owner left a field empty, for this reason.
@@ -602,17 +576,37 @@ pub(crate) fn pressed(
     match keeping {
         Keeping::Unoffered => {}
         Keeping::Left => said.push_str(" 주인이 계정을 금고에 넣지 않기로 했어요."),
-        Keeping::Unfinished => {
-            said.push_str(" 로그인이 끝나지 않은 것 같아 계정은 금고에 넣지 않았어요.");
+        Keeping::Waiting => said.push_str(" 로그인이 끝나면 계정을 금고에 넣어요."),
+        Keeping::Refused(site) => {
+            said.push(' ');
+            said.push_str(&kept_never(site));
         }
-        Keeping::Kept(site) => said.push_str(&format!(
-            " 금고에 {site} 계정을 넣었어요. 다음부터는 fill_login으로 로그인해요."
-        )),
+        Keeping::Kept(site) => {
+            said.push(' ');
+            said.push_str(&kept_now(site));
+        }
         Keeping::Failed(error) => {
             said.push_str(&format!(" 계정은 금고에 넣지 못했어요: {error}"));
         }
     }
     format!("{}\n{said}", shown.head())
+}
+
+/// What the model is told once an account went into the vault under the site name `site`.
+pub(crate) fn kept_now(site: &str) -> String {
+    format!("금고에 {site} 계정을 넣었어요. 다음부터는 fill_login으로 로그인해요.")
+}
+
+/// What the model is told once a waiting account was let go because the page asked for the
+/// password again.
+pub(crate) fn kept_never(site: &str) -> String {
+    format!("{site} 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요.")
+}
+
+/// What the model is told once a waiting account was let go because the page left its site
+/// before the login was seen through.
+pub(crate) fn kept_away(site: &str) -> String {
+    format!("로그인이 끝나기 전에 {site} 페이지를 떠나서 계정은 금고에 넣지 않았어요.")
 }
 
 /// What the model is told when a card closed without the owner pressing anything.
@@ -655,7 +649,9 @@ pub(crate) fn logged_in(site: &str, id: Option<&str>, asked: bool) -> String {
 pub(crate) fn typed_id(site: &str, id: &str) -> String {
     format!(
         "금고의 {site} 계정({id}) 아이디를 넣고 버튼을 눌렀어요. 비밀번호는 넣지 않았어요. \
-         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요."
+         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요. \
+         비밀번호 대신 패스키를 묻는 화면이 나오면, 이 브라우저는 패스키 요청을 바로 거절하니 \
+         그 화면에서 비밀번호 같은 다른 로그인 방법을 골라요."
     )
 }
 
