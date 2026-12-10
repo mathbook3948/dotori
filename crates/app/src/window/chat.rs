@@ -153,6 +153,7 @@ const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
+const STATUS_HEIGHT: f32 = 20.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
 pub(super) const TOP_GAP: f32 = 4.;
@@ -508,7 +509,7 @@ impl ChatView {
             screen,
             link: LinkState::Opening,
             browser_at: None,
-            input: cx.new(|cx| TextInput::multiline(say_to(), cx)),
+            input: cx.new(|cx| TextInput::multiline(words().chat.welcome, cx)),
             say,
             scroll: Feed::new(),
             marks: Vec::new(),
@@ -759,6 +760,17 @@ impl ChatView {
     }
 
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let welcomes = self.welcomes();
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(
+                if welcomes {
+                    SharedString::default()
+                } else {
+                    SharedString::new_static(words().chat.welcome)
+                },
+                cx,
+            )
+        });
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
@@ -776,11 +788,7 @@ impl ChatView {
                     cx.notify();
                 }
             }));
-        if self.lines.is_empty()
-            && self.link == LinkState::Connected
-            && !self.busy
-            && self.card.kind.is_none()
-        {
+        if welcomes {
             return pane
                 .px(px(EDGE))
                 .pt(px(TOP_HEIGHT + TOP_GAP))
@@ -802,6 +810,13 @@ impl ChatView {
             .size_full(),
         )
         .into_any_element()
+    }
+
+    fn welcomes(&self) -> bool {
+        self.lines.is_empty()
+            && self.link == LinkState::Connected
+            && !self.busy
+            && self.card.kind.is_none()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -2599,7 +2614,13 @@ impl ChatView {
             .flex_none()
             .px_4()
             .pt_2()
-            .pb_3()
+            .map(|composer| {
+                if status.is_some() {
+                    composer
+                } else {
+                    composer.pb(px(STATUS_HEIGHT))
+                }
+            })
             .child(framed(
                 ring,
                 COMPOSER_RADIUS - width,
@@ -2656,19 +2677,17 @@ impl ChatView {
                             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx))),
                     ),
             ))
-            .child(
+            .children(status.map(|status| {
                 div()
-                    .pt_1p5()
+                    .flex()
+                    .items_center()
+                    .min_h(px(STATUS_HEIGHT))
                     .px_2()
                     .text_size(px(11.))
                     .line_height(px(14.))
-                    .text_color(if status.is_some() {
-                        theme.text
-                    } else {
-                        theme.muted
-                    })
-                    .child(status.unwrap_or_else(|| String::from(words().chat.keys_hint))),
-            )
+                    .text_color(theme.text)
+                    .child(status)
+            }))
     }
 }
 
@@ -2686,8 +2705,6 @@ impl Render for ChatView {
             window.focus(&self.input.focus_handle(cx));
         }
         let theme = Theme::of(window);
-        self.input
-            .update(cx, |input, cx| input.set_placeholder(say_to(), cx));
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
         let following = self.step_follow();
@@ -3081,10 +3098,6 @@ impl Render for WorkingView {
             )
             .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
-}
-
-fn say_to() -> SharedString {
-    SharedString::from((words().chat.say_to)())
 }
 
 fn empty(theme: &Theme) -> impl IntoElement {

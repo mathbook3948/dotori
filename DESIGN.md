@@ -411,7 +411,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Each fact is said once per screen. A button names its action, and nothing beside it says that again. A title, a label, a placeholder and a caption each add something the others do not; the one that only repeats goes.
 - A button or link that does something on the screen is the action itself, as short as it can be, such as 저장 or Save. It names what happens, never a bare 확인 or OK when a verb fits.
 - A button that is the owner's answer to dotori is said the way the owner would say it, such as 다 했어요 or I'm done.
-- A sentence says what happens or what the owner can do next, such as "Enter로 보내고, Shift+Enter로 줄을 바꿔요".
+- A sentence says what happens or what the owner can do next, such as "다시 연결하고 있어요".
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
 - No line the owner does not need. A caption or a hint earns its place only by saying something the owner needs and cannot see: how to find an ID, what a choice costs. Never what the field already shows, such as the default its placeholder names (비워 두면 Dotori예요), never what is plain from using it (고르면 바로 바뀌어요), and never a fact about something else, such as the other PCs under the name and picture.

@@ -703,6 +703,11 @@ impl TextInput {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
     /// A field of several lines that grows with its text without a limit, on a page that
     /// scrolls with `page`, which it scrolls to keep the caret in view.
     pub(crate) fn growing(page: ScrollHandle, cx: &mut Context<Self>) -> Self {
