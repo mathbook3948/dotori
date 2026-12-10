@@ -2645,7 +2645,7 @@ impl ChatView {
                 div()
                     .flex()
                     .items_center()
-                    .h(px(STATUS_HEIGHT))
+                    .min_h(px(STATUS_HEIGHT))
                     .px_2()
                     .text_size(px(11.))
                     .line_height(px(14.))
