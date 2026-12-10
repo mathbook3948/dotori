@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -111,6 +112,7 @@ use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::line::line;
+use crate::window::modal::Modal;
 use crate::window::motion::GLIDE;
 use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
@@ -199,6 +201,7 @@ pub(crate) struct SettingsView {
     runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
     runner_models_reading: HashSet<ModelsOf>,
     provider_form: Folding<ProviderForm>,
+    ask: Option<Modal>,
     hidden: HashMap<Provider, Form>,
     slack_on: bool,
     slack_owner: Entity<TextInput>,
@@ -688,7 +691,6 @@ struct ProviderForm {
     seen: LoginSeen,
     login: Option<Login>,
     code: Option<Entity<TextInput>>,
-    removing: Option<String>,
     note: Option<SharedString>,
     bad_label: bool,
     signing: Option<Signing>,
@@ -703,7 +705,7 @@ struct ModelsOf {
 
 struct Signing {
     previous: Option<String>,
-    id: String,
+    id: Option<String>,
 }
 
 impl ProviderForm {
@@ -717,8 +719,11 @@ impl ProviderForm {
     fn choose(&mut self, account: Option<String>) {
         let left = std::mem::replace(&mut self.account, account);
         let status = std::mem::replace(&mut self.status, ProviderStatus::Checking);
-        self.card_status.retain(|(kept, _)| *kept != self.account);
-        self.card_status.push((left, status));
+        self.card_status
+            .retain(|(kept, _)| *kept != self.account && *kept != left);
+        if left != self.account {
+            self.card_status.push((left, status));
+        }
     }
 
     fn forget(&mut self, id: &str) {
@@ -735,8 +740,10 @@ impl ProviderForm {
         self.code = None;
         self.seen = LoginSeen::default();
         self.choose(signing.previous);
-        if provider_status::abandon(home, &signing.id) {
-            self.forget(&signing.id);
+        if let Some(id) = signing.id
+            && provider_status::abandon(home, &id)
+        {
+            self.forget(&id);
         }
     }
 }
@@ -952,6 +959,7 @@ impl SettingsView {
             runner_models: HashMap::new(),
             runner_models_reading: HashSet::new(),
             provider_form: Folding::default(),
+            ask: None,
             hidden,
             slack_on: slack.on,
             slack_owner: field("U012AB3CD", slack.owner, cx),
@@ -1721,6 +1729,11 @@ impl Render for SettingsView {
         self.connector_form.settle(window, cx);
         self.vault_form.settle(window, cx);
         self.name_the_fields(cx);
+        if let Some(ask) = &self.ask
+            && !ask.focus_handle().contains_focused(window, cx)
+        {
+            window.focus(&ask.focus_handle());
+        }
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
             return self
@@ -1771,6 +1784,7 @@ impl Render for SettingsView {
         div()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
             .keyboard_root()
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -1816,6 +1830,11 @@ impl Render for SettingsView {
                             )
                             .children(note),
                     ),
+            )
+            .children(
+                self.ask
+                    .as_ref()
+                    .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
             )
             .into_any_element()
     }
@@ -2581,7 +2600,6 @@ impl SettingsView {
                 _ => words.account_default.to_owned(),
             },
         };
-        let removing = id.is_some() && form.removing == id;
         let selector = match &id {
             Some(id) => format!("provider-account-{id}"),
             None => String::from("provider-account-default"),
@@ -2615,38 +2633,10 @@ impl SettingsView {
         };
         let actions =
             match &id {
-                Some(id) if removing => {
-                    let yes = id.clone();
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(words.account_remove_ask),
-                        )
-                        .child(
-                            text_button(theme, "provider-account-remove-yes", words.account_remove)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.remove_account(yes.clone(), cx);
-                                    cx.stop_propagation();
-                                })),
-                        )
-                        .child(
-                            text_button(theme, "provider-account-remove-no", words.account_cancel)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.cancel_remove_account(cx);
-                                    cx.stop_propagation();
-                                })),
-                        )
-                }
                 Some(id) => {
                     let again = id.clone();
                     let remove = id.clone();
+                    let named = title.clone();
                     let again_id = format!("provider-account-again-{id}");
                     let remove_id = format!("provider-account-remove-{id}");
                     div()
@@ -2656,18 +2646,25 @@ impl SettingsView {
                         .gap_1()
                         .child(icon(again_id, REFRESH_ICON).in_tab_order(theme).on_click(
                             cx.listener(move |view, _, _, cx| {
-                                view.login_account_for(again.clone(), cx);
+                                view.login_account_for(Some(again.clone()), cx);
                                 cx.stop_propagation();
                             }),
                         ))
                         .child(icon(remove_id, TRASH_ICON).in_tab_order(theme).on_click(
                             cx.listener(move |view, _, _, cx| {
-                                view.ask_remove_account(remove.clone(), cx);
+                                view.ask_remove_account(remove.clone(), named.clone(), cx);
                                 cx.stop_propagation();
                             }),
                         ))
                 }
-                None => div(),
+                None => div().flex().flex_none().items_center().child(
+                    icon(String::from("provider-account-again-default"), REFRESH_ICON)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.login_account_for(None, cx);
+                            cx.stop_propagation();
+                        })),
+                ),
             };
         div()
             .id(SharedString::from(selector.clone()))
@@ -2680,9 +2677,8 @@ impl SettingsView {
             .rounded(px(12.))
             .border_1()
             .border_color(if active { theme.primary } else { theme.line })
-            .when(!removing, |card| {
-                card.cursor_pointer().hover(|card| card.bg(theme.bubble))
-            })
+            .cursor_pointer()
+            .hover(|card| card.bg(theme.bubble))
             .child(
                 div()
                     .flex()
@@ -2699,12 +2695,10 @@ impl SettingsView {
                     .child(detail),
             )
             .child(actions)
-            .when(!removing, |card| {
-                card.in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.set_account(id.clone(), cx);
-                    }))
-            })
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.set_account(id.clone(), cx);
+            }))
             .into_any_element()
     }
 
@@ -2827,26 +2821,37 @@ impl SettingsView {
         panel
     }
 
-    fn login_account_for(&mut self, id: String, cx: &mut Context<Self>) {
-        self.set_account(Some(id), cx);
+    fn login_account_for(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.set_account(id, cx);
         self.login_account(false, cx);
     }
 
-    fn ask_remove_account(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.get_mut() {
-            form.removing = Some(id);
-        }
+    fn ask_remove_account(&mut self, id: String, named: String, cx: &mut Context<Self>) {
+        let said = &words().settings;
+        let ask = Modal::new(
+            SharedString::new_static(said.account_remove_ask),
+            (
+                SharedString::new_static(said.account_remove),
+                Rc::new(cx.listener(move |view, _, _, cx| view.remove_account(id.clone(), cx))),
+            ),
+            cx,
+        )
+        .line(SharedString::from(named))
+        .decline((
+            SharedString::new_static(said.account_cancel),
+            Rc::new(cx.listener(|view, _, _, cx| view.cancel_remove_account(cx))),
+        ));
+        self.ask = Some(ask);
         cx.notify();
     }
 
     fn cancel_remove_account(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = self.provider_form.get_mut() {
-            form.removing = None;
-        }
+        self.ask = None;
         cx.notify();
     }
 
     fn remove_account(&mut self, id: String, cx: &mut Context<Self>) {
+        self.ask = None;
         provider_status::forget(&self.home, &id);
         let mut used = false;
         for provider in &mut self.providers {
@@ -2863,7 +2868,6 @@ impl SettingsView {
             let Some(form) = self.provider_form.get_mut() else {
                 return;
             };
-            form.removing = None;
             let selected = form.account.as_deref() == Some(id.as_str());
             if selected {
                 form.choose(None);
@@ -2937,7 +2941,6 @@ impl SettingsView {
             seen: LoginSeen::default(),
             login: None,
             code: None,
-            removing: None,
             note: None,
             bad_label: false,
             signing: None,
@@ -3342,15 +3345,16 @@ impl SettingsView {
             let kind = form.kind;
             let typed = form.command.read(cx).text().trim().to_owned();
             let program = (!typed.is_empty()).then(|| PathBuf::from(typed));
-            let id = match (&form.account, fresh) {
-                (Some(id), false) => id.clone(),
-                _ => format!("{}-{}", account_slug(kind), now_ms()),
+            let id = if fresh {
+                Some(format!("{}-{}", account_slug(kind), now_ms()))
+            } else {
+                form.account.clone()
             };
             (kind, program, id)
         };
-        let folder = self.home.account(&id);
+        let folder = id.as_deref().map(|id| self.home.account(id));
         let hidden = self.earlier.secret_names();
-        match provider_status::start(kind, program.as_deref(), &folder, &hidden) {
+        match provider_status::start(kind, program.as_deref(), folder.as_deref(), &hidden) {
             Ok(login) => {
                 let words = &words().settings;
                 let code = (kind == RunnerKind::ClaudeCode)
@@ -3360,12 +3364,14 @@ impl SettingsView {
                         previous: form.account.clone(),
                         id: id.clone(),
                     });
-                    form.choose(Some(id.clone()));
+                    form.choose(id.clone());
                     form.seen = LoginSeen::default();
                     form.login = Some(login);
                     form.code = code;
                     form.note = None;
-                    if !form.accounts.iter().any(|kept| kept.id == id) {
+                    if let Some(id) = &id
+                        && !form.accounts.iter().any(|kept| &kept.id == id)
+                    {
                         form.accounts.insert(
                             0,
                             ProviderAccount {
@@ -3380,7 +3386,9 @@ impl SettingsView {
                 self.poll_login(kind, program, id, cx);
             }
             Err(error) => {
-                provider_status::abandon(&self.home, &id);
+                if let Some(id) = &id {
+                    provider_status::abandon(&self.home, id);
+                }
                 if let Some(form) = self.provider_form.get_mut() {
                     form.note = Some(SharedString::from(error));
                 }
@@ -3437,13 +3445,13 @@ impl SettingsView {
         &mut self,
         kind: RunnerKind,
         program: Option<PathBuf>,
-        id: String,
+        id: Option<String>,
         cx: &mut Context<Self>,
     ) {
         if cfg!(test) {
             return;
         }
-        let folder = self.home.account(&id);
+        let folder = id.as_deref().map(|id| self.home.account(id));
         let hidden = self.earlier.secret_names();
         self.provider_login_task = Some(cx.spawn(async move |view, cx| {
             let mut exited = false;
@@ -3453,7 +3461,7 @@ impl SettingsView {
                         let Some(form) = view.provider_form.get_mut() else {
                             return false;
                         };
-                        if form.account.as_deref() != Some(id.as_str()) {
+                        if form.account != id {
                             return false;
                         }
                         let Some(login) = form.login.as_mut() else {
@@ -3476,19 +3484,21 @@ impl SettingsView {
             let at = folder.clone();
             let status = cx
                 .background_spawn(async move {
-                    provider_status::read(kind, read.as_deref(), Some(&at), &hidden)
+                    provider_status::read(kind, read.as_deref(), at.as_deref(), &hidden)
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 let Some(form) = view.provider_form.get_mut() else {
                     return;
                 };
-                if form.account.as_deref() != Some(id.as_str()) || form.login.is_none() {
+                if form.account != id || form.login.is_none() {
                     return;
                 }
                 if matches!(status, ProviderStatus::Ready { .. }) {
                     form.status = status.clone();
-                    provider_status::remember(&view.home, kind, &id, &status);
+                    if let Some(id) = &id {
+                        provider_status::remember(&view.home, kind, id, &status);
+                    }
                     form.accounts = provider_status::accounts(&view.home, kind);
                     form.note = None;
                     form.signing = None;
