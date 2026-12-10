@@ -97,6 +97,7 @@ use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
+use crate::window::line::line;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
@@ -118,6 +119,7 @@ use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
+use crate::window::parts::faded_picture;
 use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
@@ -145,6 +147,7 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
+use crate::window::tokens::FADED_EDGE;
 use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
@@ -173,6 +176,10 @@ pub(super) const EDGE: f32 = 20.;
 pub(super) const TOP_GAP: f32 = 4.;
 const BOTTOM_GAP: f32 = 4.;
 const WORKING_ROW: f32 = 40.;
+const HEAD_TOP: f32 = 8.;
+const NAME_GAP: f32 = 4.;
+const NAME_LINE: f32 = 18.;
+const HEAD: f32 = HEAD_TOP + PICTURE + 2. * FADED_EDGE + NAME_GAP + NAME_LINE;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// The keys of the chat window: copying what the owner selected in the conversation.
@@ -1033,7 +1040,7 @@ impl ChatView {
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window);
         match self.scroll.item(n) {
-            Item::Top => div().h(px(TOP_HEIGHT + TOP_GAP)),
+            Item::Top => div().h(px(HEAD + TURN_SPACE)),
             Item::Line(n) => div().px(px(EDGE)).children(self.row(&theme, n, window, cx)),
             Item::Card => div()
                 .px(px(EDGE))
@@ -3075,13 +3082,14 @@ impl Render for ChatView {
                             .top_0()
                             .left_0()
                             .right_0()
-                            .h(px(TOP_HEIGHT + TOP_GAP))
+                            .h(px(HEAD + TURN_SPACE))
                             .bg(linear_gradient(
                                 180.,
                                 linear_color_stop(canvas, 0.5),
                                 linear_color_stop(canvas.opacity(0.), 1.),
                             )),
                     )
+                    .when(!self.welcomes(), |body| body.child(head(&theme, working)))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
@@ -3372,6 +3380,40 @@ impl Render for WorkingView {
             )
             .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
+}
+
+fn head(theme: &Theme, working: bool) -> Div {
+    let picture = faded_picture(theme, PICTURE);
+    let picture = if working {
+        picture
+            .with_animation(
+                "head-breath",
+                WORKING.animation().repeat().with_easing(|t| t),
+                |picture, progress| picture.opacity(breath(progress)),
+            )
+            .into_any_element()
+    } else {
+        picture.into_any_element()
+    };
+    div()
+        .debug_selector(|| String::from("head"))
+        .absolute()
+        .top(px(HEAD_TOP))
+        .left_0()
+        .right_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(NAME_GAP))
+        .child(picture)
+        .child(
+            div()
+                .max_w(px(COLUMN - 2. * EDGE))
+                .text_size(px(13.))
+                .line_height(px(NAME_LINE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(line(identity::name())),
+        )
 }
 
 fn empty(theme: &Theme) -> impl IntoElement {

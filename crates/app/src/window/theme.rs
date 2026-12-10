@@ -28,11 +28,12 @@ pub(crate) struct Theme {
     pub(crate) scrim: Rgba,
 }
 
-/// The two colors of dotori's acorn logo.
+/// The colors of dotori's acorn logo, and of the tile it sits on as the app's icon.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Logo {
     pub(crate) cap: Rgba,
     pub(crate) nut: Rgba,
+    pub(crate) tile: Rgba,
 }
 
 /// Whether the windows follow the system's light or dark look, or keep to one.
