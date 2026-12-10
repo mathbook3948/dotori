@@ -13,7 +13,7 @@ publish = false
 
 [dependencies]
 docxleaf = "0.1.3"
-pdfleaf = "0.1.0"
+pdfleaf = "0.1.1"
 
 [dev-dependencies]
 zip = { version = "9.8.1", default-features = false }
