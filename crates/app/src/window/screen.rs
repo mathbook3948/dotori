@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use dotori_mcp::card::Note;
 use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
 use gpui::App;
@@ -88,7 +87,6 @@ pub(crate) enum CardShown {
         checks: Vec<(u64, String, bool)>,
         submit: (u64, String),
         links: Vec<(u64, String)>,
-        note: Option<Note>,
         keep: Option<CardKeep>,
     },
     LogIn {
@@ -294,9 +292,6 @@ impl ScreenView {
                     .collect(),
                 submit: card.get("submit").and_then(named)?,
                 links: list("links").iter().filter_map(named).collect(),
-                note: card
-                    .get("note")
-                    .and_then(|note| serde_json::from_value(note.clone()).ok()),
                 keep: self.card_keep.clone(),
             }),
             Some("log_in") => Some(CardShown::LogIn {

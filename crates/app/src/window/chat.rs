@@ -2117,7 +2117,6 @@ impl ChatView {
                 checks,
                 submit,
                 links,
-                note,
                 keep,
             } => {
                 if self.focus_card {
@@ -2206,23 +2205,26 @@ impl ChatView {
                         .child(div().flex().child(tick))
                         .children(id)
                 });
-                let links = links.into_iter().map(|(at, label)| {
-                    let screen = self.screen.clone();
-                    div()
-                        .id(("card-link", at))
-                        .debug_selector(move || format!("card-link-{at}"))
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .text_color(theme.muted)
-                        .underline()
-                        .cursor_pointer()
-                        .hover(|link| link.text_color(theme.text))
-                        .child(SharedString::from(label))
-                        .in_tab_order(theme)
-                        .on_click(move |_, _, cx| {
-                            screen.update(cx, |screen, cx| screen.press_card(at, cx));
-                        })
-                });
+                let links: Vec<_> = links
+                    .into_iter()
+                    .map(|(at, label)| {
+                        let screen = self.screen.clone();
+                        div()
+                            .id(("card-link", at))
+                            .debug_selector(move || format!("card-link-{at}"))
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(theme.muted)
+                            .underline()
+                            .cursor_pointer()
+                            .hover(|link| link.text_color(theme.text))
+                            .child(SharedString::from(label))
+                            .in_tab_order(theme)
+                            .on_click(move |_, _, cx| {
+                                screen.update(cx, |screen, cx| screen.press_card(at, cx));
+                            })
+                    })
+                    .collect();
                 let press = self.screen.clone();
                 let later = self.screen.clone();
                 div()
@@ -2266,17 +2268,10 @@ impl ChatView {
                             .children(rows)
                             .children(checks)
                             .children(keep)
-                            .child(div().flex().flex_wrap().gap_x_3().children(links))
-                            .children(note.map(|note| {
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(lock(theme, 12.))
-                                    .child(SharedString::from((words().chat.fill_note)(note)))
-                            }))
+                            .children(
+                                (!links.is_empty())
+                                    .then(|| div().flex().flex_wrap().gap_x_3().children(links)),
+                            )
                             .child(
                                 div()
                                     .flex()

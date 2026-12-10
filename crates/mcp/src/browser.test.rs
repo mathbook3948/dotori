@@ -2732,6 +2732,15 @@ onsubmit=\"event.preventDefault();history.pushState({}, '', '/done');this.remove
 <input type=email aria-label=Email><input type=password aria-label=Password>\
 <button>Log in</button></form></body></html>";
 
+const LATER: &str = "<html><body><form id=f method=post action=\"/session\" \
+onsubmit=\"event.preventDefault();setTimeout(() => { history.pushState({}, '', '/done'); this.remove(); }, 2500)\">\
+<input type=email aria-label=Email><input type=password aria-label=Password>\
+<button>Log in</button></form></body></html>";
+
+const NAMED_PASSWORD: &str = "<html><body><form method=post action=\"/home\">\
+<input type=email autocomplete=username value=\"page@example.com\" hidden>\
+<input type=password aria-label=Password><button>Log in</button></form></body></html>";
+
 const EMAIL: &str = "<html><body><form method=post action=\"/password\">\
 <input type=email aria-label=Email><button>Next</button></form></body></html>";
 
@@ -2850,6 +2859,7 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
             ("/two-factor", TWO_FACTOR),
             ("/code", CODE),
             ("/app", SPA),
+            ("/later", LATER),
         ],
         Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
     )
@@ -2873,11 +2883,38 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
         )
         .await;
     assert!(
-        stayed.contains("로그인이 끝나지 않은 것 같아")
-            && asked_again.contains("로그인이 끝나지 않은 것 같아"),
+        stayed.contains("로그인이 끝나면 계정을 금고에 넣어요")
+            && asked_again.contains("로그인이 끝나면 계정을 금고에 넣어요"),
         "{stayed}\n{asked_again}"
     );
+    let let_go = window.read().await;
+    assert!(
+        let_go.contains("비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
+        "{let_go}"
+    );
     assert!(ids(&accounts).is_empty());
+
+    window.open("https://shop.test/later").await;
+    let (_, waits) = window
+        .press(
+            login.clone(),
+            &[(1, "slow@example.com"), (2, "right!")],
+            json!({}),
+        )
+        .await;
+    assert!(
+        waits.contains("로그인이 끝나면 계정을 금고에 넣어요"),
+        "{waits}"
+    );
+    assert!(ids(&accounts).is_empty());
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let later = window.read().await;
+    assert!(
+        later.contains("금고에 shop.test 계정을 넣었어요"),
+        "a page that moves on a moment after the button still keeps the account: {later}"
+    );
+    assert_eq!(ids(&accounts).len(), 1);
+    accounts.0.lock().expect("unpoisoned").clear();
 
     window.open("https://shop.test/two-factor").await;
     let (_, code) = window
@@ -2912,6 +2949,8 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
         &[
             ("/email", EMAIL),
             ("/password", PASSWORD),
+            ("/code", CODE),
+            ("/named", NAMED_PASSWORD),
             ("/login", POSTS_HOME),
             ("/home", HOME),
         ],
@@ -2972,7 +3011,7 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
 
     window.open("https://shop.test/email").await;
     window
-        .press(email, &[(1, "family@example.com")], Value::Null)
+        .press(email.clone(), &[(1, "family@example.com")], Value::Null)
         .await;
     window.open("https://shop.test/login").await;
     let (own, _) = window
@@ -2996,7 +3035,7 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
     window.open("https://shop.test/password").await;
     let (_, told) = window
         .press(
-            password,
+            password.clone(),
             &[(1, "typed!")],
             json!({ "id": "typed@example.com" }),
         )
@@ -3011,6 +3050,32 @@ async fn an_id_typed_on_one_card_is_kept_with_the_password_of_the_next_on_that_o
             Some(String::from("typed@example.com"))
         ],
         "the id the owner gives on a password card is kept, whoever typed it on the page before"
+    );
+
+    window.open("https://shop.test/email").await;
+    window
+        .press(email, &[(1, "late@example.com")], Value::Null)
+        .await;
+    window.open("https://shop.test/code").await;
+    window
+        .press(card_of(&[(1, "code")], 2), &[(1, "123456")], Value::Null)
+        .await;
+    window.open("https://shop.test/password").await;
+    let (between, _) = window
+        .press(password.clone(), &[(1, "x!")], Value::Null)
+        .await;
+    assert_eq!(
+        between["keep"]["ask_id"],
+        json!("late@example.com"),
+        "a card that is no login leaves the carried id for the next one"
+    );
+
+    window.open("https://shop.test/named").await;
+    let (named, _) = window.press(password, &[(1, "x!")], Value::Null).await;
+    assert_eq!(
+        named["keep"]["ask_id"],
+        json!("page@example.com"),
+        "the page's own username field names the account"
     );
 }
 

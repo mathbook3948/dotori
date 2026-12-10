@@ -1,6 +1,5 @@
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
-use dotori_mcp::card::Note;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
 use dotori_mcp::skills::Trouble as SkillTrouble;
@@ -140,12 +139,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "chat.log_in_note",
             (chat.log_in_note)("Dotori", "example.com", "/login"),
-        ),
-        (
-            "chat.fill_note",
-            [Note::Kept, Note::Secret, Note::Code]
-                .map(|note| (chat.fill_note)(note))
-                .join(" "),
         ),
         ("chat.log_in_as", (chat.log_in_as)("minji")),
         ("common.onboarding_title", (common.onboarding_title)()),

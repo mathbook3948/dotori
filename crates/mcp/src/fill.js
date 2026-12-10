@@ -74,7 +74,18 @@ function (command, arg, ...els) {
       }
       if (originOf(action) !== location.origin) return { error: 'the form sends what is typed to another site than this page' };
     }
-    return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, checks };
+    const secret = sent.find(({ role }) => role === 'secret');
+    const named = (scope) => {
+      const ids = Array.from(scope.querySelectorAll('input')).filter((el) => {
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        return type !== 'password' && String(prop(el, 'value') || '').trim();
+      });
+      const tokens = (el) => (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+      const found = ids.find((el) => tokens(el).includes('username')) || ids.find((el) => (el.getAttribute('type') || '').toLowerCase() === 'email');
+      return found ? String(prop(found, 'value')).trim() : null;
+    };
+    const account = secret ? (form && named(form)) || named(document) : null;
+    return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, checks, account };
   }
   const el = els[0];
   if (!el || !el.isConnected) return { error: 'changed' };
