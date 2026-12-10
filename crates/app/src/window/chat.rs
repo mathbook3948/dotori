@@ -3462,6 +3462,11 @@ impl Came {
 
 fn came(tool: &str, text: &str) -> Came {
     let (status, body) = decision_shown(text);
+    let body = if asked::shows_output(tool) {
+        body
+    } else {
+        String::new()
+    };
     let came = match &status {
         Some((_, tone)) if tool == "run_shell" => match shell_shown(*tone == Tone::Ok, &body) {
             Some(shell) => Came {
