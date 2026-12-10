@@ -46,7 +46,7 @@ use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 1;
-const PRAGMAS: &str = "PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
     name TEXT PRIMARY KEY, \
     sealed BLOB, \
@@ -231,7 +231,7 @@ impl Vault {
 
     fn write(&self, name: &str, sealed: Option<&[u8]>, now_ms: i64) -> Result<(), String> {
         let written = self.with(|connection| {
-            immediate(connection, |connection| {
+            let written = immediate(connection, |connection| {
                 let written = connection.execute(
                     &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
                     params![name, sealed, now_ms, MAX_SECRETS],
@@ -240,7 +240,9 @@ impl Vault {
                     bump(connection)?;
                 }
                 Ok(written)
-            })
+            })?;
+            versioned::scrub(connection)?;
+            Ok(written)
         })?;
         if written == 0 {
             return Err(format!("the vault keeps at most {MAX_SECRETS} names"));

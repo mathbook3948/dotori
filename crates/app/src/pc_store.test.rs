@@ -635,3 +635,37 @@ fn a_store_at_format_four_gains_window_places_and_keeps_its_rows() {
     assert_eq!(store.window_place("chat").expect("read"), Some(place));
     assert_eq!(store.job("browser").expect("read"), Some(true));
 }
+
+fn on_disk(path: &Path) -> Vec<u8> {
+    let mut bytes = std::fs::read(path).unwrap_or_default();
+    let mut log = path.as_os_str().to_owned();
+    log.push("-wal");
+    bytes.extend(std::fs::read(PathBuf::from(log)).unwrap_or_default());
+    bytes
+}
+
+#[test]
+fn a_closed_invite_leaves_its_secret_in_neither_the_file_nor_its_log() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let secret = "invite-secret-7f3a9c41d2e8b6";
+    store
+        .put_invite(&Invite {
+            secret: Secret::new(secret.to_owned()),
+            until: 4_000_000_000,
+        })
+        .expect("kept");
+    assert!(
+        on_disk(&scratch.home.pc())
+            .windows(secret.len())
+            .any(|part| part == secret.as_bytes())
+    );
+
+    store.close_invite();
+
+    assert!(
+        !on_disk(&scratch.home.pc())
+            .windows(secret.len())
+            .any(|part| part == secret.as_bytes())
+    );
+}

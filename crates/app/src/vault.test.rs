@@ -300,3 +300,35 @@ fn a_full_vault_takes_no_new_name_but_still_removes() {
     vault.set("ONE_MORE", "v", 40).expect("room again");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+fn on_disk(path: &Path) -> Vec<u8> {
+    let mut bytes = std::fs::read(path).unwrap_or_default();
+    let mut log = path.as_os_str().to_owned();
+    log.push("-wal");
+    bytes.extend(std::fs::read(PathBuf::from(log)).unwrap_or_default());
+    bytes
+}
+
+#[test]
+fn a_removed_secret_leaves_its_sealed_value_in_neither_the_file_nor_its_log() {
+    let folder = folder();
+    let vault = vault(&folder);
+    vault.set("OLD_TOKEN", "tok-1234567890", 10).expect("kept");
+    let sealed: Vec<u8> = rusqlite::Connection::open(vault_file(&folder))
+        .expect("opened")
+        .query_row(
+            "SELECT sealed FROM secrets WHERE name = 'OLD_TOKEN'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("sealed");
+
+    vault.remove("OLD_TOKEN", 20).expect("removed");
+
+    assert!(
+        !on_disk(&vault_file(&folder))
+            .windows(sealed.len())
+            .any(|part| part == sealed.as_slice()),
+        "the sealed value is overwritten"
+    );
+}

@@ -70,6 +70,13 @@ pub fn upgrading(
     Ok(connection)
 }
 
+/// Moves everything in the WAL into the file and cuts the WAL to nothing, so a value a write
+/// removed or replaced is left in neither. A file that overwrites what it removes, with
+/// `secure_delete`, calls it after such a write.
+pub fn scrub(connection: &Connection) -> rusqlite::Result<()> {
+    connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+}
+
 /// An error that stops an upgrade with `message`, which the caller sees after the file's path.
 pub fn refusal(message: String) -> rusqlite::Error {
     rusqlite::Error::SqliteFailure(

@@ -39,7 +39,7 @@ use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 5;
 
-const PRAGMAS: &str = "PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);
@@ -215,6 +215,17 @@ impl PcStore {
         }
         let opened = connection.as_ref().expect("opened");
         work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
+    }
+
+    fn scrubbed<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        self.with(|connection| {
+            let done = work(connection)?;
+            versioned::scrub(connection)?;
+            Ok(done)
+        })
     }
 
     fn kept(&self, key: &str) -> Result<Option<String>, String> {
@@ -519,7 +530,7 @@ impl PcStore {
     /// Keeps a copy of the browser's logins another PC sent, if it is newer than any copy here
     /// and any taken in before. Says whether it was.
     pub(crate) fn keep_theirs(&self, copy: &LoginCopy) -> Result<bool, String> {
-        self.with(|connection| {
+        self.scrubbed(|connection| {
             immediate(connection, |connection| {
                 let newest = [
                     Self::login_copy(connection, OURS)?.map(|copy| copy.at),
@@ -767,7 +778,7 @@ impl Keep for PcStore {
     }
 
     fn put_invite(&self, invite: &Invite) -> Result<(), String> {
-        self.with(|connection| {
+        self.scrubbed(|connection| {
             connection.execute(
                 "INSERT INTO invite (only, secret, until_ms) VALUES (1, ?1, ?2) \
                  ON CONFLICT (only) DO UPDATE SET secret = excluded.secret, \
@@ -779,7 +790,8 @@ impl Keep for PcStore {
     }
 
     fn close_invite(&self) {
-        if let Err(error) = self.with(|connection| connection.execute("DELETE FROM invite", [])) {
+        if let Err(error) = self.scrubbed(|connection| connection.execute("DELETE FROM invite", []))
+        {
             eprintln!("dotori: the invite stays open: {error}");
         }
     }
@@ -826,7 +838,7 @@ impl Logins for PcStore {
     }
 
     fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        self.with(|connection| Self::put_login_copy(connection, OURS, copy))
+        self.scrubbed(|connection| Self::put_login_copy(connection, OURS, copy))
     }
 
     fn newer(&self) -> Option<LoginCopy> {
@@ -840,7 +852,7 @@ impl Logins for PcStore {
     }
 
     fn taken(&self, at: i64) -> Result<(), String> {
-        self.with(|connection| {
+        self.scrubbed(|connection| {
             immediate(connection, |connection| {
                 let taken = Self::logins_taken(connection)?.max(at);
                 connection.execute(
