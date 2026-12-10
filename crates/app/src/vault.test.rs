@@ -332,3 +332,36 @@ fn a_removed_secret_leaves_its_sealed_value_in_neither_the_file_nor_its_log() {
         "the sealed value is overwritten"
     );
 }
+
+#[test]
+fn a_secret_another_pc_removed_leaves_its_sealed_value_in_neither_the_file_nor_its_log() {
+    let folder = folder();
+    let vault = vault(&folder);
+    assert!(
+        vault
+            .take(&[copy("SHARED_TOKEN", Some("tok-0987654321"), 10)], 20)
+            .expect("took")
+    );
+    let sealed: Vec<u8> = rusqlite::Connection::open(vault_file(&folder))
+        .expect("opened")
+        .query_row(
+            "SELECT sealed FROM secrets WHERE name = 'SHARED_TOKEN'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("sealed");
+
+    assert!(
+        vault
+            .take(&[copy("SHARED_TOKEN", None, 30)], 40)
+            .expect("took")
+    );
+
+    assert_eq!(vault.get("SHARED_TOKEN").expect("read"), None);
+    assert!(
+        !on_disk(&vault_file(&folder))
+            .windows(sealed.len())
+            .any(|part| part == sealed.as_slice()),
+        "the sealed value is overwritten"
+    );
+}

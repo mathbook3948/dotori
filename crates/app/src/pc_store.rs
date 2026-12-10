@@ -185,7 +185,7 @@ pub(crate) struct PcStore {
     path: PathBuf,
 }
 
-type Held = Arc<Mutex<Option<Connection>>>;
+type Held = Arc<Mutex<Option<versioned::Scrubbing>>>;
 
 static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
 
@@ -209,23 +209,14 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::upgrading(
+            *connection = Some(versioned::Scrubbing::new(versioned::upgrading(
                 &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
-            )?);
+            )?));
         }
-        let opened = connection.as_ref().expect("opened");
-        work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
-    }
-
-    fn scrubbed<T>(
-        &self,
-        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-    ) -> Result<T, String> {
-        self.with(|connection| {
-            let done = work(connection)?;
-            versioned::scrub(connection)?;
-            Ok(done)
-        })
+        let opened = connection.as_mut().expect("opened");
+        opened
+            .run(work)
+            .map_err(|error| format!("{}: {error}", self.path.display()))
     }
 
     fn kept(&self, key: &str) -> Result<Option<String>, String> {
@@ -530,7 +521,7 @@ impl PcStore {
     /// Keeps a copy of the browser's logins another PC sent, if it is newer than any copy here
     /// and any taken in before. Says whether it was.
     pub(crate) fn keep_theirs(&self, copy: &LoginCopy) -> Result<bool, String> {
-        self.scrubbed(|connection| {
+        self.with(|connection| {
             immediate(connection, |connection| {
                 let newest = [
                     Self::login_copy(connection, OURS)?.map(|copy| copy.at),
@@ -778,7 +769,7 @@ impl Keep for PcStore {
     }
 
     fn put_invite(&self, invite: &Invite) -> Result<(), String> {
-        self.scrubbed(|connection| {
+        self.with(|connection| {
             connection.execute(
                 "INSERT INTO invite (only, secret, until_ms) VALUES (1, ?1, ?2) \
                  ON CONFLICT (only) DO UPDATE SET secret = excluded.secret, \
@@ -790,8 +781,7 @@ impl Keep for PcStore {
     }
 
     fn close_invite(&self) {
-        if let Err(error) = self.scrubbed(|connection| connection.execute("DELETE FROM invite", []))
-        {
+        if let Err(error) = self.with(|connection| connection.execute("DELETE FROM invite", [])) {
             eprintln!("dotori: the invite stays open: {error}");
         }
     }
@@ -838,7 +828,7 @@ impl Logins for PcStore {
     }
 
     fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        self.scrubbed(|connection| Self::put_login_copy(connection, OURS, copy))
+        self.with(|connection| Self::put_login_copy(connection, OURS, copy))
     }
 
     fn newer(&self) -> Option<LoginCopy> {
@@ -852,7 +842,7 @@ impl Logins for PcStore {
     }
 
     fn taken(&self, at: i64) -> Result<(), String> {
-        self.scrubbed(|connection| {
+        self.with(|connection| {
             immediate(connection, |connection| {
                 let taken = Self::logins_taken(connection)?.max(at);
                 connection.execute(

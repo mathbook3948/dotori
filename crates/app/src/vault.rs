@@ -112,7 +112,7 @@ pub(crate) struct Vault {
     keychain: bool,
     key_file: PathBuf,
     lock_file: PathBuf,
-    held: Mutex<Option<Connection>>,
+    held: Mutex<Option<versioned::Scrubbing>>,
     key: Mutex<Option<Secret<Key>>>,
 }
 
@@ -149,10 +149,14 @@ impl Vault {
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
-            *held = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
+            *held = Some(versioned::Scrubbing::new(versioned::open(
+                &self.path, PRAGMAS, SCHEMA, VERSION,
+            )?));
         }
-        let connection = held.as_ref().expect("opened");
-        work(connection).map_err(|error| format!("{}: {error}", self.path.display()))
+        let connection = held.as_mut().expect("opened");
+        connection
+            .run(work)
+            .map_err(|error| format!("{}: {error}", self.path.display()))
     }
 
     /// The value kept under `name`, if there is one.
@@ -231,15 +235,7 @@ impl Vault {
 
     fn write(&self, name: &str, sealed: Option<&[u8]>, now_ms: i64) -> Result<(), String> {
         let written = self.with(|connection| {
-            let (written, replaced) = immediate(connection, |connection| {
-                let replaced = connection
-                    .query_row(
-                        "SELECT 1 FROM secrets WHERE name = ?1 AND sealed IS NOT NULL",
-                        [name],
-                        |_| Ok(()),
-                    )
-                    .optional()?
-                    .is_some();
+            immediate(connection, |connection| {
                 let written = connection.execute(
                     &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
                     params![name, sealed, now_ms, MAX_SECRETS],
@@ -247,12 +243,8 @@ impl Vault {
                 if written > 0 {
                     bump(connection)?;
                 }
-                Ok((written, replaced))
-            })?;
-            if replaced {
-                versioned::scrub(connection)?;
-            }
-            Ok(written)
+                Ok(written)
+            })
         })?;
         if written == 0 {
             return Err(format!("the vault keeps at most {MAX_SECRETS} names"));

@@ -75,11 +75,45 @@ pub fn upgrading(
     Ok(connection)
 }
 
-/// Moves everything in the WAL into the file and cuts the WAL to nothing, so a value a write
-/// removed or replaced is left in neither. A file that overwrites what it removes, with
-/// `secure_delete`, calls it after such a write.
-pub fn scrub(connection: &Connection) -> rusqlite::Result<()> {
-    connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+/// A connection to a file that overwrites what it removes, with `secure_delete`. After any
+/// work that changed the file it moves the WAL into the file and cuts it to nothing, so a value
+/// a write removed or replaced is left in neither. When another process holds the WAL open, it
+/// tries again after the next work.
+#[derive(Debug)]
+pub struct Scrubbing {
+    connection: Connection,
+    pending: bool,
+}
+
+impl Scrubbing {
+    pub fn new(connection: Connection) -> Self {
+        Self {
+            connection,
+            pending: false,
+        }
+    }
+
+    /// Runs `work` on the connection, then scrubs the WAL if `work` changed the file or an
+    /// earlier scrub could not finish.
+    pub fn run<T>(
+        &mut self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let before = self.connection.total_changes();
+        let done = work(&self.connection)?;
+        if self.pending || self.connection.total_changes() != before {
+            let busy: i64 =
+                self.connection
+                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+            self.pending = busy != 0;
+        }
+        Ok(done)
+    }
+
+    /// Whether the last scrub could not finish and waits for the next work.
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
 }
 
 /// An error that stops an upgrade with `message`, which the caller sees after the file's path.
