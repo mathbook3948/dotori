@@ -143,6 +143,7 @@ use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
+use crate::window::surface::space;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
@@ -1037,17 +1038,19 @@ impl ChatView {
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window);
         match self.scroll.item(n) {
-            Item::Top => div().h(px(HEAD + TURN_SPACE)),
+            Item::Top => space(HEAD + TURN_SPACE),
             Item::Line(n) => div().px(px(EDGE)).children(self.row(&theme, n, window, cx)),
             Item::Card => div()
                 .px(px(EDGE))
                 .children(self.browser_card(&theme, window, cx)),
-            Item::Bottom => div().h(px(BOTTOM_GAP
-                + if self.shows_working() {
-                    WORKING_ROW
-                } else {
-                    0.
-                })),
+            Item::Bottom => space(
+                BOTTOM_GAP
+                    + if self.shows_working() {
+                        WORKING_ROW
+                    } else {
+                        0.
+                    },
+            ),
         }
         .into_any_element()
     }
@@ -1956,7 +1959,7 @@ impl ChatView {
                     )
                     .children(raw),
             )
-            .child(div().h(px(META_TOP + META_BUTTON + META_GAP)))
+            .child(space(META_TOP + META_BUTTON + META_GAP))
     }
 
     fn browser_open(&self, cx: &App) -> bool {
@@ -3558,7 +3561,7 @@ fn failure_line(theme: &Theme, mark: &Mark) -> Div {
                         .child(SharedString::from(format!("\u{b7} {time}")))
                 })),
         )
-        .child(div().h(px(META_TOP + META_BUTTON + META_GAP - 2.)))
+        .child(space(META_TOP + META_BUTTON + META_GAP - 2.))
 }
 
 fn came_view(theme: &Theme, came: Came, pen: &Pen) -> Vec<AnyElement> {

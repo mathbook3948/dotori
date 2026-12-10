@@ -22,3 +22,12 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
   - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'
+---
+id: empty-room-is-space
+valid:
+  - 'fn shown() -> Div { space(6.) }'
+  - 'fn shown(theme: &Theme) -> Div { div().h(px(1.)).bg(theme.line) }'
+  - 'fn shown() -> Div { div().w_full().h(px(24.)).child(words()) }'
+invalid:
+  - 'fn shown() -> Div { div().h(px(6.)) }'
+  - 'fn shown() -> Div { column().child(div().w_full().h(px(GROUP_GAP))) }'

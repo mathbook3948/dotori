@@ -31,6 +31,7 @@ use crate::window::parts::SPACE;
 use crate::window::parts::prose_in;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
+use crate::window::surface::space;
 use crate::window::theme::Theme;
 
 /// A stretch of a word drawn one way.
@@ -317,7 +318,7 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
         .gap(px(3.))
         .children(blocks(text).into_iter().enumerate().map(|(n, block)| {
             match block {
-                Block::Gap => div().h(px(6.)),
+                Block::Gap => space(6.),
                 Block::Line(words) => line(&words, Joint::Newline, theme, pen),
                 Block::Heading(words) => line(&words, Joint::Newline, theme, pen)
                     .pt(px(2.))

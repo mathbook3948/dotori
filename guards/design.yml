@@ -71,3 +71,18 @@ rule:
 constraints:
   N:
     regex: ^[0-9][0-9.]*$
+---
+id: empty-room-is-space
+language: rust
+severity: error
+message: An empty part that only holds a height is squeezed away first when its column is too full for its pane, so the room it should keep disappears. Make the room with `space(...)` from window/surface.rs, which keeps its height.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  any:
+    - pattern: div().h($H)
+    - pattern: div().w_full().h($H)
+  not:
+    inside:
+      kind: field_expression
+      stopBy: neighbor

@@ -72,6 +72,7 @@ fn the_sizes_match_design_md() {
     assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
     assert_eq!(token("spacing", "xl"), format!("{GROUP_INSET}px"));
     assert_eq!(token("spacing", "ring"), format!("{RING}px"));
+    assert_eq!(token("spacing", "group"), format!("{GROUP_GAP}px"));
 }
 
 #[test]

@@ -54,6 +54,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::window::tokens::GROUP_GAP;
 use crate::words::words;
 
 const INVITE: &str = "invite";
@@ -576,7 +577,7 @@ impl Render for PcsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(form::GROUP_GAP))
+            .gap(px(GROUP_GAP))
             .child(form::titled(
                 &theme,
                 words.this_pc_section,

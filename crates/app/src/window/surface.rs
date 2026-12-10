@@ -85,6 +85,12 @@ pub(crate) fn hairline(window: &Window) -> f32 {
     scale.round().max(1.) / scale
 }
 
+/// Empty room `height` tall between the things above and below it. It keeps its height in a column
+/// too full for its pane, where an empty part would otherwise be squeezed away first.
+pub(crate) fn space(height: f32) -> Div {
+    div().flex_none().h(px(height))
+}
+
 /// `inner`, whose corners are `radius`, framed by a line of `color` `width` wide, such as a
 /// focused field's. Without a color the frame is clear and keeps its place.
 pub(crate) fn framed(color: Option<Hsla>, radius: f32, width: f32, inner: impl IntoElement) -> Div {

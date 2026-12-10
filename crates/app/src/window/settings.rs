@@ -160,6 +160,7 @@ use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
+use crate::window::surface::space;
 use crate::window::table;
 use crate::window::table::Column;
 use crate::window::table::Mark;
@@ -170,6 +171,7 @@ use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::CHOICE;
+use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
@@ -1774,7 +1776,7 @@ impl Render for SettingsView {
                         if joined(n) {
                             form::seam(&theme).into_any_element()
                         } else {
-                            div().w_full().h(px(form::GROUP_GAP)).into_any_element()
+                            space(GROUP_GAP).into_any_element()
                         }
                     }),
                     Some(block),
