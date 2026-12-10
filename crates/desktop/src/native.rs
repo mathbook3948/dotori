@@ -5,6 +5,7 @@
 
 use dotori_native::desktop::Element;
 use dotori_native::desktop::ElementInfo;
+use dotori_native::desktop::Ends;
 use dotori_native::desktop::Kind;
 use dotori_native::desktop::Reader;
 use dotori_native::desktop::Unread;
@@ -20,6 +21,7 @@ use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
 use crate::walk::Source;
+use crate::walk::Wall;
 
 const UIA_BUTTON: i32 = 50000;
 const UIA_CHECK_BOX: i32 = 50002;
@@ -96,10 +98,11 @@ impl Desktop for Native {
     }
 
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
+        let mut clock = Wall::start();
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;
         let mut source = Opened(&reader);
-        walk::read(&mut source, &root, budget).ok_or(Failure::Gone)
+        walk::read(&mut source, &root, budget, &mut clock).ok_or(Failure::Gone)
     }
 }
 
@@ -108,12 +111,12 @@ struct Opened<'r>(&'r Reader);
 impl<'r> Source for Opened<'r> {
     type Element = Element<'r>;
 
-    fn node(&mut self, element: &Element<'r>) -> Option<Node> {
-        self.0.info(element).map(node)
+    fn node(&mut self, element: &Element<'r>, keep: Ends) -> Option<Node> {
+        self.0.info(element, keep).map(node)
     }
 
-    fn children(&mut self, element: &Element<'r>) -> Vec<Element<'r>> {
-        self.0.children(element)
+    fn children(&mut self, element: &Element<'r>, most: usize) -> Vec<Element<'r>> {
+        self.0.children(element, most)
     }
 }
 
@@ -134,7 +137,7 @@ pub(crate) fn node(info: ElementInfo) -> Node {
     Node {
         role,
         name: info.name,
-        value: info.value,
+        value: info.value.map(walk::shown),
         states: States {
             focused: info.focused,
             disabled: !info.enabled,

@@ -212,9 +212,9 @@ fn shown_text(node: &Node) -> String {
 fn label_of(node: &Node) -> String {
     let own = one_line(&node.name);
     let label = if own.is_empty() {
-        let mut words = Vec::new();
+        let mut words = String::new();
         inner_text(node, &mut words);
-        words.join(" ")
+        words
     } else {
         own
     };
@@ -224,14 +224,20 @@ fn label_of(node: &Node) -> String {
     }
 }
 
-fn inner_text(node: &Node, words: &mut Vec<String>) {
+fn inner_text(node: &Node, words: &mut String) {
     for child in &node.children {
+        if words.chars().count() > LABEL {
+            return;
+        }
         if child.role.interactive() {
             continue;
         }
         let text = shown_text(child);
         if !text.is_empty() {
-            words.push(text);
+            if !words.is_empty() {
+                words.push(' ');
+            }
+            words.push_str(&text);
         }
         inner_text(child, words);
     }

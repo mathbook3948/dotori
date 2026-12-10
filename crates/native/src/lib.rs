@@ -36,6 +36,21 @@ pub fn memory_capped() -> bool {
         })
 }
 
+/// Holds this process to `memory` bytes in all, what the operating system allocates for it
+/// included, past which an allocation fails. On Windows it puts the process in a job with that
+/// limit. Elsewhere it does nothing, and only [`memory_cap`] holds what Rust allocates.
+pub fn limit_process_memory(memory: u64) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_job::limit(memory)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = memory;
+        Ok(())
+    }
+}
+
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
 /// a large unloaded model leaves behind. Where mimalloc is not the allocator, it has nothing to
 /// hand back.
@@ -194,6 +209,48 @@ mod macos_app {
                 return Ok(());
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_job {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::JobObjects::AssignProcessToJobObject;
+    use windows::Win32::System::JobObjects::CreateJobObjectW;
+    use windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    use windows::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
+    use windows::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
+    use windows::Win32::System::JobObjects::SetInformationJobObject;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    use windows::core::PCWSTR;
+
+    pub(super) fn limit(memory: u64) -> Result<(), String> {
+        let memory = usize::try_from(memory).map_err(|error| error.to_string())?;
+        // ast-grep-ignore
+        // SAFETY: a job with no name and default security, whose handle is closed below.
+        let job =
+            unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|error| error.message())?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = memory;
+        // ast-grep-ignore
+        // SAFETY: `limits` is a live struct of the class named and of the size given.
+        let set = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        // ast-grep-ignore
+        // SAFETY: `job` is the handle made above, and GetCurrentProcess names this process.
+        let assigned =
+            set.and_then(|()| unsafe { AssignProcessToJobObject(job, GetCurrentProcess()) });
+        // ast-grep-ignore
+        // SAFETY: `job` is the handle made above, closed once here; the job lives on with this process in it.
+        let _ = unsafe { CloseHandle(job) };
+        assigned.map_err(|error| error.message())
     }
 }
 

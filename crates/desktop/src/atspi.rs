@@ -8,6 +8,8 @@ use atspi_proxies::accessible::AccessibleProxyBlocking;
 use atspi_proxies::bus::BusProxyBlocking;
 use atspi_proxies::text::TextProxyBlocking;
 use atspi_proxies::value::ValueProxyBlocking;
+use dotori_native::desktop::Ends;
+use dotori_native::desktop::Text;
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
 use zbus::names::BusName;
@@ -23,11 +25,11 @@ use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
 use crate::walk::Source;
+use crate::walk::Wall;
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
-const TEXT: i32 = 1_000_000;
 
 /// The windows on a Linux desktop, read through AT-SPI on the accessibility bus.
 #[derive(Default)]
@@ -131,11 +133,12 @@ impl Desktop for Atspi {
     }
 
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
+        let mut clock = Wall::start();
         let bus = self.bus()?;
         let at = id.find('/').ok_or(Failure::Gone)?;
         let root = (id[..at].to_owned(), id[at..].to_owned());
         let mut tree = Tree { bus };
-        walk::read(&mut tree, &root, budget).ok_or(Failure::Gone)
+        walk::read(&mut tree, &root, budget, &mut clock).ok_or(Failure::Gone)
     }
 }
 
@@ -163,7 +166,7 @@ struct Tree {
 impl Source for Tree {
     type Element = (String, String);
 
-    fn node(&mut self, (name, path): &Self::Element) -> Option<Node> {
+    fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Option<Node> {
         let proxy = accessible(&self.bus, name, path)?;
         let role = proxy.get_role().ok()?;
         let states = proxy.get_state().unwrap_or_default();
@@ -185,7 +188,8 @@ impl Source for Tree {
                 .ok()
                 .and_then(|builder| builder.path(path.clone()).ok())
                 .and_then(|builder| builder.build().ok())
-                .and_then(|text| text.get_text(0, TEXT).ok())
+                .and_then(|text| ends(&text, keep))
+                .map(walk::shown)
                 .filter(|text| !text.is_empty());
             if role_of(role) == Role::Text && label.is_empty() {
                 label = text.unwrap_or_default();
@@ -219,14 +223,17 @@ impl Source for Tree {
         })
     }
 
-    fn children(&mut self, (name, path): &Self::Element) -> Vec<Self::Element> {
+    fn children(&mut self, (name, path): &Self::Element, most: usize) -> Vec<Self::Element> {
         let Some(proxy) = accessible(&self.bus, name, path) else {
             return Vec::new();
         };
-        proxy
-            .get_children()
-            .unwrap_or_default()
-            .into_iter()
+        let count = proxy
+            .child_count()
+            .ok()
+            .and_then(|count| usize::try_from(count).ok())
+            .unwrap_or(0);
+        (0..count.min(most))
+            .filter_map(|index| proxy.get_child_at_index(i32::try_from(index).ok()?).ok())
             .filter_map(|child| {
                 Some((
                     child.name_as_str()?.to_owned(),
@@ -235,6 +242,23 @@ impl Source for Tree {
             })
             .collect()
     }
+}
+
+fn ends(text: &TextProxyBlocking<'_>, keep: Ends) -> Option<Text> {
+    let count = text.character_count().ok()?;
+    let head = i32::try_from(keep.head).ok()?;
+    let tail = i32::try_from(keep.tail).ok()?;
+    if count <= 0 {
+        return None;
+    }
+    if count <= head.saturating_add(tail) {
+        return Some(Text::Whole(text.get_text(0, count).ok()?));
+    }
+    Some(Text::Ends {
+        head: text.get_text(0, head).ok()?,
+        cut: usize::try_from(count - head - tail).ok(),
+        tail: text.get_text(count - tail, count).unwrap_or_default(),
+    })
 }
 
 fn holds_text(role: AtspiRole) -> bool {

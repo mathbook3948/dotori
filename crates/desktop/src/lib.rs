@@ -40,8 +40,12 @@ pub use protocol::write_message;
 pub use summary::Summary;
 pub use walk::Budget;
 
-/// The most memory the helper process takes, in bytes, past which it ends.
+/// The most memory the helper process allocates itself, in bytes, past which it ends.
 pub const MEMORY: u64 = 512 * 1024 * 1024;
+
+/// The most memory the helper process takes in all, in bytes, what the operating system
+/// allocates for it included, where the operating system can hold a process to that.
+pub const PROCESS_MEMORY: u64 = 2 * MEMORY;
 
 /// The environment variables the helper keeps, which say where the accessibility bus is.
 pub const KEPT_ENVIRONMENT: &[&str] = &[
