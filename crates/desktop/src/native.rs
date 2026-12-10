@@ -96,22 +96,23 @@ impl Desktop for Native {
     }
 
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
-        let (reader, root) = Reader::open(id).map_err(failure)?;
-        let mut source = Opened(reader);
+        let reader = Reader::open(id).map_err(failure)?;
+        let root = reader.root().ok_or(Failure::Gone)?;
+        let mut source = Opened(&reader);
         walk::read(&mut source, &root, budget).ok_or(Failure::Gone)
     }
 }
 
-struct Opened(Reader);
+struct Opened<'r>(&'r Reader);
 
-impl Source for Opened {
-    type Element = Element;
+impl<'r> Source for Opened<'r> {
+    type Element = Element<'r>;
 
-    fn node(&mut self, element: &Element) -> Option<Node> {
+    fn node(&mut self, element: &Element<'r>) -> Option<Node> {
         self.0.info(element).map(node)
     }
 
-    fn children(&mut self, element: &Element) -> Vec<Element> {
+    fn children(&mut self, element: &Element<'r>) -> Vec<Element<'r>> {
         self.0.children(element)
     }
 }

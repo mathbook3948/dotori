@@ -1,6 +1,7 @@
 //! Reading other apps' windows through the operating system's accessibility API: UI Automation
 //! on Windows and the Accessibility API on macOS. Elsewhere there is nothing to read here.
 
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 /// A window on this PC and the program it belongs to.
@@ -76,21 +77,28 @@ pub fn windows() -> Result<Vec<FoundWindow>, Unread> {
     }
 }
 
-/// An element of a window being read.
+/// An element of a window being read, which cannot outlive the [`Reader`] that found it.
 #[derive(Debug)]
-pub struct Element(Handle);
+pub struct Element<'r>(Handle, PhantomData<&'r Reader>);
 
 #[cfg(target_os = "windows")]
 type Handle = windows::Win32::UI::Accessibility::IUIAutomationElement;
 #[cfg(target_os = "macos")]
 type Handle = objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>;
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Handle {}
 
 /// One reading of one window, which ends when dropped. It stays on the thread that opened it.
 #[derive(Debug)]
-pub struct Reader(Inner);
+pub struct Reader {
+    root: Option<Handle>,
+    #[cfg_attr(
+        not(any(target_os = "windows", target_os = "macos")),
+        expect(dead_code, reason = "no reader opens where there is nothing to read")
+    )]
+    inner: Inner,
+}
 
 #[cfg(target_os = "windows")]
 type Inner = windows_desktop::Reader;
@@ -102,27 +110,32 @@ type Inner = ();
 impl Reader {
     /// Opens the window with `id`, as [`windows`] gave it, for reading, with each call to the
     /// app that owns it held to a short time so a hung app cannot stall the reading.
-    pub fn open(id: &str) -> Result<(Self, Element), Unread> {
+    pub fn open(id: &str) -> Result<Self, Unread> {
         #[cfg(target_os = "windows")]
-        {
-            windows_desktop::Reader::open(id).map(|(reader, root)| (Self(reader), Element(root)))
-        }
+        let opened = windows_desktop::Reader::open(id);
         #[cfg(target_os = "macos")]
-        {
-            macos_desktop::Reader::open(id).map(|(reader, root)| (Self(reader), Element(root)))
-        }
+        let opened = macos_desktop::Reader::open(id);
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        {
+        let opened: Result<(Inner, Handle), Unread> = {
             let _ = id;
             Err(Unread::Unsupported)
-        }
+        };
+        opened.map(|(inner, root)| Self {
+            root: Some(root),
+            inner,
+        })
+    }
+
+    /// The window itself.
+    pub fn root(&self) -> Option<Element<'_>> {
+        self.root.clone().map(|root| Element(root, PhantomData))
     }
 
     /// The element without its children, or nothing when it is gone.
-    pub fn info(&self, element: &Element) -> Option<ElementInfo> {
+    pub fn info(&self, element: &Element<'_>) -> Option<ElementInfo> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            self.0.info(&element.0)
+            self.inner.info(&element.0)
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
@@ -131,13 +144,13 @@ impl Reader {
     }
 
     /// The elements right inside `element`.
-    pub fn children(&self, element: &Element) -> Vec<Element> {
+    pub fn children(&self, element: &Element<'_>) -> Vec<Element<'_>> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            self.0
+            self.inner
                 .children(&element.0)
                 .into_iter()
-                .map(Element)
+                .map(|child| Element(child, PhantomData))
                 .collect()
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
