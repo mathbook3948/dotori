@@ -1380,7 +1380,7 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "결제 전에 로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
     let windows = cx.update(|_, cx| cx.windows().len());
@@ -1414,23 +1414,28 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
 
 #[gpui::test]
 fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
+    let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     browser_state(
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
 
     click(cx, "browser-later");
     assert_eq!(asks(&view, cx), "nothing");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true})),
+        "dotori hears the ask was put off"
+    );
 
     browser_state(
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
 
@@ -1440,7 +1445,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(
         asks(&view, cx),
@@ -1463,7 +1468,7 @@ fn dotori_still_shows_it_works_after_the_owner_puts_the_card_away(cx: &mut TestA
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
     view.read_with(cx, |view, _| {
         assert!(!view.shows_working(), "the card asks instead")
@@ -1482,7 +1487,7 @@ fn a_dropped_browser_asks_nothing(cx: &mut TestAppContext) {
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "로그인해 주세요"}),
     );
 
     wired
@@ -1576,7 +1581,9 @@ fn a_card_takes_the_keyboard_when_the_composer_is_empty(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them(cx: &mut TestAppContext) {
+fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_put_off(
+    cx: &mut TestAppContext,
+) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
@@ -1594,11 +1601,93 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them(cx: &mut
             text: String::from("내일 일정도 알려 줘")
         })
     );
-    let typed: Vec<String> = card_fields(&view, cx)
-        .iter()
-        .map(|field| field.read_with(cx, |field, _| field.text().to_owned()))
-        .collect();
-    assert!(typed.iter().all(String::is_empty), "{typed:?}");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "fill", "id": 7, "later": true})),
+        "nothing the owner typed reaches the card, which is put off"
+    );
+    assert_eq!(asks(&view, cx), "nothing");
+}
+
+#[gpui::test]
+fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Form;
+
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for (id, form) in [
+        (
+            5,
+            Form::Secret {
+                name: String::from("todoist"),
+                hosts: vec![String::from("api.todoist.com")],
+                login: false,
+                replaces: None,
+            },
+        ),
+        (
+            6,
+            Form::Grant {
+                routine: String::from("morning"),
+                secrets: vec![dotori_connectors::channel::form::Lent {
+                    name: String::from("todoist"),
+                    hosts: vec![String::from("api.todoist.com")],
+                }],
+            },
+        ),
+    ] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Form { id, form, at: 0 }))
+            .expect("sent");
+    }
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "다른 방법으로 로그인해 주세요"}),
+    );
+
+    type_and_send(&view, cx, "그걸 너가 해야지");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("그걸 너가 해야지")
+        })
+    );
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Fill {
+            id: 5,
+            values: None
+        })
+    );
+    assert!(
+        wired.said.try_recv().is_err(),
+        "a grant waits for its own answer"
+    );
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true}))
+    );
+    assert_eq!(asks(&view, cx), "nothing");
+}
+
+#[gpui::test]
+fn a_message_leaves_the_browser_the_owner_holds(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "owner", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
+    );
+
+    type_and_send(&view, cx, "잠깐만");
+
+    assert!(wired.browser.try_recv().is_err());
 }
 
 #[gpui::test]

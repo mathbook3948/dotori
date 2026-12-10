@@ -69,6 +69,10 @@ impl FormCard {
         self.closed.is_none() && !self.sent
     }
 
+    fn puts_off(&self) -> bool {
+        self.waits() && self.signing.is_none() && !matches!(self.form, Form::Grant { .. })
+    }
+
     fn label(key: &str) -> &'static str {
         let chat = &words().chat;
         match key {
@@ -158,6 +162,18 @@ fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
 }
 
 impl ChatView {
+    pub(super) fn put_off_forms(&mut self, cx: &mut Context<Self>) {
+        let waiting: Vec<u64> = self
+            .forms
+            .iter()
+            .filter(|(_, card)| card.puts_off())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in waiting {
+            self.send_form(id, false, cx);
+        }
+    }
+
     fn send_form(&mut self, id: u64, keep: bool, cx: &mut Context<Self>) {
         let Some(card) = self.forms.get_mut(&id) else {
             return;

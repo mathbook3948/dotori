@@ -546,6 +546,45 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
 }
 
 #[tokio::test]
+async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = browser.screen.state.lock().expect("unpoisoned")["ask"].clone();
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask.as_u64().expect("numbered") + 1, "later": true }),
+    ))
+    .expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err(),
+        "putting off another ask leaves this one"
+    );
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask, "later": true }),
+    ))
+    .expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, PUT_OFF);
+    assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
+}
+
+#[tokio::test]
 async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so() {
     let (screen, _) = Screen::new();
     let (asks, heard) = mpsc::unbounded_channel();
