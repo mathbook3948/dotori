@@ -584,7 +584,7 @@ fn the_composer_asks_only_once_the_welcome_has_gone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         placeholder(cx),
-        of(Language::Korean).chat.ask,
+        of(Language::Korean).chat.welcome,
         "the composer asks once the conversation began"
     );
 }

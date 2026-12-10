@@ -150,6 +150,7 @@ const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
+const STATUS_HEIGHT: f32 = 20.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
 pub(super) const TOP_GAP: f32 = 4.;
@@ -503,7 +504,7 @@ impl ChatView {
             screen,
             link: LinkState::Opening,
             browser_at: None,
-            input: cx.new(|cx| TextInput::multiline(words().chat.ask, cx)),
+            input: cx.new(|cx| TextInput::multiline(words().chat.welcome, cx)),
             say,
             scroll: ScrollHandle::new(),
             zone: TimeZone::system(),
@@ -756,7 +757,7 @@ impl ChatView {
                 if welcomes {
                     SharedString::default()
                 } else {
-                    SharedString::new_static(words().chat.ask)
+                    SharedString::new_static(words().chat.welcome)
                 },
                 cx,
             )
@@ -2577,7 +2578,13 @@ impl ChatView {
             .flex_none()
             .px_4()
             .pt_2()
-            .pb_5()
+            .map(|composer| {
+                if status.is_some() {
+                    composer
+                } else {
+                    composer.pb(px(STATUS_HEIGHT))
+                }
+            })
             .child(framed(
                 ring,
                 COMPOSER_RADIUS - width,
@@ -2636,7 +2643,9 @@ impl ChatView {
             ))
             .children(status.map(|status| {
                 div()
-                    .pt_1p5()
+                    .flex()
+                    .items_center()
+                    .h(px(STATUS_HEIGHT))
                     .px_2()
                     .text_size(px(11.))
                     .line_height(px(14.))

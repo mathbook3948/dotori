@@ -76,8 +76,7 @@ pub(crate) struct Chat {
     /// The line under the composer when the running assistant is another build than the window,
     /// naming it.
     pub(crate) other_build: fn() -> String,
-    /// The composer's placeholder, left out while the welcome asks the same.
-    pub(crate) ask: &'static str,
+    /// The welcome's heading, and the composer's placeholder once the welcome has gone.
     pub(crate) welcome: &'static str,
     /// The lines under the welcome, one per line.
     pub(crate) one_chat: &'static [&'static str],
@@ -284,7 +283,6 @@ pub(crate) const KOREAN: Chat = Chat {
             called(Particle::Subject)
         )
     },
-    ask: "무엇을 도와드릴까요?",
     welcome: "무엇을 도와드릴까요?",
     one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요."],
     succeeded: "성공했어요",
@@ -488,7 +486,6 @@ pub(crate) const ENGLISH: Chat = Chat {
             identity::name()
         )
     },
-    ask: "What can I help with?",
     welcome: "What can I help with?",
     one_chat: &["Talk here or in Slack,", "it's the same conversation."],
     succeeded: "Succeeded",
