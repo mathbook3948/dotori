@@ -31,9 +31,14 @@ pub(crate) struct Skills {
     pub(crate) edit: &'static str,
     pub(crate) copy: &'static str,
     pub(crate) remove: &'static str,
-    /// The buttons that keep a changed text or let it go.
+    /// The icon buttons that keep a changed text or let it go, and the way back to the list.
     pub(crate) save: &'static str,
+    pub(crate) cancel: &'static str,
     pub(crate) back: &'static str,
+    /// The title of the modal that asks before a changed text is let go, and its buttons.
+    pub(crate) discard_title: &'static str,
+    pub(crate) discard: &'static str,
+    pub(crate) keep_editing: &'static str,
     /// The title of the modal that asks before a skill is removed, and its button.
     pub(crate) remove_title: &'static str,
     pub(crate) remove_ask: &'static str,
@@ -64,7 +69,11 @@ pub(crate) const KOREAN: Skills = Skills {
     copy: "본문 복사",
     remove: "스킬 지우기",
     save: "저장",
+    cancel: "취소",
     back: "스킬 목록",
+    discard_title: "고친 내용을 버릴까요?",
+    discard: "버리기",
+    keep_editing: "계속 고치기",
     remove_title: "이 스킬을 지울까요?",
     remove_ask: "지우기",
     save_failed: |trouble| match trouble {
@@ -109,7 +118,11 @@ pub(crate) const ENGLISH: Skills = Skills {
     copy: "Copy body",
     remove: "Remove skill",
     save: "Save",
+    cancel: "Cancel",
     back: "Skills",
+    discard_title: "Discard your changes?",
+    discard: "Discard",
+    keep_editing: "Keep editing",
     remove_title: "Remove this skill?",
     remove_ask: "Remove",
     save_failed: |trouble| match trouble {
