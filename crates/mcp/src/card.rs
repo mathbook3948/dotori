@@ -655,7 +655,9 @@ pub(crate) fn logged_in(site: &str, id: Option<&str>, asked: bool) -> String {
 pub(crate) fn typed_id(site: &str, id: &str) -> String {
     format!(
         "금고의 {site} 계정({id}) 아이디를 넣고 버튼을 눌렀어요. 비밀번호는 넣지 않았어요. \
-         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요."
+         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요. \
+         비밀번호 대신 패스키를 묻는 화면이 나오면, 이 브라우저는 패스키 요청을 바로 거절하니 \
+         그 화면에서 비밀번호 같은 다른 로그인 방법을 골라요."
     )
 }
 

@@ -3336,3 +3336,73 @@ fn a_crossed_call_is_a_failure_only_when_its_page_is_not_shown() {
     let cannot = Err(String::from("no page"));
     assert_eq!(recorded(true, &told, &cannot), (false, "no page"));
 }
+
+const PASSKEY_ASKS: &str = "const rp = location.hostname;\
+const asked = (kind) => navigator.credentials[kind]({ publicKey: kind === 'get'\
+  ? { challenge: new Uint8Array(16), rpId: rp, userVerification: 'required', timeout: 60000 }\
+  : { challenge: new Uint8Array(16), rp: { id: rp, name: rp }, user: { id: new Uint8Array(8), name: 'u', displayName: 'u' },\
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],\
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, timeout: 60000 } })\
+  .then(() => 'given', (error) => error.name);\
+const both = async () => [await asked('get'), await asked('create')].join(' ');";
+
+const PASSKEY_PAGE: &str = "<html><body><button onclick=\"window.open('/opened')\" \
+style=\"position:absolute;left:0;top:0;width:200px;height:50px\">open</button>\
+<script src=\"/asks.js\"></script><script>\
+window.told = {};\
+addEventListener('message', (event) => { window.told[event.data[0]] = event.data[1]; });\
+</script><iframe src=\"https://other.test/framed\" \
+allow=\"publickey-credentials-get *; publickey-credentials-create *\"></iframe></body></html>";
+
+const PASSKEY_FRAME: &str = "<html><body><script src=\"/asks.js\"></script><script>\
+both().then((said) => parent.postMessage(['frame', said], '*'));</script></body></html>";
+
+const PASSKEY_WINDOW: &str = "<html><body><script src=\"/asks.js\"></script><script>\
+both().then((said) => opener.postMessage(['window', said], '*'));</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_passkey_request_is_turned_down_on_the_page_its_frames_and_its_windows() {
+    let site = site(&[
+        ("/asks.js", PASSKEY_ASKS),
+        ("/passkey", PASSKEY_PAGE),
+        ("/framed", PASSKEY_FRAME),
+        ("/opened", PASSKEY_WINDOW),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/passkey")
+        .await
+        .expect("opened");
+
+    let said = time::timeout(Duration::from_secs(10), in_page(&running, "both()"))
+        .await
+        .expect("turned down at once");
+    assert_eq!(said, "NotAllowedError NotAllowedError");
+
+    for kind in ["mousePressed", "mouseReleased"] {
+        running
+            .cdp
+            .send(
+                "Input.dispatchMouseEvent",
+                json!({ "type": kind, "x": 20, "y": 20, "button": "left", "clickCount": 1 }),
+                Some(&running.session),
+            )
+            .await
+            .expect("clicked");
+    }
+    let mut told = Value::Null;
+    for _ in 0..100 {
+        told = in_page(&running, "window.told").await;
+        if told["frame"].is_string() && told["window"].is_string() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(told["frame"], "NotAllowedError NotAllowedError", "{told}");
+    assert_eq!(told["window"], "NotAllowedError NotAllowedError", "{told}");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}

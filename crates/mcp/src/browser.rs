@@ -1686,6 +1686,7 @@ impl Browser {
         };
         page("Page.enable", json!({})).await?;
         guard_documents(&cdp, &session).await?;
+        decline_passkeys(&cdp, &session).await?;
         if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
             && agent.contains("HeadlessChrome")
         {
@@ -2938,7 +2939,9 @@ impl Tool for BrowserTool {
                  keeps one account or you name it with `account`; on the password page that follows, \
                  call fill_login again with that `account`. Only on the origin the account was kept \
                  for, and you never see the password. Same page rules as ask_owner_to_fill. Fails \
-                 when the vault keeps no account for the page."
+                 when the vault keeps no account for the page. Your browser holds no passkey and \
+                 turns every passkey request down at once, so when a site asks for one, choose its \
+                 other way to sign in, such as a password."
             }
         }
     }
@@ -3074,6 +3077,29 @@ async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), String> {
     Ok(())
 }
 
+async fn decline_passkeys(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "WebAuthn.enable",
+        json!({ "enableUI": false }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "WebAuthn.addVirtualAuthenticator",
+        json!({ "options": {
+            "protocol": "ctap2",
+            "ctap2Version": "ctap2_1",
+            "transport": "internal",
+            "hasResidentKey": true,
+            "hasUserVerification": true,
+            "isUserConsenting": false,
+        } }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
@@ -3087,6 +3113,7 @@ async fn follow_popup(
         async move { cdp.send(method, params, Some(&session)).await }
     };
     guard_documents(cdp, &session).await?;
+    decline_passkeys(cdp, &session).await?;
     page("Runtime.runIfWaitingForDebugger", json!({})).await?;
     let version = cdp.send("Browser.getVersion", json!({}), None).await?;
     if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
