@@ -20,7 +20,6 @@ use gpui::Font;
 use gpui::FontFeatures;
 use gpui::FontStyle;
 use gpui::FontWeight;
-use gpui::Img;
 use gpui::MouseButton;
 use gpui::Rgba;
 use gpui::SharedString;
@@ -31,6 +30,8 @@ use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
 use gpui::img;
+use gpui::linear_color_stop;
+use gpui::linear_gradient;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
@@ -55,40 +56,50 @@ use crate::window::surface::hairline;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
+use crate::window::tokens::GLASS;
 use crate::window::tokens::TOOLTIP;
 use crate::words::words;
 
-/// The assistant's picture: the one the owner gave it, cut round, or else dotori's acorn in the
-/// logo's colors for `theme`.
-pub(crate) fn logo(theme: &Theme, size: f32) -> Img {
-    match identity::icon() {
-        Some(icon) => img(picture(&icon, size))
-            .flex_none()
-            .size(px(size))
-            .rounded_full(),
+/// The assistant's picture on its tile: the owner's picture filling it, or dotori's character in
+/// the logo's colors for `theme` on the `tile` fill, with the soft shadow of a card. Every window
+/// shows the assistant this way.
+pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
+    face(theme, size, radius).lifted(theme)
+}
+
+/// The assistant's picture in a glass ring: a round tile edged by a ring that catches the light
+/// at its top left. The chat window shows the assistant this way at its top.
+pub(crate) fn glass_picture(theme: &Theme, size: f32) -> Div {
+    let (high, low) = theme.glass();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(size + 2. * GLASS))
+        .rounded_full()
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(high, 0.),
+            linear_color_stop(low, 1.),
+        ))
+        .lifted(theme)
+        .child(face(theme, size, size / 2.))
+}
+
+fn face(theme: &Theme, size: f32, radius: f32) -> Div {
+    let shown = match identity::icon() {
+        Some(icon) => img(picture(&icon, size)).size_full().rounded(px(radius)),
         None => img(format!(
             "{}/{}.svg",
             if theme.is_dark() {
-                DARK_LOGO
+                DARK_CHARACTER
             } else {
-                LIGHT_LOGO
+                LIGHT_CHARACTER
             },
             side(size)
         ))
-        .flex_none()
-        .size(px(size)),
-    }
-}
-
-/// The assistant's picture on its tile: the owner's picture filling it, or the acorn on the
-/// `tile` fill, with the soft shadow of a card. Every window shows the assistant this way.
-pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
-    let shown: gpui::AnyElement = match identity::icon() {
-        Some(icon) => img(picture(&icon, size))
-            .size_full()
-            .rounded(px(radius))
-            .into_any_element(),
-        None => logo(theme, size * 0.62).into_any_element(),
+        .size_full(),
     };
     div()
         .flex()
@@ -98,7 +109,6 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
         .size(px(size))
         .rounded(px(radius))
         .bg(theme.tile())
-        .lifted(theme)
         .child(shown)
 }
 
@@ -447,14 +457,12 @@ impl AssetSource for Assets {
         if let Some((side, name)) = sized(path, PICTURE) {
             return Ok(shrunk(side, name).map(Cow::Owned));
         }
-        let (colors, side) = match (sized(path, LIGHT_LOGO), sized(path, DARK_LOGO)) {
+        let (colors, side) = match (sized(path, LIGHT_CHARACTER), sized(path, DARK_CHARACTER)) {
             (Some((side, "")), _) => (LOGO.0, side),
             (_, Some((side, ""))) => (LOGO.1, side),
             _ => return Ok(None),
         };
-        Ok(Some(Cow::Owned(
-            acorn_in(colors, side as f32 / 2.).into_bytes(),
-        )))
+        Ok(Some(Cow::Owned(character_in(colors, side).into_bytes())))
     }
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -497,7 +505,7 @@ impl AssetSource for Assets {
     }
 }
 
-const LIGHT_LOGO: &str = "logo/light";
+const LIGHT_CHARACTER: &str = "character/light";
 const PICTURE: &str = "picture";
 
 fn sized<'a>(path: &'a str, folder: &str) -> Option<(u32, &'a str)> {
@@ -882,7 +890,7 @@ const ICONS: [(&str, &str); 57] = [
     ),
 ];
 const GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>"#;
-const DARK_LOGO: &str = "logo/dark";
+const DARK_CHARACTER: &str = "character/dark";
 
 /// The acorn in its light colors, `height` pixels tall, as an SVG.
 pub(crate) fn acorn_svg(height: f32) -> String {
@@ -913,6 +921,15 @@ pub(crate) fn css(color: Rgba) -> String {
 const ACORN_WIDTH: f32 = 176.;
 const ACORN_HEIGHT: f32 = 196.;
 const ACORN: &str = include_str!("acorn.svg");
+
+fn character_in(colors: Logo, side: u32) -> String {
+    CHARACTER
+        .replace("{side}", &side.to_string())
+        .replace("{cap}", &css(colors.cap))
+        .replace("{nut}", &css(colors.nut))
+}
+
+const CHARACTER: &str = include_str!("character.svg");
 
 /// Text that wraps only between words. GPUI breaks Korean between any two syllables, so each
 /// word is laid out on its own and lines break at the spaces. Runs of spaces and indentation keep
