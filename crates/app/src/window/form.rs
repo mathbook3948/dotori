@@ -132,9 +132,6 @@ fn name(label: impl IntoElement) -> Div {
         .child(label)
 }
 
-/// The room between two groups of a settings page.
-pub(super) const GROUP_GAP: f32 = 24.;
-
 /// Draws `block` as a part of a group card: the card's top edge when `opens` and its bottom edge
 /// when `closes`, so parts that follow each other join into one card.
 pub(super) fn group(theme: &Theme, block: Div, opens: bool, closes: bool) -> Div {
@@ -165,6 +162,7 @@ pub(super) fn seam(theme: &Theme) -> Div {
     div()
         .w_full()
         .max_w(px(PAGE))
+        .mx_auto()
         .bg(theme.raised)
         .border_color(theme.line)
         .border_l_1()

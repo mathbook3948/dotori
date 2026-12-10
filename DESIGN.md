@@ -241,6 +241,7 @@ spacing:
   lg: 16px
   xl: 20px
   turn: 18px
+  group: 32px
   rise: 6px
   slide: 28px
   ring: 2px
@@ -374,7 +375,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
 - A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
-- A settings section is built from groups: a group card holds rows, one setting per row, with a `line` between rows. A group's name and what it is for sit above its card in `title` and `caption` `muted`, with an action for the whole group, such as adding, at their right. Settings that need no name of their own share one card. A list is a group whose card is its table, and an empty list is a card that says so in `muted`.
+- A settings section is built from groups: a group card holds rows, one setting per row, with a `line` between rows. A group's name and what it is for sit above its card in `title` and `caption` `muted`, with an action for the whole group, such as adding, at their right. Settings that need no name of their own share one card. A list is a group whose card is its table, and an empty list is a card that says so in `muted`. Groups sit `spacing.group` apart, so a group's name always sits nearer its own card than the card above it.
 - A settings row has two columns: each label sits in a column `size.label` wide on the left, on the line of its field's text, and a field fills the rest. A control that keeps its own size, such as a switch, a choice track or a picker `size.picker` wide, sits at the row's right end, centered on a field's height, and never stretches across the row. Every choice in a track is as wide as the others: `size.choice`, or the widest label with its padding where that is wider. The track narrows to fit where the form is narrower. Forms in the onboarding and in the chat keep their labels above their fields, since their columns are narrow.
 - A settings row's words beyond its label, whether a caption, a warning or what to fix, sit in one place in every row: on their own lines under the whole row, starting at the label's left edge, never under the field alone or beside the label. The kind of control a row holds never moves them.
 - A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, is that row's caption, not a row of its own.

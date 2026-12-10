@@ -53,6 +53,8 @@ pub(crate) const RING: f32 = 2.;
 pub(crate) const GROUP_RADIUS: f32 = 12.;
 /// `spacing.xl`: how far a group card's rows sit in from its edges.
 pub(crate) const GROUP_INSET: f32 = 20.;
+/// `spacing.group`: the room between two groups of a settings page.
+pub(crate) const GROUP_GAP: f32 = 32.;
 /// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
 pub(crate) const RING_RADIUS: f32 = 8.;
 

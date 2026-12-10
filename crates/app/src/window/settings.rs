@@ -170,6 +170,7 @@ use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::CHOICE;
+use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
@@ -1774,7 +1775,7 @@ impl Render for SettingsView {
                         if joined(n) {
                             form::seam(&theme).into_any_element()
                         } else {
-                            div().w_full().h(px(form::GROUP_GAP)).into_any_element()
+                            div().w_full().h(px(GROUP_GAP)).into_any_element()
                         }
                     }),
                     Some(block),
@@ -1820,9 +1821,6 @@ impl Render for SettingsView {
                                     .flex_1()
                                     .overflow_y_scroll()
                                     .track_scroll(&self.scroll)
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
                                     .px(px(PANE_EDGE))
                                     .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
@@ -1943,6 +1941,7 @@ impl SettingsView {
                     .debug_selector(move || part.id().to_owned())
                     .w_full()
                     .max_w(px(PAGE))
+                    .mx_auto()
                     .when(!part.draws_own(), |wrap| {
                         form::group(theme, wrap, !joined(n), !joined(n + 1))
                     })
@@ -2001,18 +2000,7 @@ impl SettingsView {
             .mb_2()
             .in_tab_order(theme)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
-        let mut list = div()
-            .id("sections")
-            .flex_none()
-            .w(px(SIDEBAR))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .px_3()
-            .pt_1()
-            .pb_4()
-            .child(back);
+        let mut list = div().flex().flex_col().gap(px(2.)).child(back);
         let mut group = None;
         for section in Section::ALL {
             if group != Some(section.group()) {
@@ -2021,7 +2009,15 @@ impl SettingsView {
             }
             list = list.child(self.section_item(section, theme, cx));
         }
-        list
+        div()
+            .id("sections")
+            .flex_none()
+            .w(px(SIDEBAR))
+            .overflow_y_scroll()
+            .px_3()
+            .pt_1()
+            .pb_4()
+            .child(list)
     }
 
     fn group_name(&self, group: Group, theme: &Theme) -> Div {

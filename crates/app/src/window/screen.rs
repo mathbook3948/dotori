@@ -697,8 +697,6 @@ impl ScreenView {
                     .unwrap_or_default();
                 div()
                     .id("options")
-                    .flex()
-                    .flex_col()
                     .max_h(px(260.))
                     .overflow_y_scroll()
                     .children(options.into_iter().enumerate().map(|(index, option)| {
