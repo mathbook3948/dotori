@@ -1,6 +1,8 @@
 use std::process::Command;
 use std::time::Instant;
 
+use x11rb::rust_connection::RustConnection;
+
 use super::*;
 use crate::model::Tree;
 use crate::summary::summarize;
@@ -78,9 +80,24 @@ fn a_gtk_window_is_captured_from_the_x_display() {
     };
     std::thread::sleep(Duration::from_millis(500));
 
-    let pixels = desktop.capture(&window).expect("captured");
+    assert_eq!(desktop.capture(&window), Err(Failure::NoCapture));
+    let mut compositor = Command::new("xcompmgr").spawn().expect("xcompmgr starts");
+    let started = Instant::now();
+    while !composited_here() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the compositing manager takes the display"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+
+    let pixels = desktop.capture(&window);
+    let _ = compositor.kill();
+    let _ = compositor.wait();
     let _ = app.kill();
     let _ = app.wait();
+    let pixels = pixels.expect("captured");
 
     assert!(
         pixels.width > 50 && pixels.height > 50,
@@ -104,4 +121,9 @@ fn a_gtk_window_is_captured_from_the_x_display() {
         &shot.bytes,
     )
     .expect("kept for a look");
+}
+
+fn composited_here() -> bool {
+    let (connection, screen) = RustConnection::connect(None).expect("the X display");
+    crate::x11::composited(&connection, screen).expect("the X display answers")
 }

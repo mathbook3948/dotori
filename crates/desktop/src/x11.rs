@@ -30,6 +30,9 @@ pub(crate) fn capture(
 ) -> Result<Pixels, Failure> {
     let (connection, screen) = RustConnection::connect(None)
         .map_err(|error| Failure::Other(format!("the X display cannot be reached: {error}")))?;
+    if !composited(&connection, screen).map_err(x_failed)? {
+        return Err(Failure::NoCapture);
+    }
     let root = connection.setup().roots[screen].root;
     let found = clients(&connection, root, pid).map_err(x_failed)?;
     let window = choose(found, title, extents)?;
@@ -70,6 +73,19 @@ fn near(one: (i32, i32, i32, i32), other: (i32, i32, i32, i32)) -> bool {
         && (one.1 - other.1).abs() <= NEAR
         && (one.2 - other.2).abs() <= NEAR
         && (one.3 - other.3).abs() <= NEAR
+}
+
+pub(crate) fn composited(
+    connection: &RustConnection,
+    screen: usize,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let name = format!("_NET_WM_CM_S{screen}");
+    let selection = connection
+        .intern_atom(false, name.as_bytes())?
+        .reply()?
+        .atom;
+    let owner = connection.get_selection_owner(selection)?.reply()?.owner;
+    Ok(owner != x11rb::NONE)
 }
 
 fn x_failed(error: impl std::fmt::Display) -> Failure {

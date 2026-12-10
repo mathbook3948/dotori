@@ -58,7 +58,8 @@ pub enum Failure {
     ScreenNotAllowed,
     /// This PC has no way to read windows.
     Unsupported,
-    /// This PC can read its windows but not take pictures of them, as on Wayland.
+    /// This PC can read its windows but not take pictures of them, as on Wayland, on an X
+    /// display without a compositing manager, or on macOS before 14.
     NoCapture,
     /// Something else went wrong, and what.
     Other(String),
@@ -87,8 +88,9 @@ impl Failure {
             ),
             Self::Unsupported => String::from("this PC has no way to read its windows"),
             Self::NoCapture => String::from(
-                "this PC cannot take pictures of its windows, as on a Wayland desktop; read the \
-                 window as text instead",
+                "this PC cannot take pictures of its windows, as on a Wayland desktop, an X desktop \
+                 without a compositing manager or macOS before 14; read the window as text \
+                 instead",
             ),
             Self::Other(why) => why.clone(),
         }

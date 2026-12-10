@@ -25,6 +25,7 @@ mod atspi {
     use dotori_connectors::desktop::Helper;
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
+    use dotori_desktop::Failure;
     use dotori_desktop::Request;
 
     fn helper() -> Helper {
@@ -114,7 +115,25 @@ mod atspi {
         };
         std::thread::sleep(Duration::from_millis(500));
 
-        let answer = helper.ask(&Request::Capture { window: window.id });
+        let request = Request::Capture { window: window.id };
+        assert_eq!(
+            helper.ask(&request),
+            Answer::Failed(Failure::NoCapture),
+            "an X display without a compositing manager is never captured"
+        );
+        let mut compositor = Command::new("xcompmgr").spawn().expect("xcompmgr starts");
+        let started = Instant::now();
+        let answer = loop {
+            let answer = helper.ask(&request);
+            if answer != Answer::Failed(Failure::NoCapture)
+                || started.elapsed() > Duration::from_secs(10)
+            {
+                break answer;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        let _ = compositor.kill();
+        let _ = compositor.wait();
         let _ = app.kill();
         let _ = app.wait();
 

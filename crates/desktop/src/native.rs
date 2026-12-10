@@ -131,6 +131,7 @@ fn failure(unread: Unread) -> Failure {
         Unread::Gone => Failure::Gone,
         Unread::ScreenNotAllowed => Failure::ScreenNotAllowed,
         Unread::Unsupported => Failure::Unsupported,
+        Unread::NoCapture => Failure::NoCapture,
         Unread::Failed(why) => Failure::Other(why),
     }
 }

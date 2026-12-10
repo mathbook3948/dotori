@@ -94,6 +94,9 @@ pub enum Unread {
     ScreenNotAllowed,
     /// This operating system has no reader here.
     Unsupported,
+    /// This operating system can read windows here but not take pictures of them, as macOS
+    /// before 14.
+    NoCapture,
     /// The operating system failed, and how.
     Failed(String),
 }
@@ -259,6 +262,7 @@ impl Reader {
 #[cfg(target_os = "windows")]
 mod windows_desktop {
     use std::path::PathBuf;
+    use std::sync::Once;
 
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::HWND;
@@ -323,6 +327,8 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::UIA_TogglePatternId;
     use windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId;
     use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
+    use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+    use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
     use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
@@ -364,7 +370,19 @@ mod windows_desktop {
         BOOL(1)
     }
 
+    fn in_real_pixels() {
+        static AWARE: Once = Once::new();
+        AWARE.call_once(|| {
+            // ast-grep-ignore
+            // SAFETY: the call takes a predefined context and only changes how this process is told sizes; a second call in a process that set it already fails harmlessly.
+            let _ = unsafe {
+                SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            };
+        });
+    }
+
     pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
+        in_real_pixels();
         let mut all: Vec<HWND> = Vec::new();
         // ast-grep-ignore
         // SAFETY: `collect` only pushes onto `all`, which outlives the call.
@@ -465,6 +483,7 @@ mod windows_desktop {
     }
 
     pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
+        in_real_pixels();
         let handle: isize = id.parse().map_err(|_| Unread::Gone)?;
         let window = HWND(handle as *mut _);
         // ast-grep-ignore
@@ -577,6 +596,7 @@ mod windows_desktop {
 
     impl Reader {
         pub(super) fn open(id: &str) -> Result<(Self, IUIAutomationElement), Unread> {
+            in_real_pixels();
             let handle: isize = id.parse().map_err(|_| Unread::Gone)?;
             let window = HWND(handle as *mut _);
             // ast-grep-ignore
@@ -810,6 +830,13 @@ mod windows_desktop {
 mod macos_desktop {
     use std::path::PathBuf;
     use std::ptr::NonNull;
+    use std::sync::mpsc;
+    use std::sync::mpsc::Sender;
+    use std::time::Duration;
+
+    use block2::RcBlock;
+    use objc2::AllocAnyThread as _;
+    use objc2::rc::Retained;
 
     use objc2_app_kit::NSApplicationActivationPolicy;
     use objc2_app_kit::NSWorkspace;
@@ -838,10 +865,13 @@ mod macos_desktop {
     use objc2_core_graphics::CGImage;
     use objc2_core_graphics::CGImageAlphaInfo;
     use objc2_core_graphics::CGPreflightScreenCaptureAccess;
-    use objc2_core_graphics::CGRectNull;
     use objc2_core_graphics::CGRequestScreenCaptureAccess;
-    use objc2_core_graphics::CGWindowImageOption;
-    use objc2_core_graphics::CGWindowListOption;
+    use objc2_foundation::NSError;
+    use objc2_screen_capture_kit::SCContentFilter;
+    use objc2_screen_capture_kit::SCScreenshotManager;
+    use objc2_screen_capture_kit::SCShareableContent;
+    use objc2_screen_capture_kit::SCStreamConfiguration;
+    use objc2_screen_capture_kit::SCWindow;
 
     use super::ElementInfo;
     use super::Ends;
@@ -852,6 +882,7 @@ mod macos_desktop {
     use super::Unread;
 
     const CALL_TIMEOUT_SECONDS: f32 = 1.0;
+    const CAPTURE_WAIT: Duration = Duration::from_secs(10);
     const SECURE_FIELD: &str = "AXSecureTextField";
 
     unsafe extern "C-unwind" {
@@ -1044,30 +1075,120 @@ mod macos_desktop {
         Ok(found)
     }
 
-    #[expect(
-        deprecated,
-        reason = "ScreenCaptureKit answers only through callbacks, and this call still takes one window"
-    )]
     pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
         let (_, number) = id.split_once(':').ok_or(Unread::Gone)?;
         let number: u32 = number.parse().map_err(|_| Unread::Gone)?;
+        if !objc2::available!(macos = 14.0) {
+            return Err(Unread::NoCapture);
+        }
         if !CGPreflightScreenCaptureAccess() {
             CGRequestScreenCaptureAccess();
             return Err(Unread::ScreenNotAllowed);
         }
+        let (sender, answer) = mpsc::channel();
+        let listed = RcBlock::new(
+            move |content: *mut SCShareableContent, error: *mut NSError| {
+                // ast-grep-ignore
+                // SAFETY: ScreenCaptureKit hands either a live content object or null, alive for this call.
+                let Some(content) = (unsafe { content.as_ref() }) else {
+                    let _ = sender.send(Err(failed_with("macOS did not list its windows", error)));
+                    return;
+                };
+                match numbered(content, number) {
+                    Some(window) => shoot(&window, sender.clone()),
+                    None => {
+                        let _ = sender.send(Err(Unread::Gone));
+                    }
+                }
+            },
+        );
         // ast-grep-ignore
-        // SAFETY: CGRectNull is a constant CoreGraphics sets up before any code runs.
-        let bounds = unsafe { CGRectNull };
-        let image = objc2_core_graphics::CGWindowListCreateImage(
-            bounds,
-            CGWindowListOption::OptionIncludingWindow,
-            number,
-            CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::NominalResolution,
-        )
-        .ok_or(Unread::Gone)?;
+        // SAFETY: the block is a live completion handler that ScreenCaptureKit copies before returning.
+        unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&listed) };
+        answer.recv_timeout(CAPTURE_WAIT).unwrap_or_else(|_| {
+            Err(Unread::Failed(String::from(
+                "macOS did not hand over the window's picture in time",
+            )))
+        })
+    }
+
+    fn numbered(content: &SCShareableContent, number: u32) -> Option<Retained<SCWindow>> {
+        // ast-grep-ignore
+        // SAFETY: the content object is alive, and its window list is an array of SCWindow.
+        let windows = unsafe { content.windows() };
+        (0..windows.count())
+            .map(|index| windows.objectAtIndex(index))
+            // ast-grep-ignore
+            // SAFETY: each window of the list is a live SCWindow.
+            .find(|window| unsafe { window.windowID() } == number)
+    }
+
+    fn shoot(window: &SCWindow, sender: Sender<Result<Pixels, Unread>>) {
+        // ast-grep-ignore
+        // SAFETY: the filter is made from a freshly allocated object and a live window.
+        let filter = unsafe {
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window)
+        };
+        // ast-grep-ignore
+        // SAFETY: the filter is alive; contentRect is a plain property, there from macOS 14, checked before.
+        let size = unsafe { filter.contentRect() }.size;
+        let held = super::held(
+            size.width.round().max(0.0) as u64,
+            size.height.round().max(0.0) as u64,
+        );
+        let (width, height) = match held {
+            Ok(held) => held,
+            Err(why) => {
+                let _ = sender.send(Err(why));
+                return;
+            }
+        };
+        // ast-grep-ignore
+        // SAFETY: a new configuration is set up here before it is handed over, and nothing else holds it.
+        let configuration = unsafe {
+            let configuration = SCStreamConfiguration::new();
+            configuration.setWidth(width as usize);
+            configuration.setHeight(height as usize);
+            configuration.setShowsCursor(false);
+            configuration.setIgnoreShadowsSingleWindow(true);
+            configuration
+        };
+        let taken = RcBlock::new(move |image: *mut CGImage, error: *mut NSError| {
+            // ast-grep-ignore
+            // SAFETY: ScreenCaptureKit hands either a live image or null, alive for this call.
+            let picture = match unsafe { image.as_ref() } {
+                Some(image) => drawn(image),
+                None => Err(failed_with(
+                    "macOS did not take the window's picture",
+                    error,
+                )),
+            };
+            let _ = sender.send(picture);
+        });
+        // ast-grep-ignore
+        // SAFETY: the filter, configuration and block are alive, and ScreenCaptureKit copies the block before returning.
+        unsafe {
+            SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+                &filter,
+                &configuration,
+                Some(&taken),
+            );
+        }
+    }
+
+    fn failed_with(what: &str, error: *mut NSError) -> Unread {
+        // ast-grep-ignore
+        // SAFETY: ScreenCaptureKit hands either a live error or null, alive for the call that reads it.
+        match unsafe { error.as_ref() } {
+            Some(error) => Unread::Failed(format!("{what}: {}", error.localizedDescription())),
+            None => Unread::Failed(String::from(what)),
+        }
+    }
+
+    fn drawn(image: &CGImage) -> Result<Pixels, Unread> {
         let (width, height) = super::held(
-            CGImage::width(Some(&image)) as u64,
-            CGImage::height(Some(&image)) as u64,
+            CGImage::width(Some(image)) as u64,
+            CGImage::height(Some(image)) as u64,
         )?;
         let (across, down) = (width as usize, height as usize);
         let mut rgba = vec![0u8; across * down * 4];
@@ -1090,7 +1211,7 @@ mod macos_desktop {
         CGContext::draw_image(
             Some(&context),
             CGRect::new(CGPoint::ZERO, CGSize::new(across as f64, down as f64)),
-            Some(&image),
+            Some(image),
         );
         drop(context);
         Ok(Pixels {
