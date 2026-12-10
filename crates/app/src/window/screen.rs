@@ -116,7 +116,7 @@ pub(crate) struct ScreenView {
     page: (f64, f64),
     mode: Mode,
     url: Option<SharedString>,
-    asked: Option<SharedString>,
+    asked: Option<(u64, SharedString)>,
     error: Option<SharedString>,
     picker: Option<Value>,
     prompted: bool,
@@ -210,7 +210,7 @@ impl ScreenView {
         if self.down {
             return None;
         }
-        self.asked.clone().or_else(|| {
+        self.asked.clone().map(|(_, asked)| asked).or_else(|| {
             self.wants_files()
                 .then(|| SharedString::new_static(words().screen.files_asked))
         })
@@ -389,6 +389,19 @@ impl ScreenView {
         self.close_card(id, cx);
     }
 
+    /// Puts off what dotori asked the owner to do in the browser, unless they took it already.
+    pub(crate) fn put_off_ask(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.asked else {
+            return;
+        };
+        if matches!(self.mode, Mode::Owner | Mode::Waiting) {
+            return;
+        }
+        self.say(json!({ "kind": "ask", "id": id, "later": true }));
+        self.asked = None;
+        cx.notify();
+    }
+
     /// Picks the account `chosen` of those the card lists.
     pub(crate) fn choose_account(&mut self, chosen: usize, cx: &mut Context<Self>) {
         self.chosen = chosen;
@@ -541,7 +554,7 @@ impl ScreenView {
                     self.fit.set(None);
                 }
                 self.url = text("url").or(self.url.take());
-                self.asked = text("asked");
+                self.asked = state.get("ask").and_then(Value::as_u64).zip(text("asked"));
                 self.error = text("error");
                 let picker = state
                     .get("picker")
@@ -1530,7 +1543,7 @@ impl Render for ScreenView {
             .flex_col()
             .size_full()
             .child(Frame::of(window).strip(&theme, div(), div()))
-            .children(self.asked.clone().filter(|_| !owner).map(|asked| {
+            .children(self.asked.clone().filter(|_| !owner).map(|(_, asked)| {
                 div()
                     .flex()
                     .items_center()

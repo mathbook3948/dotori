@@ -456,7 +456,7 @@ fn signal_group(id: u32, force: bool) {
 pub(crate) fn start(
     kind: RunnerKind,
     typed: Option<&Path>,
-    account: &Path,
+    account: Option<&Path>,
     hidden: &[String],
 ) -> Result<Login, String> {
     let agent = agent(kind);
@@ -475,9 +475,11 @@ pub(crate) fn start(
             ));
         }
     };
-    std::fs::create_dir_all(account)
-        .map_err(|error| format!("cannot make {}: {error}", account.display()))?;
-    let mut command = account_command(kind, &program, Some(account), hidden);
+    if let Some(account) = account {
+        std::fs::create_dir_all(account)
+            .map_err(|error| format!("cannot make {}: {error}", account.display()))?;
+    }
+    let mut command = account_command(kind, &program, account, hidden);
     command
         .args(arguments)
         .stdin(Stdio::piped())

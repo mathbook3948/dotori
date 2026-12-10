@@ -74,6 +74,7 @@ pub(in crate::window) fn seeded(name: &str) -> (Home, String, PathBuf) {
                 }],
                 mentions: Vec::new(),
                 evidence: vec![String::from("r0001")],
+                style: 0,
             })
             .await
             .expect("added")

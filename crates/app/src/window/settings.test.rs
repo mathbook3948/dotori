@@ -2838,8 +2838,17 @@ fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) 
     click(cx, "provider-1");
     settle(cx);
     click(cx, "provider-account-remove-claude-1");
-    click(cx, "provider-account-remove-yes");
+    assert!(
+        view.read_with(cx, |view, _| view.ask.is_some()),
+        "removing asks in a modal first"
+    );
+    assert!(
+        home.account("claude-1").exists(),
+        "nothing is gone before the answer"
+    );
+    click(cx, "modal-allow");
     settle(cx);
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
 
     assert!(!home.account("claude-1").exists(), "the folder is gone");
     let saved = Settings::load(&home.settings()).expect("saved");
@@ -2856,6 +2865,97 @@ fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) 
             .iter()
             .all(|provider| provider.account.is_none())
     }));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_account_turned_down_in_the_modal_is_kept(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-account-keep", claude_account_settings());
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    click(cx, "provider-account-remove-claude-1");
+    click(cx, "modal-decline");
+    settle(cx);
+
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(home.account("claude-1").exists(), "the folder stays");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let accounts: Vec<Option<String>> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .into_iter()
+        .map(|provider| provider.account)
+        .collect();
+    assert!(accounts.contains(&Some(String::from("claude-1"))));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_default_account_can_be_signed_in_again(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-default-again", claude_account_settings());
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    click(cx, "provider-account-again-default");
+    settle(cx);
+
+    let account = view.read_with(cx, |view, _| {
+        view.provider_form
+            .get()
+            .expect("a provider form")
+            .account
+            .clone()
+    });
+    assert_eq!(account, None, "signing in again picks the default account");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_account_card_keeps_one_state_and_the_chosen_one_none(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-card-states", claude_account_settings());
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    let kept = view.update(cx, |view, _| {
+        let form = view.provider_form.get_mut().expect("a provider form");
+        form.choose(None);
+        form.choose(None);
+        form.status = ProviderStatus::SignedOut {
+            version: String::from("2.1.339"),
+        };
+        form.choose(Some(String::from("claude-1")));
+        form.card_status.clone()
+    });
+    assert_eq!(
+        kept,
+        [(
+            None,
+            ProviderStatus::SignedOut {
+                version: String::from("2.1.339"),
+            }
+        )],
+        "the default card shows its last state once, and the chosen card is not kept"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2877,7 +2977,7 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
         let form = view.provider_form.get_mut().expect("a form");
         form.signing = Some(Signing {
             previous: form.account.clone(),
-            id: String::from("claude-2"),
+            id: Some(String::from("claude-2")),
         });
         form.account = Some(String::from("claude-2"));
     });

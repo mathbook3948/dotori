@@ -125,6 +125,7 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
 use crate::window::screen::ScreenView;
@@ -217,7 +218,6 @@ pub(crate) struct ChatView {
     card_picture: Option<usize>,
     preview_at: Option<Instant>,
     preview_pending: bool,
-    dismissed: Option<SharedString>,
     preview: Option<Arc<RenderImage>>,
     focus_card: bool,
     focus_composer: bool,
@@ -560,7 +560,6 @@ impl ChatView {
             card_picture: None,
             preview_at: None,
             preview_pending: false,
-            dismissed: None,
             preview: None,
             focus_card: false,
             focus_composer: false,
@@ -770,6 +769,7 @@ impl ChatView {
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
             let _ = self.say.send(FromWindow::Say { text, files });
+            self.put_off_cards(cx);
             cx.notify();
         }
     }
@@ -938,6 +938,15 @@ impl ChatView {
                     )
                 })
             }))
+    }
+
+    fn put_off_cards(&mut self, cx: &mut Context<Self>) {
+        self.screen.update(cx, |screen, cx| {
+            screen.card_later(cx);
+            screen.put_off_ask(cx);
+        });
+        self.put_off_forms(cx);
+        self.screen_changed(cx);
     }
 
     fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
@@ -1238,7 +1247,7 @@ impl ChatView {
                         text,
                         Edge::Start,
                         div()
-                            .px_4()
+                            .px(px(REPLY_PAD))
                             .py_2p5()
                             .rounded_2xl()
                             .raised(theme)
@@ -1965,10 +1974,6 @@ impl ChatView {
     }
 
     fn screen_changed(&mut self, cx: &mut Context<Self>) {
-        let asked = self.screen.read(cx).asked();
-        if self.dismissed.is_some() && asked != self.dismissed {
-            self.dismissed = None;
-        }
         let ask = self.browser_ask(cx);
         let key = CardKey::of(ask.as_ref());
         let picture = match &ask {
@@ -2034,9 +2039,7 @@ impl ChatView {
                 secret,
             });
         }
-        let asked = screen
-            .asked()
-            .filter(|asked| self.dismissed.as_ref() != Some(asked))?;
+        let asked = screen.asked()?;
         Some(BrowserAsk::Page {
             asked,
             picture: screen.picture(),
@@ -2264,7 +2267,6 @@ impl ChatView {
                     .object_fit(ObjectFit::Contain)
             }));
         preview.style().aspect_ratio = Some(16. / 10.);
-        let later = asked.clone();
         Some(
             card(theme.warn_soft)
                 .child(title(SharedString::new_static(
@@ -2287,8 +2289,8 @@ impl ChatView {
                         .child(
                             button("browser-later", words().chat.later, false)
                                 .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                    view.dismissed = Some(later.clone());
+                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                    view.screen.update(cx, |screen, cx| screen.put_off_ask(cx));
                                     view.screen_changed(cx);
                                 })),
                         )

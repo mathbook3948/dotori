@@ -546,6 +546,45 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
 }
 
 #[tokio::test]
+async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = browser.screen.state.lock().expect("unpoisoned")["ask"].clone();
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask.as_u64().expect("numbered") + 1, "later": true }),
+    ))
+    .expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err(),
+        "putting off another ask leaves this one"
+    );
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask, "later": true }),
+    ))
+    .expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, PUT_OFF);
+    assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
+}
+
+#[tokio::test]
 async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so() {
     let (screen, _) = Screen::new();
     let (asks, heard) = mpsc::unbounded_channel();
@@ -1311,7 +1350,12 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                     .map(|(_, html)| html.clone());
                 let reply = match body {
                     Some(body) => format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        if body.starts_with('{') {
+                            "application/json"
+                        } else {
+                            "text/html"
+                        },
                         body.len()
                     ),
                     None => String::from(
@@ -1332,12 +1376,22 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
 
 impl Site {
     fn chrome(&self) -> PathBuf {
+        self.chrome_after("")
+    }
+
+    fn chrome_with_every_feature(&self) -> PathBuf {
+        self.chrome_after(
+            "for arg do shift; case \"$arg\" in --disable-features=*) ;; *) set -- \"$@\" \"$arg\" ;; esac; done\n",
+        )
+    }
+
+    fn chrome_after(&self, prelude: &str) -> PathBuf {
         let real = std::env::var("DOTORI_TEST_CHROME").expect("DOTORI_TEST_CHROME");
         let wrapper = self.folder.join("chrome.sh");
         std::fs::write(
             &wrapper,
             format!(
-                "#!/bin/sh\nexec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port
             ),
         )
@@ -3335,4 +3389,179 @@ fn a_crossed_call_is_a_failure_only_when_its_page_is_not_shown() {
     assert_eq!(recorded(true, &told, &page), (true, "B page"));
     let cannot = Err(String::from("no page"));
     assert_eq!(recorded(true, &told, &cannot), (false, "no page"));
+}
+
+const PASSKEY_ASKS: &str = "const rp = location.hostname;\
+const asked = (kind) => navigator.credentials[kind]({ publicKey: kind === 'get'\
+  ? { challenge: new Uint8Array(16), rpId: rp, userVerification: 'required', timeout: 60000 }\
+  : { challenge: new Uint8Array(16), rp: { id: rp, name: rp }, user: { id: new Uint8Array(8), name: 'u', displayName: 'u' },\
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],\
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, timeout: 60000 } })\
+  .then(() => 'given', (error) => error.name);\
+const both = async () => [await asked('get'), await asked('create')].join(' ');";
+
+const PASSKEY_PAGE: &str = "<html><body><button onclick=\"window.open('/opened')\" \
+style=\"position:absolute;left:0;top:0;width:200px;height:50px\">open</button>\
+<script src=\"/asks.js\"></script><script>\
+window.told = {};\
+addEventListener('message', (event) => { window.told[event.data[0]] = event.data[1]; });\
+</script><iframe src=\"https://other.test/framed\" \
+allow=\"publickey-credentials-get *; publickey-credentials-create *\"></iframe></body></html>";
+
+const PASSKEY_FRAME: &str = "<html><body><script src=\"/asks.js\"></script><script>\
+both().then((said) => parent.postMessage(['frame', said], '*'));</script></body></html>";
+
+const PASSKEY_WINDOW: &str = "<html><body><script src=\"/asks.js\"></script><script>\
+both().then((said) => opener.postMessage(['window', said], '*'));</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_passkey_request_is_turned_down_on_the_page_its_frames_and_its_windows() {
+    let site = site(&[
+        ("/asks.js", PASSKEY_ASKS),
+        ("/passkey", PASSKEY_PAGE),
+        ("/framed", PASSKEY_FRAME),
+        ("/opened", PASSKEY_WINDOW),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/passkey")
+        .await
+        .expect("opened");
+
+    let said = time::timeout(Duration::from_secs(10), in_page(&running, "both()"))
+        .await
+        .expect("turned down at once");
+    assert_eq!(said, "NotAllowedError NotAllowedError");
+
+    for kind in ["mousePressed", "mouseReleased"] {
+        running
+            .cdp
+            .send(
+                "Input.dispatchMouseEvent",
+                json!({ "type": kind, "x": 20, "y": 20, "button": "left", "clickCount": 1 }),
+                Some(&running.session),
+            )
+            .await
+            .expect("clicked");
+    }
+    let mut told = Value::Null;
+    for _ in 0..100 {
+        told = in_page(&running, "window.told").await;
+        if told["frame"].is_string() && told["window"].is_string() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(told["frame"], "NotAllowedError NotAllowedError", "{told}");
+    assert_eq!(told["window"], "NotAllowedError NotAllowedError", "{told}");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+const SIGN_IN_ASKS: &str = "<html><body><script>\
+const ended = (asked) => asked.then(() => 'given', (error) => error.name);\
+const platform = () => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();\
+const autofill = () => PublicKeyCredential.isConditionalMediationAvailable();\
+const account = () => ended(navigator.credentials.get({ identity: { providers: [\
+  { configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } }));\
+const wallet = () => ended(navigator.credentials.get({ digital: { requests: [\
+  { protocol: 'openid4vp', data: {} }] } }));\
+</script></body></html>";
+
+const WEB_IDENTITY: &str = "{\"provider_urls\": [\"https://shop.test/fedcm.json\"]}";
+
+const FEDCM_CONFIG: &str = "{\"accounts_endpoint\": \"/accounts\", \"client_metadata_endpoint\": \"/client\", \
+\"id_assertion_endpoint\": \"/assert\", \"login_url\": \"/login\"}";
+
+const FEDCM_ACCOUNTS: &str =
+    "{\"accounts\": [{\"id\": \"1\", \"name\": \"Owner\", \"email\": \"owner@shop.test\"}]}";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
+    let site = site(&[
+        ("/sign-in", SIGN_IN_ASKS),
+        ("/.well-known/web-identity", WEB_IDENTITY),
+        ("/fedcm.json", FEDCM_CONFIG),
+        ("/accounts", FEDCM_ACCOUNTS),
+        ("/client", "{}"),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/sign-in")
+        .await
+        .expect("opened");
+    let ended = |expression: &'static str| {
+        let running = &running;
+        async move {
+            time::timeout(Duration::from_secs(10), in_page(running, expression))
+                .await
+                .unwrap_or_else(|_| panic!("{expression} ended"))
+        }
+    };
+
+    assert_eq!(ended("platform()").await, false);
+    assert!(ended("autofill()").await.is_boolean());
+    assert_eq!(ended("account()").await, "NotSupportedError");
+    assert_eq!(ended("wallet()").await, "NotSupportedError");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+const FEDCM_PAGE: &str = "<html><body><script>window.told = {};\
+addEventListener('message', (event) => { window.told[event.data[0]] = event.data[1]; });</script>\
+<iframe src=\"https://other.test/fedcm-frame\" allow=\"identity-credentials-get\"></iframe></body></html>";
+
+const FEDCM_FRAME: &str = "<html><body><script>\
+navigator.credentials.get({ identity: { providers: [{ configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } })\
+  .then(() => 'given', (error) => error.name).then((said) => parent.postMessage(['frame', said], '*'));\
+</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
+    let site = site(&[
+        ("/sign-in", SIGN_IN_ASKS),
+        ("/fedcm-page", FEDCM_PAGE),
+        ("/fedcm-frame", FEDCM_FRAME),
+        ("/.well-known/web-identity", WEB_IDENTITY),
+        ("/fedcm.json", FEDCM_CONFIG),
+        ("/accounts", FEDCM_ACCOUNTS),
+        ("/client", "{}"),
+    ])
+    .await;
+    let browser = Browser::new(config_in(
+        &site.folder,
+        Some(site.chrome_with_every_feature()),
+    ));
+    let running = browser.page().await.expect("started");
+    Page { running: &running }
+        .go("https://shop.test/sign-in")
+        .await
+        .expect("opened");
+    let said = time::timeout(Duration::from_secs(10), in_page(&running, "account()"))
+        .await
+        .expect("the chooser closed");
+    assert_eq!(said, "NetworkError");
+
+    Page { running: &running }
+        .go("https://shop.test/fedcm-page")
+        .await
+        .expect("opened");
+    let mut told = Value::Null;
+    for _ in 0..100 {
+        told = in_page(&running, "window.told").await;
+        if told["frame"].is_string() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(told["frame"], "NetworkError", "{told}");
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
