@@ -130,6 +130,9 @@ const WINDOWS_CLOSED: &str = "The owner closed every dotori window while they he
                               in the chat if it is unclear.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
+const PUT_OFF: &str = "The owner put this off without taking the browser, so nothing was done \
+                       there. Do not ask them again until they ask you to; go on with what they \
+                       say in the chat.";
 const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
                            ask_owner_in_browser, their handing it back arrives on the `decision` \
                            channel: go on then";
@@ -239,6 +242,7 @@ pub struct Browser {
     gave: watch::Sender<u64>,
     handed: watch::Sender<(u64, Back)>,
     asked: watch::Sender<u64>,
+    put_off: watch::Sender<u64>,
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
@@ -440,6 +444,7 @@ impl Browser {
             gave: watch::Sender::new(0),
             handed: watch::Sender::new((0, Back::Given)),
             asked: watch::Sender::new(0),
+            put_off: watch::Sender::new(0),
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
@@ -487,6 +492,10 @@ impl Browser {
                 }
                 Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("auth") => {
                     self.auth(&input).await
+                }
+                Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("ask") => {
+                    self.put_off.send_modify(|put_off| *put_off += 1);
+                    Ok(())
                 }
                 Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("fill") => {
                     self.answer_card(&input);
@@ -717,6 +726,8 @@ impl Browser {
         let ask = *asked.borrow_and_update();
         let mut handed = self.handed.subscribe();
         let (since, _) = *handed.borrow_and_update();
+        let mut put_off = self.put_off.subscribe();
+        put_off.borrow_and_update();
         self.screen.update(json!({ "asked": reason }));
         tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
@@ -735,6 +746,10 @@ impl Browser {
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
+            _ = put_off.changed() => {
+                self.screen.update(json!({ "asked": null }));
+                String::from(PUT_OFF)
+            }
         }
     }
 

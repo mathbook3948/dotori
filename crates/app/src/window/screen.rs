@@ -389,6 +389,16 @@ impl ScreenView {
         self.close_card(id, cx);
     }
 
+    /// Puts off what dotori asked the owner to do in the browser, unless they took it already.
+    pub(crate) fn put_off_ask(&mut self, cx: &mut Context<Self>) {
+        if self.asked.is_none() || matches!(self.mode, Mode::Owner | Mode::Waiting) {
+            return;
+        }
+        self.say(json!({ "kind": "ask", "later": true }));
+        self.asked = None;
+        cx.notify();
+    }
+
     /// Picks the account `chosen` of those the card lists.
     pub(crate) fn choose_account(&mut self, chosen: usize, cx: &mut Context<Self>) {
         self.chosen = chosen;
