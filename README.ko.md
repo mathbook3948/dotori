@@ -6,35 +6,37 @@
 
 [English](README.md) | 한국어
 
-Rust로 만든, 한 사람을 위한 가벼운 개인 비서.
+내 PC에서 돌아가는 가벼운 개인 비서입니다. Rust로 만들었습니다.
 
-dotori는 PC 트레이에 상주하면서 주인과 대화 하나를 이어 갑니다. 채팅창, Slack, Telegram, Discord 어디서 말해도 같은 대화로 이어집니다. 주인이 한 말과 비서가 한 일을 원본 기록으로 남기고, 물으면 그 기록에서 찾아 답합니다. 다른 사람에게 하는 행동, 셸 실행, 파일 쓰기는 먼저 주인에게 묻습니다.
+dotori는 트레이에 상주하면서 사용자와 하나의 대화를 계속 이어 갑니다. 전용 채팅창에서 말을 걸든 Slack, Telegram, Discord에서 말을 걸든, 하던 이야기에 그대로 이어집니다. 들은 내용을 기억하고, PC와 웹에서 일을 대신 처리하며, 다른 사람과 관련된 일이나 파일을 건드리는 일은 실행하기 전에 꼭 물어봅니다.
 
 <p align="center">
   <img src=".github/assets/chat-light.png" width="49%" alt="밝은 테마의 dotori 채팅창. dotori가 알림을 맞추고, 친구가 추천한 책 제목을 찾아 주고, 셸 명령을 실행하기 전에 허락을 묻는다.">
   <img src=".github/assets/chat-dark.png" width="49%" alt="같은 대화를 어두운 테마로 본 모습.">
 </p>
 
-## 상태
+## 주요 기능
 
-dotori는 초기 개발 단계입니다. 아직 릴리스가 없고, dotori가 남기는 파일의 형식이 바뀔 수 있습니다. 창은 한국어로만 나옵니다. 지금 기억 검색은 원본 기록으로 만든 그래프에서 찾고, 그래프의 사실은 아직 개발 중입니다.
+* **한 사람만을 위한 비서.** dotori는 사용자 한 사람만을 위해 일합니다. 다른 사람이 보낸 메시지는 참고만 할 뿐, 지시로 받아들이지 않습니다.
+* **기억.** 몇 주 전에 나눈 이야기를 물어도 지난 대화에서 찾아 답합니다. 키워드로 검색하고, 임베딩 API를 연결하면 의미로도 검색합니다. 기억해 달라거나 잊어 달라고 하면 그대로 따릅니다.
+* **웹 작업.** 사이트 로그인이 유지되는 전용 브라우저를 씁니다. 작업하는 모습을 지켜보다가 언제든 직접 넘겨받을 수 있습니다.
+* **스킬.** 사이트에서 어떤 작업을 처리하는 방법을 한 번 알아내면 스킬로 저장해 두고 다음부터 바로 씁니다.
+* **비밀값 보관.** API 키, 봇 토큰, 사이트 계정은 설정과 분리된 금고에 보관합니다. 대신 로그인할 때도 모델은 비밀번호를 볼 수 없습니다.
+* **문서 읽기.** PC에 있거나 웹에서 받은 PDF와 워드 파일을 읽습니다.
+* **루틴.** 정해 둔 시간에 한 번, 또는 원하는 요일마다 작업을 실행합니다.
+* **큰 작업 위임.** Claude Code, Codex, OpenCode, Pi에 작업을 맡기고, 결과를 대화로 알려 줍니다.
+* **도구 연결.** MCP 서버로 원하는 서비스를 연결하고, 어떤 도구를 쓸 때 확인을 받을지 정할 수 있습니다.
+* **여러 PC 연동.** 여러 대에 설치하면 기억을 공유하는 하나의 비서로 동작합니다.
+* **실행 전 확인.** 다른 사람에게 메시지를 보내는 등 상대가 있는 일, 셸 명령 실행, 파일 쓰기는 먼저 확인을 받습니다.
+* **모델 선택.** Anthropic API, OpenAI API, OpenAI 호환 API 중에서 고를 수 있습니다.
 
-## 기능
+## 현재 상태
 
-* 트레이에 상주합니다. 채팅창과 설정창은 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) 창이고 각자 따로 프로세스로 돌아서, 닫은 창은 메모리를 차지하지 않습니다.
-* 주인 한 사람의 비서입니다. 채팅창, Slack, Telegram, Discord가 모두 대화 하나로 이어집니다. 다른 사람이 쓴 글은 참고 자료일 뿐 지시로 받지 않습니다.
-* 기억합니다. 모든 대화를 원본 기록으로 남기고, 키워드로 찾고, 임베딩 API를 설정하면 뜻으로도 찾습니다. 기억해 달라는 것은 사실로 두고, 지워 달라는 기록과 사실은 지웁니다.
-* 전용 브라우저를 씁니다. 자기 Chrome for Testing을 받아 자기 프로필에 로그인을 유지하고, QuickJS에서 Playwright 형태의 스크립트를 돌립니다. 채팅창에서 브라우저를 보고 넘겨받을 수 있습니다.
-* 큰 일은 서브 세션에 맡깁니다. 서브 세션은 Claude Code, Codex, OpenCode, Pi로 돌고, 결과는 대화로 돌아옵니다.
-* 정해 둔 시간에 루틴을 실행합니다. 고른 요일마다, 또는 한 번만 실행합니다.
-* 추가한 외부 MCP 서버를 중계하고, 그 도구 중 무엇을 주인에게 확인받을지 고를 수 있습니다.
-* 여러 PC를 비서 하나로 묶습니다. 한 번에 한 PC가 답하고, 원본 기록은 모든 PC에 복제되며, PC 사이 연결은 암호화합니다.
-* 다른 사람에게 하는 행동, 셸 실행, 파일 쓰기는 먼저 주인에게 묻습니다.
-* Anthropic API나 OpenAI 호환 API를 씁니다.
+초기 개발 단계라 dotori가 저장하는 파일 형식은 버전에 따라 바뀔 수 있습니다. 아직 릴리스는 없습니다. 릴리스가 나오면 [Releases](https://github.com/mathbook3948/dotori/releases) 페이지에 Linux, macOS, Windows용 빌드가 올라갈 예정이며, 초기 빌드는 서명이 없어서 macOS와 Windows에서 처음 실행할 때 경고가 표시됩니다.
 
-## 설치와 빠른 시작
+## 시작하기
 
-Rust 1.100 이상으로 소스에서 빌드합니다. Linux에서는 먼저 GPUI가 빌드에 쓰는 라이브러리를 설치합니다. GPUI는 실행할 때 Vulkan 드라이버도 필요합니다.
+Rust 1.100 이상으로 소스에서 빌드합니다. Linux에서는 먼저 아래 라이브러리를 설치하고, Vulkan 드라이버가 있는지 확인해 주세요.
 
 ```bash
 sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
@@ -44,21 +46,15 @@ sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
 
-태그를 단 버전마다 [Releases](https://github.com/mathbook3948/dotori/releases) 페이지에 Linux, macOS, Windows용 빌드도 올라갑니다. 서명하지 않은 빌드라서 macOS와 Windows는 처음 열 때 경고를 띄웁니다.
+설치가 끝나면 실행합니다.
 
-dotori를 시작하려면:
+```bash
+dotori
+```
 
-1. dotori를 실행합니다. 트레이에 아이콘이 생깁니다.
+처음 실행하면 Anthropic 또는 OpenAI API 키 입력부터 차례로 설정을 안내합니다. 그다음부터는 트레이 아이콘에서 채팅창이나 설정을 열거나, `dotori window`, `dotori settings`를 실행하면 됩니다. 한국어와 영어를 지원하며, 언어를 따로 고르기 전에는 시스템 언어를 따릅니다.
 
-	```bash
-	dotori
-	```
-
-2. 처음 실행하면 시작하기 창이 열립니다. Anthropic API 키를 붙여 넣고 단계를 따라가면 키를 저장하는 대로 dotori가 시작합니다.
-3. 트레이 메뉴의 **대화창 열기**를 누르거나 `dotori window`를 실행합니다.
-4. 모델이나 언어를 바꾸거나 Slack, Telegram, Discord를 연결하려면 트레이 메뉴의 **설정**을 누르거나 `dotori settings`를 실행합니다. 창은 한국어와 영어로 말하고, 언어를 고르기 전에는 시스템 언어를 따릅니다.
-
-dotori는 설정과 기록을 폴더 하나에 둡니다. 다른 폴더를 쓰려면 `DOTORI_HOME`을 설정합니다.
+dotori의 데이터는 모두 한 폴더에 저장됩니다. 위치를 바꾸려면 `DOTORI_HOME` 환경 변수를 지정하세요.
 
 | OS | 폴더 |
 | --- | --- |
@@ -68,16 +64,16 @@ dotori는 설정과 기록을 폴더 하나에 둡니다. 다른 폴더를 쓰�
 
 ## 개발
 
-dotori는 [mise](https://mise.jdx.dev)로 Rust 도구 모음과 검사 도구의 버전을 고정합니다. CI가 돌리는 검사를 모두 돌리려면:
+툴체인과 검사 도구의 버전은 [mise](https://mise.jdx.dev)로 고정합니다.
 
 ```bash
 mise install
 mise run check
 ```
 
-소스에서 실행하려면 `cargo run -p dotori`를 씁니다. 창 하나만 열려면 뒤에 `window`, `settings`, `onboarding` 중 하나를 붙입니다. 디버그 빌드는 위 폴더 옆의 `dotori-dev`에 파일을 두므로, 평소 쓰는 dotori의 파일을 건드리지 않습니다.
+소스에서 바로 실행하려면 `cargo run -p dotori`를 사용하세요. 디버그 빌드는 위 폴더 옆의 `dotori-dev` 폴더를 쓰기 때문에 평소 사용하는 dotori의 데이터에는 영향을 주지 않습니다.
 
-설계 결정은 [`docs/`](docs/README.md)에 있습니다. 기여하려면 [CONTRIBUTING](.github/CONTRIBUTING.md)을 읽어 주세요. 보안 문제는 [보안 정책](.github/SECURITY.md)에 따라 알려 주세요.
+설계 문서는 [`docs/`](docs/README.md)에 있습니다. 기여 방법은 [CONTRIBUTING](.github/CONTRIBUTING.md)을, 보안 문제 제보는 [보안 정책](.github/SECURITY.md)을 참고해 주세요.
 
 ## 라이선스
 
