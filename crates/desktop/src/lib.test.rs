@@ -31,6 +31,12 @@ impl Desktop for Fake {
         ))
     }
 
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
+        self.read
+            .push(format!("{action:?} {} in {id}", target.label));
+        Ok(())
+    }
+
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
         self.read.push(window.id.clone());
         Ok(Pixels {
@@ -41,10 +47,21 @@ impl Desktop for Fake {
     }
 }
 
+fn path_of(app: &str) -> &'static str {
+    match app {
+        "Terminal" => "/usr/bin/gnome-terminal-server",
+        "KeePassXC" => "/usr/bin/keepassxc",
+        "dotori" => "/opt/dotori/dotori",
+        "Notes" => "/usr/bin/gnome-text-editor",
+        _ => "",
+    }
+}
+
 fn window(id: &str, app: &str) -> Window {
     Window {
         id: id.to_owned(),
         app: app.to_owned(),
+        program: path_of(app).to_owned(),
         pid: 1,
         title: format!("{app} window"),
         focused: false,
@@ -64,6 +81,7 @@ fn desktop() -> Fake {
             ),
             (window("2", "KeePassXC"), program("/usr/bin/keepassxc")),
             (window("3", "dotori"), program("/opt/dotori/dotori")),
+            (window("4", "Notes"), program("/usr/bin/gnome-text-editor")),
         ],
         read: Vec::new(),
     }
@@ -76,7 +94,10 @@ fn own() -> Option<&'static Path> {
 #[test]
 fn the_list_leaves_out_dotori_and_password_managers() {
     let answer = answer(&mut desktop(), own(), Request::List);
-    assert_eq!(answer, Answer::Windows(vec![window("1", "Terminal")]));
+    assert_eq!(
+        answer,
+        Answer::Windows(vec![window("1", "Terminal"), window("4", "Notes")])
+    );
 }
 
 #[test]
@@ -204,4 +225,82 @@ fn a_blocked_or_unlisted_window_is_never_captured() {
         assert_eq!(answer, Answer::Failed(failure));
         assert!(desktop.read.is_empty(), "window {id} was never touched");
     }
+}
+
+fn act_on(id: &str) -> Request {
+    let app = match id {
+        "1" => "Terminal",
+        "2" => "KeePassXC",
+        "3" => "dotori",
+        _ => "Notes",
+    };
+    act_as(id, path_of(app))
+}
+
+fn act_as(id: &str, program: &str) -> Request {
+    Request::Act {
+        window: id.to_owned(),
+        program: program.to_owned(),
+        target: Target {
+            path: vec![0],
+            steps: vec![Step {
+                role: Role::Group,
+                name: String::new(),
+            }],
+            role: Role::Button,
+            name: String::from("Save"),
+            label: String::from("Save"),
+            near: None,
+        },
+        action: Action::Press,
+        budget: Budget::MOST,
+    }
+}
+
+#[test]
+fn an_action_is_done_and_the_window_read_again_after_it() {
+    let mut desktop = desktop();
+    let answer = answer(&mut desktop, own(), act_on("4"));
+    let Answer::Acted {
+        window: acted,
+        summary,
+    } = answer
+    else {
+        panic!("not acted: {answer:?}");
+    };
+    assert_eq!(acted, window("4", "Notes"));
+    assert_eq!(summary.text, "inside 4");
+    assert_eq!(desktop.read, ["Press Save in 4", "4"]);
+}
+
+#[test]
+fn a_terminal_is_read_but_never_acted_on() {
+    for (id, failure) in [
+        ("1", Failure::ReadOnly),
+        ("2", Failure::Refused),
+        ("3", Failure::Refused),
+        ("99", Failure::Gone),
+    ] {
+        let mut desktop = desktop();
+        assert_eq!(
+            answer(&mut desktop, own(), act_on(id)),
+            Answer::Failed(failure)
+        );
+        assert!(desktop.read.is_empty(), "window {id} was never touched");
+    }
+}
+
+#[test]
+fn a_window_now_shown_by_another_program_or_by_one_unknown_is_never_acted_on() {
+    let mut desktop = desktop();
+    assert_eq!(
+        answer(&mut desktop, own(), act_as("4", "/usr/bin/other")),
+        Answer::Failed(Failure::Gone)
+    );
+    desktop.windows[3].0.program = String::new();
+    assert_eq!(
+        answer(&mut desktop, own(), act_as("4", "")),
+        Answer::Failed(Failure::Unidentified)
+    );
+    assert!(desktop.read.is_empty());
 }

@@ -31,6 +31,9 @@
 - 화면 캡처는 CI에서 비교하지 않는다.
 - AT-SPI로 실제 창을 읽고 X11에서 찍는 테스트는 `#[ignore]`이고, GTK 3, python3-gi, xcompmgr를 깐 Linux에서 `xvfb-run -a dbus-run-session -- cargo test -p dotori-desktop -- --ignored`와 `xvfb-run -a dbus-run-session -- cargo test -p dotori --test desktop -- --ignored`로 돌린다.
 - 찍기 테스트는 컴포지터 없이 찍기를 거절하는지 먼저 보고, xcompmgr를 띄운 뒤 찍는다.
+- Windows와 macOS에서는 실제 창을 다루는 테스트가 CI에서 돈다.
+- 그 테스트는 Windows에서 PowerShell로 빌드한 WinForms 창을, macOS에서 JXA로 띄운 AppKit 창을 `dotori desktop`으로 읽고 글 넣기, 누르기, 키보드 옮기기를 한다.
+- macOS에서 테스트 프로세스가 손쉬운 사용 권한을 받지 못했으면 그 테스트는 실패한다.
 - main의 CI 검사는 다음 푸시가 와도 취소하지 않아서, 운영체제마다 Cargo.lock이 바뀔 때마다 빌드 캐시를 새로 남긴다.
 - main의 CI 검사는 캐시를 저장하기 전에 의존성 빌드 폴더의 시각을 갱신해서, Cargo.lock이 바뀐 검사도 바뀐 의존성만 다시 빌드한다.
 

@@ -64,6 +64,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.asking_to_add_skill)("Dotori"),
         ),
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
+        ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
         (
             "chat.skill_origin_note",
             (chat.skill_origin_note)("https://example.com"),

@@ -837,6 +837,7 @@ pub(crate) async fn serve(
                     fleet: Arc::clone(&fleet),
                     rest: Arc::new(WithDesktop {
                         desktops: Arc::clone(&desktops),
+                        asking: Arc::clone(&asking),
                         rest: Arc::clone(&toolbox),
                     }),
                 }),
@@ -846,6 +847,7 @@ pub(crate) async fn serve(
             records: Arc::clone(&records),
         };
         asking.lapse_waiting();
+        desktops.forget_allowed();
         let own = linked.as_ref().map(|linked| linked.own.clone());
         let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running(), own)
             .await
@@ -880,6 +882,7 @@ pub(crate) async fn serve(
             Ended::Lost => agent.hand_off().await,
         }
         asking.lapse_waiting();
+        desktops.forget_allowed();
         match ended {
             Ended::Stopped(stopped) => break stopped,
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),

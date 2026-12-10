@@ -29,7 +29,7 @@ fn alive(pid: &str) -> bool {
 #[test]
 fn the_helper_gets_the_request_and_its_answer_comes_back() {
     let helper = shell(
-        r#"read request; case "$request" in '"List"') printf '{"Windows":[{"id":"7","app":"Terminal","pid":3,"title":"~","focused":true}]}\n';; *) printf '{"Failed":"Gone"}\n';; esac"#,
+        r#"read request; case "$request" in '"List"') printf '{"Windows":[{"id":"7","app":"Terminal","program":"/usr/bin/xterm","pid":3,"title":"~","focused":true}]}\n';; *) printf '{"Failed":"Gone"}\n';; esac"#,
         Duration::from_secs(10),
     );
 

@@ -19,6 +19,20 @@ pub struct Program {
     pub bundle: Option<String>,
 }
 
+impl Program {
+    /// What names the program to tell it from others: its bundle id, else the file it runs
+    /// from, else nothing.
+    #[must_use]
+    pub fn name(&self) -> String {
+        self.bundle.clone().unwrap_or_else(|| {
+            self.executable
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+    }
+}
+
 enum Mark {
     Bundle(&'static str),
     Executable(&'static str),
@@ -95,6 +109,57 @@ const BLOCKED: &[(Mark, Why)] = &[
     (Executable("pinentry-qt"), SecurityPrompt),
 ];
 
+const TERMINALS: &[Mark] = &[
+    Bundle("com.apple.terminal"),
+    Bundle("com.googlecode.iterm2"),
+    Bundle("dev.warp.warp-stable"),
+    Bundle("com.mitchellh.ghostty"),
+    Bundle("io.alacritty"),
+    Bundle("net.kovidgoyal.kitty"),
+    Bundle("com.github.wez.wezterm"),
+    Bundle("co.zeit.hyper"),
+    Bundle("org.tabby"),
+    Bundle("com.raphaelamorim.rio"),
+    Executable("windowsterminal"),
+    Executable("openconsole"),
+    Executable("conhost"),
+    Executable("cmd"),
+    Executable("powershell"),
+    Executable("pwsh"),
+    Executable("mintty"),
+    Executable("alacritty"),
+    Executable("kitty"),
+    Executable("wezterm-gui"),
+    Executable("ghostty"),
+    Executable("warp"),
+    Executable("hyper"),
+    Executable("tabby"),
+    Executable("rio"),
+    Executable("gnome-terminal-server"),
+    Executable("gnome-terminal"),
+    Executable("kgx"),
+    Executable("ptyxis"),
+    Executable("ptyxis-agent"),
+    Executable("konsole"),
+    Executable("xterm"),
+    Executable("uxterm"),
+    Executable("urxvt"),
+    Executable("rxvt"),
+    Executable("st"),
+    Executable("foot"),
+    Executable("tilix"),
+    Executable("terminator"),
+    Executable("xfce4-terminal"),
+    Executable("mate-terminal"),
+    Executable("lxterminal"),
+    Executable("qterminal"),
+    Executable("terminology"),
+    Executable("sakura"),
+    Executable("guake"),
+    Executable("yakuake"),
+    Executable("tilda"),
+];
+
 /// Why the windows of `program` are never listed or read, if they are not. `own` is the
 /// executable dotori runs from.
 #[must_use]
@@ -104,22 +169,43 @@ pub fn blocked(program: &Program, own: Option<&Path>) -> Option<Why> {
     {
         return Some(Why::Dotori);
     }
-    let bundle = program.bundle.as_deref().map(str::to_lowercase);
-    let executable = program
-        .executable
-        .as_deref()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().to_lowercase());
-    let stem = executable
-        .as_deref()
-        .map(|name| name.strip_suffix(".exe").unwrap_or(name));
-    BLOCKED.iter().find_map(|(mark, why)| {
-        let matched = match mark {
-            Bundle(id) => bundle.as_deref() == Some(*id),
-            Executable(name) => stem == Some(*name),
-        };
-        matched.then_some(*why)
-    })
+    let known = Known::of(program);
+    BLOCKED
+        .iter()
+        .find_map(|(mark, why)| known.is(mark).then_some(*why))
+}
+
+/// Whether `program` is a terminal, whose windows are read but never acted on.
+#[must_use]
+pub fn terminal(program: &Program) -> bool {
+    let known = Known::of(program);
+    TERMINALS.iter().any(|mark| known.is(mark))
+}
+
+struct Known {
+    bundle: Option<String>,
+    stem: Option<String>,
+}
+
+impl Known {
+    fn of(program: &Program) -> Self {
+        let executable = program
+            .executable
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().to_lowercase());
+        Self {
+            bundle: program.bundle.as_deref().map(str::to_lowercase),
+            stem: executable.map(|name| name.strip_suffix(".exe").unwrap_or(&name).to_owned()),
+        }
+    }
+
+    fn is(&self, mark: &Mark) -> bool {
+        match mark {
+            Bundle(id) => self.bundle.as_deref() == Some(*id),
+            Executable(name) => self.stem.as_deref() == Some(*name),
+        }
+    }
 }
 
 fn same_file(one: &Path, other: &Path) -> bool {

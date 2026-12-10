@@ -3,6 +3,7 @@
     allow(dead_code, reason = "Linux reads its windows through AT-SPI instead")
 )]
 
+use dotori_native::desktop::Act;
 use dotori_native::desktop::Element;
 use dotori_native::desktop::ElementInfo;
 use dotori_native::desktop::Ends;
@@ -12,15 +13,19 @@ use dotori_native::desktop::Reader;
 use dotori_native::desktop::Unread;
 
 use crate::Desktop;
+use crate::act;
 use crate::blocked::Program;
+use crate::model::Action;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
 use crate::model::States;
+use crate::model::Target;
 use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
+use crate::walk::Hands;
 use crate::walk::Source;
 use crate::walk::Wall;
 
@@ -81,18 +86,20 @@ impl Desktop for Native {
         Ok(found
             .into_iter()
             .map(|found| {
+                let program = Program {
+                    executable: found.executable,
+                    bundle: found.bundle,
+                };
                 (
                     Window {
                         id: found.id,
                         app: found.app,
+                        program: program.name(),
                         pid: found.pid,
                         title: found.title,
                         focused: found.focused,
                     },
-                    Program {
-                        executable: found.executable,
-                        bundle: found.bundle,
-                    },
+                    program,
                 )
             })
             .collect())
@@ -108,6 +115,14 @@ impl Desktop for Native {
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
         dotori_native::desktop::capture(&window.id).map_err(failure)
+    }
+
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
+        let reader = Reader::open(id).map_err(failure)?;
+        let root = reader.root().ok_or(Failure::Gone)?;
+        act::act(&mut Opened(&reader), &root, target, action)?;
+        std::thread::sleep(act::AFTER);
+        Ok(())
     }
 }
 
@@ -125,6 +140,17 @@ impl<'r> Source for Opened<'r> {
     }
 }
 
+impl<'r> Hands for Opened<'r> {
+    fn act(&mut self, element: &Element<'r>, action: &Action) -> Result<(), Failure> {
+        let act = match action {
+            Action::Press => Act::Press,
+            Action::SetText(text) => Act::SetText(text),
+            Action::Focus => Act::Focus,
+        };
+        self.0.act(element, act).map_err(failure)
+    }
+}
+
 fn failure(unread: Unread) -> Failure {
     match unread {
         Unread::NotAllowed => Failure::NotAllowed,
@@ -132,6 +158,8 @@ fn failure(unread: Unread) -> Failure {
         Unread::ScreenNotAllowed => Failure::ScreenNotAllowed,
         Unread::Unsupported => Failure::Unsupported,
         Unread::NoCapture => Failure::NoCapture,
+        Unread::NoAction(why) => Failure::NoAction(why),
+        Unread::Unanswered => Failure::Unanswered,
         Unread::Failed(why) => Failure::Other(why),
     }
 }

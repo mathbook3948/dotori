@@ -1,12 +1,22 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use std::marker::PhantomData;
+
+use dotori_native::desktop::Ends;
+
 use crate::model::Limit;
+use crate::model::Near;
 use crate::model::Node;
 use crate::model::Role;
+use crate::model::Step;
+use crate::model::Target;
 use crate::model::Tree;
+use crate::walk::Source;
+use crate::walk::VALUE;
 
 const LABEL: usize = 300;
+const GATHERED: u32 = 400;
 const VALUE_LINE: usize = 300;
 
 /// A window as the model reads it: its elements as lines of text, with an `[n]` on each element
@@ -14,14 +24,13 @@ const VALUE_LINE: usize = 300;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub text: String,
-    /// Where element `[n]` sits in the tree, at `refs[n - 1]`: the index of each child on the
-    /// way down from the window.
-    pub refs: Vec<Vec<u32>>,
+    /// Element `[n]`, at `refs[n - 1]`.
+    pub refs: Vec<Target>,
 }
 
 struct Writer {
     lines: Vec<String>,
-    refs: Vec<Vec<u32>>,
+    refs: Vec<Target>,
     used: usize,
     room: usize,
     full: bool,
@@ -59,7 +68,8 @@ pub fn summarize(tree: &Tree, room: usize) -> Summary {
         full: false,
     };
     let mut path = Vec::new();
-    visit(&tree.root, &mut path, false, &mut writer);
+    let mut above = Vec::new();
+    visit(&tree.root, &mut path, &mut above, false, &mut writer);
     let mut notes: Vec<&str> = tree
         .cut
         .iter()
@@ -88,13 +98,19 @@ pub fn summarize(tree: &Tree, room: usize) -> Summary {
     }
 }
 
-fn visit(node: &Node, path: &mut Vec<u32>, controls_only: bool, writer: &mut Writer) {
+fn visit<'n>(
+    node: &'n Node,
+    path: &mut Vec<u32>,
+    above: &mut Vec<&'n Node>,
+    controls_only: bool,
+    writer: &mut Writer,
+) {
     if writer.full {
         return;
     }
     if node.role.interactive() {
-        control(node, path, writer);
-        children(node, path, true, writer);
+        control(node, path, above, writer);
+        children(node, path, above, true, writer);
         return;
     }
     if !controls_only {
@@ -105,21 +121,21 @@ fn visit(node: &Node, path: &mut Vec<u32>, controls_only: bool, writer: &mut Wri
                 if !label.is_empty() {
                     writer.push(format!("# {label}"));
                 }
-                children(node, path, true, writer);
+                children(node, path, above, true, writer);
                 return;
             }
             Role::Text => {
                 if !text.is_empty() {
                     writer.push(text);
                 }
-                children(node, path, true, writer);
+                children(node, path, above, true, writer);
                 return;
             }
             Role::Image => {
                 if !text.is_empty() {
                     writer.push(format!("image: {text}"));
                 }
-                children(node, path, true, writer);
+                children(node, path, above, true, writer);
                 return;
             }
             Role::Group | Role::Other => {
@@ -132,18 +148,26 @@ fn visit(node: &Node, path: &mut Vec<u32>, controls_only: bool, writer: &mut Wri
             _ => {}
         }
     }
-    children(node, path, controls_only, writer);
+    children(node, path, above, controls_only, writer);
 }
 
-fn children(node: &Node, path: &mut Vec<u32>, controls_only: bool, writer: &mut Writer) {
+fn children<'n>(
+    node: &'n Node,
+    path: &mut Vec<u32>,
+    above: &mut Vec<&'n Node>,
+    controls_only: bool,
+    writer: &mut Writer,
+) {
+    above.push(node);
     for (index, child) in node.children.iter().enumerate() {
         path.push(u32::try_from(index).unwrap_or(u32::MAX));
-        visit(child, path, controls_only, writer);
+        visit(child, path, above, controls_only, writer);
         path.pop();
     }
+    above.pop();
 }
 
-fn control(node: &Node, path: &[u32], writer: &mut Writer) {
+fn control(node: &Node, path: &[u32], above: &[&Node], writer: &mut Writer) {
     let label = label_of(node);
     let number = writer.refs.len() + 1;
     let mut line = format!("[{number}] {}", node.role.label());
@@ -171,7 +195,20 @@ fn control(node: &Node, path: &[u32], writer: &mut Writer) {
         }
     }
     if writer.push(whole) {
-        writer.refs.push(path.to_vec());
+        writer.refs.push(Target {
+            path: path.to_vec(),
+            steps: above
+                .iter()
+                .map(|step| Step {
+                    role: step.role,
+                    name: own_name(step),
+                })
+                .collect(),
+            role: node.role,
+            name: own_name(node),
+            label,
+            near: near(node, above),
+        });
     }
 }
 
@@ -209,14 +246,65 @@ fn shown_text(node: &Node) -> String {
     }
 }
 
-fn label_of(node: &Node) -> String {
+/// The part of an element's own name a reading keeps to know the element again, the same each
+/// time the element is read.
+pub(crate) fn own_name(node: &Node) -> String {
     let own = one_line(&node.name);
-    let label = if own.is_empty() {
-        let mut words = String::new();
-        inner_text(node, &mut words);
-        words
+    match own.char_indices().nth(LABEL) {
+        Some((at, _)) => own[..at].to_owned(),
+        None => own,
+    }
+}
+
+fn near(node: &Node, above: &[&Node]) -> Option<Near> {
+    let read = &mut Read(PhantomData);
+    let own = context(read, &node);
+    above.iter().enumerate().rev().find_map(|(depth, holder)| {
+        let text = context(read, holder);
+        (!text.is_empty() && text != own).then(|| Near {
+            depth: u32::try_from(depth).unwrap_or(u32::MAX),
+            text,
+        })
+    })
+}
+
+struct Read<'n>(PhantomData<&'n Node>);
+
+impl<'n> Source for Read<'n> {
+    type Element = &'n Node;
+
+    fn node(&mut self, element: &&'n Node, _: Ends) -> Option<Node> {
+        Some(Node {
+            role: element.role,
+            name: element.name.clone(),
+            value: element.value.clone(),
+            states: element.states.clone(),
+            children: Vec::new(),
+        })
+    }
+
+    fn children(&mut self, element: &&'n Node, most: usize) -> Vec<&'n Node> {
+        element.children.iter().take(most).collect()
+    }
+}
+
+fn label_of(node: &Node) -> String {
+    label(&mut Read(PhantomData), &node, node)
+}
+
+/// What the summary calls `element`, whose node without children is `own`: its name, or the
+/// text inside it when it has none.
+pub(crate) fn label<S: Source>(source: &mut S, element: &S::Element, own: &Node) -> String {
+    let name = one_line(&own.name);
+    let label = if name.is_empty() {
+        let mut words = Words {
+            text: String::new(),
+            left: GATHERED,
+        };
+        inner_text(source, element, &mut words);
+        words.text
     } else {
-        own
+        name
     };
     match label.char_indices().nth(LABEL) {
         Some((at, _)) => format!("{}...", &label[..at]),
@@ -224,22 +312,80 @@ fn label_of(node: &Node) -> String {
     }
 }
 
-fn inner_text(node: &Node, words: &mut String) {
-    for child in &node.children {
-        if words.chars().count() > LABEL {
+struct Words {
+    text: String,
+    left: u32,
+}
+
+impl Words {
+    fn full(&self) -> bool {
+        self.left == 0 || self.text.chars().count() > LABEL
+    }
+
+    fn add(&mut self, text: &str) {
+        if text.is_empty() {
             return;
         }
-        if child.role.interactive() {
+        if !self.text.is_empty() {
+            self.text.push(' ');
+        }
+        self.text.push_str(text);
+    }
+
+    fn room(&self) -> usize {
+        usize::try_from(self.left).unwrap_or(usize::MAX)
+    }
+
+    fn take<S: Source>(&mut self, source: &mut S, element: &S::Element) -> Option<Node> {
+        self.left = self.left.checked_sub(1)?;
+        source.node(element, VALUE)
+    }
+}
+
+fn inner_text<S: Source>(source: &mut S, element: &S::Element, words: &mut Words) {
+    for child in source.children(element, words.room()) {
+        if words.full() {
+            return;
+        }
+        let Some(node) = words.take(source, &child) else {
+            continue;
+        };
+        if node.role.interactive() {
             continue;
         }
-        let text = shown_text(child);
-        if !text.is_empty() {
-            if !words.is_empty() {
-                words.push(' ');
-            }
-            words.push_str(&text);
+        words.add(&shown_text(&node));
+        inner_text(source, &child, words);
+    }
+}
+
+/// The text `element` and everything inside it show, the names of text fields but not what
+/// they hold, which the owner may be typing, in at most a label's length.
+pub(crate) fn context<S: Source>(source: &mut S, element: &S::Element) -> String {
+    let mut words = Words {
+        text: String::new(),
+        left: GATHERED,
+    };
+    gather(source, element, &mut words);
+    match words.text.char_indices().nth(LABEL) {
+        Some((at, _)) => words.text[..at].to_owned(),
+        None => words.text,
+    }
+}
+
+fn gather<S: Source>(source: &mut S, element: &S::Element, words: &mut Words) {
+    let Some(node) = words.take(source, element) else {
+        return;
+    };
+    if node.role == Role::TextField {
+        words.add(&one_line(&node.name));
+    } else {
+        words.add(&shown_text(&node));
+    }
+    for child in source.children(element, words.room()) {
+        if words.full() {
+            return;
         }
-        inner_text(child, words);
+        gather(source, &child, words);
     }
 }
 
