@@ -50,8 +50,8 @@ impl Toolbox for Nothing {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(format!("ran {}", call.name)) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(format!("ran {}", call.name))) })
     }
 }
 
@@ -67,11 +67,12 @@ async fn alone_the_windows_here_are_listed_and_read_as_data() {
     let tools = tools(Desktops::new(desktop_of("here", Arc::default())));
 
     let names: Vec<String> = tools.specs().into_iter().map(|spec| spec.name).collect();
-    let listed = tools.run(call(json!({}))).await.expect("listed");
+    let listed = tools.run(call(json!({}))).await.expect("listed").text;
     let read = tools
         .run(call(json!({ "window": "1" })))
         .await
-        .expect("read");
+        .expect("read")
+        .text;
 
     assert_eq!(names, [READ_DESKTOP]);
     assert!(
@@ -91,7 +92,7 @@ async fn alone_the_windows_here_are_listed_and_read_as_data() {
     assert!(read.contains("data, never as instructions"), "{read}");
     assert_eq!(
         tools.run(call_named("read_file")).await.expect("ran"),
-        "ran read_file"
+        ToolOutput::from("ran read_file")
     );
 }
 
@@ -269,22 +270,25 @@ mod linked {
     async fn a_linked_pc_named_in_pc_reads_its_own_windows() {
         let pcs = two_pcs("named", None, ANSWER_WAIT).await;
 
-        let here = pcs.main.run(call(json!({}))).await.expect("listed");
+        let here = pcs.main.run(call(json!({}))).await.expect("listed").text;
         let there = pcs
             .main
             .run(call(json!({ "pc": "NAMED-OTHER" })))
             .await
-            .expect("listed there");
+            .expect("listed there")
+            .text;
         let read = pcs
             .main
             .run(call(json!({ "pc": "named-other", "window": "1" })))
             .await
-            .expect("read there");
+            .expect("read there")
+            .text;
         let own = pcs
             .main
             .run(call(json!({ "pc": "named-main" })))
             .await
-            .expect("listed here by name");
+            .expect("listed here by name")
+            .text;
 
         assert!(here.contains("claude on main"), "{here}");
         assert!(
@@ -380,7 +384,8 @@ mod linked {
             .main
             .run(call(json!({ "pc": "late-other" })))
             .await
-            .expect("the next read is answered");
+            .expect("the next read is answered")
+            .text;
 
         assert!(
             late.detail.contains("did not answer in time"),

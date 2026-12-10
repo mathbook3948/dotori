@@ -51,6 +51,7 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 type ModelFn =
     Box<dyn Fn(ModelRequest) -> BoxFuture<'static, Result<ModelReply, ModelError>> + Send + Sync>;
@@ -112,7 +113,7 @@ fn tool_call() -> Action {
     })
 }
 
-fn tool_result(request: &ModelRequest) -> Option<Result<String, ToolError>> {
+fn tool_result(request: &ModelRequest) -> Option<Result<ToolOutput, ToolError>> {
     request.conversation.iter().find_map(|entry| match entry {
         Entry::ToolReturned { result, .. } => Some(result.clone()),
         _ => None,
@@ -137,7 +138,7 @@ fn echo_model() -> FnModel {
     model(|request| say(last_heard(&request), "hello"))
 }
 
-fn tool_then_report(seen: mpsc::UnboundedSender<Result<String, ToolError>>) -> FnModel {
+fn tool_then_report(seen: mpsc::UnboundedSender<Result<ToolOutput, ToolError>>) -> FnModel {
     model(move |request| match tool_result(&request) {
         Some(result) => {
             let _ = seen.send(result);
@@ -573,7 +574,7 @@ fn shutdown_waits_for_a_running_tool() {
                     let _ = release.await;
                 }
                 let _ = finished.send(());
-                Ok(String::from("done"))
+                Ok(ToolOutput::from("done"))
             })
         })));
         let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
@@ -621,7 +622,7 @@ fn queued_reply_is_delivered_before_shutdown_returns() {
             let started = started_tx.clone();
             Box::pin(async move {
                 let _ = started.send(());
-                Ok(String::from("done"))
+                Ok(ToolOutput::from("done"))
             })
         })));
         let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
@@ -1394,7 +1395,7 @@ fn a_running_tool_knows_where_the_owner_asked_for_it() {
         ports.model = Arc::new(tool_then_report(seen_tx));
         ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
             let _ = origins_tx.send(crate::tool::origin());
-            Box::pin(async { Ok(String::from("done")) })
+            Box::pin(async { Ok(ToolOutput::from("done")) })
         })));
         let agent = Agent::spawn(config(Duration::from_secs(1)), ports)
             .await

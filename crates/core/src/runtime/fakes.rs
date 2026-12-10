@@ -38,6 +38,7 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
 use crate::tool::ToolCall;
 use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 use crate::tool::ToolSpec;
 use crate::tool::Toolbox;
 
@@ -210,7 +211,7 @@ impl Model for SummarizingModel {
 }
 
 pub(crate) struct FnToolbox(
-    pub(crate) Box<dyn Fn(ToolCall) -> Reply<Result<String, ToolError>> + Send + Sync>,
+    pub(crate) Box<dyn Fn(ToolCall) -> Reply<Result<ToolOutput, ToolError>> + Send + Sync>,
 );
 
 impl Toolbox for FnToolbox {
@@ -222,7 +223,7 @@ impl Toolbox for FnToolbox {
         }]
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         (self.0)(call)
     }
 }

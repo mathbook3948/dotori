@@ -17,6 +17,7 @@ use std::time::Duration;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_document::Kind;
@@ -952,7 +953,7 @@ impl Toolbox for WithBasic {
         specs
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !self.basic.handles(&call.name) {
             return self.rest.run(call);
         }
@@ -960,6 +961,7 @@ impl Toolbox for WithBasic {
             self.basic
                 .call(&call)
                 .await
+                .map(ToolOutput::from)
                 .map_err(|detail| ToolError { detail })
         })
     }

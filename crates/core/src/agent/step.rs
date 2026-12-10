@@ -40,6 +40,7 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 /// The whole agent behavior as a pure transition. No I/O, no clock, no tasks.
 /// A stale or duplicate result matches no id and is ignored.
@@ -355,7 +356,7 @@ fn on_summary_done(state: &mut AgentState, summary: SummaryId, result: Result<St
 fn on_tool_done(
     state: &mut AgentState,
     run: ToolRunId,
-    result: Result<String, ToolError>,
+    result: Result<ToolOutput, ToolError>,
     asked_owner: bool,
 ) -> Vec<Effect> {
     let (waiting, call_again) = match &mut state.phase {

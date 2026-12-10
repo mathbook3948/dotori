@@ -10,6 +10,9 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use image::GenericImageView;
 use image::RgbaImage;
 
@@ -134,6 +137,35 @@ async fn a_file_on_another_pc_is_not_looked_at() {
         unreachable!("sent makes a heard message")
     };
     assert_eq!(files.now(&message.content.attachments()[0]), None);
+}
+
+#[tokio::test]
+async fn a_picture_a_tool_made_is_looked_at_like_one_the_owner_sent() {
+    let dir = folder("made");
+    let path = dir.join("window.png");
+    RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 255]))
+        .save(&path)
+        .expect("saved");
+    let made = attachment::describe(&path).expect("described");
+    let conversation = vec![
+        Entry::ToolReturned {
+            call: ToolCallId::new("c1"),
+            result: Ok(ToolOutput {
+                text: String::from("a window"),
+                attachments: vec![made.clone()],
+            }),
+        },
+        Entry::ToolReturned {
+            call: ToolCallId::new("c2"),
+            result: Err(ToolError {
+                detail: String::from("failed"),
+            }),
+        },
+    ];
+
+    let files = look(&conversation).await;
+
+    assert!(matches!(files.now(&made), Some(Now::Same(Some(_)))));
 }
 
 #[test]

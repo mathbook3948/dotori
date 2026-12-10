@@ -16,6 +16,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
@@ -392,7 +393,7 @@ fn a_user_turn_that_ends_in_a_tool_result_is_marked_on_the_result() {
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_1"),
-            result: Ok(String::from("contents")),
+            result: Ok(ToolOutput::from("contents")),
         },
     ];
 

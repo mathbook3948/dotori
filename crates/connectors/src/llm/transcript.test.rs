@@ -25,6 +25,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use serde_json::value::RawValue;
 
 use super::*;
@@ -81,7 +82,7 @@ fn tool(id: &str) -> Action {
 fn returned(id: &str, result: Result<&str, &str>) -> Entry {
     Entry::ToolReturned {
         call: ToolCallId::new(id),
-        result: result.map(str::to_owned).map_err(|detail| ToolError {
+        result: result.map(ToolOutput::from).map_err(|detail| ToolError {
             detail: detail.to_owned(),
         }),
     }
@@ -1125,4 +1126,145 @@ fn a_request_carries_no_more_pictures_than_its_count() {
         .filter(|note| note.contains("<picture_left_out"))
         .count();
     assert_eq!(left_out, 5);
+}
+
+fn pictured(id: &str, path: &str) -> Entry {
+    Entry::ToolReturned {
+        call: ToolCallId::new(id),
+        result: Ok(ToolOutput {
+            text: format!("A picture of the window, saved at {path}."),
+            attachments: vec![file_at(path, Some(ImageFormat::Png), None)],
+        }),
+    }
+}
+
+fn seen_as(data: &str) -> Now {
+    Now::Same(Some(Arc::new(Picture {
+        media_type: "image/png",
+        data: data.to_owned(),
+    })))
+}
+
+#[test]
+fn a_picture_a_tool_made_follows_every_result_and_is_named_by_its_path() {
+    let conversation = vec![
+        heard(0, "창 좀 봐 줘"),
+        acted(1, vec![tool("c1"), tool("c2")], None),
+        pictured("c1", "/work/attachments/window.png"),
+        returned("c2", Ok("plain")),
+    ];
+    let files = Files::with(vec![("/work/attachments/window.png", seen_as("AAAA"))]);
+
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let Turn::User(parts) = &turns[2] else {
+        panic!("a user turn")
+    };
+    assert_eq!(
+        results(&turns[2]),
+        vec![
+            (
+                "c1",
+                "A picture of the window, saved at /work/attachments/window.png.",
+                false
+            ),
+            ("c2", "plain", false)
+        ]
+    );
+    assert_eq!(
+        parts[2],
+        Part::Note(String::from(
+            "<file path=\"/work/attachments/window.png\" bytes=\"2048\" type=\"image/png\"/>"
+        ))
+    );
+    assert!(matches!(&parts[3], Part::Image(picture) if picture.data == "AAAA"));
+    assert_eq!(parts.len(), 4);
+}
+
+#[test]
+fn pictures_tools_made_and_pictures_the_owner_sent_share_one_bound() {
+    let (mut conversation, _) = pictures_sent(MOST_PICTURES, 4);
+    let mut seen: Vec<(String, Now)> = (0..MOST_PICTURES)
+        .map(|n| {
+            (
+                format!("/home/me/shot-{n}.png"),
+                seen_as(&format!("AA{n:02}")),
+            )
+        })
+        .collect();
+    conversation.push(acted(conversation.len(), vec![tool("c1")], None));
+    conversation.push(pictured("c1", "/work/attachments/window.png"));
+    seen.push((
+        String::from("/work/attachments/window.png"),
+        seen_as("TOOL"),
+    ));
+    let files = Files::with(
+        seen.iter()
+            .map(|(path, now)| (path.as_str(), now.clone()))
+            .collect(),
+    );
+
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let pictures = pictures_in(&turns);
+    assert_eq!(pictures.len(), MOST_PICTURES);
+    assert_eq!(
+        pictures.last().map(|picture| picture.data.as_str()),
+        Some("TOOL")
+    );
+    assert!(
+        all_notes(&turns)
+            .iter()
+            .any(|note| note.contains("<picture_left_out path=\"/home/me/shot-0.png\">"))
+    );
+}
+
+#[test]
+fn a_picture_a_tool_made_that_is_left_out_says_to_take_it_again() {
+    let mut conversation = Vec::new();
+    let mut seen = Vec::new();
+    for n in 0..=MOST_PICTURES {
+        let id = format!("c{n}");
+        let path = format!("/work/attachments/window-{n}.png");
+        conversation.push(acted(conversation.len(), vec![tool(&id)], None));
+        conversation.push(pictured(&id, &path));
+        seen.push((path, seen_as("AAAA")));
+    }
+    let files = Files::with(
+        seen.iter()
+            .map(|(path, now)| (path.as_str(), now.clone()))
+            .collect(),
+    );
+
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let notes = all_notes(&turns);
+    let left_out: Vec<&&str> = notes
+        .iter()
+        .filter(|note| note.contains("<picture_left_out"))
+        .collect();
+    assert_eq!(left_out.len(), 1);
+    assert!(left_out[0].contains("window-0.png"));
+    assert!(left_out[0].contains("Take it again"));
 }

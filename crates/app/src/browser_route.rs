@@ -14,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::browser::OWNER_TOOLS;
@@ -90,7 +91,7 @@ impl BrowserRoute {
         })
     }
 
-    fn here(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn here(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if OWNER_TOOLS.contains(&call.name.as_str()) {
             self.owner.run(call)
         } else {
@@ -98,7 +99,7 @@ impl BrowserRoute {
         }
     }
 
-    async fn routed(&self, call: ToolCall) -> Result<String, ToolError> {
+    async fn routed(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.browser_pc(&call.name) {
             Where::Here => self.here(call).await,
             Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, false).await,
@@ -135,6 +136,7 @@ impl BrowserRoute {
             Where::Elsewhere(linked, pc) => self
                 .elsewhere(linked, &pc, call, true)
                 .await
+                .map(|output| output.text)
                 .map_err(|error| error.detail),
             Where::Nowhere => Err(String::from(
                 "no PC holds the browser right now; try again in a few seconds",
@@ -166,7 +168,7 @@ impl BrowserRoute {
         pc: &str,
         call: ToolCall,
         sub_session: bool,
-    ) -> Result<String, ToolError> {
+    ) -> Result<ToolOutput, ToolError> {
         let wait = ANSWER_WAIT + owner_wait(&call.name);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -210,7 +212,7 @@ impl BrowserRoute {
             answer = time::timeout(wait, rx) => match answer {
                 Ok(Ok(result)) => {
                     abandoned.answered = true;
-                    result.map_err(failed)
+                    result.map(ToolOutput::from).map_err(failed)
                 }
                 Ok(Err(_)) => Err(failed(String::from("the browser's PC stopped answering"))),
                 Err(_) => Err(failed(String::from("the browser's PC did not answer in time"))),
@@ -331,7 +333,10 @@ impl BrowserRoute {
                     .unwrap_or("{}")
                     .to_owned(),
             };
-            self.here(call).await.map_err(|error| error.detail)
+            self.here(call)
+                .await
+                .map(|output| output.text)
+                .map_err(|error| error.detail)
         };
         let reply = match result {
             Ok(result) => json!({ "kind": "tool_result", "id": id, "result": result }),
@@ -346,7 +351,7 @@ impl Toolbox for BrowserRoute {
         self.local.specs()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if OWNER_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
                 Err(ToolError {
@@ -367,7 +372,7 @@ impl Toolbox for OwnerRoute {
         self.route.owner.specs()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !OWNER_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
                 Err(ToolError {

@@ -11,6 +11,7 @@ use crate::message::Place;
 use crate::message::Role;
 use crate::message::Sender;
 use crate::tool::ToolCallId;
+use crate::tool::ToolOutput;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -140,7 +141,9 @@ fn without_a_message_after_the_cut_the_last_message_starts_it() {
     conversation.push(heard("마지막 말"));
     conversation.push(Entry::ToolReturned {
         call: ToolCallId::new("t1"),
-        result: Ok("다".repeat(Room::DEFAULT.kept() + Room::DEFAULT.step())),
+        result: Ok(ToolOutput::from(
+            "다".repeat(Room::DEFAULT.kept() + Room::DEFAULT.step()),
+        )),
     });
 
     assert_eq!(carried(&conversation, Room::DEFAULT).start, last);
@@ -308,7 +311,9 @@ fn without_a_message_leaving_little_after_it_the_last_message_is_named() {
     conversation.push(heard("마지막 말"));
     conversation.push(Entry::ToolReturned {
         call: ToolCallId::new("t1"),
-        result: Ok("다".repeat(Room::DEFAULT.tail() + Room::DEFAULT.step())),
+        result: Ok(ToolOutput::from(
+            "다".repeat(Room::DEFAULT.tail() + Room::DEFAULT.step()),
+        )),
     });
 
     let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
@@ -323,7 +328,7 @@ fn without_a_message_after_the_start_there_is_nothing_to_name() {
         heard("하나"),
         Entry::ToolReturned {
             call: ToolCallId::new("t1"),
-            result: Ok("다".repeat(Room::DEFAULT.summarize_at())),
+            result: Ok(ToolOutput::from("다".repeat(Room::DEFAULT.summarize_at()))),
         },
     ];
 

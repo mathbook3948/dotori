@@ -24,6 +24,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Role;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_memory::EntityName;
@@ -507,7 +508,7 @@ impl Toolbox for MainTools {
         !OWN_TOOLS.contains(&call.name.as_str()) && self.shared.waits_for_owner(call)
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
             if let Err(detail) = self.turn.spoke() {
                 return Box::pin(async { Err(ToolError { detail }) });
@@ -556,7 +557,8 @@ impl Toolbox for MainTools {
                     .and_then(|done| done)
                 }
             };
-            done.map_err(|detail| ToolError { detail })
+            done.map(ToolOutput::from)
+                .map_err(|detail| ToolError { detail })
         })
     }
 }

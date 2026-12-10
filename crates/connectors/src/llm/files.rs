@@ -34,7 +34,7 @@ pub(crate) const MOST_PICTURES: usize = 20;
 /// on a whole request.
 pub(crate) const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How each file the owner sent is now, by path, as the model is about to read the
+/// How each file the owner sent or a tool made is now, by path, as the model is about to read the
 /// conversation. A file missing from it was not looked at, such as one on another PC.
 #[derive(Debug, Default)]
 pub(crate) struct Files(HashMap<String, Now>);
@@ -106,15 +106,11 @@ impl Files {
     }
 }
 
-/// Looks at every file sent on this PC in `conversation`, off the async threads.
+/// Looks at every file sent or made on this PC in `conversation`, off the async threads.
 pub(crate) async fn look(conversation: &[Entry]) -> Files {
     let sent: Vec<Attachment> = conversation
         .iter()
-        .filter_map(|entry| match entry {
-            Entry::Heard { message, .. } => Some(message.content.attachments()),
-            _ => None,
-        })
-        .flatten()
+        .flat_map(files_of)
         .filter(|attachment| attachment.pc.is_none())
         .cloned()
         .collect();
@@ -125,6 +121,17 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
     tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::pasted_folder()))
         .await
         .unwrap_or_default()
+}
+
+/// The files `entry` brought: the ones the owner sent with a message, or the ones a tool made.
+pub(crate) fn files_of(entry: &Entry) -> &[Attachment] {
+    match entry {
+        Entry::Heard { message, .. } => message.content.attachments(),
+        Entry::ToolReturned {
+            result: Ok(output), ..
+        } => &output.attachments,
+        _ => &[],
+    }
 }
 
 /// What [`look`] finds for the main conversation a summary is asked at the end of, if any.

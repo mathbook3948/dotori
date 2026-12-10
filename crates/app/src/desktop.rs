@@ -16,6 +16,7 @@ use dotori_connectors::peer::hub::Heard;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_desktop::Answer;
@@ -387,12 +388,13 @@ impl Toolbox for WithDesktop {
         specs
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if call.name == READ_DESKTOP {
             return Box::pin(async move {
                 self.desktops
                     .run(&call.input)
                     .await
+                    .map(ToolOutput::from)
                     .map_err(|detail| ToolError { detail })
             });
         }

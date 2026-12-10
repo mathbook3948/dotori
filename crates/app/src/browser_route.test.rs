@@ -7,8 +7,8 @@ impl Toolbox for Echo {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(format!("here {}", call.name)) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(format!("here {}", call.name))) })
     }
 }
 
@@ -26,11 +26,11 @@ async fn alone_every_tool_runs_here() {
 
     assert_eq!(
         route.run(call("run_in_browser")).await.expect("ran"),
-        "here run_in_browser"
+        ToolOutput::from("here run_in_browser")
     );
     assert_eq!(
         route.run(call("fetch_url")).await.expect("ran"),
-        "here fetch_url"
+        ToolOutput::from("here fetch_url")
     );
 }
 
@@ -84,8 +84,13 @@ mod linked {
             Vec::new()
         }
 
-        fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-            Box::pin(async move { Ok(format!("{} ran {} with {}", self.0, call.name, call.input)) })
+        fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            Box::pin(async move {
+                Ok(ToolOutput::from(format!(
+                    "{} ran {} with {}",
+                    self.0, call.name, call.input
+                )))
+            })
         }
     }
 
@@ -197,15 +202,15 @@ mod linked {
         browser.input = String::from(r#"{"code":"1"}"#);
         assert_eq!(
             a_route.run(browser).await.expect("ran"),
-            r#"B ran run_in_browser with {"code":"1"}"#
+            ToolOutput::from(r#"B ran run_in_browser with {"code":"1"}"#)
         );
         assert_eq!(
             a_route.run(call("fetch_url")).await.expect("ran"),
-            "A ran fetch_url with {}"
+            ToolOutput::from("A ran fetch_url with {}")
         );
         assert_eq!(
             b_route.run(call("read_page")).await.expect("ran"),
-            "B ran read_page with {}"
+            ToolOutput::from("B ran read_page with {}")
         );
     }
 
@@ -216,11 +221,11 @@ mod linked {
             Vec::new()
         }
 
-        fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+        fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
             Box::pin(async move {
                 time::sleep(Duration::from_secs(3)).await;
                 self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(String::from("acted"))
+                Ok(ToolOutput::from("acted"))
             })
         }
     }

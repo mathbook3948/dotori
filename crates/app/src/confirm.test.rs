@@ -14,9 +14,9 @@ impl Toolbox for Counting {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move { Ok(format!("ran {}", call.name)) })
+        Box::pin(async move { Ok(ToolOutput::from(format!("ran {}", call.name))) })
     }
 }
 
@@ -64,7 +64,7 @@ async fn a_call_the_owner_did_not_list_runs_at_once() {
 
     assert_eq!(
         asking.run(call("notes__read")).await.expect("ran"),
-        "ran notes__read"
+        ToolOutput::from("ran notes__read")
     );
     assert_eq!(counting.0.load(Ordering::SeqCst), 1);
 }
@@ -84,7 +84,7 @@ async fn a_listed_call_waits_and_runs_only_once_the_owner_allows_it() {
 
     let waited = asking.run(call("mail__send")).await.expect("waits");
 
-    assert_eq!(waited, WAITING);
+    assert_eq!(waited, ToolOutput::from(WAITING));
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
     let ToWindow::Ask {
         id, tool, input, ..
@@ -194,12 +194,12 @@ async fn guarded_tools_join_the_others_and_run_where_they_are() {
     assert_eq!(names, ["mail__send"]);
     assert_eq!(
         guarded.run(call("mail__send")).await.expect("ran"),
-        r#"sent {"to":"boss@example.com","text":"I quit"}"#
+        ToolOutput::from(r#"sent {"to":"boss@example.com","text":"I quit"}"#)
     );
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
     assert_eq!(
         guarded.run(call("fetch_url")).await.expect("ran"),
-        "ran fetch_url"
+        ToolOutput::from("ran fetch_url")
     );
 }
 
@@ -233,7 +233,10 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
 
     for tool in dotori_mcp::browser::OWNER_TOOLS {
         assert!(waits.waits_for_owner(&call(tool)));
-        assert_eq!(waits.run(call(tool)).await.expect("shown"), CARD_SHOWN);
+        assert_eq!(
+            waits.run(call(tool)).await.expect("shown"),
+            ToolOutput::from(CARD_SHOWN)
+        );
         let outcome = time::timeout(Duration::from_secs(5), heard.recv())
             .await
             .expect("in time")
@@ -246,7 +249,7 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
     }
     let ran = waits.run(call("notes__read")).await.expect("ran");
 
-    assert_eq!(ran, "ran notes__read");
+    assert_eq!(ran, ToolOutput::from("ran notes__read"));
     assert!(waits.waits_for_owner(&call("mail__send")));
     assert!(!waits.waits_for_owner(&call("notes__read")));
     assert_eq!(counting.0.load(Ordering::SeqCst), 1);
@@ -263,8 +266,8 @@ impl Toolbox for Echo {
         Vec::new()
     }
 
-    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<String, ToolError>> {
-        Box::pin(async move { Ok(call.input) })
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(call.input)) })
     }
 }
 
@@ -314,7 +317,10 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
     assert!(waits.run(asked.clone()).await.is_err());
 
     asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["a.com"]}"#);
-    assert_eq!(waits.run(asked).await.expect("shown"), FORM_SHOWN);
+    assert_eq!(
+        waits.run(asked).await.expect("shown"),
+        ToolOutput::from(FORM_SHOWN)
+    );
     let ToWindow::Form { id, .. } = shown(&published.recv().await.expect("shown").line) else {
         panic!("a form card");
     };
