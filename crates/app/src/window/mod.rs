@@ -20,6 +20,7 @@ mod motion;
 mod pages;
 pub(crate) mod parts;
 mod pcs;
+mod place;
 mod rich;
 mod routines;
 mod sandbox;
@@ -53,6 +54,7 @@ use gpui::AppContext;
 use gpui::Application;
 use gpui::BorrowAppContext;
 use gpui::Bounds;
+use gpui::Entity;
 use gpui::Focusable;
 use gpui::Global;
 use gpui::KeyBinding;
@@ -74,6 +76,7 @@ use crate::home::Home;
 use crate::language;
 use crate::link;
 use crate::lock::Exclusive;
+use crate::pc_store::PcStore;
 use crate::screen_link;
 use crate::window::chat::ChatView;
 use crate::window::front::Front;
@@ -81,6 +84,7 @@ use crate::window::front::Shown;
 use crate::window::identity::Identity;
 use crate::window::parts::Assets;
 use crate::window::parts::FONT_FILES;
+use crate::window::place::Places;
 use crate::window::settings::SettingsView;
 use crate::window::theme::Look;
 use crate::window::tokens::WINDOW;
@@ -94,6 +98,7 @@ const UNSEEN_VARIABLE: &str = "DOTORI_WINDOW_UNSEEN";
 const UNSEEN_AT: f32 = -20_000.;
 const ICON_EVERY: u32 = 4;
 const WINDOW_LOCK_WAIT: Duration = Duration::from_millis(200);
+const PLACE_SETTLES: Duration = Duration::from_millis(500);
 
 /// Which window to show. Every window runs in one process apart from the daemon, which ends with
 /// its last window, so closing them all frees everything GPUI held.
@@ -172,8 +177,9 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 }
             })
             .detach();
-            cx.on_app_quit(move |_| {
+            cx.on_app_quit(move |cx| {
                 reachable.take();
+                cx.update_global(|windows: &mut Windows, _| windows.places.save_all());
                 async {}
             })
             .detach();
@@ -236,6 +242,8 @@ struct Windows {
     open: HashMap<Which, AnyWindowHandle>,
     dress: fn(&Window),
     closing: bool,
+    places: Places,
+    settling: bool,
 }
 
 impl Global for Windows {}
@@ -243,15 +251,24 @@ impl Global for Windows {}
 impl Windows {
     fn new(home: Home, dress: fn(&Window)) -> Self {
         Self {
+            places: Places::new(PcStore::new(&home)),
             home,
             open: HashMap::new(),
             dress,
             closing: false,
+            settling: false,
         }
     }
 
     fn keep_only(&mut self, left: &[AnyWindowHandle]) -> bool {
-        self.open.retain(|_, handle| left.contains(handle));
+        let places = &mut self.places;
+        self.open.retain(|which, handle| {
+            let open = left.contains(handle);
+            if !open {
+                places.closed(*which);
+            }
+            open
+        });
         self.closing = left.is_empty();
         self.closing
     }
@@ -275,6 +292,9 @@ impl Windows {
             return Ok(Shown::Yes);
         }
         let handle = self.open_window(which, unseen, cx)?;
+        if !unseen && let Ok(bounds) = handle.update(cx, |_, window, _| window.window_bounds()) {
+            self.places.opened(which, bounds);
+        }
         self.open.insert(which, handle);
         if !unseen {
             cx.activate(true);
@@ -283,7 +303,7 @@ impl Windows {
     }
 
     fn open_window(
-        &self,
+        &mut self,
         which: Which,
         unseen: bool,
         cx: &mut App,
@@ -295,13 +315,22 @@ impl Windows {
             Which::Onboarding => (words().common.onboarding_title)(),
         };
         let opens_as = size(px(WINDOW.0), px(WINDOW.1));
-        let bounds = if unseen {
-            Bounds::new(point(px(UNSEEN_AT), px(UNSEEN_AT)), opens_as)
+        let kept = if unseen {
+            None
         } else {
-            Bounds::centered(None, opens_as, cx)
+            let screens: Vec<_> = cx.displays().iter().map(|screen| screen.bounds()).collect();
+            self.places.opening(which, &screens)
         };
+        let bounds = match kept {
+            Some(kept) => kept,
+            None if unseen => {
+                WindowBounds::Windowed(Bounds::new(point(px(UNSEEN_AT), px(UNSEEN_AT)), opens_as))
+            }
+            None => WindowBounds::Windowed(Bounds::centered(None, opens_as, cx)),
+        };
+        let maximized = matches!(bounds, WindowBounds::Maximized(_));
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(bounds),
             focus: !unseen,
             window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
             is_resizable: true,
@@ -334,6 +363,7 @@ impl Windows {
                         )
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
+                    follow_place(which, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
                 })
@@ -353,6 +383,7 @@ impl Windows {
                         true
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
+                    follow_place(which, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
                 })
@@ -363,6 +394,52 @@ impl Windows {
             }
         };
         opened.map_err(|error| error.to_string())
+    }
+}
+
+fn follow_place<V: 'static>(
+    which: Which,
+    unseen: bool,
+    maximized: bool,
+    view: &Entity<V>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if unseen {
+        return;
+    }
+    if maximized && !window.is_maximized() {
+        window.zoom_window();
+    }
+    view.update(cx, |_, cx| {
+        cx.observe_window_bounds(window, move |_, window, cx| {
+            let bounds = window.window_bounds();
+            cx.defer(move |cx| moved(which, bounds, cx));
+        })
+        .detach();
+    });
+}
+
+fn moved(which: Which, bounds: WindowBounds, cx: &mut App) {
+    if !cx.has_global::<Windows>() {
+        return;
+    }
+    let settle = cx.update_global(|windows: &mut Windows, _| {
+        let settle = windows.places.moved(which, bounds) && !windows.settling;
+        windows.settling |= settle;
+        settle
+    });
+    if settle {
+        cx.spawn(async |cx| {
+            cx.background_executor().timer(PLACE_SETTLES).await;
+            let _ = cx.update(|cx| {
+                cx.update_global(|windows: &mut Windows, _| {
+                    windows.settling = false;
+                    windows.places.save_all();
+                });
+            });
+        })
+        .detach();
     }
 }
 
