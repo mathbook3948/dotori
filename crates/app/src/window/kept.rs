@@ -246,7 +246,6 @@ impl KeptView {
         cx.notify();
     }
 
-    /// Goes back to the conversation, once the owner lets go of a skill's text they changed.
     fn leave_to_chat(&mut self, cx: &mut Context<Self>) {
         let changed = self.page == Kept::Skills
             && self

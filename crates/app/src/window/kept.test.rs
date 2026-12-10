@@ -623,7 +623,7 @@ fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
         1,
         "letting it go goes back to the conversation"
     );
-    assert_eq!(skills_of(&view, cx).0, false);
+    assert!(!skills_of(&view, cx).0);
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
     assert!(kept.contains("\n영수증을 붙여요.\n"), "{kept}");
     let _ = std::fs::remove_dir_all(&root);
