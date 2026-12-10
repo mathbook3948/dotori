@@ -192,9 +192,11 @@ colors:
     light:
       cap: "#5B3A1E"
       nut: "#C98A4B"
+      tile: "#F7F3EE"
     dark:
       cap: "#8B5A2B"
       nut: "#D99A5B"
+      tile: "#1B1714"
 typography:
   body:
     fontSize: 14px
@@ -245,6 +247,7 @@ spacing:
 tile:
   light: "#FCE8CC"
   dark: "#30241A"
+  fade: 22%
 feature:
   time: "#D07A22"
   web: "#4C8DF6"
@@ -330,7 +333,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
-- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one.
+- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. In the Dock it sits on `logo.light.tile` in the rounded square of macOS's icon grid, whatever the theme, since the Dock icon does not follow it. `logo.dark.tile` is the ground of the logo for dark pages, such as the README's. dotori's character, the assistant's picture until the owner gives it another, wears the logo's colors, and its eyes are holes that show its tile.
 - Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
 - A row that stands for a site, such as a linked account, opens with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
 
@@ -349,6 +352,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
+- The chat window alone shows who it is: the assistant's picture, centered at the top over the conversation, with its name under it on one line in `small` semibold. It leaves when the welcome already shows the picture.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
@@ -392,7 +396,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, a spinner while dotori checks something, and a skeleton's breath while a list waits.
+- The only motions that repeat are the thinking mark, the splash's picture and the chat window's picture at the top while dotori works, breathing with `motion.working`, a spinner while dotori checks something, and a skeleton's breath while a list waits.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
@@ -459,7 +463,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: always on its tile, the owner's picture or the acorn on the `tile` fill, the same in every window.
+- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the tile is round, `spacing.xs` wider on each side than the picture, and the outer `tile.fade` of its radius fades into the canvas, with no line or shadow around it. The owner's picture fills that round tile and fades the same way.
 
 ## Do's and Don'ts
 
@@ -471,6 +475,6 @@ These parts are shared by every window. Build a screen from them before making a
 - Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
 - Don't stretch a switch, a choice track or a picker across a wide window, and don't leave a settings section pinned to the left of a wide pane.
 - Don't put borders around cards or buttons. A group card and a table are the exception: they sit on a `surface` pane, where a shadow would not show them, so a `line` draws their edge. In the dark look the `rim` along a card's top edge is the one line they carry.
-- Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
+- Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side. The faded edge of the assistant's tile at the top of the chat window is the one gradient.
 - Don't fill large areas with `primary`, not even the owner's bubbles.
 - Don't let anything jump, flicker or wait for the network before it answers the owner.

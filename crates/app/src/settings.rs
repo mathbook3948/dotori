@@ -180,7 +180,8 @@ pub(crate) struct Settings {
 }
 
 /// What the owner calls the assistant and the picture it shows as. `icon` names an image the
-/// settings window kept in the `icons` folder; without one the assistant shows as the acorn.
+/// settings window kept in the `icons` folder; without one the windows show dotori's character
+/// and the tray shows the acorn.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssistantSettings {

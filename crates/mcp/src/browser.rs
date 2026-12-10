@@ -57,6 +57,7 @@ use crate::skills;
 use crate::trail;
 use crate::trail::Footprint;
 use crate::trail::Trail;
+use crate::upload::Upload;
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const LOAD_WAIT: Duration = Duration::from_secs(20);
@@ -64,6 +65,7 @@ const SETTLE: Duration = Duration::from_millis(400);
 const POLL: Duration = Duration::from_millis(200);
 const SNAPSHOT: &str = include_str!("snapshot.js");
 const FILL_JS: &str = include_str!("fill.js");
+const UPLOAD_JS: &str = include_str!("upload.js");
 const SHOWN: usize = 20_000;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const RUN_WAIT: Duration = Duration::from_secs(100);
@@ -83,11 +85,17 @@ pub const ASK: &str = "ask_owner_in_browser";
 pub const FILL: &str = "ask_owner_to_fill";
 /// The tool that logs in with an account the vault keeps.
 pub const FILL_LOGIN: &str = "fill_login";
+/// The tool that puts files of the PC that holds the browser into the page, once the owner
+/// allowed it.
+pub const UPLOAD: &str = "upload_files";
 /// Every browser tool, which run on the PC that holds the browser.
-pub const TOOLS: [&str; 5] = [RUN, READ, ASK, FILL, FILL_LOGIN];
-/// The browser tools only the main session has, since they reach the owner in the chat window.
-/// Each waits for the owner there: for a card's answer, or for the browser handed back.
+pub const TOOLS: [&str; 6] = [RUN, READ, ASK, FILL, FILL_LOGIN, UPLOAD];
+/// The browser tools that reach the owner in the chat window. Each waits for the owner there: for
+/// a card's answer, or for the browser handed back.
 pub const OWNER_TOOLS: [&str; 3] = [ASK, FILL, FILL_LOGIN];
+/// The browser tools only the main session has: those that reach the owner, and the upload, which
+/// runs only once the owner allowed the call.
+pub const MAIN_TOOLS: [&str; 4] = [ASK, FILL, FILL_LOGIN, UPLOAD];
 /// How long a call to `tool` may wait for the owner in the chat window: for a card's answer, or
 /// for the browser handed back.
 pub fn owner_wait(tool: &str) -> Duration {
@@ -104,6 +112,10 @@ const AUTH_WAIT: Duration = Duration::from_secs(90);
 const PRESS_PAUSE: Duration = Duration::from_millis(150);
 const SEAL_WAIT: Duration = Duration::from_secs(2);
 const PENDING_WAIT: Duration = Duration::from_secs(10 * 60);
+const CHOOSER_WAIT: Duration = Duration::from_secs(5);
+const ANY_DROP: u64 = 1 | 2 | 16;
+const NO_CHOOSER: &str = "the page has no file chooser open, so dotori put no file in. Name the \
+                          file input, the button that opens the file chooser, or the drop area with `ref`";
 const TOUCHED: &str = "code ran on this page since it loaded, so dotori shows no card and fills \
                        nothing on it. Load it again with read_page and its `url`, then call this again \
                        without running evaluate on it first.";
@@ -409,21 +421,23 @@ enum Action {
     Ask,
     Fill,
     LogIn,
+    Upload,
 }
 
-const ACTIONS: [Action; 5] = [
+const ACTIONS: [Action; 6] = [
     Action::Run,
     Action::Read,
     Action::Ask,
     Action::Fill,
     Action::LogIn,
+    Action::Upload,
 ];
 
 impl Action {
     fn owner_only(self) -> bool {
         match self {
             Self::Run | Self::Read => false,
-            Self::Ask | Self::Fill | Self::LogIn => true,
+            Self::Ask | Self::Fill | Self::LogIn | Self::Upload => true,
         }
     }
 }
@@ -1141,25 +1155,7 @@ impl Browser {
             }
             Ok(done)
         };
-        let click = |at: u64| async move {
-            let point = on("at", at, Value::Null).await?;
-            let x = point.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-            let y = point.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-            page.running.screen.pointer(x, y);
-            page.send(
-                "Input.dispatchMouseEvent",
-                json!({ "type": "mouseMoved", "x": x, "y": y }),
-            )
-            .await?;
-            for kind in ["mousePressed", "mouseReleased"] {
-                page.send(
-                    "Input.dispatchMouseEvent",
-                    json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 }),
-                )
-                .await?;
-            }
-            Ok::<(), String>(())
-        };
+        let click = |at: u64| async move { page.press_at(&on("at", at, Value::Null).await?).await };
         for step in steps {
             match step {
                 Step::Type(at, value, secret) => {
@@ -1553,6 +1549,118 @@ impl Browser {
             }
             _ => Ok(()),
         }
+    }
+
+    async fn upload(&self, arguments: Value) -> Result<String, String> {
+        let upload = Upload::parse(&arguments)?;
+        if self.owner.lock().await.is_some() {
+            return Err(String::from(OWNER_HOLDS));
+        }
+        if self.card_waits() {
+            return Err(String::from(CARD_WAITING));
+        }
+        let _acting = self.acting.lock().await;
+        let running = self.page().await?;
+        let page = Page { running: &running };
+        self.locked_here(&page).await?;
+        self.settle_pending(&page).await;
+        let href = page.evaluate("location.href").await?;
+        upload.on_site(href.as_str().unwrap_or_default())?;
+        self.screen.update(json!({ "mode": "agent" }));
+        let put = self.put_files(&page, &upload).await;
+        let shown = match put {
+            Ok(()) => match page.guard().await {
+                Ok(()) => page.snapshot().await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        let stored = self.stored_secrets(&page).await;
+        drop(running);
+        self.screen.update(json!({ "mode": "idle" }));
+        let shown = self.released(&shown?, &stored)?;
+        Ok(format!(
+            "Put into the page: {}. The page now:\n{}",
+            upload.names(),
+            fetch::window(&shown, 0, SHOWN)
+        ))
+    }
+
+    async fn put_files(&self, page: &Page<'_>, upload: &Upload) -> Result<(), String> {
+        let target = match upload.at {
+            Some(at) => Some((at, file_target(page, at).await?)),
+            None => None,
+        };
+        let chosen = match target {
+            Some((_, Target::Input { node, multiple })) => {
+                fits(upload, multiple)?;
+                page.send(
+                    "DOM.setFileInputFiles",
+                    json!({ "files": upload.files, "backendNodeId": node }),
+                )
+                .await?;
+                return page.settle().await;
+            }
+            Some((at, Target::Other(node))) if upload.drop => {
+                return drop_files(page, at, node, &upload.files).await;
+            }
+            Some((at, Target::Other(node))) => match self.chooser() {
+                Some(open) => open,
+                None => {
+                    let (frame, _) = page.document().await?;
+                    let world = fresh_world(page, &frame).await?;
+                    page.press_at(&point_of(page, world, at, node).await?)
+                        .await?;
+                    let opened = async {
+                        loop {
+                            if let Some(open) = self.chooser() {
+                                return open;
+                            }
+                            time::sleep(POLL).await;
+                        }
+                    };
+                    time::timeout(CHOOSER_WAIT, opened).await.map_err(|_| {
+                        format!(
+                            "pressing [{at}] opened no file chooser, so dotori put no file in; name the file input or the drop area instead"
+                        )
+                    })?
+                }
+            },
+            None => self.chooser().ok_or(NO_CHOOSER)?,
+        };
+        fits(
+            upload,
+            chosen.get("multiple").and_then(Value::as_bool) == Some(true),
+        )?;
+        let session = chosen
+            .get("session")
+            .and_then(Value::as_str)
+            .unwrap_or(&page.running.session);
+        let tree = page
+            .running
+            .cdp
+            .send("Page.getFrameTree", json!({}), Some(session))
+            .await?;
+        let frame = chosen
+            .get("frame")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        upload.on_site(&frame_url(&tree["frameTree"], frame).unwrap_or_default())?;
+        page.running
+            .cdp
+            .send(
+                "DOM.setFileInputFiles",
+                json!({ "files": upload.files, "backendNodeId": chosen["node"] }),
+                Some(session),
+            )
+            .await?;
+        self.screen.update(json!({ "picker": null }));
+        page.settle().await
+    }
+
+    fn chooser(&self) -> Option<Value> {
+        let picker = self.screen.state.lock().expect("unpoisoned")["picker"].clone();
+        (picker.get("kind").and_then(Value::as_str) == Some("files")).then_some(picker)
     }
 
     /// Writes the open browser's cookies for the owner's other PCs every so often, while this
@@ -2132,6 +2240,7 @@ async fn watch(
                     "kind": "files",
                     "multiple": params.get("mode").and_then(Value::as_str) == Some("selectMultiple"),
                     "node": params.get("backendNodeId").cloned().unwrap_or(Value::Null),
+                    "frame": params.get("frameId").cloned().unwrap_or(Value::Null),
                     "session": session,
                 } }));
                 None
@@ -2150,6 +2259,14 @@ async fn watch(
                 Some(("Page.screencastFrameAck", json!({ "sessionId": id })))
             }
             Some("Page.frameNavigated") if params.pointer("/frame/parentId").is_none() => {
+                let chooser_gone = {
+                    let picker = &screen.state.lock().expect("unpoisoned")["picker"];
+                    picker.get("kind").and_then(Value::as_str) == Some("files")
+                        && picker.get("session").and_then(Value::as_str) == session
+                };
+                if chooser_gone {
+                    screen.update(json!({ "picker": null }));
+                }
                 if session == Some(main_session.as_str())
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
@@ -2274,6 +2391,139 @@ async fn node_of(page: &Page<'_>, refs: i64, at: u64) -> Result<i64, String> {
         .pointer("/node/backendNodeId")
         .and_then(Value::as_i64)
         .ok_or_else(missing)
+}
+
+fn frame_url(tree: &Value, frame: &str) -> Option<String> {
+    if tree.pointer("/frame/id").and_then(Value::as_str) == Some(frame) {
+        return tree
+            .pointer("/frame/url")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+    }
+    tree.get("childFrames")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|child| frame_url(child, frame))
+}
+
+enum Target {
+    Input { node: i64, multiple: bool },
+    Other(i64),
+}
+
+async fn file_target(page: &Page<'_>, at: u64) -> Result<Target, String> {
+    let refs = page.world(false).await?;
+    let node = node_of(page, refs, at).await?;
+    let object = page.resolve(node, refs).await?;
+    let reply = page
+        .send(
+            "Runtime.callFunctionOn",
+            json!({
+                "functionDeclaration": UPLOAD_JS,
+                "objectId": object,
+                "arguments": [{ "value": "control" }],
+                "returnByValue": false
+            }),
+        )
+        .await?;
+    let Some(control) = reply.pointer("/result/objectId").and_then(Value::as_str) else {
+        return Ok(Target::Other(node));
+    };
+    let described = page
+        .send("DOM.describeNode", json!({ "objectId": control }))
+        .await;
+    let _ = page
+        .send("Runtime.releaseObject", json!({ "objectId": control }))
+        .await;
+    let described = described?;
+    let input = described
+        .pointer("/node/backendNodeId")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| format!("[{at}] is not on the page now; read the page again"))?;
+    let multiple = described
+        .pointer("/node/attributes")
+        .and_then(Value::as_array)
+        .is_some_and(|attributes| {
+            attributes.iter().step_by(2).any(|name| {
+                name.as_str()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("multiple"))
+            })
+        });
+    Ok(Target::Input {
+        node: input,
+        multiple,
+    })
+}
+
+fn fits(upload: &Upload, multiple: bool) -> Result<(), String> {
+    if upload.files.len() > 1 && !multiple {
+        return Err(format!(
+            "the page takes one file there, and {} were named, so dotori put no file in",
+            upload.files.len()
+        ));
+    }
+    Ok(())
+}
+
+async fn point_of(page: &Page<'_>, world: i64, at: u64, node: i64) -> Result<Value, String> {
+    let object = page
+        .resolve(node, world)
+        .await
+        .map_err(|_| format!("[{at}] is not on the page now; read the page again"))?;
+    let point = page
+        .call_in(
+            world,
+            FILL_JS,
+            vec![
+                json!({ "value": "at" }),
+                json!({ "value": null }),
+                json!({ "objectId": object }),
+            ],
+        )
+        .await?;
+    if point.get("error").is_some() {
+        return Err(format!(
+            "[{at}] is not on the page now; read the page again"
+        ));
+    }
+    Ok(point)
+}
+
+async fn drop_files(page: &Page<'_>, at: u64, node: i64, files: &[String]) -> Result<(), String> {
+    let (frame, _) = page.document().await?;
+    let world = fresh_world(page, &frame).await?;
+    let point = point_of(page, world, at, node).await?;
+    let (x, y) = (
+        point.get("x").and_then(Value::as_f64).unwrap_or(0.0),
+        point.get("y").and_then(Value::as_f64).unwrap_or(0.0),
+    );
+    page.running.screen.pointer(x, y);
+    page.call_in(world, UPLOAD_JS, vec![json!({ "value": "watch" })])
+        .await?;
+    let drag = |kind: &str| {
+        json!({
+            "type": kind,
+            "x": x,
+            "y": y,
+            "data": { "items": [], "files": files, "dragOperationsMask": ANY_DROP }
+        })
+    };
+    page.send("Input.dispatchDragEvent", drag("dragEnter"))
+        .await?;
+    page.send("Input.dispatchDragEvent", drag("dragOver"))
+        .await?;
+    let taken = page
+        .call_in(world, UPLOAD_JS, vec![json!({ "value": "taken" })])
+        .await?;
+    if taken != Value::Bool(true) {
+        page.send("Input.dispatchDragEvent", drag("dragCancel"))
+            .await?;
+        return Err(format!(
+            "[{at}] does not take dropped files, so dotori dropped nothing; name the file input or the button that opens the file chooser instead"
+        ));
+    }
+    page.send("Input.dispatchDragEvent", drag("drop")).await?;
+    page.settle().await
 }
 
 async fn fresh_world(page: &Page<'_>, frame: &str) -> Result<i64, String> {
@@ -2546,6 +2796,7 @@ impl BrowserTool {
         let done = match self.action {
             Action::Fill => self.browser.fill(arguments).await,
             Action::LogIn => self.browser.log_in(arguments).await,
+            Action::Upload => self.browser.upload(arguments).await,
             Action::Run | Action::Read | Action::Ask => self.drive(arguments).await,
         };
         match done {
@@ -2588,7 +2839,7 @@ impl BrowserTool {
             _ => None,
         };
         let script = match self.action {
-            Action::Read | Action::Ask | Action::Fill | Action::LogIn => None,
+            Action::Read | Action::Ask | Action::Fill | Action::LogIn | Action::Upload => None,
             Action::Run => Some(
                 arguments
                     .get("code")
@@ -2683,6 +2934,10 @@ impl BrowserTool {
             return Err(error);
         }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
+        let shown = match self.browser.chooser() {
+            Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
+            None => shown,
+        };
         let page_only = shown.clone();
         let told = match (said, shown) {
             (Ok(said), Ok(shown)) => Ok(format!("{said}{shown}")),
@@ -2697,6 +2952,14 @@ impl BrowserTool {
             None => text,
         };
         told.map(head).map_err(head)
+    }
+}
+
+fn chooser_note(open: &Value) -> &'static str {
+    if open.get("multiple").and_then(Value::as_bool) == Some(true) {
+        "The page has a file chooser open and waits for files. upload_files puts them in, once the owner allows it."
+    } else {
+        "The page has a file chooser open and waits for a file. upload_files puts it in, once the owner allows it."
     }
 }
 
@@ -2956,6 +3219,25 @@ impl Page<'_> {
         }
     }
 
+    async fn press_at(&self, point: &Value) -> Result<(), String> {
+        let x = point.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+        let y = point.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+        self.running.screen.pointer(x, y);
+        self.send(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseMoved", "x": x, "y": y }),
+        )
+        .await?;
+        for kind in ["mousePressed", "mouseReleased"] {
+            self.send(
+                "Input.dispatchMouseEvent",
+                json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 }),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     async fn resolve(&self, node: i64, context: i64) -> Result<String, String> {
         let resolved = self
             .send(
@@ -3047,6 +3329,7 @@ impl Tool for BrowserTool {
             Action::Ask => ASK,
             Action::Fill => FILL,
             Action::LogIn => FILL_LOGIN,
+            Action::Upload => UPLOAD,
         }
     }
 
@@ -3103,6 +3386,16 @@ impl Tool for BrowserTool {
                  when the vault keeps no account for the page. Your browser holds no passkey and \
                  turns every passkey request down at once, so when a site asks for one, choose its \
                  other way to sign in, such as a password."
+            }
+            Action::Upload => {
+                "Puts files of the PC that holds your browser into the page open there, as an upload. \
+                 The owner sees the files and `site` on a card and allows each call first. Give \
+                 the files' full paths, such as those the owner attached, and `site`, the host in \
+                 the page's URL; nothing goes in when the page is then on another host or not on \
+                 https. With `ref`, the files go to that file input, or to the file chooser that \
+                 pressing that button opens; with `drop`, they are dropped on that area as from the \
+                 desktop. Without `ref`, they go to the file chooser the page has open. Files go \
+                 into a page only this way."
             }
         }
     }
@@ -3178,6 +3471,16 @@ impl Tool for BrowserTool {
                     "account": { "type": "string", "description": "The id of the kept account to log in with, when the site has several and the owner named one, or the id typed on the page before." }
                 },
                 "required": ["submit"]
+            }),
+            Action::Upload => json!({
+                "type": "object",
+                "properties": {
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "The full paths of the files, on the PC that holds the browser." },
+                    "site": { "type": "string", "description": "The host of the page, such as `drive.google.com`." },
+                    "ref": { "type": "integer", "description": "The [n] in read_page of a file input, of the button that opens the file chooser, or with `drop` of the drop area." },
+                    "drop": { "type": "boolean", "description": "Drop the files on `ref` instead of choosing them through it." }
+                },
+                "required": ["files", "site"]
             }),
         }
     }

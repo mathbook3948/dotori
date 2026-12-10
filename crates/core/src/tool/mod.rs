@@ -30,7 +30,7 @@ pub struct ToolCall {
 
 /// The verbs a tool of dotori's own starts with. A tool is named as a verb, followed by what it
 /// acts on when the verb alone is unclear, such as `add_routine`, `read_page` or `say`.
-pub const TOOL_VERBS: [&str; 15] = [
+pub const TOOL_VERBS: [&str; 16] = [
     "add",
     "remove",
     "read",
@@ -45,6 +45,7 @@ pub const TOOL_VERBS: [&str; 15] = [
     "fill",
     "delegate",
     "list",
+    "upload",
     "screenshot",
 ];
 
