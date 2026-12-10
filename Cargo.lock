@@ -6131,8 +6131,6 @@ dependencies = [
 [[package]]
 name = "rhizodb"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9078d647076009950ba6f4fcba479c79c96e0ee77e17d1528521b1f2df1d6942"
 dependencies = [
  "crc32fast",
  "jiff 0.2.46",
@@ -6143,6 +6141,7 @@ dependencies = [
  "regex-syntax",
  "rhizodb-shm",
  "rustix 1.1.6",
+ "triomphe",
  "twox-hash",
  "unicode-normalization",
  "unicode-segmentation",
@@ -6151,8 +6150,6 @@ dependencies = [
 [[package]]
 name = "rhizodb-shm"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d64741efcb53d022e9b9e5ddc70b10748fd2c1aa6b53906dcda6d4548d88a7a"
 dependencies = [
  "libc",
  "memmap2",
@@ -8057,6 +8054,12 @@ dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "triomphe"
+version = "0.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
 
 [[package]]
 name = "try-lock"

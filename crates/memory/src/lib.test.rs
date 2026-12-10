@@ -796,3 +796,16 @@ fn a_graph_in_a_newer_format_is_not_opened() {
     assert!(refused.contains("newer"), "{refused}");
     assert!(read.contains("newer"), "{read}");
 }
+
+#[tokio::test]
+async fn memory_leaves_the_dictionary_to_be_fetched_when_asked() {
+    let mut config = config();
+    config.read_only = true;
+    let _memory = Memory::new(config);
+    assert_eq!(
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks(),
+        0
+    );
+}
