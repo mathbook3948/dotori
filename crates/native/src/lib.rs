@@ -7,6 +7,32 @@
 use std::time::Duration;
 
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+const RESERVE: &str = "MIMALLOC_RESERVE_OS_MEMORY";
+const ONLY_RESERVED: &str = "MIMALLOC_DISALLOW_OS_ALLOC";
+
+/// The environment a helper process starts with to take at most `memory` bytes: mimalloc
+/// reserves that much up front and takes nothing more from the operating system, so an
+/// allocation past it fails and the process ends.
+#[must_use]
+pub fn memory_cap(memory: u64) -> [(&'static str, String); 2] {
+    [
+        (RESERVE, format!("{}KiB", memory.div_ceil(1024))),
+        (ONLY_RESERVED, String::from("1")),
+    ]
+}
+
+/// Whether this process started with an environment [`memory_cap`] gives, so a helper may run
+/// in it.
+#[must_use]
+pub fn memory_capped() -> bool {
+    std::env::var(ONLY_RESERVED).is_ok_and(|only| only == "1")
+        && std::env::var(RESERVE).is_ok_and(|reserve| {
+            reserve
+                .strip_suffix("KiB")
+                .and_then(|kib| kib.parse::<u64>().ok())
+                .is_some_and(|kib| kib > 0)
+        })
+}
 
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
 /// a large unloaded model leaves behind. Where mimalloc is not the allocator, it has nothing to

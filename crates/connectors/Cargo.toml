@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 dotori-core = { path = "../core" }
 dotori-document = { path = "../document" }
+dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4"
@@ -28,9 +29,6 @@ snow = "0.10.0"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros", "process", "fs"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
 uuid = { version = "1.29.3", features = ["v7"] }
-
-[target.'cfg(windows)'.dependencies]
-dotori-native = { path = "../native" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs"] }

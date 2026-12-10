@@ -75,7 +75,7 @@ impl Tool for DocumentTool {
 
 /// Serves one read, refusing to start without the memory cap.
 pub(crate) fn serve() -> Result<(), String> {
-    if !dotori_document::memory_capped() {
+    if !dotori_native::memory_capped() {
         return Err(String::from(
             "the document parser runs only as read_document starts it, with its memory cap",
         ));
