@@ -15,13 +15,13 @@ const HEAD: usize = 16;
 
 static PASTED: OnceLock<PathBuf> = OnceLock::new();
 
-/// Tells this process where the window saves pasted pictures, so the daemon marks them used
-/// when it shows them to the model. Only the first call counts.
-pub fn pasted_into(folder: PathBuf) {
+/// Tells this process where dotori saves the pictures the owner pastes and the ones tools take,
+/// so the daemon marks them used when it shows them to the model. Only the first call counts.
+pub fn attachments_in(folder: PathBuf) {
     let _ = PASTED.set(folder);
 }
 
-pub(crate) fn pasted_folder() -> Option<&'static Path> {
+pub(crate) fn attachments_folder() -> Option<&'static Path> {
     PASTED.get().map(PathBuf::as_path)
 }
 

@@ -89,6 +89,9 @@ pub enum Unread {
     NotAllowed,
     /// No window has the id.
     Gone,
+    /// The operating system does not let this process take pictures of other apps' windows; on
+    /// macOS, dotori is not allowed under Screen Recording.
+    ScreenNotAllowed,
     /// This operating system has no reader here.
     Unsupported,
     /// The operating system failed, and how.
@@ -111,6 +114,60 @@ pub fn windows() -> Result<Vec<FoundWindow>, Unread> {
     {
         Err(Unread::Unsupported)
     }
+}
+
+/// A picture of a window: four bytes a pixel, in red, green, blue and alpha order, row by row
+/// from the top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The most pixels a picture of a window may hold, so a huge window cannot use up the memory of
+/// the process that takes it.
+pub const MOST_PIXELS: u64 = 40_000_000;
+
+/// The longest side a picture of a window may have, as long as X11 allows, so scaling a thin
+/// picture down cannot need much more memory than the picture itself.
+pub const MOST_SIDE: u64 = 65_535;
+
+/// A picture of the window with `id`, as [`windows`] gave it, and of nothing else: the window as
+/// it draws itself, without what covers it. On macOS, when this process is not yet allowed to
+/// take pictures of other apps' windows, macOS asks the owner to allow it.
+pub fn capture(id: &str) -> Result<Pixels, Unread> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_desktop::capture(id)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_desktop::capture(id)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = id;
+        Err(Unread::Unsupported)
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn held(width: u64, height: u64) -> Result<(u32, u32), Unread> {
+    if width == 0 || height == 0 {
+        return Err(Unread::Failed(String::from(
+            "the window shows nothing now, as when it is minimized",
+        )));
+    }
+    if width.saturating_mul(height) > MOST_PIXELS || width.max(height) > MOST_SIDE {
+        return Err(Unread::Failed(format!(
+            "the window is {width}x{height} pixels, too large to take a picture of"
+        )));
+    }
+    Ok((
+        u32::try_from(width).unwrap_or(u32::MAX),
+        u32::try_from(height).unwrap_or(u32::MAX),
+    ))
 }
 
 /// An element of a window being read, which cannot outlive the [`Reader`] that found it.
@@ -206,8 +263,23 @@ mod windows_desktop {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+    use windows::Win32::Graphics::Gdi::BI_RGB;
+    use windows::Win32::Graphics::Gdi::BITMAPINFO;
+    use windows::Win32::Graphics::Gdi::BITMAPINFOHEADER;
+    use windows::Win32::Graphics::Gdi::CreateCompatibleBitmap;
+    use windows::Win32::Graphics::Gdi::CreateCompatibleDC;
+    use windows::Win32::Graphics::Gdi::DIB_RGB_COLORS;
+    use windows::Win32::Graphics::Gdi::DeleteDC;
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    use windows::Win32::Graphics::Gdi::GetDC;
+    use windows::Win32::Graphics::Gdi::GetDIBits;
+    use windows::Win32::Graphics::Gdi::ReleaseDC;
+    use windows::Win32::Graphics::Gdi::SelectObject;
+    use windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS;
+    use windows::Win32::Storage::Xps::PrintWindow;
     use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
     use windows::Win32::System::Com::COINIT_MULTITHREADED;
     use windows::Win32::System::Com::CoCreateInstance;
@@ -257,8 +329,10 @@ mod windows_desktop {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     use windows::Win32::UI::WindowsAndMessaging::GetWindow;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
     use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
@@ -270,10 +344,12 @@ mod windows_desktop {
     use super::Ends;
     use super::FoundWindow;
     use super::Kind;
+    use super::Pixels;
     use super::Text;
     use super::Unread;
 
     const CALL_TIMEOUT_MS: u32 = 2000;
+    const PW_RENDERFULLCONTENT: u32 = 2;
     const TITLE: usize = 512;
 
     fn failed(error: windows::core::Error) -> Unread {
@@ -386,6 +462,96 @@ mod windows_desktop {
         read.ok()?;
         let length = (length as usize).min(path.len());
         Some(PathBuf::from(String::from_utf16_lossy(&path[..length])))
+    }
+
+    pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
+        let handle: isize = id.parse().map_err(|_| Unread::Gone)?;
+        let window = HWND(handle as *mut _);
+        // ast-grep-ignore
+        // SAFETY: IsWindow takes any value and only answers whether it names a live window.
+        if !unsafe { IsWindow(Some(window)) }.as_bool() {
+            return Err(Unread::Gone);
+        }
+        // ast-grep-ignore
+        // SAFETY: IsIconic takes any handle and only answers.
+        if unsafe { IsIconic(window) }.as_bool() {
+            return Err(Unread::Failed(String::from(
+                "the window is minimized, so it shows nothing to take a picture of",
+            )));
+        }
+        let mut rect = RECT::default();
+        // ast-grep-ignore
+        // SAFETY: `rect` is a live RECT the call fills.
+        unsafe { GetWindowRect(window, &raw mut rect) }.map_err(failed)?;
+        let (width, height) = super::held(
+            u64::try_from(rect.right.saturating_sub(rect.left)).unwrap_or(0),
+            u64::try_from(rect.bottom.saturating_sub(rect.top)).unwrap_or(0),
+        )?;
+        let (across, down) = (width as i32, height as i32);
+        let mut bgra = vec![0u8; width as usize * height as usize * 4];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: across,
+                biHeight: -down,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // ast-grep-ignore
+        // SAFETY: every handle made here is checked, used only here, and released before returning; `bgra` holds `down` rows of `across` pixels of four bytes, which GetDIBits writes at most.
+        let (printed, lines) = unsafe {
+            let screen = GetDC(None);
+            if screen.is_invalid() {
+                return Err(Unread::Failed(String::from(
+                    "the screen cannot be drawn on",
+                )));
+            }
+            let memory = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, across, down);
+            let mut printed = false;
+            let mut lines = 0;
+            if !memory.is_invalid() && !bitmap.is_invalid() {
+                let old = SelectObject(memory, bitmap.into());
+                printed =
+                    PrintWindow(window, memory, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+                SelectObject(memory, old);
+                lines = GetDIBits(
+                    memory,
+                    bitmap,
+                    0,
+                    height,
+                    Some(bgra.as_mut_ptr().cast()),
+                    &raw mut info,
+                    DIB_RGB_COLORS,
+                );
+            }
+            if !bitmap.is_invalid() {
+                let _ = DeleteObject(bitmap.into());
+            }
+            if !memory.is_invalid() {
+                let _ = DeleteDC(memory);
+            }
+            ReleaseDC(None, screen);
+            (printed, lines)
+        };
+        if !printed || lines != down {
+            return Err(Unread::Failed(String::from(
+                "the window did not draw itself for its picture",
+            )));
+        }
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            pixel[3] = u8::MAX;
+        }
+        Ok(Pixels {
+            width,
+            height,
+            rgba: bgra,
+        })
     }
 
     #[derive(Debug)]
@@ -663,11 +829,25 @@ mod macos_desktop {
     use objc2_core_foundation::CFRetained;
     use objc2_core_foundation::CFString;
     use objc2_core_foundation::CFType;
+    use objc2_core_foundation::CGPoint;
+    use objc2_core_foundation::CGRect;
+    use objc2_core_foundation::CGSize;
+    use objc2_core_graphics::CGBitmapContextCreate;
+    use objc2_core_graphics::CGColorSpace;
+    use objc2_core_graphics::CGContext;
+    use objc2_core_graphics::CGImage;
+    use objc2_core_graphics::CGImageAlphaInfo;
+    use objc2_core_graphics::CGPreflightScreenCaptureAccess;
+    use objc2_core_graphics::CGRectNull;
+    use objc2_core_graphics::CGRequestScreenCaptureAccess;
+    use objc2_core_graphics::CGWindowImageOption;
+    use objc2_core_graphics::CGWindowListOption;
 
     use super::ElementInfo;
     use super::Ends;
     use super::FoundWindow;
     use super::Kind;
+    use super::Pixels;
     use super::Text;
     use super::Unread;
 
@@ -862,6 +1042,62 @@ mod macos_desktop {
             }
         }
         Ok(found)
+    }
+
+    #[expect(
+        deprecated,
+        reason = "ScreenCaptureKit answers only through callbacks, and this call still takes one window"
+    )]
+    pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
+        let (_, number) = id.split_once(':').ok_or(Unread::Gone)?;
+        let number: u32 = number.parse().map_err(|_| Unread::Gone)?;
+        if !CGPreflightScreenCaptureAccess() {
+            CGRequestScreenCaptureAccess();
+            return Err(Unread::ScreenNotAllowed);
+        }
+        // ast-grep-ignore
+        // SAFETY: CGRectNull is a constant CoreGraphics sets up before any code runs.
+        let bounds = unsafe { CGRectNull };
+        let image = objc2_core_graphics::CGWindowListCreateImage(
+            bounds,
+            CGWindowListOption::OptionIncludingWindow,
+            number,
+            CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::NominalResolution,
+        )
+        .ok_or(Unread::Gone)?;
+        let (width, height) = super::held(
+            CGImage::width(Some(&image)) as u64,
+            CGImage::height(Some(&image)) as u64,
+        )?;
+        let (across, down) = (width as usize, height as usize);
+        let mut rgba = vec![0u8; across * down * 4];
+        let space = CGColorSpace::new_device_rgb()
+            .ok_or_else(|| Unread::Failed(String::from("no RGB color space")))?;
+        // ast-grep-ignore
+        // SAFETY: `rgba` holds `down` rows of `across` four-byte pixels and outlives the context, which is dropped below before `rgba` is read.
+        let context = unsafe {
+            CGBitmapContextCreate(
+                rgba.as_mut_ptr().cast(),
+                across,
+                down,
+                8,
+                across * 4,
+                Some(&space),
+                CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        }
+        .ok_or_else(|| Unread::Failed(String::from("no bitmap to draw the window into")))?;
+        CGContext::draw_image(
+            Some(&context),
+            CGRect::new(CGPoint::ZERO, CGSize::new(across as f64, down as f64)),
+            Some(&image),
+        );
+        drop(context);
+        Ok(Pixels {
+            width,
+            height,
+            rgba,
+        })
     }
 
     #[derive(Debug)]

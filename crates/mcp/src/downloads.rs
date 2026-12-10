@@ -1,6 +1,6 @@
 //! Files dotori keeps for the model in the work folder, each under a name no other file there
-//! has: the documents fetch_url saves for `read_document` in `downloads`, and the pictures the
-//! owner pastes in a window in `attachments`.
+//! has: the documents fetch_url saves for `read_document` in `downloads`, and in `attachments`
+//! the pictures the owner pastes in a window and the ones tools take for the model.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -13,9 +13,11 @@ use dotori_document::Format;
 use reqwest::Url;
 
 const FOLDER: &str = "downloads";
-/// The folder in the work folder that keeps pasted pictures.
-pub const PASTED_FOLDER: &str = "attachments";
+/// The folder in the work folder that keeps the pictures the owner pastes and the ones tools
+/// take.
+pub const ATTACHMENTS_FOLDER: &str = "attachments";
 const PASTED: &str = "pasted";
+const WINDOW: &str = "window";
 const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const NAME: usize = 80;
 const TRIES: usize = 1000;
@@ -37,7 +39,14 @@ pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Resul
 /// Saves a picture the owner pasted, `body` written as `extension`, in the attachments folder
 /// of `work`, under the same rules as [`save`].
 pub fn pasted(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, String> {
-    keep(work, PASTED_FOLDER, PASTED, extension, body)
+    keep(work, ATTACHMENTS_FOLDER, PASTED, extension, body)
+        .map_err(|error| format!("could not save the picture: {error}"))
+}
+
+/// Saves a picture of a window, `body` written as `extension`, in the attachments folder of
+/// `work`, under the same rules as [`save`].
+pub fn window_picture(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, String> {
+    keep(work, ATTACHMENTS_FOLDER, WINDOW, extension, body)
         .map_err(|error| format!("could not save the picture: {error}"))
 }
 

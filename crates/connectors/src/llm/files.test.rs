@@ -224,7 +224,7 @@ fn the_album_keeps_no_more_bytes_than_a_request_carries_and_drops_the_least_used
 }
 
 #[test]
-fn a_file_in_the_pasted_folder_is_marked_read_and_one_elsewhere_is_left_alone() {
+fn a_file_in_the_attachments_folder_is_marked_read_and_one_elsewhere_is_left_alone() {
     let root = folder("touch");
     let attachments = root.join("work").join("attachments");
     let lookalike = root.join("mine").join("work").join("attachments");

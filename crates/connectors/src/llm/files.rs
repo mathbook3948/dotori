@@ -28,6 +28,11 @@ const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
 const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+const _: () = assert!(
+    dotori_desktop::LONG_EDGE <= LONGEST_SIDE && dotori_desktop::MOST_BYTES <= MOST_BYTES,
+    "a picture of a window must reach the model as the helper made it"
+);
+
 /// The most pictures one request carries. Older ones past it are named but not shown.
 pub(crate) const MOST_PICTURES: usize = 20;
 /// The most base64 bytes of pictures one request carries, well under every provider's limit
@@ -118,7 +123,7 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
         return Files::default();
     }
     static ALBUM: Mutex<Album> = Mutex::new(Album::new());
-    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::pasted_folder()))
+    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::attachments_folder()))
         .await
         .unwrap_or_default()
 }
@@ -142,15 +147,15 @@ pub(crate) async fn look_branch(request: &SummaryRequest) -> Files {
     }
 }
 
-fn looked(sent: &[Attachment], album: &Mutex<Album>, pasted: Option<&Path>) -> Files {
+fn looked(sent: &[Attachment], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
     Files(
         sent.iter()
-            .map(|attachment| (attachment.path.clone(), now(attachment, album, pasted)))
+            .map(|attachment| (attachment.path.clone(), now(attachment, album, kept)))
             .collect(),
     )
 }
 
-fn now(sent: &Attachment, album: &Mutex<Album>, pasted: Option<&Path>) -> Now {
+fn now(sent: &Attachment, album: &Mutex<Album>, kept: Option<&Path>) -> Now {
     let Ok(meta) = fs::metadata(&sent.path) else {
         return Now::Gone;
     };
@@ -160,7 +165,7 @@ fn now(sent: &Attachment, album: &Mutex<Album>, pasted: Option<&Path>) -> Now {
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
         return Now::Changed;
     }
-    if pasted.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
+    if kept.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
         touch(Path::new(&sent.path), &meta, SystemTime::now());
     }
     Now::Same(sent.image.and_then(|format| picture(sent, format, album)))

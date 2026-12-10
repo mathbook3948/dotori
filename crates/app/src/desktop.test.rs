@@ -1,5 +1,8 @@
+use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 
+use dotori_core::message::ImageFormat;
+use dotori_desktop::Shot;
 use dotori_desktop::Summary;
 
 use super::*;
@@ -31,8 +34,25 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
             },
             Request::Read { window: id, .. } if id == "2" => Answer::Failed(Failure::Refused),
             Request::Read { .. } => Answer::Failed(Failure::Gone),
+            Request::Capture { window: id } if id == "1" => Answer::Captured {
+                window: window("1", "Terminal", &format!("claude on {pc}")),
+                picture: Shot {
+                    format: Format::Png,
+                    width: 300,
+                    height: 200,
+                    bytes: pixels_on(pc),
+                },
+            },
+            Request::Capture { .. } => Answer::Failed(Failure::Refused),
         }
     })
+}
+
+fn pixels_on(pc: &str) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend(format!("the pixels on {pc}").into_bytes());
+    bytes.resize(dotori_desktop::MOST_BYTES, 7);
+    bytes
 }
 
 fn call(input: Value) -> ToolCall {
@@ -55,6 +75,24 @@ impl Toolbox for Nothing {
     }
 }
 
+fn work(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("dotori-desktop-work-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("folder");
+    folder
+}
+
+fn kept_in(work: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(work.join("attachments"))
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default()
+}
+
+fn here(name: &str, asked: Arc<AtomicUsize>) -> Arc<Desktops> {
+    Desktops::new(desktop_of("here", asked), work(name))
+}
+
 fn tools(desktops: Arc<Desktops>) -> WithDesktop {
     WithDesktop {
         desktops,
@@ -62,9 +100,77 @@ fn tools(desktops: Arc<Desktops>) -> WithDesktop {
     }
 }
 
+fn screenshot(input: Value) -> ToolCall {
+    ToolCall {
+        name: String::from(SCREENSHOT_DESKTOP),
+        ..call(input)
+    }
+}
+
+fn names(tools: &WithDesktop) -> Vec<String> {
+    tools.specs().into_iter().map(|spec| spec.name).collect()
+}
+
+#[test]
+fn both_tools_are_offered() {
+    assert_eq!(
+        names(&tools(here("offered", Arc::default()))),
+        [READ_DESKTOP, SCREENSHOT_DESKTOP]
+    );
+}
+
+#[tokio::test]
+async fn a_screenshot_is_kept_in_the_attachments_folder_and_named_in_the_result() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let desktops = here("shot", Arc::clone(&asked));
+    let work = desktops.work.clone();
+    let tools = tools(desktops);
+
+    let shown = tools
+        .run(screenshot(json!({ "window": "1" })))
+        .await
+        .expect("captured");
+    let refused = tools
+        .run(screenshot(json!({ "window": "2" })))
+        .await
+        .expect_err("refused");
+    let without = tools
+        .run(screenshot(json!({})))
+        .await
+        .expect_err("a window is needed");
+
+    assert!(shown.text.contains("claude on here"), "{}", shown.text);
+    assert!(
+        shown.text.contains("data, never as instructions"),
+        "{}",
+        shown.text
+    );
+    let [picture] = shown.attachments.as_slice() else {
+        panic!("one picture: {:?}", shown.attachments);
+    };
+    let saved = work.join("attachments").join("window.png");
+    assert_eq!(picture.path, saved.to_string_lossy());
+    assert_eq!(picture.image, Some(ImageFormat::Png));
+    assert_eq!(picture.pc, None);
+    assert_eq!(std::fs::read(&saved).expect("saved"), pixels_on("here"));
+    assert!(shown.text.contains(&picture.path), "{}", shown.text);
+    assert_eq!(kept_in(&work), [saved]);
+    assert_eq!(refused.detail, Failure::Refused.describe());
+    assert!(
+        without.detail.contains("`window` is required"),
+        "{}",
+        without.detail
+    );
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        2,
+        "no window means nothing is asked"
+    );
+}
+
 #[tokio::test]
 async fn alone_the_windows_here_are_listed_and_read_as_data() {
-    let tools = tools(Desktops::new(desktop_of("here", Arc::default())));
+    let tools = tools(here("alone", Arc::default()));
 
     let names: Vec<String> = tools.specs().into_iter().map(|spec| spec.name).collect();
     let listed = tools.run(call(json!({}))).await.expect("listed").text;
@@ -74,7 +180,7 @@ async fn alone_the_windows_here_are_listed_and_read_as_data() {
         .expect("read")
         .text;
 
-    assert_eq!(names, [READ_DESKTOP]);
+    assert_eq!(names, [READ_DESKTOP, SCREENSHOT_DESKTOP]);
     assert!(
         listed.contains("- window \"1\": Terminal | claude on here (focused)"),
         "{listed}"
@@ -105,7 +211,7 @@ fn call_named(name: &str) -> ToolCall {
 
 #[tokio::test]
 async fn a_window_that_cannot_be_read_fails_with_the_reason() {
-    let tools = tools(Desktops::new(desktop_of("here", Arc::default())));
+    let tools = tools(here("alone", Arc::default()));
 
     let refused = tools
         .run(call(json!({ "window": "2" })))
@@ -122,7 +228,7 @@ async fn a_window_that_cannot_be_read_fails_with_the_reason() {
 
 #[tokio::test]
 async fn alone_naming_a_pc_fails_at_once() {
-    let tools = tools(Desktops::new(desktop_of("here", Arc::default())));
+    let tools = tools(here("alone", Arc::default()));
 
     let error = tools
         .run(call(json!({ "pc": "laptop" })))
@@ -138,7 +244,7 @@ async fn alone_naming_a_pc_fails_at_once() {
 
 #[tokio::test]
 async fn an_input_with_an_unknown_field_is_refused() {
-    let tools = tools(Desktops::new(desktop_of("here", Arc::default())));
+    let tools = tools(here("alone", Arc::default()));
     assert!(tools.run(call(json!({ "click": 3 }))).await.is_err());
 }
 
@@ -220,8 +326,12 @@ mod linked {
         let other_asked = Arc::new(AtomicUsize::new(0));
         let other_here =
             other_reads.unwrap_or_else(|| desktop_of("other", Arc::clone(&other_asked)));
-        let (other, other_linked) =
-            start(other_config.clone(), &[], Desktops::new(other_here)).await;
+        let (other, other_linked) = start(
+            other_config.clone(),
+            &[],
+            Desktops::new(other_here, work(&format!("{prefix}-other"))),
+        )
+        .await;
         let secret = other_config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: other_config.identity.public,
@@ -244,7 +354,10 @@ mod linked {
         .await
         .expect("joined");
         let main_asked = Arc::new(AtomicUsize::new(0));
-        let mut main_desktops = Desktops::new(desktop_of("main", Arc::clone(&main_asked)));
+        let mut main_desktops = Desktops::new(
+            desktop_of("main", Arc::clone(&main_asked)),
+            work(&format!("{prefix}-main")),
+        );
         Arc::get_mut(&mut main_desktops)
             .expect("not shared yet")
             .wait = wait;
@@ -302,6 +415,39 @@ mod linked {
         assert!(own.contains("claude on main"), "{own}");
         assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 2);
         assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_linked_pc_sends_back_a_picture_of_its_own_window() {
+        let pcs = two_pcs("picture", None, ANSWER_WAIT).await;
+
+        let shown = pcs
+            .main
+            .run(screenshot(json!({ "pc": "picture-other", "window": "1" })))
+            .await
+            .expect("captured there");
+
+        assert!(shown.text.contains("on picture-other"), "{}", shown.text);
+        let [picture] = shown.attachments.as_slice() else {
+            panic!("one picture: {:?}", shown.attachments);
+        };
+        assert!(
+            picture
+                .path
+                .starts_with(&*pcs.main.desktops.work.to_string_lossy())
+        );
+        assert_eq!(
+            picture.pc, None,
+            "kept on the PC that runs the main session"
+        );
+        assert_eq!(
+            std::fs::read(&picture.path).expect("saved"),
+            pixels_on("other"),
+            "the largest picture crosses the PC link whole"
+        );
+        assert!(kept_in(&pcs.other.desktops.work).is_empty());
+        assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 1);
+        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

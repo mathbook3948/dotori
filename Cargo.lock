@@ -1957,9 +1957,12 @@ version = "0.1.0"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
+ "base64 0.22.1",
  "dotori-native",
+ "image",
  "serde",
  "serde_json",
+ "x11rb",
  "zbus",
 ]
 
@@ -2028,6 +2031,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-application-services",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "windows 0.61.3",
 ]

@@ -80,7 +80,7 @@ fn files_unused_for_a_month_are_dropped() {
 #[test]
 fn a_file_read_lately_is_kept_however_long_ago_it_changed() {
     let work = folder("tidy-read");
-    let attachments = work.join(PASTED_FOLDER);
+    let attachments = work.join(ATTACHMENTS_FOLDER);
     std::fs::create_dir_all(&attachments).expect("made");
     let shot = attachments.join("pasted.png");
     std::fs::write(&shot, b"png").expect("written");
@@ -107,5 +107,16 @@ fn a_pasted_picture_is_kept_in_attachments_under_a_new_name() {
     assert_eq!(first, work.join("attachments").join("pasted.png"));
     assert_eq!(second, work.join("attachments").join("pasted-2.png"));
     assert_eq!(std::fs::read(&first).expect("read"), b"one");
+    assert_eq!(std::fs::read(&second).expect("read"), b"two");
+}
+
+#[test]
+fn a_picture_of_a_window_is_kept_beside_the_pasted_ones() {
+    let work = folder("window");
+    pasted(&work, "png", b"pasted").expect("saved");
+    let first = window_picture(&work, "jpg", b"one").expect("saved");
+    let second = window_picture(&work, "jpg", b"two").expect("saved");
+    assert_eq!(first, work.join("attachments").join("window.jpg"));
+    assert_eq!(second, work.join("attachments").join("window-2.jpg"));
     assert_eq!(std::fs::read(&second).expect("read"), b"two");
 }

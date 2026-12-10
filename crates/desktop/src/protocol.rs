@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::model::Window;
+use crate::picture::Shot;
 use crate::summary::Summary;
 use crate::walk::Budget;
 
@@ -20,6 +21,8 @@ pub enum Request {
     List,
     /// Read the window with this id as its tree of elements.
     Read { window: String, budget: Budget },
+    /// Take a picture of the window with this id, scaled down and encoded.
+    Capture { window: String },
 }
 
 /// What the helper process answers.
@@ -31,6 +34,11 @@ pub enum Answer {
     Read {
         window: Window,
         summary: Summary,
+    },
+    /// The window's picture, bounded in size so the answer fits the message cap.
+    Captured {
+        window: Window,
+        picture: Shot,
     },
     Failed(Failure),
 }
@@ -45,8 +53,13 @@ pub enum Failure {
     Gone,
     /// The window belongs to dotori, a password manager, or a security prompt.
     Refused,
+    /// The operating system has not let dotori take pictures of other apps' windows; on macOS,
+    /// dotori is not allowed under Screen Recording.
+    ScreenNotAllowed,
     /// This PC has no way to read windows.
     Unsupported,
+    /// This PC can read its windows but not take pictures of them, as on Wayland.
+    NoCapture,
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -67,7 +80,16 @@ impl Failure {
                 "this window belongs to dotori, a password manager or a security prompt, which \
                  are never read",
             ),
+            Self::ScreenNotAllowed => String::from(
+                "the operating system does not let dotori take pictures of other apps' windows; \
+                 on macOS the owner allows dotori under System Settings > Privacy & Security > \
+                 Screen Recording",
+            ),
             Self::Unsupported => String::from("this PC has no way to read its windows"),
+            Self::NoCapture => String::from(
+                "this PC cannot take pictures of its windows, as on a Wayland desktop; read the \
+                 window as text instead",
+            ),
             Self::Other(why) => why.clone(),
         }
     }
