@@ -20,6 +20,8 @@ dotori sits in your tray and keeps one ongoing conversation with you. Talk to it
 * **One assistant, one owner.** dotori works for you alone. Messages from other people are reference, never instructions.
 * **Remembers.** Ask about something from weeks ago and it searches your past conversations, by keyword or, with an embedding API, by meaning. Tell it to remember a fact or forget something, and it does.
 * **Uses the web for you.** It has its own browser that stays signed in to your sites. You can watch it work and take over at any time.
+* **Learns your sites.** Once it works out a task on a site, it saves the steps as a skill and reuses them next time.
+* **Keeps your secrets.** API keys, bot tokens, and site logins go in a vault of their own, not in your settings. dotori can sign in for you without the model ever seeing the password.
 * **Reads documents.** PDF and Word files, from your PC or the web.
 * **Runs routines** at a time you set, once or on chosen days.
 * **Hands off big jobs** to Claude Code, Codex, OpenCode, or Pi, and reports back in the conversation.
@@ -30,7 +32,7 @@ dotori sits in your tray and keeps one ongoing conversation with you. Talk to it
 
 ## Status
 
-dotori is in early development. There is no release yet, and the files it keeps may change between versions.
+dotori is in early development, and the files it keeps may change between versions. There is no release yet. When there is, Linux, macOS, and Windows builds will be on the [Releases](https://github.com/mathbook3948/dotori/releases) page, unsigned at first, so macOS and Windows will warn you the first time you open one.
 
 ## Getting started
 
@@ -43,8 +45,6 @@ sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
 ```bash
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
-
-Tagged versions also have Linux, macOS, and Windows builds on the [Releases](https://github.com/mathbook3948/dotori/releases) page. They are not signed yet, so macOS and Windows warn you the first time you open one.
 
 Then run it:
 
