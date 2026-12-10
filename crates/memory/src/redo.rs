@@ -236,7 +236,8 @@ impl Graph {
         let facts = self.execute(
             "MATCH (f:Fact {source: $source}) WHERE f.valid_to_ms IS NULL \
              OPTIONAL MATCH (f)-[:EVIDENCE]->(r:Record) \
-             RETURN f.id, f.text, f.valid_from_ms, f.created_ms, collect(DISTINCT r.id)",
+             RETURN f.id, f.text, f.valid_from_ms, f.created_ms, collect(DISTINCT r.id), \
+             coalesce(f.style, 0)",
             &told,
         )?;
         let mut entities: HashMap<(String, &str), Vec<EntityName>> = HashMap::new();
@@ -276,6 +277,7 @@ impl Graph {
                     about: linked("ABOUT"),
                     mentions: linked("MENTIONS"),
                     evidence,
+                    style: int(&row[5])?,
                 };
                 Some(Redo::Put {
                     created_ms: int(&row[3])?,

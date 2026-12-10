@@ -82,9 +82,7 @@ fn loaded() -> Ready {
 }
 
 fn instant_facts() -> Find {
-    Arc::new(|_| {
-        Box::pin(async { Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]) })
-    })
+    Arc::new(|_| Box::pin(async { Ok(vec![fact("f1", "커피는 아이스로 마신다")]) }))
 }
 
 struct Held(Arc<AtomicBool>);
@@ -139,8 +137,8 @@ impl Asked {
 #[tokio::test]
 async fn a_new_message_gets_the_nearest_facts_marked_as_memory() {
     let asked = Asked::answering(Ok(vec![
-        fact("f1", "주인은 커피를\n아이스로\u{7}마신다"),
-        fact("f2", "주인의 강아지는 보리"),
+        fact("f1", "커피는\n아이스로\u{7}마신다"),
+        fact("f2", "강아지는 보리"),
     ]));
     let recall = asked.recall();
 
@@ -153,9 +151,9 @@ async fn a_new_message_gets_the_nearest_facts_marked_as_memory() {
         [Attached {
             message: reference("m1"),
             text: String::from(
-                "Related memory (not the owner's words):\n\
-                 - [fact f1] since 2026-01-01: 주인은 커피를 아이스로 마신다\n\
-                 - [fact f2] since 2026-01-01: 주인의 강아지는 보리"
+                "Related memory (not the owner's words; a fact with no subject is about the owner):\n\
+                 - [fact f1] since 2026-01-01: 커피는 아이스로 마신다\n\
+                 - [fact f2] since 2026-01-01: 강아지는 보리"
             ),
         }]
     );
@@ -185,12 +183,12 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
 
 #[tokio::test]
 async fn what_a_message_got_stays_the_same_in_later_requests() {
-    let asked = Asked::answering(Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]));
+    let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     let recall = asked.recall();
     let first = vec![owner("m1", "커피 주문해 줘")];
     let attached = recall.attach(&first, &TimeZone::UTC).await;
 
-    asked.answer(Ok(vec![fact("f2", "주인의 강아지는 보리")]));
+    asked.answer(Ok(vec![fact("f2", "강아지는 보리")]));
     let mut later = first.clone();
     later.extend([
         said(1, "주문했어요"),
@@ -207,7 +205,7 @@ async fn what_a_message_got_stays_the_same_in_later_requests() {
 
 #[tokio::test]
 async fn only_messages_get_memory() {
-    let asked = Asked::answering(Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]));
+    let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     let recall = asked.recall();
     let conversation = [
         message(GREETING, "g", "인사해 줘"),
@@ -232,7 +230,7 @@ async fn only_messages_get_memory() {
 
 #[tokio::test]
 async fn messages_read_before_a_restart_are_not_looked_up() {
-    let asked = Asked::answering(Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]));
+    let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     let recall = asked.recall();
     let conversation = [owner("m1", "커피 주문해 줘"), said(1, "주문했어요")];
 
@@ -263,7 +261,7 @@ async fn no_facts_or_a_failed_lookup_attach_nothing_and_keep_it_so() {
             .is_empty()
     );
 
-    asked.answer(Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")]));
+    asked.answer(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     assert!(
         recall
             .attach(&conversation, &TimeZone::UTC)
@@ -305,9 +303,7 @@ async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
             if query.ends_with("느린 질문") {
                 Box::pin(std::future::pending())
             } else {
-                Box::pin(async {
-                    Ok(vec![fact("f1", "주인은 커피를 아이스로 마신다")])
-                })
+                Box::pin(async { Ok(vec![fact("f1", "커피는 아이스로 마신다")]) })
             }
         }),
         ready: loaded(),

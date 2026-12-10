@@ -48,6 +48,7 @@ fn fact(text: &str, evidence: &str) -> NewFact {
         about: Vec::new(),
         mentions: Vec::new(),
         evidence: vec![evidence.to_owned()],
+        style: 0,
     }
 }
 

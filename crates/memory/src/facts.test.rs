@@ -24,6 +24,7 @@ fn fact(text: &str, from: i64, evidence: &[&str]) -> NewFact {
         about: vec![entity("person", "민지")],
         mentions: vec![entity("place", "부산")],
         evidence: evidence.iter().map(|id| (*id).to_owned()).collect(),
+        style: 0,
     }
 }
 

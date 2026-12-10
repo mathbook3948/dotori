@@ -52,6 +52,7 @@ fn found(text: &str, evidence: &[&str], replaces: Option<&str>) -> Extracted {
             }],
             mentions: Vec::new(),
             evidence: evidence.iter().map(|id| (*id).to_owned()).collect(),
+            style: 0,
         },
     }
 }

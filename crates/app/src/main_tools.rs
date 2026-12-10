@@ -36,6 +36,8 @@ use serde_json::json;
 use crate::accounts::VaultListing;
 use crate::confirm;
 use crate::extraction::Activity;
+use crate::fact_style;
+use crate::fact_style::owner_unnamed;
 use crate::fleet::Fleet;
 use crate::forms;
 use crate::grants;
@@ -288,6 +290,7 @@ impl MainTools {
                 about,
                 mentions: Vec::new(),
                 evidence: vec![record],
+                style: fact_style::STYLE,
             })
             .await?;
         Ok(format!("Kept as fact {id}."))
@@ -423,13 +426,14 @@ impl Toolbox for MainTools {
         let mut specs = vec![
             ToolSpec {
                 name: String::from(ADD_MEMORY),
-                description: String::from(
+                description: String::from(concat!(
                     "Keeps a fact the owner just told you, such as a birthday, a preference, or \
                      who someone is. Use it right away when the owner asks you to remember \
                      something. Write the fact as one sentence that reads alone, and name who or \
-                     what it is about. A rule for how you should answer is an instruction, not a \
-                     fact.",
-                ),
+                     what else it is about. ",
+                    owner_unnamed!(),
+                    " A rule for how you should answer is an instruction, not a fact."
+                )),
                 input_schema: json!({
                     "type": "object",
                     "properties": {

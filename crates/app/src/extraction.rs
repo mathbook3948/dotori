@@ -5,6 +5,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::llm::Model;
@@ -16,6 +19,8 @@ use dotori_memory::FactSource;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::NewFact;
+use dotori_memory::OldFact;
+use dotori_memory::Reworded;
 use dotori_memory::Unread;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -29,7 +34,10 @@ use tokio::time;
 use tokio::time::Instant;
 
 use crate::confirm::DECISION;
+use crate::fact_style;
+use crate::fact_style::owner_unnamed;
 use crate::greeting::GREETING;
+use crate::instructions::escape;
 use crate::instructions::one_line;
 use crate::main_tools::KINDS;
 use crate::main_tools::MAX_ABOUT;
@@ -53,7 +61,8 @@ const MOST_BATCHES: usize = 10;
 const TRIES_ALONE: u32 = 3;
 const NOT_SAID: [&str; 3] = [ROUTINE, DECISION, GREETING];
 
-const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.
+const INSTRUCTIONS: &str = concat!(
+    "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.
 
 Input
 - <today> is today's date in the owner's time zone.
@@ -70,14 +79,18 @@ What to record
 - Skip what a known fact already says.
 
 How to write
-- One fact per item, as one short sentence that stands alone without the conversation. Name the people and places instead of he, she or there, and call the owner by the word for owner in that language.
+- One fact per item, as one short sentence that stands alone without the conversation. Name the people and places instead of he, she or there.
+- ",
+    owner_unnamed!(),
+    "
 - Write in the language the owner wrote in.
 - Turn relative times into dates against the time of the owner's message: write a date such as 2026-12-24, never next Friday.
 - `evidence`: the ids of the owner's messages that state the fact.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said it. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move. Write the new fact in full. Replace only a fact the owner's words contradict.
 - `about`: the people, places or things the fact is about. `mentions`: others it names. Each has a kind and the name the owner uses.
-- When nothing is worth keeping, call `add_facts` with an empty list.";
+- When nothing is worth keeping, call `add_facts` with an empty list."
+);
 
 /// What the main session does that extraction follows: every request to its model and every
 /// summary it writes.
@@ -137,6 +150,8 @@ pub(crate) struct Extraction {
     model: Arc<dyn Model>,
     routines: Arc<Routines>,
     narrowed: Mutex<Option<Narrowed>>,
+    reword_narrowed: Mutex<Option<Narrowed>>,
+    restyled: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,8 +163,9 @@ struct Narrowed {
 
 /// Runs extraction after each summary and after each quiet time, one run at a time, while
 /// `runs_main` says this PC runs the main session. A run reads at most `MOST_BATCHES` batches,
-/// and stops sooner when none are left, the main session moves, or a batch fails. After a failure, runs wait longer and longer until one
-/// succeeds.
+/// of facts written in an older way first and then of records, and stops sooner when none are
+/// left, the main session moves, or a batch fails. After a failure, runs wait longer and longer
+/// until one succeeds.
 pub(crate) async fn follow(
     extraction: Extraction,
     activity: Arc<Activity>,
@@ -212,6 +228,8 @@ impl Extraction {
             model,
             routines,
             narrowed: Mutex::default(),
+            reword_narrowed: Mutex::default(),
+            restyled: AtomicBool::new(false),
         }
     }
 
@@ -221,11 +239,76 @@ impl Extraction {
         runs_main: &impl Fn() -> bool,
     ) -> Result<(), String> {
         for _ in 0..MOST_BATCHES {
-            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.batch().await? {
+            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.step().await? {
                 break;
             }
         }
         Ok(())
+    }
+
+    async fn step(&self) -> Result<bool, String> {
+        if self.reword().await? {
+            return Ok(true);
+        }
+        self.batch().await
+    }
+
+    /// Writes again the next facts written in an older way. Says whether there were any. After
+    /// a batch fails, the next one from the same fact holds half as many facts, and a fact that
+    /// still fails alone is left as it is. Once none are left, this process asks no more, since
+    /// every fact it writes is in the way facts are written now.
+    pub(crate) async fn reword(&self) -> Result<bool, String> {
+        if self.restyled.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        let mut old = self
+            .memory
+            .facts_written_before(fact_style::STYLE, fact_style::AT_ONCE)
+            .await?;
+        let Some(first) = old.first().map(|old| old.fact.id.clone()) else {
+            self.restyled.store(true, Ordering::SeqCst);
+            return Ok(false);
+        };
+        let narrowed = held(&self.reword_narrowed)
+            .clone()
+            .filter(|narrowed| narrowed.first == first);
+        old.truncate(narrowed.as_ref().map_or(old.len(), |it| it.most));
+        let reworded = match self.ask_reword(&old).await {
+            Ok(reworded) => reworded,
+            Err(error) => {
+                let failed_alone =
+                    narrowed.map_or(0, |it| it.failed_alone) + u32::from(old.len() == 1);
+                if failed_alone < TRIES_ALONE {
+                    *held(&self.reword_narrowed) = Some(Narrowed {
+                        first,
+                        most: (old.len() / 2).max(1),
+                        failed_alone,
+                    });
+                    return Err(error);
+                }
+                eprintln!("dotori: memory rewording leaves a fact as it was written: {error}");
+                Vec::new()
+            }
+        };
+        let read = old.into_iter().map(|old| old.fact.id).collect();
+        self.memory
+            .reword_facts(fact_style::STYLE, read, reworded)
+            .await?;
+        *held(&self.reword_narrowed) = None;
+        Ok(true)
+    }
+
+    async fn ask_reword(&self, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
+        let answer = self
+            .model
+            .task(TaskRequest {
+                instructions: String::from(fact_style::INSTRUCTIONS),
+                input: fact_style::input(old),
+                tool: fact_style::spec(),
+            })
+            .await
+            .map_err(|error| error.detail)?;
+        fact_style::decide(&answer, old)
     }
 
     /// Reads the next batch of records and keeps what the owner stated in it. Says whether
@@ -236,8 +319,7 @@ impl Extraction {
         let Some(first) = unread.first().map(|record| record.id.clone()) else {
             return Ok(false);
         };
-        let narrowed = self
-            .narrowed()
+        let narrowed = held(&self.narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         let batch = Batch::of(&unread, narrowed.as_ref().map_or(usize::MAX, |it| it.most));
@@ -251,7 +333,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(batch.read.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *self.narrowed() = Some(Narrowed {
+                    *held(&self.narrowed) = Some(Narrowed {
                         first,
                         most: (batch.read.len() / 2).max(1),
                         failed_alone,
@@ -263,7 +345,7 @@ impl Extraction {
             }
         };
         self.memory.keep_extracted(batch.read, found).await?;
-        *self.narrowed() = None;
+        *held(&self.narrowed) = None;
         Ok(true)
     }
 
@@ -280,12 +362,6 @@ impl Extraction {
             .await
             .map_err(|error| error.detail)?;
         decide(&answer, batch, &known, &zone)
-    }
-
-    fn narrowed(&self) -> std::sync::MutexGuard<'_, Option<Narrowed>> {
-        self.narrowed
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
@@ -575,6 +651,7 @@ fn fact(item: Item, batch: &Batch, known: &[FoundFact], zone: &TimeZone) -> Opti
             about: entities(&item.about),
             mentions: entities(&item.mentions),
             evidence: evidence.into_iter().map(|(record, _)| record).collect(),
+            style: fact_style::STYLE,
         },
     })
 }
@@ -597,11 +674,10 @@ fn entities(listed: &[Value]) -> Vec<EntityName> {
     named
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+fn held(narrowed: &Mutex<Option<Narrowed>>) -> MutexGuard<'_, Option<Narrowed>> {
+    narrowed
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn day(at_ms: i64, zone: &TimeZone) -> String {
