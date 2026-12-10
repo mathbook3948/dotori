@@ -73,7 +73,7 @@ pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
 pub(crate) fn faded_picture(theme: &Theme, size: f32) -> Div {
     let size = size + 2. * FADED_EDGE;
     let shown = match identity::icon() {
-        Some(icon) => img(picture(&icon, size)).size_full().rounded_full(),
+        Some(icon) => img(faded_owner_picture(&icon, size)).size_full(),
         None => img(format!(
             "{}/{}.svg",
             if theme.is_dark() {
@@ -439,6 +439,14 @@ pub(crate) fn picture(path: &Path, size: f32) -> SharedString {
     format!("{PICTURE}/{}/{name}", side(size)).into()
 }
 
+fn faded_owner_picture(path: &Path, size: f32) -> SharedString {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{FADED_PICTURE}/{}/{name}", side(size)).into()
+}
+
 fn side(size: f32) -> u32 {
     (size * 2.).ceil().max(1.) as u32
 }
@@ -457,6 +465,9 @@ impl AssetSource for Assets {
         }
         if let Some((side, name)) = sized(path, PICTURE) {
             return Ok(shrunk(side, name).map(Cow::Owned));
+        }
+        if let Some((side, name)) = sized(path, FADED_PICTURE) {
+            return Ok(faded_owner(side, name).map(Cow::Owned));
         }
         if let Some((side, "")) = sized(path, LIGHT_FADED) {
             return Ok(Some(Cow::Owned(
@@ -520,12 +531,39 @@ const LIGHT_CHARACTER: &str = "character/light";
 const LIGHT_FADED: &str = "character/faded-light";
 const DARK_FADED: &str = "character/faded-dark";
 const PICTURE: &str = "picture";
+const FADED_PICTURE: &str = "picture-faded";
 
 fn sized<'a>(path: &'a str, folder: &str) -> Option<(u32, &'a str)> {
     let rest = path.strip_prefix(folder)?.strip_prefix('/')?;
     match rest.split_once('/') {
         Some((side, name)) => Some((side.parse().ok()?, name)),
         None => Some((rest.strip_suffix(".svg")?.parse().ok()?, "")),
+    }
+}
+
+fn faded_owner(side: u32, name: &str) -> Option<Vec<u8>> {
+    let path = identity::icon()?;
+    if path.file_name()?.to_str()? != name {
+        return None;
+    }
+    let image = image::load_from_memory(&std::fs::read(&path).ok()?).ok()?;
+    let mut image = image
+        .resize_to_fill(side, side, FilterType::Lanczos3)
+        .to_rgba8();
+    fade_edge(&mut image);
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+fn fade_edge(image: &mut image::RgbaImage) {
+    let radius = image.width() as f32 / 2.;
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        let from_center = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius) / radius;
+        let kept = ((1. - from_center) / FADE).clamp(0., 1.);
+        pixel[3] = (f32::from(pixel[3]) * kept).round() as u8;
     }
 }
 

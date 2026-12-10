@@ -347,7 +347,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Layout
 
-- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. The chat window alone shows who it is: the assistant's picture, centered at the top over the conversation, with its name under it in `small` semibold. It leaves when the welcome already shows the picture. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
+- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
+- The chat window alone shows who it is: the assistant's picture, centered at the top over the conversation, with its name under it on one line in `small` semibold. It leaves when the welcome already shows the picture.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
@@ -458,7 +459,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the tile is round, `spacing.xs` wider on each side than the picture, and the outer `tile.fade` of its radius fades into the canvas, with no line or shadow around it.
+- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the tile is round, `spacing.xs` wider on each side than the picture, and the outer `tile.fade` of its radius fades into the canvas, with no line or shadow around it. The owner's picture fills that round tile and fades the same way.
 
 ## Do's and Don'ts
 

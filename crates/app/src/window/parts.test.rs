@@ -33,6 +33,18 @@ fn the_faded_character_fades_its_tile_into_the_canvas() {
 }
 
 #[test]
+fn the_owners_picture_fades_out_toward_its_edge() {
+    let mut image = image::RgbaImage::from_pixel(100, 100, image::Rgba([10, 20, 30, 255]));
+
+    fade_edge(&mut image);
+
+    assert_eq!(image.get_pixel(50, 50)[3], 255, "the middle stays");
+    assert_eq!(image.get_pixel(0, 0)[3], 0, "the corners go");
+    let edge = image.get_pixel(50, 1)[3];
+    assert!(0 < edge && edge < 128, "the edge fades: {edge}");
+}
+
+#[test]
 fn every_coding_agent_has_its_own_mark() {
     for name in [CLAUDE_ICON, CODEX_ICON, OPENCODE_ICON, PI_ICON] {
         let svg = Assets.load(name).unwrap().unwrap();

@@ -609,6 +609,23 @@ fn the_assistant_shows_at_the_top_once_the_welcome_has_gone(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_long_name_keeps_to_one_line_above_the_conversation(cx: &mut TestAppContext) {
+    crate::window::identity::choose(crate::window::identity::Identity {
+        name: Some("아주 긴 이름을 가진 비서 ".repeat(12)),
+        icon: None,
+    });
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(reply("안녕하세요")).expect("sent");
+    cx.run_until_parked();
+
+    let head = cx.debug_bounds("head").expect("the assistant is drawn");
+    assert_eq!(head.size.height, px(HEAD - HEAD_TOP));
+    let width = cx.update(|window, _| window.viewport_size().width);
+    assert!(head.size.width <= width);
+}
+
+#[gpui::test]
 fn a_splash_stands_in_for_the_chat_until_dotori_answers(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     cx.run_until_parked();

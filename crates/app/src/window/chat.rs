@@ -89,6 +89,7 @@ use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
+use crate::window::line::line;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
@@ -3134,10 +3135,11 @@ fn head(theme: &Theme, working: bool) -> Div {
         .child(picture)
         .child(
             div()
+                .max_w(px(COLUMN - 2. * EDGE))
                 .text_size(px(13.))
                 .line_height(px(NAME_LINE))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(identity::name()),
+                .child(line(identity::name())),
         )
 }
 
