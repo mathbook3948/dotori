@@ -78,7 +78,9 @@ fn opened<'a>(
     home: &Home,
 ) -> (Entity<SkillsView>, &'a mut VisualTestContext) {
     let home = home.clone();
-    let (view, cx) = cx.add_window_view(move |_, cx| SkillsView::with(&home, no_icons, cx));
+    let (view, cx) = cx.add_window_view(move |_, cx| {
+        SkillsView::with(&home, gpui::ScrollHandle::new(), no_icons, cx)
+    });
     cx.simulate_resize(gpui::size(px(880.), px(1400.)));
     cx.run_until_parked();
     (view, cx)
@@ -405,7 +407,7 @@ fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn typing_after_the_edit_icon_goes_to_the_body_field(cx: &mut TestAppContext) {
+fn typing_after_the_edit_icon_goes_to_the_start_of_the_body(cx: &mut TestAppContext) {
     let (home, root) = seeded("typing");
     let (view, cx) = opened(cx, &home);
 
@@ -419,6 +421,32 @@ fn typing_after_the_edit_icon_goes_to_the_body_field(cx: &mut TestAppContext) {
             .map(|edit| edit.field.read(cx).text().to_owned())
             .expect("an editor")
     });
-    assert!(typed.ends_with(" 끝"), "{typed}");
+    assert!(typed.starts_with(" 끝"), "{typed}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn editing_keeps_the_body_where_it_was_and_as_tall_as_its_text(cx: &mut TestAppContext) {
+    let (home, root) = a_home("in-place");
+    let body: String = (1..=30).map(|n| format!("줄 {n}\n")).collect();
+    write(
+        &home,
+        "long",
+        "SKILL.md",
+        &skill_text("long", "긴 스킬이에요.", None, &body),
+    );
+    let (_view, cx) = opened(cx, &home);
+
+    click(cx, "skill-long");
+    let read = cx.debug_bounds("skill-body").expect("the body is drawn");
+    click(cx, "skill-edit");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let edited = cx.debug_bounds("skill-field").expect("the field is drawn");
+
+    assert_eq!(edited.origin, read.origin);
+    assert_eq!(edited.size.width, read.size.width);
+    let rows = edited.size.height / cx.update(|window, _| window.line_height());
+    assert!(rows >= 30., "the field holds every line, {rows} rows");
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -44,6 +44,8 @@ use crate::window::parts::typeface;
 use crate::window::routines::RoutinesView;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;
+use crate::window::skills::AfterEdit;
+use crate::window::skills::DiscardEdit;
 use crate::window::skills::ForgetSkill;
 use crate::window::skills::SkillsView;
 use crate::window::surface::SurfaceExt;
@@ -129,8 +131,13 @@ impl KeptView {
                 self.routines = Some(cx.new(|cx| RoutinesView::new(&home, cx)));
             }
             Kept::Skills if self.skills.is_none() => {
-                let skills = cx.new(|cx| SkillsView::new(&self.home, cx));
+                let page = self.scroll.clone();
+                let skills = cx.new(|cx| SkillsView::new(&self.home, page, cx));
                 cx.observe(&skills, |_, _, cx| cx.notify()).detach();
+                cx.subscribe(&skills, |view, _, event: &DiscardEdit, cx| {
+                    view.ask_discard(event.then, cx);
+                })
+                .detach();
                 cx.subscribe(&skills, |view, _, event: &ForgetSkill, cx| {
                     view.ask_remove(event.name.clone(), event.base.clone(), cx);
                 })
@@ -199,6 +206,40 @@ impl KeptView {
             Rc::new(cx.listener(|view, _, _, cx| view.decline_asked(cx))),
         ));
         self.ask = Some(ask);
+        cx.notify();
+    }
+
+    fn ask_discard(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
+        let said = &words().skills;
+        let ask = Modal::new(
+            SharedString::from(said.discard_title),
+            (
+                SharedString::from(said.discard),
+                Rc::new(cx.listener(move |view, _, _, cx| view.discard_asked(then, cx))),
+            ),
+            cx,
+        )
+        .decline((
+            SharedString::from(said.keep_editing),
+            Rc::new(cx.listener(|view, _, _, cx| view.keep_editing(cx))),
+        ));
+        self.ask = Some(ask);
+        cx.notify();
+    }
+
+    fn keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.ask = None;
+        if let Some(skills) = &self.skills {
+            skills.update(cx, |skills, cx| skills.keep_editing(cx));
+        }
+        cx.notify();
+    }
+
+    fn discard_asked(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
+        self.ask = None;
+        if let Some(skills) = &self.skills {
+            skills.update(cx, |skills, cx| skills.discard(then, cx));
+        }
         cx.notify();
     }
 

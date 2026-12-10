@@ -356,7 +356,7 @@ fn the_body_editor_keeps_the_focus_inside_the_card(cx: &mut TestAppContext) {
             .as_ref()
             .and_then(|skills| skills.read(cx).typed(cx))
     });
-    assert_eq!(text.as_deref(), Some("영수증을 붙여요. 끝"));
+    assert_eq!(text.as_deref(), Some(" 끝영수증을 붙여요."));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -379,6 +379,117 @@ fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut Test
     assert!(folder.exists(), "the changed version is not removed unseen");
     assert!(view.read_with(cx, |view, _| view.ask.is_none()));
     assert!(cx.debug_bounds("skills-failed").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn editing_skill<'a>(
+    cx: &'a mut TestAppContext,
+    name: &str,
+) -> (
+    Entity<KeptView>,
+    &'a mut VisualTestContext,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let (home, root) = a_home(name);
+    let folder = home.skill_files().join("expense-report");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: expense-report\ndescription: 경비 보고서를 올려요.\n---\n\n영수증을 붙여요.\n",
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+    cx.update(|_, cx| {
+        cx.bind_keys(crate::window::input::bindings_for(
+            crate::window::input::Keys::Pc,
+        ))
+    });
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    (view, cx, folder, root)
+}
+
+fn skills_of(
+    view: &Entity<KeptView>,
+    cx: &mut VisualTestContext,
+) -> (bool, Option<String>, Option<String>) {
+    view.read_with(cx, |view, cx| {
+        let skills = view.skills.as_ref().expect("the skills page").read(cx);
+        (
+            skills.is_editing(),
+            skills.typed(cx),
+            skills.open_name().map(str::to_owned),
+        )
+    })
+}
+
+#[gpui::test]
+fn escape_in_an_unchanged_body_stops_editing_and_keeps_the_card(cx: &mut TestAppContext) {
+    let (view, cx, _folder, root) = editing_skill(cx, "skills-escape");
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(true))
+            .detach();
+    });
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert_eq!(
+        skills_of(&view, cx),
+        (false, None, Some(String::from("expense-report")))
+    );
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(!closed.get(), "the card stays open");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn leaving_a_changed_body_asks_before_letting_it_go(cx: &mut TestAppContext) {
+    let (view, cx, folder, root) = editing_skill(cx, "skills-discard");
+    cx.simulate_input("새 ");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    click(cx, "modal-decline");
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    cx.simulate_input("글");
+    assert_eq!(
+        skills_of(&view, cx),
+        (
+            true,
+            Some(String::from("새 글영수증을 붙여요.")),
+            Some(String::from("expense-report"))
+        ),
+        "keeping on goes back into the text as it was"
+    );
+
+    click(cx, "skill-back");
+    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    click(cx, "modal-allow");
+    assert_eq!(skills_of(&view, cx), (false, None, None));
+    let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
+    assert!(kept.contains("\n영수증을 붙여요.\n"), "{kept}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_save_key_keeps_the_body(cx: &mut TestAppContext) {
+    let (view, cx, folder, root) = editing_skill(cx, "skills-save-key");
+    cx.simulate_input("새 ");
+
+    cx.simulate_keystrokes("ctrl-s");
+    cx.run_until_parked();
+
+    assert_eq!(
+        skills_of(&view, cx),
+        (false, None, Some(String::from("expense-report")))
+    );
+    let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
+    assert!(kept.contains("새 영수증을 붙여요."), "{kept}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
