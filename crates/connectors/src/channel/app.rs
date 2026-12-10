@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -22,6 +23,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Failure;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
@@ -31,6 +33,7 @@ use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::attachment;
 use crate::channel::form::Closed;
 use crate::channel::form::Form;
 use tokio::io::AsyncBufReadExt;
@@ -103,19 +106,17 @@ pub fn build() -> &'static str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
+    /// `files` are absolute paths on this PC, sent with the text.
     Say {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
     },
     /// The owner allows (`ok`) or declines a call dotori asked about.
-    Decide {
-        id: u64,
-        ok: bool,
-    },
+    Decide { id: u64, ok: bool },
     /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
     /// owner's words to the agent.
-    ForgetFact {
-        id: String,
-    },
+    ForgetFact { id: String },
     /// The owner asks to call the model again after it failed.
     Retry,
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
@@ -133,9 +134,11 @@ pub enum FromWindow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToWindow {
-    /// What the owner wrote in some window.
+    /// What the owner wrote in some window, and the paths of the files sent with it.
     Owner {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
         #[serde(default)]
         at: i64,
     },
@@ -423,20 +426,19 @@ impl AppChannel {
 
     /// Words the owner already saw in a window here, ready to hand to the agent. `at` is when
     /// the owner said them.
-    pub fn incoming(&self, text: String, at: Option<SystemTime>) -> Option<Incoming> {
-        Some(self.hub.incoming(Content::parse(text).ok()?, at))
+    pub fn incoming(&self, content: Content, at: Option<SystemTime>) -> Incoming {
+        self.hub.incoming(content, at)
     }
 
     /// What the owner said in a window on the PC `origin`, shown here as if said in a window
     /// here, and ready to hand to the agent.
     pub fn heard_elsewhere(
         &self,
-        text: String,
+        content: Content,
         origin: String,
         at: Option<SystemTime>,
     ) -> Option<Incoming> {
-        let content = Content::parse(text.clone()).ok()?;
-        let Ok(line) = serde_json::to_string(&ToWindow::Owner { text, at: now_ms() }) else {
+        let Ok(line) = serde_json::to_string(&owner_line(&content)) else {
             return None;
         };
         self.hub.publish_line(line, Some(origin));
@@ -711,8 +713,8 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     };
     let receiving = async {
         while let Ok(true) = next_line(&mut reader, &mut line).await {
-            let text = match serde_json::from_slice::<FromWindow>(&line) {
-                Ok(FromWindow::Say { text }) => text,
+            let (text, files) = match serde_json::from_slice::<FromWindow>(&line) {
+                Ok(FromWindow::Say { text, files }) => (text, files),
                 Ok(FromWindow::Decide { id, ok }) => {
                     hub.decide(id, ok);
                     continue;
@@ -731,10 +733,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Err(_) => continue,
             };
-            let Ok(content) = Content::parse(text.clone()) else {
+            let Ok(content) = Content::with_attachments(text, described(files).await) else {
                 continue;
             };
-            hub.publish(&ToWindow::Owner { text, at: now_ms() });
+            hub.publish(&owner_line(&content));
             if inbox
                 .push(hub.incoming(content, Some(SystemTime::now())))
                 .await
@@ -747,6 +749,32 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     tokio::select! {
         _ = sending => {}
         () = receiving => {}
+    }
+}
+
+async fn described(files: Vec<String>) -> Vec<Attachment> {
+    if files.is_empty() {
+        return Vec::new();
+    }
+    tokio::task::spawn_blocking(move || {
+        files
+            .iter()
+            .filter_map(|path| attachment::describe(Path::new(path)).ok())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn owner_line(content: &Content) -> ToWindow {
+    ToWindow::Owner {
+        text: content.as_str().to_owned(),
+        files: content
+            .attachments()
+            .iter()
+            .map(|attachment| attachment.path.clone())
+            .collect(),
+        at: now_ms(),
     }
 }
 

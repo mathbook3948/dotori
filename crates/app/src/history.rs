@@ -92,7 +92,13 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     .or_insert_with(|| message.address.clone());
                 let text = message.content.as_str().to_owned();
                 if message.address.channel.as_str() == APP {
-                    lines.push(Some(ToWindow::Owner { text, at }));
+                    let files = message
+                        .content
+                        .attachments()
+                        .iter()
+                        .map(|attachment| attachment.path.clone())
+                        .collect();
+                    lines.push(Some(ToWindow::Owner { text, files, at }));
                 } else {
                     lines.push(Some(ToWindow::Traffic {
                         channel: message.address.channel.as_str().to_owned(),

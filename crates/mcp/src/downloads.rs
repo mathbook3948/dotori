@@ -1,5 +1,6 @@
-//! The documents fetch_url saves for `read_document`, in the `downloads` folder of the work
-//! folder, each under a name no other file there has.
+//! Files dotori keeps for the model in the work folder, each under a name no other file there
+//! has: the documents fetch_url saves for `read_document` in `downloads`, and the pictures the
+//! owner pastes in a window in `attachments`.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -12,6 +13,9 @@ use dotori_document::Format;
 use reqwest::Url;
 
 const FOLDER: &str = "downloads";
+/// The folder in the work folder that keeps pasted pictures.
+pub const PASTED_FOLDER: &str = "attachments";
+const PASTED: &str = "pasted";
 const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const NAME: usize = 80;
 const TRIES: usize = 1000;
@@ -22,13 +26,31 @@ const RESERVED: [&str; 22] = [
 ];
 
 /// Saves `body`, a `format` document fetched from `url`, in the downloads folder of `work`, and
-/// drops the files there that have not changed for a month. The work folder must be a plain
+/// drops the files there that have not been used for a month. The work folder must be a plain
 /// folder and the downloads folder a plain folder inside it, so a link cannot send the file
 /// elsewhere.
 pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Result<PathBuf, String> {
-    let fail = |error: std::io::Error| format!("could not save the document: {error}");
-    std::fs::create_dir_all(work.join(FOLDER)).map_err(fail)?;
-    let folder = work.join(FOLDER);
+    keep(work, FOLDER, &stem(url), format.extension(), body)
+        .map_err(|error| format!("could not save the document: {error}"))
+}
+
+/// Saves a picture the owner pasted, `body` written as `extension`, in the attachments folder
+/// of `work`, under the same rules as [`save`].
+pub fn pasted(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, String> {
+    keep(work, PASTED_FOLDER, PASTED, extension, body)
+        .map_err(|error| format!("could not save the picture: {error}"))
+}
+
+fn keep(
+    work: &Path,
+    under: &str,
+    stem: &str,
+    extension: &str,
+    body: &[u8],
+) -> Result<PathBuf, String> {
+    let fail = |error: std::io::Error| error.to_string();
+    std::fs::create_dir_all(work.join(under)).map_err(fail)?;
+    let folder = work.join(under);
     let plain =
         |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir());
     let inside = match (folder.canonicalize(), work.canonicalize()) {
@@ -37,17 +59,16 @@ pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Resul
     };
     if !(plain(work) && plain(&folder) && inside) {
         return Err(format!(
-            "could not save the document: {} is not a plain folder in the work folder",
+            "{} is not a plain folder in the work folder",
             folder.display()
         ));
     }
     tidy(&folder, SystemTime::now());
-    let stem = stem(url);
     for n in 1..=TRIES {
         let name = if n == 1 {
-            format!("{stem}.{}", format.extension())
+            format!("{stem}.{extension}")
         } else {
-            format!("{stem}-{n}.{}", format.extension())
+            format!("{stem}-{n}.{extension}")
         };
         let path = folder.join(name);
         let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -62,12 +83,10 @@ pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Resul
         }
         return Ok(path);
     }
-    Err(format!(
-        "could not save the document: {TRIES} files named {stem} are already there"
-    ))
+    Err(format!("{TRIES} files named {stem} are already there"))
 }
 
-/// Drops the files in `folder` last changed more than `KEPT_FOR` before `now`.
+/// Drops the files in `folder` last changed or read more than `KEPT_FOR` before `now`.
 pub(crate) fn tidy(folder: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
@@ -76,10 +95,12 @@ pub(crate) fn tidy(folder: &Path, now: SystemTime) {
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let old = meta
-            .modified()
-            .ok()
-            .and_then(|changed| now.duration_since(changed).ok())
+        let used = [meta.modified().ok(), meta.accessed().ok()]
+            .into_iter()
+            .flatten()
+            .max();
+        let old = used
+            .and_then(|used| now.duration_since(used).ok())
             .is_some_and(|age| age > KEPT_FOR);
         if meta.is_file() && old {
             let _ = std::fs::remove_file(entry.path());

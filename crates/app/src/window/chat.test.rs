@@ -172,6 +172,7 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            files: Vec::new(),
             text: String::from("안녕")
         })
     );
@@ -454,6 +455,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
 
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
+        files: Vec::new(),
         text: text.to_owned(),
         at: 0,
     })
@@ -1583,6 +1585,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            files: Vec::new(),
             text: String::from("내일 일정도 알려 줘")
         })
     );
@@ -1638,7 +1641,8 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
-            text: String::from("그걸 너가 해야지")
+            text: String::from("그걸 너가 해야지"),
+            files: Vec::new(),
         })
     );
     assert_eq!(
@@ -3015,4 +3019,105 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
         );
         assert!(view.at_bottom());
     });
+}
+
+fn files_folder(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("dotori-chat-files-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+#[gpui::test]
+fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("drop");
+    let report = dir.join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    let shot = dir.join("shot.png");
+    std::fs::write(&shot, b"png").expect("written");
+
+    view.update(cx, |view, cx| {
+        view.attach(
+            vec![
+                report.clone(),
+                dir.clone(),
+                std::path::PathBuf::from("relative.pdf"),
+                dir.join("gone.pdf"),
+                shot.clone(),
+                report.clone(),
+            ],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.drafts,
+            [report.clone(), shot.clone()],
+            "only files, once each"
+        )
+    });
+
+    click(cx, "send");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::new(),
+            files: vec![
+                report.to_string_lossy().into_owned(),
+                shot.to_string_lossy().into_owned(),
+            ],
+        })
+    );
+    view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
+}
+
+#[gpui::test]
+fn a_file_waiting_to_be_sent_can_be_taken_off(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("take-off");
+    let notes = dir.join("notes.txt");
+    std::fs::write(&notes, b"hi").expect("written");
+    view.update(cx, |view, cx| view.attach(vec![notes], cx));
+    cx.run_until_parked();
+
+    click(cx, "take-off");
+
+    view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
+    click(cx, "send");
+    assert_eq!(wired.said.try_recv().ok(), None, "nothing left to send");
+}
+
+#[gpui::test]
+fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("sent");
+    let kept = dir.join("kept.pdf");
+    std::fs::write(&kept, b"%PDF").expect("written");
+    let gone = dir.join("gone.pdf");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Owner {
+            text: String::from("이거 봐 줘"),
+            files: vec![
+                kept.to_string_lossy().into_owned(),
+                gone.to_string_lossy().into_owned(),
+            ],
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&kept), Some(&true));
+        assert_eq!(view.sent_files.get(&gone), Some(&false));
+    });
+    assert!(cx.debug_bounds("sent-0-1").is_some());
 }

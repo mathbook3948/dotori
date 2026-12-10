@@ -1,4 +1,5 @@
 pub(crate) mod app_icon;
+mod attach;
 mod browser;
 mod chat;
 mod chrome;

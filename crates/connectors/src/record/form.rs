@@ -26,6 +26,7 @@ use dotori_core::tool::ToolError;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::attachment::AttachmentForm;
 use crate::llm::failure::FailureForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
@@ -92,6 +93,8 @@ struct MessageForm {
     sender_name: String,
     owner: bool,
     content: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<AttachmentForm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audience: Option<AudienceForm>,
 }
@@ -187,6 +190,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 sender_name: message.sender.name.clone(),
                 owner: message.sender.role == Role::Owner,
                 content: message.content.as_str().to_owned(),
+                attachments: message
+                    .content
+                    .attachments()
+                    .iter()
+                    .map(AttachmentForm::of)
+                    .collect(),
                 audience: message.audience.as_ref().map(|audience| match audience {
                     Audience::Owner => AudienceForm::Owner,
                     Audience::People { some, total } => AudienceForm::People {
@@ -303,7 +312,15 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         Role::Other
                     },
                 },
-                content: Content::parse(message.content).map_err(|error| error.to_string())?,
+                content: Content::with_attachments(
+                    message.content,
+                    message
+                        .attachments
+                        .into_iter()
+                        .map(AttachmentForm::into_attachment)
+                        .collect(),
+                )
+                .map_err(|error| error.to_string())?,
                 audience: message.audience.map(|audience| match audience {
                     AudienceForm::Owner => Audience::Owner,
                     AudienceForm::People { some, total } => Audience::People { some, total },

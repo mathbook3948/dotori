@@ -20,6 +20,7 @@ fn at(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> i64 {
 
 fn owner(at: i64) -> ToWindow {
     ToWindow::Owner {
+        files: Vec::new(),
         text: String::from("hi"),
         at,
     }
