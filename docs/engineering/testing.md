@@ -29,6 +29,7 @@
 - 에이전트는 사용자의 마우스, 키보드, 화면을 쓰지 않는다.
 - 데모의 가짜 모델은 답하기 전에 1.5초 생각해서, 일하는 동안의 창도 찍을 수 있다.
 - 화면 캡처는 CI에서 비교하지 않는다.
+- AT-SPI로 실제 창을 읽는 테스트는 `#[ignore]`이고, GTK 3과 python3-gi를 깐 Linux에서 `xvfb-run -a dbus-run-session -- cargo test -p dotori-desktop -- --ignored`와 `xvfb-run -a dbus-run-session -- cargo test -p dotori --test desktop -- --ignored`로 돌린다.
 
 ## 미정
 

@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 dotori-connectors = { path = "../connectors" }
+dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-core = { path = "../core" }
 dotori-mcp = { path = "../mcp" }

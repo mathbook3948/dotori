@@ -62,6 +62,8 @@ use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
 use crate::connector_states;
+use crate::desktop::Desktops;
+use crate::desktop::WithDesktop;
 use crate::door;
 use crate::door::Door;
 use crate::extraction;
@@ -238,6 +240,7 @@ pub(crate) async fn serve(
     };
     let handoff = Arc::new(Handoff::default());
     let fleet = Arc::new(Fleet::default());
+    let desktops = Desktops::new(Desktops::helper());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();
@@ -553,6 +556,7 @@ pub(crate) async fn serve(
         browser.link(linked.clone(), runs_job(Arc::clone(&records)));
         handoff.link(linked.clone(), Arc::clone(&records));
         fleet.link(linked.clone());
+        desktops.link(linked.clone());
     }
     write_job(&store, BROWSER_JOB, linked.is_none());
     write_job(&store, "linked", linked.is_some());
@@ -674,13 +678,14 @@ pub(crate) async fn serve(
         let skills = Arc::clone(&skills);
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
+        let desktops = Arc::clone(&desktops);
         let sub_sessions = Arc::clone(&sub_sessions);
         let store = store.clone();
         let forms = Arc::clone(&forms);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
-                if fleet.hear(&heard) || sub_sessions.hear(&heard) {
+                if fleet.hear(&heard) || desktops.hear(&heard) || sub_sessions.hear(&heard) {
                     continue;
                 }
                 if let Some(decision) = confirm::heard(&heard) {
@@ -827,7 +832,10 @@ pub(crate) async fn serve(
             toolbox: Arc::new(FencedTools {
                 tools: Arc::new(Listing {
                     fleet: Arc::clone(&fleet),
-                    rest: Arc::clone(&toolbox),
+                    rest: Arc::new(WithDesktop {
+                        desktops: Arc::clone(&desktops),
+                        rest: Arc::clone(&toolbox),
+                    }),
                 }),
                 linked: linked.clone(),
             }),
