@@ -116,6 +116,7 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
 use crate::window::screen::ScreenView;
@@ -1018,7 +1019,7 @@ impl ChatView {
                         text,
                         Edge::Start,
                         div()
-                            .px_4()
+                            .px(px(REPLY_PAD))
                             .py_2p5()
                             .rounded_2xl()
                             .raised(theme)

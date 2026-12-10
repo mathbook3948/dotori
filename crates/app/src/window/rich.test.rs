@@ -142,13 +142,140 @@ fn only_ascii_spaces_indent_an_item_and_an_empty_heading_stays_a_line() {
     );
 }
 
+#[test]
+fn a_table_reads_its_header_alignments_and_rows() {
+    assert_eq!(
+        blocks(
+            "비교해 봤어요.\n\n| 카드 | 월 $100 | 비고 |\n|:---|---:|:-:|\n| **착붙** | 1만 원 | `한도` 있음 |\n| 기본 | 2,600원 |\n\n끝."
+        ),
+        [
+            Block::Line(vec![vec![plain("비교해")], vec![plain("봤어요.")]]),
+            Block::Gap,
+            Block::Table {
+                columns: vec![Align::Start, Align::End, Align::Center],
+                head: vec![
+                    vec![vec![plain("카드")]],
+                    vec![vec![plain("월")], vec![plain("$100")]],
+                    vec![vec![plain("비고")]],
+                ],
+                rows: vec![
+                    vec![
+                        vec![vec![bold("착붙")]],
+                        vec![vec![plain("1만")], vec![plain("원")]],
+                        vec![vec![code("한도")], vec![plain("있음")]],
+                    ],
+                    vec![
+                        vec![vec![plain("기본")]],
+                        vec![vec![plain("2,600원")]],
+                        vec![],
+                    ],
+                ],
+            },
+            Block::Gap,
+            Block::Line(vec![vec![plain("끝.")]]),
+        ]
+    );
+}
+
+#[test]
+fn a_table_ends_at_the_first_line_without_a_cell_and_drops_cells_past_its_header() {
+    assert_eq!(
+        blocks("a | b\n-|-\n1 | 2 | 3\n다음 줄"),
+        [
+            Block::Table {
+                columns: vec![Align::Start, Align::Start],
+                head: vec![vec![vec![plain("a")]], vec![vec![plain("b")]]],
+                rows: vec![vec![vec![vec![plain("1")]], vec![vec![plain("2")]]]],
+            },
+            Block::Line(vec![vec![plain("다음")], vec![plain("줄")]]),
+        ]
+    );
+}
+
+#[test]
+fn an_escaped_pipe_stays_in_its_cell() {
+    assert_eq!(
+        blocks("| 식 | 뜻 |\n|---|---|\n| a \\| b | 또는 |"),
+        [Block::Table {
+            columns: vec![Align::Start, Align::Start],
+            head: vec![vec![vec![plain("식")]], vec![vec![plain("뜻")]]],
+            rows: vec![vec![
+                vec![vec![plain("a")], vec![plain("|")], vec![plain("b")]],
+                vec![vec![plain("또는")]],
+            ]],
+        }]
+    );
+}
+
+#[test]
+fn pipes_without_a_matching_rule_under_them_stay_lines() {
+    assert_eq!(
+        blocks("| a | b |\n|---|\n| 1 | 2 |"),
+        [
+            Block::Line(vec![
+                vec![plain("|")],
+                vec![plain("a")],
+                vec![plain("|")],
+                vec![plain("b")],
+                vec![plain("|")],
+            ]),
+            Block::Line(vec![vec![plain("|---|")]]),
+            Block::Line(vec![
+                vec![plain("|")],
+                vec![plain("1")],
+                vec![plain("|")],
+                vec![plain("2")],
+                vec![plain("|")],
+            ]),
+        ]
+    );
+    assert_eq!(
+        blocks("a | b\n|:-:-|---|"),
+        [
+            Block::Line(vec![vec![plain("a")], vec![plain("|")], vec![plain("b")]]),
+            Block::Line(vec![vec![plain("|:-:-|---|")]]),
+        ]
+    );
+}
+
+#[test]
+fn a_table_inside_a_fence_stays_code() {
+    assert_eq!(
+        blocks("```\n| a |\n|---|\n```"),
+        [Block::Code(vec![
+            String::from("| a |"),
+            String::from("|---|")
+        ])]
+    );
+}
+
+#[test]
+fn a_table_copies_as_rows_of_tab_separated_cells() {
+    let (theme, _) = crate::window::theme::named("acorn").expect("the default theme");
+    let selection = crate::window::select::Selection::default();
+    selection.begin(theme.selection.into());
+    let pen = selection.pen(0);
+    let _ = rich(
+        "| | 월 **$100** | 비고 |\n|---|--:|---|\n| 기본 할인 | | 없음 |",
+        &theme,
+        &pen,
+    );
+    selection.press_all(0);
+
+    assert_eq!(
+        selection.copied(|_| None).as_deref(),
+        Some("\t월 $100\t비고\n기본 할인\t\t없음"),
+        "an empty cell keeps its place, so each row pastes into the same columns"
+    );
+}
+
 mod properties {
     use proptest::collection::vec;
     use proptest::prelude::*;
 
     use super::*;
 
-    const MARKUP_HEAVY: &str = "[ a-z가-힣`*#•\\-.)0-9\t\r\n]{0,120}";
+    const MARKUP_HEAVY: &str = "[ a-z가-힣`*#•\\-.)0-9\t\r\n|:\\\\]{0,120}";
 
     fn spelled(words: &[Word]) -> String {
         words
@@ -165,6 +292,12 @@ mod properties {
                 Block::Line(words) | Block::Heading(words) | Block::Item { words, .. } => {
                     words.iter().flatten().collect()
                 }
+                Block::Table { head, rows, .. } => std::iter::once(head)
+                    .chain(rows)
+                    .flatten()
+                    .flatten()
+                    .flatten()
+                    .collect(),
                 Block::Gap | Block::Code(_) => Vec::new(),
             })
             .collect()
@@ -232,6 +365,35 @@ mod properties {
         ) {
             let shown = words(&format!("`{span}`{particle}"));
             prop_assert_eq!(shown, vec![vec![code(&span), plain(&particle)]]);
+        }
+
+        #[test]
+        fn every_row_of_a_table_has_a_cell_for_each_column(text in MARKUP_HEAVY) {
+            for block in blocks(&text) {
+                if let Block::Table { columns, head, rows } = block {
+                    prop_assert!(!columns.is_empty());
+                    prop_assert_eq!(head.len(), columns.len());
+                    prop_assert!(rows.iter().all(|row| row.len() == columns.len()));
+                }
+            }
+        }
+
+        #[test]
+        fn a_table_keeps_the_text_of_every_cell(
+            rows in vec(vec("[a-z가-힣]{1,6}( [a-z가-힣]{1,6}){0,2}", 3), 2..6),
+        ) {
+            let line = |cells: &Vec<String>| format!("| {} |", cells.join(" | "));
+            let mut text = vec![line(&rows[0]), String::from("|---|:-:|--:|")];
+            text.extend(rows[1..].iter().map(line));
+            let shown = blocks(&text.join("\n"));
+            let [Block::Table { head, rows: body, .. }] = shown.as_slice() else {
+                return Err(TestCaseError::fail(format!("not one table: {shown:?}")));
+            };
+            let read: Vec<Vec<String>> = std::iter::once(head)
+                .chain(body)
+                .map(|row| row.iter().map(|cell| spelled(cell)).collect())
+                .collect();
+            prop_assert_eq!(read, rows);
         }
 
         #[test]

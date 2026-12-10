@@ -2820,7 +2820,7 @@ fn long_conversation(
         wired
             .updates
             .send(reply(&format!(
-                "답 {n}\n\n- 하나 **굵은** 말\n- 둘 `코드`\n\n여러 단어가 있는 문단이에요."
+                "답 {n}\n\n- 하나 **굵은** 말\n- 둘 `코드`\n\n| 항목 | 값 |\n|---|--:|\n| 표칸{n} | **1** |\n\n여러 단어가 있는 문단이에요."
             )))
             .expect("sent");
     }
@@ -2864,6 +2864,31 @@ fn a_wheel_turn_builds_only_the_lines_in_sight_however_long_the_conversation(
         in_long, in_short,
         "a thousand lines cost a wheel turn what forty do"
     );
+}
+
+#[gpui::test]
+fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = long_conversation(20, cx);
+    let (at, offset) = view.read_with(cx, |view, _| {
+        let cell = view
+            .selection
+            .bounds_of("표칸19")
+            .expect("a table in sight");
+        (cell.center(), view.scroll.offset())
+    });
+    cx.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.scroll.offset().y > offset.y,
+            "the table takes only sideways turns"
+        );
+    });
 }
 
 #[gpui::test]
