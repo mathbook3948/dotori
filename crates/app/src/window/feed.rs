@@ -16,19 +16,31 @@ use gpui::px;
 
 const MARGIN: f32 = 800.;
 
+/// What an item of the column is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+    Top,
+    Line(usize),
+    Card,
+    Bottom,
+}
+
 /// Where a conversation's column is scrolled, given in the terms of a scrolled box: the offset
-/// runs from zero at the top down to minus the farthest it can go.
+/// runs from zero at the top down to minus the farthest it can go. The column holds a top spacer,
+/// the lines, a card when one shows, and a bottom spacer, in that order.
 pub(crate) struct Feed {
     list: ListState,
-    count: Cell<usize>,
+    lines: Cell<usize>,
+    card: Cell<bool>,
     to_end: Cell<bool>,
 }
 
 impl Feed {
     pub(crate) fn new() -> Self {
         Self {
-            list: ListState::new(0, ListAlignment::Top, px(MARGIN)),
-            count: Cell::new(0),
+            list: ListState::new(2, ListAlignment::Top, px(MARGIN)),
+            lines: Cell::new(0),
+            card: Cell::new(false),
             to_end: Cell::new(false),
         }
     }
@@ -38,22 +50,51 @@ impl Feed {
         self.list.clone()
     }
 
-    /// Takes the number of items the column holds now. Items are only added at the end, and
-    /// fewer than before means the column started over. A scroll to the end asked for before
-    /// lands after the items taken here.
-    pub(crate) fn hold(&self, count: usize) {
-        let had = self.count.replace(count);
-        if count < had {
-            self.list.reset(count);
-        } else if count > had {
-            self.list.splice(had..had, count - had);
+    /// The number of items in the column.
+    pub(crate) fn items(&self) -> usize {
+        self.lines.get() + 2 + usize::from(self.card.get())
+    }
+
+    /// What item `n` of the column is.
+    pub(crate) fn item(&self, n: usize) -> Item {
+        let lines = self.lines.get();
+        match n {
+            0 => Item::Top,
+            n if n <= lines => Item::Line(n - 1),
+            n if n == lines + 1 && self.card.get() => Item::Card,
+            _ => Item::Bottom,
+        }
+    }
+
+    /// Takes the lines and the card the column holds now. Lines are only added at the end, before
+    /// the card, so the items already measured keep their heights and the place in sight stays.
+    /// A scroll to the end asked for before lands after what is taken here.
+    pub(crate) fn hold(&self, lines: usize, card: bool) {
+        let had = self.lines.replace(lines);
+        if lines < had {
+            self.list.reset(self.items());
+        } else if lines > had {
+            self.list.splice(had + 1..had + 1, lines - had);
+        }
+        let end = lines + 1;
+        match (self.card.replace(card), card) {
+            (false, true) => self.list.splice(end..end, 1),
+            (true, false) => self.list.splice(end..end + 1, 0),
+            _ => {}
         }
         if self.to_end.take() {
             self.list.scroll_to(ListOffset {
-                item_ix: count,
+                item_ix: self.items(),
                 offset_in_item: px(0.),
             });
         }
+    }
+
+    /// Forgets every line and the heights measured, for a conversation that starts over.
+    pub(crate) fn forget(&self) {
+        self.lines.set(0);
+        self.card.set(false);
+        self.list.reset(2);
     }
 
     /// Scrolls to the end once the column is next laid out.
@@ -89,3 +130,7 @@ impl Feed {
         self.list.bounds_for_item(n)
     }
 }
+
+#[cfg(test)]
+#[path = "feed.test.rs"]
+mod tests;

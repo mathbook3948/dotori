@@ -1245,7 +1245,7 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
         let viewport = view.scroll.bounds();
         let end = view
             .scroll
-            .bounds_for_item(view.items() - 1)
+            .bounds_for_item(view.scroll.items() - 1)
             .expect("drawn");
         assert_eq!(
             viewport.bottom() - end.top(),
@@ -2864,4 +2864,35 @@ fn a_wheel_turn_builds_only_the_lines_in_sight_however_long_the_conversation(
         in_long, in_short,
         "a thousand lines cost a wheel turn what forty do"
     );
+}
+
+#[gpui::test]
+fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = long_conversation(3, cx);
+    let day = 86_400_000;
+    view.update(cx, |view, cx| {
+        view.apply(Update::Connected, cx);
+        for n in 0..6 {
+            view.apply(
+                Update::Event(ToWindow::Reply {
+                    text: format!("다시 {n}"),
+                    at: n * day,
+                }),
+                cx,
+            );
+        }
+        view.apply(Update::Event(ToWindow::Live), cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.lines.len(), 6, "as many lines as before");
+        assert_eq!(
+            view.marks,
+            marks(&view.lines, &view.zone, today(&view.zone)),
+            "each new day is marked, not the days of the lines before"
+        );
+        assert!(view.at_bottom());
+    });
 }

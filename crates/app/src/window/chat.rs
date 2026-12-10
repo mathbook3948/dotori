@@ -75,6 +75,7 @@ use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::feed::Feed;
+use crate::window::feed::Item;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
@@ -559,6 +560,8 @@ impl ChatView {
             Update::Connected => {
                 self.lines.clear();
                 self.selection.forget();
+                self.scroll.forget();
+                self.marked = None;
                 self.forms.clear();
                 self.came.clear();
                 self.copied = None;
@@ -674,14 +677,10 @@ impl ChatView {
 
     fn working_top(&self) -> Option<Pixels> {
         let viewport = self.scroll.bounds();
-        let end = self.scroll.bounds_for_item(self.items() - 1)?;
+        let end = self.scroll.bounds_for_item(self.scroll.items() - 1)?;
         let top = end.top() - viewport.top();
         let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
         (top <= lowest + px(0.5)).then_some(top.min(lowest))
-    }
-
-    fn items(&self) -> usize {
-        self.lines.len() + 2 + usize::from(self.card.kind.is_some())
     }
 
     fn shows_working(&self) -> bool {
@@ -793,7 +792,7 @@ impl ChatView {
             self.marks = marks(&self.lines, &self.zone, today);
             self.marked = Some((self.lines.len(), today));
         }
-        self.scroll.hold(self.items());
+        self.scroll.hold(self.lines.len(), self.card.kind.is_some());
         let chat = cx.entity().downgrade();
         pane.child(
             list(self.scroll.list(), move |n, window, cx| {
@@ -807,28 +806,20 @@ impl ChatView {
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window);
-        let lines = self.lines.len();
-        if n == 0 {
-            return div().h(px(TOP_HEIGHT + TOP_GAP)).into_any_element();
-        }
-        if n <= lines {
-            return div()
+        match self.scroll.item(n) {
+            Item::Top => div().h(px(TOP_HEIGHT + TOP_GAP)),
+            Item::Line(n) => div().px(px(EDGE)).children(self.row(&theme, n, window, cx)),
+            Item::Card => div()
                 .px(px(EDGE))
-                .children(self.row(&theme, n - 1, window, cx))
-                .into_any_element();
+                .children(self.browser_card(&theme, window, cx)),
+            Item::Bottom => div().h(px(BOTTOM_GAP
+                + if self.shows_working() {
+                    WORKING_ROW
+                } else {
+                    0.
+                })),
         }
-        if n == lines + 1
-            && self.card.kind.is_some()
-            && let Some(card) = self.browser_card(&theme, window, cx)
-        {
-            return div().px(px(EDGE)).child(card).into_any_element();
-        }
-        let working = if self.shows_working() {
-            WORKING_ROW
-        } else {
-            0.
-        };
-        div().h(px(BOTTOM_GAP + working)).into_any_element()
+        .into_any_element()
     }
 
     fn row(
