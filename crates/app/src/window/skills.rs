@@ -102,6 +102,8 @@ pub(crate) enum AfterEdit {
     Read,
     /// The list of skills.
     List,
+    /// The conversation, with the skill's text as it was.
+    Chat,
 }
 
 struct Edit {
@@ -311,7 +313,8 @@ impl SkillsView {
         self.leave(AfterEdit::List, cx);
     }
 
-    fn changed(&self, cx: &gpui::App) -> bool {
+    /// Whether the text being changed differs from the skill's.
+    pub(crate) fn changed(&self, cx: &gpui::App) -> bool {
         self.open.as_ref().is_some_and(|detail| {
             detail
                 .edit
@@ -341,7 +344,7 @@ impl SkillsView {
     /// Lets go of the text being changed and goes on to `then`.
     pub(crate) fn discard(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
         match then {
-            AfterEdit::Read => {
+            AfterEdit::Read | AfterEdit::Chat => {
                 if let Some(detail) = &mut self.open {
                     detail.edit = None;
                 }

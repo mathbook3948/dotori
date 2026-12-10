@@ -589,6 +589,68 @@ fn the_head_holds_neither_close_nor_remove_while_the_body_is_edited(cx: &mut Tes
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
+    let (view, cx, folder, root) = editing_skill(cx, "skills-leave-card");
+    let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(seen.get() + 1))
+            .detach();
+    });
+    cx.simulate_input("새 ");
+    let card = cx.debug_bounds("kept-card").expect("the card is drawn");
+    let outside = gpui::point(card.left() / 2., card.center().y);
+
+    cx.simulate_click(outside, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.ask.is_some()),
+        "a press outside asks"
+    );
+    click(cx, "modal-decline");
+    assert_eq!(closed.get(), 0);
+
+    view.update(cx, |view, cx| view.leave_to_chat(cx));
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.ask.is_some()),
+        "Escape on the card asks"
+    );
+    click(cx, "modal-allow");
+    assert_eq!(
+        closed.get(),
+        1,
+        "letting it go goes back to the conversation"
+    );
+    assert_eq!(skills_of(&view, cx).0, false);
+    let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
+    assert!(kept.contains("\n영수증을 붙여요.\n"), "{kept}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn leaving_the_card_with_an_unchanged_body_asks_nothing(cx: &mut TestAppContext) {
+    let (view, cx, _folder, root) = editing_skill(cx, "skills-leave-unchanged");
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(true))
+            .detach();
+    });
+    let card = cx.debug_bounds("kept-card").expect("the card is drawn");
+
+    cx.simulate_click(
+        gpui::point(card.left() / 2., card.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(closed.get());
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn modal_open(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();

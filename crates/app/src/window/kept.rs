@@ -240,7 +240,24 @@ impl KeptView {
         if let Some(skills) = &self.skills {
             skills.update(cx, |skills, cx| skills.discard(then, cx));
         }
+        if then == AfterEdit::Chat {
+            cx.emit(BackToChat);
+        }
         cx.notify();
+    }
+
+    /// Goes back to the conversation, once the owner lets go of a skill's text they changed.
+    fn leave_to_chat(&mut self, cx: &mut Context<Self>) {
+        let changed = self.page == Kept::Skills
+            && self
+                .skills
+                .as_ref()
+                .is_some_and(|skills| skills.read(cx).changed(cx));
+        if changed {
+            self.ask_discard(AfterEdit::Chat, cx);
+        } else {
+            cx.emit(BackToChat);
+        }
     }
 
     fn remove_asked(&mut self, name: String, base: String, cx: &mut Context<Self>) {
@@ -269,7 +286,7 @@ impl KeptView {
             .child(
                 icon_button("kept-close", CLOSE_ICON, words().screen.close, theme)
                     .in_tab_order(theme)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat))),
+                    .on_click(cx.listener(|view, _, _, cx| view.leave_to_chat(cx))),
             );
         let about = match self.page {
             Kept::Memory => self
@@ -376,9 +393,9 @@ impl Render for KeptView {
             .overflow_hidden()
             .track_focus(&self.focus)
             .holds_tabs(&self.focus)
-            .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    cx.emit(BackToChat);
+                    view.leave_to_chat(cx);
                     cx.stop_propagation();
                 }
             }))
@@ -420,7 +437,7 @@ impl Render for KeptView {
                     .bg(theme.scrim)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|_, _, _, cx| cx.emit(BackToChat)),
+                        cx.listener(|view, _, _, cx| view.leave_to_chat(cx)),
                     ),
             )
             .child(card)
