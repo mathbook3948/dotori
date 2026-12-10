@@ -4,10 +4,16 @@ function (command) {
     return el.localName === 'input' && el.type === 'file' ? el : null;
   }
   if (command === 'watch') {
-    globalThis.__over = null;
-    addEventListener('dragover', (event) => { globalThis.__over = event; }, true);
+    const watch = { over: null };
+    watch.listener = (event) => { watch.over = event; };
+    addEventListener('dragover', watch.listener, true);
+    globalThis.__watch = watch;
     return null;
   }
-  if (command === 'taken') return !!globalThis.__over && globalThis.__over.defaultPrevented;
+  if (command === 'taken') {
+    const watch = globalThis.__watch;
+    removeEventListener('dragover', watch.listener, true);
+    return !!watch.over && watch.over.defaultPrevented;
+  }
   return null;
 }

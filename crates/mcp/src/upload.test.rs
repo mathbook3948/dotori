@@ -58,3 +58,42 @@ fn anything_but_readable_files_is_refused_before_the_browser_is_touched() {
     let many: Vec<_> = (0..=MAX_FILES).map(|_| file.clone()).collect();
     assert!(refused(json!({ "files": many, "site": "x.test" })).contains("at most"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_refused_so_the_card_shows_the_file_that_goes() {
+    let folder = scratch("link");
+    let secret = folder.join("secret.txt");
+    let link = folder.join("report.pdf");
+    std::fs::write(&secret, b"s").expect("written");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&secret, &link).expect("linked");
+
+    let refused =
+        Upload::parse(&json!({ "files": [link], "site": "x.test" })).expect_err("refused");
+
+    assert!(refused.contains("is a link"), "{refused}");
+}
+
+#[test]
+fn only_an_https_document_on_the_allowed_host_takes_the_files() {
+    let folder = scratch("site");
+    let file = folder.join("a.txt");
+    std::fs::write(&file, b"a").expect("written");
+    let upload = Upload::parse(&json!({ "files": [file], "site": "shop.test" })).expect("taken");
+
+    assert!(upload.on_site("https://shop.test/up").is_ok());
+    assert!(
+        upload
+            .on_site("http://shop.test/up")
+            .expect_err("http")
+            .contains("not on https")
+    );
+    assert!(
+        upload
+            .on_site("https://up.shop.test/")
+            .expect_err("other")
+            .contains("up.shop.test")
+    );
+    assert!(upload.on_site("about:srcdoc").is_err());
+}

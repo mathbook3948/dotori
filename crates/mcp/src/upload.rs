@@ -71,6 +71,23 @@ impl Upload {
         })
     }
 
+    /// Refuses a document at `href` that is not on https or not on the site the owner allowed.
+    pub(crate) fn on_site(&self, href: &str) -> Result<(), String> {
+        let host = host_of(href);
+        if !href.starts_with("https://") {
+            return Err(format!(
+                "the files would go to {href}, which is not on https, so dotori put no file in"
+            ));
+        }
+        if host != self.site {
+            return Err(format!(
+                "the files would go to {host}, not to {} that the owner allowed, so dotori put no file in",
+                self.site
+            ));
+        }
+        Ok(())
+    }
+
     /// The files' names, as the model is told what went in.
     pub(crate) fn names(&self) -> String {
         self.files
@@ -109,6 +126,11 @@ fn checked(file: &str) -> Result<String, String> {
     }
     let found = std::fs::metadata(path)
         .map_err(|_| format!("{file} is not on the PC that holds the browser"))?;
+    if std::fs::symlink_metadata(path).is_ok_and(|link| link.file_type().is_symlink()) {
+        return Err(format!(
+            "{file} is a link to another file; give the path of the file itself"
+        ));
+    }
     if found.is_dir() {
         return Err(format!("{file} is a folder; name the files in it"));
     }

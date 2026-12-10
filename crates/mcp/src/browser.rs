@@ -1564,21 +1564,8 @@ impl Browser {
         let page = Page { running: &running };
         self.locked_here(&page).await?;
         self.settle_pending(&page).await;
-        let at = page
-            .evaluate("({ protocol: location.protocol, host: location.host })")
-            .await?;
-        let host = at.get("host").and_then(Value::as_str).unwrap_or_default();
-        if at.get("protocol").and_then(Value::as_str) != Some("https:") {
-            return Err(format!(
-                "the page on {host} is not sent over https, so dotori put no file in"
-            ));
-        }
-        if host != upload.site {
-            return Err(format!(
-                "the page is on {host}, not on {} that the owner allowed, so dotori put no file in",
-                upload.site
-            ));
-        }
+        let href = page.evaluate("location.href").await?;
+        upload.on_site(href.as_str().unwrap_or_default())?;
         self.screen.update(json!({ "mode": "agent" }));
         let put = self.put_files(&page, &upload).await;
         let shown = match put {
@@ -1649,6 +1636,16 @@ impl Browser {
             .get("session")
             .and_then(Value::as_str)
             .unwrap_or(&page.running.session);
+        let tree = page
+            .running
+            .cdp
+            .send("Page.getFrameTree", json!({}), Some(session))
+            .await?;
+        let frame = chosen
+            .get("frame")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        upload.on_site(&frame_url(&tree["frameTree"], frame).unwrap_or_default())?;
         page.running
             .cdp
             .send(
@@ -2243,6 +2240,7 @@ async fn watch(
                     "kind": "files",
                     "multiple": params.get("mode").and_then(Value::as_str) == Some("selectMultiple"),
                     "node": params.get("backendNodeId").cloned().unwrap_or(Value::Null),
+                    "frame": params.get("frameId").cloned().unwrap_or(Value::Null),
                     "session": session,
                 } }));
                 None
@@ -2393,6 +2391,19 @@ async fn node_of(page: &Page<'_>, refs: i64, at: u64) -> Result<i64, String> {
         .pointer("/node/backendNodeId")
         .and_then(Value::as_i64)
         .ok_or_else(missing)
+}
+
+fn frame_url(tree: &Value, frame: &str) -> Option<String> {
+    if tree.pointer("/frame/id").and_then(Value::as_str) == Some(frame) {
+        return tree
+            .pointer("/frame/url")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+    }
+    tree.get("childFrames")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|child| frame_url(child, frame))
 }
 
 enum Target {

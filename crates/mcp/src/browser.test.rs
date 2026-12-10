@@ -1392,7 +1392,7 @@ impl Site {
         std::fs::write(
             &wrapper,
             format!(
-                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port
             ),
         )
@@ -3916,7 +3916,7 @@ async fn no_file_goes_in_on_another_host_or_through_a_button_with_no_chooser() {
         .expect("joined")
         .expect_err("refused");
 
-    assert!(elsewhere.contains("not on other.test"), "{elsewhere}");
+    assert!(elsewhere.contains("not to other.test"), "{elsewhere}");
     assert!(
         no_chooser.contains("opened no file chooser"),
         "{no_chooser}"
@@ -3928,4 +3928,37 @@ async fn no_file_goes_in_on_another_host_or_through_a_button_with_no_chooser() {
             .await,
         ""
     );
+}
+
+const FRAMED_UPLOAD: &str = "<html><body style=\"margin:0\">\
+<iframe src=\"https://up.shop.test/button\" style=\"position:absolute;left:0;top:0;width:400px;height:200px;border:0\"></iframe>\
+</body></html>";
+const BIG_BUTTON: &str = "<html><body>\
+<button style=\"position:fixed;left:0;top:0;width:100%;height:100%\" onclick=\"document.getElementById('f').click()\">Open</button>\
+<input type=file id=f style=\"display:none\"></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_chooser_opened_by_a_frame_of_another_host_takes_no_file() {
+    let window = watched(&[("/framed", FRAMED_UPLOAD), ("/button", BIG_BUTTON)], None).await;
+    let (first, _) = uploadable(&window._site.folder);
+    window.open("https://shop.test/framed").await;
+    time::sleep(Duration::from_millis(500)).await;
+
+    window
+        .call(RUN, json!({ "code": "await page.mouse.click(100, 100);" }))
+        .await
+        .expect("joined")
+        .expect("clicked");
+    assert!(
+        window.browser.chooser().is_some(),
+        "the frame opened a chooser"
+    );
+    let refused = window
+        .call(UPLOAD, json!({ "files": [first], "site": "shop.test" }))
+        .await
+        .expect("joined")
+        .expect_err("another host");
+
+    assert!(refused.contains("would go to up.shop.test"), "{refused}");
 }
