@@ -283,9 +283,15 @@ struct Pending {
     accounts: Arc<dyn Accounts>,
     account: card::Account,
     origin: String,
-    loader: String,
-    url: String,
     at: Instant,
+}
+
+#[derive(Debug, Default)]
+struct Looked {
+    origin: Option<String>,
+    href: String,
+    loader: Option<String>,
+    asks: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -702,17 +708,13 @@ impl Browser {
         if pending.at.elapsed() > PENDING_WAIT {
             return;
         }
-        let told = match login_now(page, &pending.origin, &pending.loader, &pending.url).await {
+        let told = match settled(&look(page).await, &pending.origin) {
             Login::Past => match pending.accounts.keep(&pending.account) {
                 Ok(()) => card::kept_now(&pending.account.site),
                 Err(error) => format!("계정은 금고에 넣지 못했어요: {error}"),
             },
             Login::Asks => card::kept_never(&pending.account.site),
-            Login::Left => card::kept_away(&pending.account.site),
-            Login::Stays => {
-                *self.pending.lock().expect("unpoisoned") = Some(pending);
-                return;
-            }
+            Login::Left | Login::Stays => card::kept_away(&pending.account.site),
         };
         self.news.lock().expect("unpoisoned").push(told);
     }
@@ -1024,7 +1026,7 @@ impl Browser {
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
         let login = if logs_in && !typed.is_empty() && done.is_ok() {
-            Some(login_now(&page, &card.origin, &card.loader, &card.url).await)
+            Some(after_button(&look(&page).await, &card.loader, &card.url))
         } else {
             None
         };
@@ -1314,18 +1316,16 @@ impl Browser {
         let keeping = match to_keep {
             Err(keeping) => keeping,
             Ok((accounts, account)) => match ran.login {
-                Some(Login::Past | Login::Left) => match accounts.keep(&account) {
+                Some(Login::Past) => match accounts.keep(&account) {
                     Ok(()) => Keeping::Kept(account.site),
                     Err(error) => Keeping::Failed(error),
                 },
                 Some(Login::Asks) => Keeping::Refused(account.site),
-                Some(Login::Stays) | None => {
+                Some(Login::Left | Login::Stays) | None => {
                     self.hold(Pending {
                         accounts,
                         account,
                         origin: card.origin.clone(),
-                        loader: card.loader.clone(),
-                        url: card.url.clone(),
                         at: Instant::now(),
                     });
                     Keeping::Waiting
@@ -2339,21 +2339,39 @@ async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(
     ))
 }
 
-async fn login_now(page: &Page<'_>, origin: &str, loader: &str, url: &str) -> Login {
-    let Ok((_, now_loader)) = page.document().await else {
-        return Login::Stays;
-    };
-    let Ok(now) = page.evaluate(ASKS_PASSWORD).await else {
-        return Login::Stays;
-    };
-    let href = now.get("href").and_then(Value::as_str).unwrap_or_default();
-    let here = Url::parse(href).map(|url| url.origin().ascii_serialization());
-    let moved = now_loader != loader || href != url;
-    match (now.get("asks").and_then(Value::as_bool), moved) {
+async fn look(page: &Page<'_>) -> Looked {
+    let loader = page.document().await.ok().map(|(_, loader)| loader);
+    let now = page.evaluate(ASKS_PASSWORD).await.unwrap_or_default();
+    let href = now
+        .get("href")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Looked {
+        origin: Url::parse(&href)
+            .ok()
+            .map(|url| url.origin().ascii_serialization()),
+        href,
+        loader,
+        asks: now.get("asks").and_then(Value::as_bool),
+    }
+}
+
+fn after_button(looked: &Looked, loader: &str, url: &str) -> Login {
+    let moved = looked.loader.as_deref().is_some_and(|now| now != loader) || looked.href != url;
+    match (looked.asks, moved) {
         (Some(true), true) => Login::Asks,
-        _ if here.as_deref() != Ok(origin) => Login::Left,
-        (Some(false), true) => Login::Past,
+        (Some(false), true) if looked.origin.as_deref().is_some_and(card::keepable) => Login::Past,
         _ => Login::Stays,
+    }
+}
+
+fn settled(looked: &Looked, origin: &str) -> Login {
+    match looked.asks {
+        _ if looked.origin.as_deref() != Some(origin) => Login::Left,
+        Some(false) => Login::Past,
+        Some(true) => Login::Asks,
+        None => Login::Left,
     }
 }
 

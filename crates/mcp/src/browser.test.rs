@@ -2880,19 +2880,16 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
         "{stayed}"
     );
     let went = window
-        .call(READ, json!({ "url": "https://other.test/home" }))
+        .call(READ, json!({ "url": "https://shop.test/home" }))
         .await
         .expect("joined")
         .expect("read");
     assert!(
-        !went.contains("금고"),
-        "the page the login left is judged before the model moves it: {went}"
+        went.contains("shop.test 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
+        "the page the login left is judged once, before the model moves it: {went}"
     );
-    let away = window.read().await;
-    assert!(
-        away.contains("로그인이 끝나기 전에 shop.test 페이지를 떠나서 계정은 금고에 넣지 않았어요"),
-        "{away}"
-    );
+    let after = window.read().await;
+    assert!(!after.contains("금고"), "{after}");
     assert!(ids(&accounts).is_empty());
 
     window.open("https://shop.test/retry").await;
@@ -3606,4 +3603,85 @@ async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
     assert_eq!(told["frame"], "NetworkError", "{told}");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+#[test]
+fn a_login_is_judged_once_on_the_page_it_left_and_only_on_its_own_origin() {
+    let looked = |origin: Option<&str>, href: &str, loader: &str, asks: Option<bool>| Looked {
+        origin: origin.map(str::to_owned),
+        href: href.to_owned(),
+        loader: Some(loader.to_owned()),
+        asks,
+    };
+    let shop = "https://shop.test";
+    let at = "https://shop.test/login";
+
+    assert_eq!(
+        after_button(&looked(Some(shop), at, "a", Some(true)), "a", at),
+        Login::Stays,
+        "a page still on the password may be about to move on"
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some(shop), "https://shop.test/again", "b", Some(true)),
+            "a",
+            at
+        ),
+        Login::Asks
+    );
+    assert_eq!(
+        after_button(
+            &looked(
+                Some("https://sso.test"),
+                "https://sso.test/app",
+                "b",
+                Some(false)
+            ),
+            "a",
+            at
+        ),
+        Login::Past,
+        "a server redirect to another site with no password is a login"
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some("null"), "about:blank", "b", Some(false)),
+            "a",
+            at
+        ),
+        Login::Stays
+    );
+    assert_eq!(
+        after_button(
+            &looked(Some(shop), "https://shop.test/x", "b", None),
+            "a",
+            at
+        ),
+        Login::Stays
+    );
+
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", Some(false)), shop),
+        Login::Past
+    );
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", Some(true)), shop),
+        Login::Asks
+    );
+    assert_eq!(
+        settled(&looked(Some(shop), at, "a", None), shop),
+        Login::Left
+    );
+    assert_eq!(
+        settled(
+            &looked(
+                Some("https://other.test"),
+                "https://other.test/",
+                "b",
+                Some(false)
+            ),
+            shop
+        ),
+        Login::Left
+    );
 }
