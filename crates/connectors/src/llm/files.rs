@@ -4,6 +4,8 @@ use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
+use std::time::SystemTime;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -24,9 +26,15 @@ const MOST_BYTES: usize = 3_750_000;
 const MOST_ON_DISK: u64 = 50 * 1024 * 1024;
 const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
-const REMEMBERED: usize = 16;
+const PASTED_FOLDER: &str = "attachments";
+const WORK_FOLDER: &str = "work";
+const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
-type Remembered = (String, u64, u64, Arc<Picture>);
+/// The most pictures one request carries. Older ones past it are named but not shown.
+pub(crate) const MOST_PICTURES: usize = 20;
+/// The most base64 bytes of pictures one request carries, well under every provider's limit
+/// on a whole request.
+pub(crate) const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
 /// How each file the owner sent is now, by path, as the model is about to read the
 /// conversation. A file missing from it was not looked at, such as one on another PC.
@@ -115,15 +123,10 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
     if sent.is_empty() {
         return Files::default();
     }
-    tokio::task::spawn_blocking(move || {
-        Files(
-            sent.iter()
-                .map(|attachment| (attachment.path.clone(), now(attachment)))
-                .collect(),
-        )
-    })
-    .await
-    .unwrap_or_default()
+    static ALBUM: Mutex<Album> = Mutex::new(Album::new());
+    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM))
+        .await
+        .unwrap_or_default()
 }
 
 /// What [`look`] finds for the main conversation a summary is asked at the end of, if any.
@@ -134,7 +137,15 @@ pub(crate) async fn look_branch(request: &SummaryRequest) -> Files {
     }
 }
 
-fn now(sent: &Attachment) -> Now {
+fn looked(sent: &[Attachment], album: &Mutex<Album>) -> Files {
+    Files(
+        sent.iter()
+            .map(|attachment| (attachment.path.clone(), now(attachment, album)))
+            .collect(),
+    )
+}
+
+fn now(sent: &Attachment, album: &Mutex<Album>) -> Now {
     let Ok(meta) = fs::metadata(&sent.path) else {
         return Now::Gone;
     };
@@ -144,29 +155,105 @@ fn now(sent: &Attachment) -> Now {
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
         return Now::Changed;
     }
-    Now::Same(sent.image.and_then(|format| picture(sent, format)))
+    if pasted(Path::new(&sent.path)) {
+        touch(Path::new(&sent.path), &meta, SystemTime::now());
+    }
+    Now::Same(sent.image.and_then(|format| picture(sent, format, album)))
 }
 
-fn picture(sent: &Attachment, format: ImageFormat) -> Option<Arc<Picture>> {
-    static SEEN: Mutex<Vec<Remembered>> = Mutex::new(Vec::new());
-    let seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((.., picture)) = seen.iter().find(|(path, size, modified, _)| {
-        *path == sent.path && *size == sent.size && *modified == sent.modified_ms
-    }) {
-        return Some(Arc::clone(picture));
+fn pasted(path: &Path) -> bool {
+    let folder = path.parent();
+    let named = |folder: Option<&Path>, name: &str| {
+        folder
+            .and_then(Path::file_name)
+            .is_some_and(|it| it == name)
+    };
+    named(folder, PASTED_FOLDER) && named(folder.and_then(Path::parent), WORK_FOLDER)
+}
+
+fn touch(path: &Path, meta: &fs::Metadata, now: SystemTime) {
+    let fresh = meta
+        .accessed()
+        .ok()
+        .and_then(|accessed| now.duration_since(accessed).ok())
+        .is_some_and(|age| age < TOUCHED_EVERY);
+    if fresh {
+        return;
     }
-    drop(seen);
+    if let Ok(file) = fs::File::options().write(true).open(path) {
+        let _ = file.set_times(fs::FileTimes::new().set_accessed(now));
+    }
+}
+
+type Key = (String, u64, u64);
+
+struct Album {
+    kept: Option<HashMap<Key, (Arc<Picture>, u64)>>,
+    bytes: usize,
+    clock: u64,
+    #[cfg(test)]
+    encoded: usize,
+}
+
+impl Album {
+    const fn new() -> Self {
+        Self {
+            kept: None,
+            bytes: 0,
+            clock: 0,
+            #[cfg(test)]
+            encoded: 0,
+        }
+    }
+
+    fn get(&mut self, key: &Key) -> Option<Arc<Picture>> {
+        self.clock += 1;
+        let clock = self.clock;
+        let (picture, used) = self.kept.as_mut()?.get_mut(key)?;
+        *used = clock;
+        Some(Arc::clone(picture))
+    }
+
+    fn put(&mut self, key: Key, picture: Arc<Picture>) {
+        self.clock += 1;
+        let size = picture.data.len();
+        let kept = self.kept.get_or_insert_with(HashMap::new);
+        if let Some((old, _)) = kept.insert(key, (picture, self.clock)) {
+            self.bytes -= old.data.len();
+        }
+        self.bytes += size;
+        while self.bytes > MOST_PICTURE_BYTES {
+            let Some(oldest) = kept
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some((gone, _)) = kept.remove(&oldest) {
+                self.bytes -= gone.data.len();
+            }
+        }
+    }
+}
+
+fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>) -> Option<Arc<Picture>> {
+    let key = (sent.path.clone(), sent.size, sent.modified_ms);
+    let lock = || {
+        album
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    };
+    if let Some(picture) = lock().get(&key) {
+        return Some(picture);
+    }
     let picture = Arc::new(encode(Path::new(&sent.path), format)?);
-    let mut seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if seen.len() == REMEMBERED {
-        seen.remove(0);
+    let mut album = lock();
+    #[cfg(test)]
+    {
+        album.encoded += 1;
     }
-    seen.push((
-        sent.path.clone(),
-        sent.size,
-        sent.modified_ms,
-        Arc::clone(&picture),
-    ));
+    album.put(key, Arc::clone(&picture));
     Some(picture)
 }
 

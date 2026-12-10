@@ -144,3 +144,86 @@ fn a_file_that_only_claims_to_be_a_picture_is_not_sent() {
     assert_eq!(encode(&path, ImageFormat::Png), None);
     assert_eq!(encode(&path, ImageFormat::Jpeg), None);
 }
+
+#[test]
+fn pictures_once_encoded_are_not_encoded_again_however_many_there_are() {
+    let dir = folder("many");
+    let paths: Vec<PathBuf> = (0..MOST_PICTURES + 5)
+        .map(|n| {
+            let path = dir.join(format!("shot-{n}.png"));
+            RgbaImage::new(4, 4).save(&path).expect("saved");
+            path
+        })
+        .collect();
+    let conversation = sent(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    let Entry::Heard { message, .. } = &conversation[0] else {
+        unreachable!("sent makes a heard message")
+    };
+    let album = Mutex::new(Album::new());
+    looked(message.content.attachments(), &album);
+    looked(message.content.attachments(), &album);
+    assert_eq!(album.lock().expect("album").encoded, paths.len());
+}
+
+#[test]
+fn the_album_keeps_no_more_bytes_than_a_request_carries_and_drops_the_least_used() {
+    let mut album = Album::new();
+    let mega = |n: u64| {
+        let key = (format!("/shot-{n}.png"), n, n);
+        let picture = Arc::new(Picture {
+            media_type: "image/png",
+            data: "A".repeat(4 * 1024 * 1024),
+        });
+        (key, picture)
+    };
+    for n in 0..4 {
+        let (key, picture) = mega(n);
+        album.put(key, picture);
+    }
+    assert!(album.get(&mega(0).0).is_some(), "used again");
+    let (key, picture) = mega(4);
+    album.put(key, picture);
+    assert!(album.bytes <= MOST_PICTURE_BYTES);
+    assert!(album.get(&mega(0).0).is_some(), "used lately, so kept");
+    assert!(
+        album.get(&mega(1).0).is_none(),
+        "used longest ago, so dropped"
+    );
+}
+
+#[test]
+fn a_pasted_picture_is_marked_read_without_looking_changed() {
+    let work = folder("touch").join(WORK_FOLDER);
+    let attachments = work.join(PASTED_FOLDER);
+    fs::create_dir_all(&attachments).expect("dir");
+    let pasted = attachments.join("pasted.png");
+    let long_ago = SystemTime::now() - Duration::from_secs(40 * 24 * 60 * 60);
+    RgbaImage::new(4, 4).save(&pasted).expect("saved");
+    fs::File::options()
+        .write(true)
+        .open(&pasted)
+        .expect("opened")
+        .set_times(fs::FileTimes::new().set_accessed(long_ago))
+        .expect("set");
+    let accessed = |path: &Path| fs::metadata(path).expect("meta").accessed().expect("time");
+    let changed = |path: &Path| fs::metadata(path).expect("meta").modified().expect("time");
+    let before = changed(&pasted);
+
+    let conversation = sent(&[&pasted]);
+    let Entry::Heard { message, .. } = &conversation[0] else {
+        unreachable!("sent makes a heard message")
+    };
+    looked(message.content.attachments(), &Mutex::new(Album::new()));
+
+    assert!(accessed(&pasted) > long_ago + Duration::from_secs(60));
+    assert_eq!(
+        changed(&pasted),
+        before,
+        "the modified time still tells a change"
+    );
+}
+
+#[test]
+fn the_attachments_folder_is_the_one_pasted_pictures_are_saved_in() {
+    assert_eq!(PASTED_FOLDER, dotori_mcp::downloads::PASTED_FOLDER);
+}

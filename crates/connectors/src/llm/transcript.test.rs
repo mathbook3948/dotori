@@ -1042,3 +1042,87 @@ fn files_go_inside_the_message_and_pictures_right_after_it() {
     assert!(notes(&turns[0])[1].starts_with("<file_changed path=\"/home/me/old.docx\">"));
     assert!(notes(&turns[0])[2].starts_with("<file_gone path=\"/home/me/moved.pdf\">"));
 }
+
+fn pictures_in(turns: &[Turn]) -> Vec<&Picture> {
+    turns
+        .iter()
+        .flat_map(|turn| match turn {
+            Turn::User(parts) => parts.as_slice(),
+            _ => &[],
+        })
+        .filter_map(|part| match part {
+            Part::Image(picture) => Some(picture.as_ref()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pictures_sent(count: usize, bytes: usize) -> (Vec<Entry>, Files) {
+    let mut conversation = Vec::new();
+    let mut seen = Vec::new();
+    for n in 0..count {
+        let path = format!("/home/me/shot-{n}.png");
+        conversation.push(sent_with(
+            "",
+            vec![file_at(&path, Some(ImageFormat::Png), None)],
+        ));
+        seen.push((
+            path,
+            Now::Same(Some(Arc::new(Picture {
+                media_type: "image/png",
+                data: format!("{}{n:02}", "A".repeat(bytes - 2)),
+            }))),
+        ));
+    }
+    let files = Files::with(
+        seen.iter()
+            .map(|(path, now)| (path.as_str(), now.clone()))
+            .collect(),
+    );
+    (conversation, files)
+}
+
+#[test]
+fn a_request_carries_the_newest_pictures_up_to_its_bytes_and_names_the_rest() {
+    let (conversation, files) = pictures_sent(30, 1024 * 1024);
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let pictures = pictures_in(&turns);
+    let bytes: usize = pictures.iter().map(|picture| picture.data.len()).sum();
+    assert!(bytes <= MOST_PICTURE_BYTES, "{bytes} bytes of pictures");
+    assert_eq!(pictures.len(), MOST_PICTURE_BYTES / (1024 * 1024));
+    assert!(pictures[0].data.ends_with("14"), "the oldest that fits");
+    assert!(pictures[15].data.ends_with("29"), "the newest");
+    let notes = all_notes(&turns);
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("<picture_left_out path=\"/home/me/shot-0.png\">"))
+    );
+    assert!(!notes.iter().any(|note| note.contains("shot-29.png\">")));
+}
+
+#[test]
+fn a_request_carries_no_more_pictures_than_its_count() {
+    let (conversation, files) = pictures_sent(MOST_PICTURES + 5, 4);
+    let turns = build(
+        &conversation,
+        &[],
+        &files,
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    assert_eq!(pictures_in(&turns).len(), MOST_PICTURES);
+    let left_out = all_notes(&turns)
+        .iter()
+        .filter(|note| note.contains("<picture_left_out"))
+        .count();
+    assert_eq!(left_out, 5);
+}

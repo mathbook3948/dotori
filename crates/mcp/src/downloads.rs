@@ -13,7 +13,8 @@ use dotori_document::Format;
 use reqwest::Url;
 
 const FOLDER: &str = "downloads";
-const PASTED_FOLDER: &str = "attachments";
+/// The folder in the work folder that keeps pasted pictures.
+pub const PASTED_FOLDER: &str = "attachments";
 const PASTED: &str = "pasted";
 const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const NAME: usize = 80;
@@ -25,7 +26,7 @@ const RESERVED: [&str; 22] = [
 ];
 
 /// Saves `body`, a `format` document fetched from `url`, in the downloads folder of `work`, and
-/// drops the files there that have not changed for a month. The work folder must be a plain
+/// drops the files there that have not been used for a month. The work folder must be a plain
 /// folder and the downloads folder a plain folder inside it, so a link cannot send the file
 /// elsewhere.
 pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Result<PathBuf, String> {
@@ -85,7 +86,7 @@ fn keep(
     Err(format!("{TRIES} files named {stem} are already there"))
 }
 
-/// Drops the files in `folder` last changed more than `KEPT_FOR` before `now`.
+/// Drops the files in `folder` last changed or read more than `KEPT_FOR` before `now`.
 pub(crate) fn tidy(folder: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
@@ -94,10 +95,12 @@ pub(crate) fn tidy(folder: &Path, now: SystemTime) {
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let old = meta
-            .modified()
-            .ok()
-            .and_then(|changed| now.duration_since(changed).ok())
+        let used = [meta.modified().ok(), meta.accessed().ok()]
+            .into_iter()
+            .flatten()
+            .max();
+        let old = used
+            .and_then(|used| now.duration_since(used).ok())
             .is_some_and(|age| age > KEPT_FOR);
         if meta.is_file() && old {
             let _ = std::fs::remove_file(entry.path());

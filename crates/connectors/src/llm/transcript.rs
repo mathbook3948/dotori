@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -23,6 +24,8 @@ use serde_json::value::RawValue;
 use crate::channel::DECISION;
 use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
+use crate::llm::files::MOST_PICTURE_BYTES;
+use crate::llm::files::MOST_PICTURES;
 use crate::llm::files::Now;
 use crate::llm::files::Picture;
 use crate::llm::reply::DELEGATE;
@@ -51,6 +54,8 @@ const LEFT_OUT_AFTER_SUMMARY: &str = "<conversation_left_out>Some of the convers
                                       Search memory for it.</conversation_left_out>";
 
 const CLIPPED_AT: usize = 2000;
+const PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
+     Ask the owner to send it again if you need to see it.";
 
 /// The conversation as alternating turns, each reply placed right after what it answered.
 #[derive(Debug, PartialEq)]
@@ -100,6 +105,7 @@ pub(crate) fn build(
     room: Room,
 ) -> Vec<Turn> {
     let carried = carried(conversation, room);
+    let shown = shown(conversation, carried.start, files);
     let mut builder = Builder::default();
     match carried.summary {
         Some(summary) => {
@@ -124,7 +130,7 @@ pub(crate) fn build(
         }
         builder.add(index, entry, provider, zone);
         if let Entry::Heard { message, .. } = entry {
-            builder.files(message.content.attachments(), files);
+            builder.files(index, message.content.attachments(), files, &shown);
         }
         if let Entry::Heard { message, .. } = entry
             && let Some(added) = attached.iter().find(|added| {
@@ -309,6 +315,27 @@ fn order(conversation: &[Entry], start: usize) -> Vec<usize> {
     order
 }
 
+fn shown(conversation: &[Entry], start: usize, files: &Files) -> HashSet<(usize, usize)> {
+    let mut shown = HashSet::new();
+    let mut bytes = 0;
+    for (index, entry) in conversation.iter().enumerate().skip(start).rev() {
+        let Entry::Heard { message, .. } = entry else {
+            continue;
+        };
+        for (k, attachment) in message.content.attachments().iter().enumerate().rev() {
+            let Some(Now::Same(Some(picture))) = files.now(attachment) else {
+                continue;
+            };
+            if shown.len() == MOST_PICTURES || bytes + picture.data.len() > MOST_PICTURE_BYTES {
+                return shown;
+            }
+            bytes += picture.data.len();
+            shown.insert((index, k));
+        }
+    }
+    shown
+}
+
 #[derive(Default)]
 struct Builder {
     turns: Vec<Turn>,
@@ -350,10 +377,23 @@ impl Builder {
         }
     }
 
-    fn files(&mut self, attachments: &[Attachment], files: &Files) {
-        for attachment in attachments {
+    fn files(
+        &mut self,
+        index: usize,
+        attachments: &[Attachment],
+        files: &Files,
+        shown: &HashSet<(usize, usize)>,
+    ) {
+        for (k, attachment) in attachments.iter().enumerate() {
             match files.now(attachment) {
-                Some(Now::Same(Some(picture))) => self.notes.push(Part::Image(Arc::clone(picture))),
+                Some(Now::Same(Some(picture))) if shown.contains(&(index, k)) => {
+                    self.notes.push(Part::Image(Arc::clone(picture)))
+                }
+                Some(Now::Same(Some(_))) => self.notes.push(Part::Note(tagged(
+                    "picture_left_out",
+                    &[("path", &attachment.path)],
+                    PICTURE_LEFT_OUT,
+                ))),
                 Some(Now::Changed) => self.notes.push(Part::Note(tagged(
                     "file_changed",
                     &[("path", &attachment.path)],
