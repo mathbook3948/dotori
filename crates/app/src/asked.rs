@@ -37,6 +37,14 @@ pub(crate) fn is_own(tool: &str) -> bool {
     ) || is_skill_tool(tool)
 }
 
+/// Whether a card shows what `tool` returned once it ran. dotori's own tools and the browser
+/// tools answer the model, as with a file's new version or the page as the model reads it, so
+/// their cards show only how the call ended. A command shows its output, and another server's
+/// tool what that server answered.
+pub(crate) fn shows_output(tool: &str) -> bool {
+    tool == "run_shell" || !(is_own(tool) || dotori_mcp::browser::TOOLS.contains(&tool))
+}
+
 /// Whether `tool` is one that saves, changes or removes a skill.
 pub(crate) fn is_skill_tool(tool: &str) -> bool {
     skill_tools::TOOLS.contains(&tool)
