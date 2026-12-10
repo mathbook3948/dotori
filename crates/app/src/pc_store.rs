@@ -39,7 +39,7 @@ use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 5;
 
-const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA secure_delete = ON;";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);

@@ -12,7 +12,9 @@ const BUSY: Duration = Duration::from_secs(5);
 /// Opens the SQLite file at `path`, sets the connection up with `pragmas`, makes its tables with
 /// `schema`, and marks the file with `version` in `PRAGMA user_version`. A file a newer dotori
 /// wrote is refused. A file from before formats were marked holds the first format. While another
-/// process writes, the connection waits a few seconds rather than failing.
+/// process writes, the connection waits a few seconds rather than failing. Every file is kept in
+/// WAL mode, so a write appends to one log instead of making and removing a journal file, and a
+/// read never waits on it.
 pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Connection, String> {
     upgrading(path, pragmas, schema, version, |_, _| Ok(()))
 }
@@ -40,6 +42,9 @@ pub fn upgrading(
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
+    connection
+        .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+        .map_err(fail)?;
     connection.execute_batch(pragmas).map_err(fail)?;
     let mut found = kept_version(&connection).map_err(fail)?;
     if found < version {

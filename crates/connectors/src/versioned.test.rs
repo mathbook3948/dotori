@@ -180,3 +180,24 @@ fn an_upgrade_runs_with_the_pragmas_already_set() {
 
     assert_eq!(secure, Some(1));
 }
+
+#[test]
+fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
+    let path = folder("wal").join("notes.sqlite3");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    Connection::open(&path)
+        .expect("opened")
+        .execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);")
+        .expect("made");
+
+    let opened = open(&path, "", SCHEMA, 1).expect("opened");
+    opened
+        .execute("INSERT INTO notes (text) VALUES ('a')", [])
+        .expect("inserted");
+
+    let mode: String = opened
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(mode, "wal");
+    assert!(!path.with_extension("sqlite3-journal").exists());
+}
