@@ -4,6 +4,7 @@ use serde::Serialize;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
+use crate::model::Target;
 use crate::model::Tree;
 
 const LABEL: usize = 300;
@@ -14,14 +15,13 @@ const VALUE_LINE: usize = 300;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub text: String,
-    /// Where element `[n]` sits in the tree, at `refs[n - 1]`: the index of each child on the
-    /// way down from the window.
-    pub refs: Vec<Vec<u32>>,
+    /// Element `[n]`, at `refs[n - 1]`.
+    pub refs: Vec<Target>,
 }
 
 struct Writer {
     lines: Vec<String>,
-    refs: Vec<Vec<u32>>,
+    refs: Vec<Target>,
     used: usize,
     room: usize,
     full: bool,
@@ -171,7 +171,12 @@ fn control(node: &Node, path: &[u32], writer: &mut Writer) {
         }
     }
     if writer.push(whole) {
-        writer.refs.push(path.to_vec());
+        writer.refs.push(Target {
+            path: path.to_vec(),
+            role: node.role,
+            name: own_name(node),
+            label,
+        });
     }
 }
 
@@ -206,6 +211,16 @@ fn shown_text(node: &Node) -> String {
         node.value.as_deref().map(one_line).unwrap_or_default()
     } else {
         name
+    }
+}
+
+/// The part of an element's own name a reading keeps to know the element again, the same each
+/// time the element is read.
+pub(crate) fn own_name(node: &Node) -> String {
+    let own = one_line(&node.name);
+    match own.char_indices().nth(LABEL) {
+        Some((at, _)) => own[..at].to_owned(),
+        None => own,
     }
 }
 

@@ -69,6 +69,10 @@ impl Source for Fake {
         }
         children
     }
+
+    fn act(&mut self, _: &Vec<usize>, _: &Action) -> Result<(), Failure> {
+        unreachable!("a reading never acts")
+    }
 }
 
 struct Ticks(Duration);
@@ -217,6 +221,9 @@ fn a_gone_window_reads_as_nothing() {
         }
         fn children(&mut self, (): &(), _: usize) -> Vec<()> {
             Vec::new()
+        }
+        fn act(&mut self, (): &(), _: &Action) -> Result<(), Failure> {
+            Err(Failure::Gone)
         }
     }
     assert_eq!(

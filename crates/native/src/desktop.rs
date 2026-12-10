@@ -97,8 +97,22 @@ pub enum Unread {
     /// This operating system can read windows here but not take pictures of them, as macOS
     /// before 14.
     NoCapture,
+    /// The element has no way to take the action asked for, and why.
+    NoAction(String),
     /// The operating system failed, and how.
     Failed(String),
+}
+
+/// What to do to an element of another app's window, through the accessibility API alone and
+/// never through the keyboard or the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act<'a> {
+    /// Press it as a click would.
+    Press,
+    /// Put this text in it in place of what it holds.
+    SetText(&'a str),
+    /// Move the keyboard to it.
+    Focus,
 }
 
 /// The windows on this PC that a person could switch to, in front-to-back order where the
@@ -241,6 +255,19 @@ impl Reader {
         }
     }
 
+    /// Does `act` to `element`, scrolling it into view first where the app can.
+    pub fn act(&self, element: &Element<'_>, act: Act<'_>) -> Result<(), Unread> {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            self.inner.act(&element.0, act)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let _ = act;
+            match element.0 {}
+        }
+    }
+
     /// The first `most` elements right inside `element`, the rest never asked for.
     pub fn children(&self, element: &Element<'_>, most: usize) -> Vec<Element<'_>> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -302,6 +329,9 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::IUIAutomationCacheRequest;
     use windows::Win32::UI::Accessibility::IUIAutomationElement;
     use windows::Win32::UI::Accessibility::IUIAutomationExpandCollapsePattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationInvokePattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationLegacyIAccessiblePattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationScrollItemPattern;
     use windows::Win32::UI::Accessibility::IUIAutomationSelectionItemPattern;
     use windows::Win32::UI::Accessibility::IUIAutomationTextPattern;
     use windows::Win32::UI::Accessibility::IUIAutomationTogglePattern;
@@ -318,9 +348,12 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::UIA_ExpandCollapseExpandCollapseStatePropertyId;
     use windows::Win32::UI::Accessibility::UIA_ExpandCollapsePatternId;
     use windows::Win32::UI::Accessibility::UIA_HasKeyboardFocusPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_InvokePatternId;
     use windows::Win32::UI::Accessibility::UIA_IsEnabledPropertyId;
     use windows::Win32::UI::Accessibility::UIA_IsPasswordPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_LegacyIAccessiblePatternId;
     use windows::Win32::UI::Accessibility::UIA_NamePropertyId;
+    use windows::Win32::UI::Accessibility::UIA_ScrollItemPatternId;
     use windows::Win32::UI::Accessibility::UIA_SelectionItemIsSelectedPropertyId;
     use windows::Win32::UI::Accessibility::UIA_SelectionItemPatternId;
     use windows::Win32::UI::Accessibility::UIA_TextPatternId;
@@ -343,9 +376,11 @@ mod windows_desktop {
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
     use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
     use windows::core::BOOL;
+    use windows::core::BSTR;
     use windows::core::Interface;
     use windows::core::PWSTR;
 
+    use super::Act;
     use super::ElementInfo;
     use super::Ends;
     use super::FoundWindow;
@@ -360,6 +395,52 @@ mod windows_desktop {
 
     fn failed(error: windows::core::Error) -> Unread {
         Unread::Failed(error.message())
+    }
+
+    fn press(element: &IUIAutomationElement) -> Result<(), Unread> {
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element, and each pattern asked of it is used only here.
+        unsafe {
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            {
+                return pattern.Invoke().map_err(failed);
+            }
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+            {
+                return pattern.Toggle().map_err(failed);
+            }
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                UIA_SelectionItemPatternId,
+            ) {
+                return pattern.Select().map_err(failed);
+            }
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            ) {
+                let open = pattern.CurrentExpandCollapseState().is_ok_and(|state| {
+                    state == ExpandCollapseState_Expanded
+                        || state == ExpandCollapseState_PartiallyExpanded
+                });
+                return if open {
+                    pattern.Collapse()
+                } else {
+                    pattern.Expand()
+                }
+                .map_err(failed);
+            }
+            if let Ok(pattern) = element
+                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            {
+                return pattern.DoDefaultAction().map_err(failed);
+            }
+        }
+        Err(Unread::NoAction(String::from(
+            "the element cannot be pressed",
+        )))
     }
 
     unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
@@ -734,6 +815,42 @@ mod windows_desktop {
             }
         }
 
+        pub(super) fn act(
+            &self,
+            element: &IUIAutomationElement,
+            act: Act<'_>,
+        ) -> Result<(), Unread> {
+            // ast-grep-ignore
+            // SAFETY: `element` is a live element of this reader, and each pattern asked of it is used only here.
+            unsafe {
+                if let Ok(item) = element
+                    .GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+                {
+                    let _ = item.ScrollIntoView();
+                }
+                match act {
+                    Act::Focus => element.SetFocus().map_err(failed),
+                    Act::SetText(text) => {
+                        let value = element
+                            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                            .map_err(|_| {
+                                Unread::NoAction(String::from("the element takes no text"))
+                            })?;
+                        if value
+                            .CurrentIsReadOnly()
+                            .is_ok_and(|read_only| read_only.as_bool())
+                        {
+                            return Err(Unread::NoAction(String::from(
+                                "the element's text cannot be changed",
+                            )));
+                        }
+                        value.SetValue(&BSTR::from(text)).map_err(failed)
+                    }
+                    Act::Press => press(element),
+                }
+            }
+        }
+
         pub(super) fn children(
             &self,
             element: &IUIAutomationElement,
@@ -873,6 +990,7 @@ mod macos_desktop {
     use objc2_screen_capture_kit::SCStreamConfiguration;
     use objc2_screen_capture_kit::SCWindow;
 
+    use super::Act;
     use super::ElementInfo;
     use super::Ends;
     use super::FoundWindow;
@@ -884,6 +1002,7 @@ mod macos_desktop {
     const CALL_TIMEOUT_SECONDS: f32 = 1.0;
     const CAPTURE_WAIT: Duration = Duration::from_secs(10);
     const SECURE_FIELD: &str = "AXSecureTextField";
+    const PRESSES: [&str; 3] = ["AXPress", "AXConfirm", "AXPick"];
 
     unsafe extern "C-unwind" {
         fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
@@ -1286,6 +1405,81 @@ mod macos_desktop {
 
         pub(super) fn children(&self, element: &AXUIElement, most: usize) -> Vec<Ax> {
             children(element, most)
+        }
+
+        pub(super) fn act(&self, element: &AXUIElement, act: Act<'_>) -> Result<(), Unread> {
+            let _ = perform(element, "AXScrollToVisible");
+            match act {
+                Act::Press => {
+                    for action in PRESSES {
+                        match perform(element, action) {
+                            AXError::Success => return Ok(()),
+                            AXError::ActionUnsupported => {}
+                            error => return Err(refused("press", error)),
+                        }
+                    }
+                    Err(Unread::NoAction(String::from(
+                        "the element cannot be pressed",
+                    )))
+                }
+                Act::SetText(text) => {
+                    if !settable(element, "AXValue") {
+                        return Err(Unread::NoAction(String::from(
+                            "the element's text cannot be changed",
+                        )));
+                    }
+                    set(element, "AXValue", &CFString::from_str(text))
+                        .map_err(|error| refused("set the text of", error))
+                }
+                Act::Focus => set(element, "AXFocused", CFBoolean::new(true))
+                    .map_err(|error| refused("focus", error)),
+            }
+        }
+    }
+
+    fn perform(element: &AXUIElement, action: &str) -> AXError {
+        let action = CFString::from_str(action);
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element and `action` a live string naming an action.
+        unsafe { element.perform_action(&action) }
+    }
+
+    fn settable(element: &AXUIElement, name: &str) -> bool {
+        let name = CFString::from_str(name);
+        let mut settable: u8 = 0;
+        // ast-grep-ignore
+        // SAFETY: `settable` is a live byte the call fills.
+        let error = unsafe { element.is_attribute_settable(&name, NonNull::from(&mut settable)) };
+        error == AXError::Success && settable != 0
+    }
+
+    fn set(element: &AXUIElement, name: &str, value: &CFType) -> Result<(), AXError> {
+        let name = CFString::from_str(name);
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element, and `value` a live CF object of the kind the attribute takes.
+        match unsafe { element.set_attribute_value(&name, value) } {
+            AXError::Success => Ok(()),
+            error => Err(error),
+        }
+    }
+
+    fn refused(what: &str, error: AXError) -> Unread {
+        match error {
+            AXError::AttributeUnsupported
+            | AXError::ActionUnsupported
+            | AXError::IllegalArgument => {
+                Unread::NoAction(format!("the app does not let dotori {what} this element"))
+            }
+            AXError::InvalidUIElement => Unread::Failed(String::from(
+                "the element went away before dotori could act on it",
+            )),
+            AXError::CannotComplete => Unread::Failed(String::from(
+                "the app did not answer in time, as when it is busy",
+            )),
+            error => Unread::Failed(format!(
+                "macOS refused to {what} this element ({})",
+                error.0
+            )),
         }
     }
 

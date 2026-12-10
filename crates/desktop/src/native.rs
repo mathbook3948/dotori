@@ -3,6 +3,7 @@
     allow(dead_code, reason = "Linux reads its windows through AT-SPI instead")
 )]
 
+use dotori_native::desktop::Act;
 use dotori_native::desktop::Element;
 use dotori_native::desktop::ElementInfo;
 use dotori_native::desktop::Ends;
@@ -12,11 +13,14 @@ use dotori_native::desktop::Reader;
 use dotori_native::desktop::Unread;
 
 use crate::Desktop;
+use crate::act;
 use crate::blocked::Program;
+use crate::model::Action;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
 use crate::model::States;
+use crate::model::Target;
 use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
@@ -109,6 +113,14 @@ impl Desktop for Native {
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
         dotori_native::desktop::capture(&window.id).map_err(failure)
     }
+
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
+        let reader = Reader::open(id).map_err(failure)?;
+        let root = reader.root().ok_or(Failure::Gone)?;
+        act::act(&mut Opened(&reader), &root, target, action)?;
+        std::thread::sleep(act::AFTER);
+        Ok(())
+    }
 }
 
 struct Opened<'r>(&'r Reader);
@@ -123,6 +135,15 @@ impl<'r> Source for Opened<'r> {
     fn children(&mut self, element: &Element<'r>, most: usize) -> Vec<Element<'r>> {
         self.0.children(element, most)
     }
+
+    fn act(&mut self, element: &Element<'r>, action: &Action) -> Result<(), Failure> {
+        let act = match action {
+            Action::Press => Act::Press,
+            Action::SetText(text) => Act::SetText(text),
+            Action::Focus => Act::Focus,
+        };
+        self.0.act(element, act).map_err(failure)
+    }
 }
 
 fn failure(unread: Unread) -> Failure {
@@ -132,6 +153,7 @@ fn failure(unread: Unread) -> Failure {
         Unread::ScreenNotAllowed => Failure::ScreenNotAllowed,
         Unread::Unsupported => Failure::Unsupported,
         Unread::NoCapture => Failure::NoCapture,
+        Unread::NoAction(why) => Failure::NoAction(why),
         Unread::Failed(why) => Failure::Other(why),
     }
 }

@@ -115,3 +115,27 @@ pub struct Tree {
     /// The limits that left elements out, each once.
     pub cut: Vec<Limit>,
 }
+
+/// An element a reading numbered, as the reading saw it: enough to find it again and to tell
+/// whether what sits there now is still the same element.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Target {
+    /// The index of each child on the way down from the window.
+    pub path: Vec<u32>,
+    pub role: Role,
+    /// The element's own name as the reading kept it, which may be empty.
+    pub name: String,
+    /// What the summary calls it: its name, or the text inside it when it has none.
+    pub label: String,
+}
+
+/// What to do to an element of another app's window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Action {
+    /// Press it as the owner would click it: a button, link, check box, tab or menu item.
+    Press,
+    /// Put this text in it in place of what it holds.
+    SetText(String),
+    /// Move the keyboard to it.
+    Focus,
+}

@@ -6,8 +6,10 @@ use atspi_common::Interface;
 use atspi_common::Role as AtspiRole;
 use atspi_common::State;
 use atspi_proxies::accessible::AccessibleProxyBlocking;
+use atspi_proxies::action::ActionProxyBlocking;
 use atspi_proxies::bus::BusProxyBlocking;
 use atspi_proxies::component::ComponentProxyBlocking;
+use atspi_proxies::editable_text::EditableTextProxyBlocking;
 use atspi_proxies::text::TextProxyBlocking;
 use atspi_proxies::value::ValueProxyBlocking;
 use dotori_native::desktop::Ends;
@@ -18,11 +20,14 @@ use zbus::blocking::fdo::DBusProxy;
 use zbus::names::BusName;
 
 use crate::Desktop;
+use crate::act;
 use crate::blocked::Program;
+use crate::model::Action;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
 use crate::model::States;
+use crate::model::Target;
 use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
@@ -34,6 +39,7 @@ use crate::x11;
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
+const PRESSES: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
 
 /// The windows on a Linux desktop, read through AT-SPI on the accessibility bus.
 #[derive(Default)]
@@ -158,13 +164,22 @@ impl Desktop for Atspi {
         }
         let bus = self.bus()?;
         let at = window.id.find('/').ok_or(Failure::Gone)?;
-        let extents = ComponentProxyBlocking::builder(&bus)
-            .destination(window.id[..at].to_owned())
-            .ok()
-            .and_then(|builder| builder.path(window.id[at..].to_owned()).ok())
-            .and_then(|builder| builder.build().ok())
-            .and_then(|component| component.get_extents(CoordType::Screen).ok());
+        let extents = proxy(
+            ComponentProxyBlocking::builder(&bus),
+            &window.id[..at],
+            &window.id[at..],
+        )
+        .and_then(|component| component.get_extents(CoordType::Screen).ok());
         x11::capture(window.pid, &window.title, extents)
+    }
+
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
+        let bus = self.bus()?;
+        let at = id.find('/').ok_or(Failure::Gone)?;
+        let root = (id[..at].to_owned(), id[at..].to_owned());
+        act::act(&mut Tree { bus }, &root, target, action)?;
+        std::thread::sleep(act::AFTER);
+        Ok(())
     }
 }
 
@@ -175,14 +190,7 @@ fn executable_name(executable: Option<&PathBuf>) -> Option<String> {
 }
 
 fn accessible<'a>(bus: &Connection, name: &str, path: &str) -> Option<AccessibleProxyBlocking<'a>> {
-    AccessibleProxyBlocking::builder(bus)
-        .destination(name.to_owned())
-        .ok()?
-        .path(path.to_owned())
-        .ok()?
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .ok()
+    proxy(AccessibleProxyBlocking::builder(bus), name, path)
 }
 
 struct Tree {
@@ -193,10 +201,10 @@ impl Source for Tree {
     type Element = (String, String);
 
     fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Option<Node> {
-        let proxy = accessible(&self.bus, name, path)?;
-        let role = proxy.get_role().ok()?;
-        let states = proxy.get_state().unwrap_or_default();
-        let interfaces = proxy.get_interfaces().unwrap_or_default();
+        let element = accessible(&self.bus, name, path)?;
+        let role = element.get_role().ok()?;
+        let states = element.get_state().unwrap_or_default();
+        let interfaces = element.get_interfaces().unwrap_or_default();
         let secret = role == AtspiRole::PasswordText;
         let checkable = matches!(
             role,
@@ -206,14 +214,10 @@ impl Source for Tree {
                 | AtspiRole::RadioMenuItem
                 | AtspiRole::ToggleButton
         ) || states.contains(State::Checkable);
-        let mut label = proxy.name().unwrap_or_default();
+        let mut label = element.name().unwrap_or_default();
         let mut value = None;
         if !secret && interfaces.contains(Interface::Text) && holds_text(role) {
-            let text = TextProxyBlocking::builder(&self.bus)
-                .destination(name.clone())
-                .ok()
-                .and_then(|builder| builder.path(path.clone()).ok())
-                .and_then(|builder| builder.build().ok())
+            let text = proxy(TextProxyBlocking::builder(&self.bus), name, path)
                 .and_then(|text| ends(&text, keep))
                 .map(walk::shown)
                 .filter(|text| !text.is_empty());
@@ -223,11 +227,7 @@ impl Source for Tree {
                 value = text;
             }
         } else if interfaces.contains(Interface::Value) {
-            value = ValueProxyBlocking::builder(&self.bus)
-                .destination(name.clone())
-                .ok()
-                .and_then(|builder| builder.path(path.clone()).ok())
-                .and_then(|builder| builder.build().ok())
+            value = proxy(ValueProxyBlocking::builder(&self.bus), name, path)
                 .and_then(|value| value.current_value().ok())
                 .map(|value| value.to_string());
         }
@@ -267,6 +267,73 @@ impl Source for Tree {
                 ))
             })
             .collect()
+    }
+
+    fn act(&mut self, (name, path): &Self::Element, action: &Action) -> Result<(), Failure> {
+        if let Some(component) = proxy(ComponentProxyBlocking::builder(&self.bus), name, path) {
+            let _ = component.scroll_to(atspi_common::ScrollType::Anywhere);
+        }
+        let done = match action {
+            Action::Press => {
+                let pressing = proxy(ActionProxyBlocking::builder(&self.bus), name, path)
+                    .ok_or_else(|| no_action("the element cannot be pressed"))?;
+                let names: Vec<String> = pressing
+                    .get_actions()
+                    .map_err(|error| failed("its actions", &error))?
+                    .into_iter()
+                    .map(|action| action.name.to_lowercase())
+                    .collect();
+                let index = PRESSES
+                    .iter()
+                    .find_map(|press| names.iter().position(|name| name == press))
+                    .ok_or_else(|| no_action("the element cannot be pressed"))?;
+                pressing
+                    .do_action(i32::try_from(index).unwrap_or(i32::MAX))
+                    .map_err(|error| failed("the press", &error))?
+            }
+            Action::SetText(text) => {
+                proxy(EditableTextProxyBlocking::builder(&self.bus), name, path)
+                    .ok_or_else(|| no_action("the element takes no text"))?
+                    .set_text_contents(text)
+                    .map_err(|error| failed("the text", &error))?
+            }
+            Action::Focus => proxy(ComponentProxyBlocking::builder(&self.bus), name, path)
+                .ok_or_else(|| no_action("the element cannot take the keyboard"))?
+                .grab_focus()
+                .map_err(|error| failed("the focus", &error))?,
+        };
+        if done {
+            Ok(())
+        } else {
+            Err(no_action("the app did not do it"))
+        }
+    }
+}
+
+fn proxy<'a, P>(builder: zbus::blocking::proxy::Builder<'a, P>, name: &str, path: &str) -> Option<P>
+where
+    P: From<zbus::Proxy<'a>>,
+{
+    builder
+        .destination(name.to_owned())
+        .ok()?
+        .path(path.to_owned())
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .ok()
+}
+
+fn no_action(why: &str) -> Failure {
+    Failure::NoAction(String::from(why))
+}
+
+fn failed(what: &str, error: &zbus::Error) -> Failure {
+    match error {
+        zbus::Error::MethodError(name, ..) if name.as_str().ends_with("UnknownMethod") => {
+            no_action("the element cannot take this action")
+        }
+        _ => Failure::Other(format!("the app did not take {what}: {error}")),
     }
 }
 

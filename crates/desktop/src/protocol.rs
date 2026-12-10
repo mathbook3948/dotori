@@ -6,6 +6,8 @@ use std::io::Write;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::model::Action;
+use crate::model::Target;
 use crate::model::Window;
 use crate::picture::Shot;
 use crate::summary::Summary;
@@ -23,6 +25,14 @@ pub enum Request {
     Read { window: String, budget: Budget },
     /// Take a picture of the window with this id, scaled down and encoded.
     Capture { window: String },
+    /// Do `action` to the element `target` names in the window with this id, then read the
+    /// window again within `budget`.
+    Act {
+        window: String,
+        target: Target,
+        action: Action,
+        budget: Budget,
+    },
 }
 
 /// What the helper process answers.
@@ -39,6 +49,11 @@ pub enum Answer {
     Captured {
         window: Window,
         picture: Shot,
+    },
+    /// The action was done, and the window as it reads after it.
+    Acted {
+        window: Window,
+        summary: Summary,
     },
     Failed(Failure),
 }
@@ -61,6 +76,15 @@ pub enum Failure {
     /// This PC can read its windows but not take pictures of them, as on Wayland, on an X
     /// display without a compositing manager, or on macOS before 14.
     NoCapture,
+    /// The window belongs to a terminal, which is read but never acted on.
+    ReadOnly,
+    /// The element the action names is not there, or something else sits where it was, as when
+    /// the window changed since it was read.
+    Changed,
+    /// The element takes a password, which is never set.
+    Secret,
+    /// The element has no way to take this action, and why.
+    NoAction(String),
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -92,6 +116,15 @@ impl Failure {
                  without a compositing manager or macOS before 14; read the window as text \
                  instead",
             ),
+            Self::ReadOnly => {
+                String::from("this window belongs to a terminal, which is read but never acted on")
+            }
+            Self::Changed => String::from(
+                "the element is no longer where the last reading saw it, as the window changed; \
+                 read the window again and use the new number",
+            ),
+            Self::Secret => String::from("this element takes a password, which is never set"),
+            Self::NoAction(why) => why.clone(),
             Self::Other(why) => why.clone(),
         }
     }

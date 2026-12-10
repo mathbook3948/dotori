@@ -31,6 +31,12 @@ impl Desktop for Fake {
         ))
     }
 
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
+        self.read
+            .push(format!("{action:?} {} in {id}", target.label));
+        Ok(())
+    }
+
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
         self.read.push(window.id.clone());
         Ok(Pixels {
@@ -64,6 +70,7 @@ fn desktop() -> Fake {
             ),
             (window("2", "KeePassXC"), program("/usr/bin/keepassxc")),
             (window("3", "dotori"), program("/opt/dotori/dotori")),
+            (window("4", "Notes"), program("/usr/bin/gnome-text-editor")),
         ],
         read: Vec::new(),
     }
@@ -76,7 +83,10 @@ fn own() -> Option<&'static Path> {
 #[test]
 fn the_list_leaves_out_dotori_and_password_managers() {
     let answer = answer(&mut desktop(), own(), Request::List);
-    assert_eq!(answer, Answer::Windows(vec![window("1", "Terminal")]));
+    assert_eq!(
+        answer,
+        Answer::Windows(vec![window("1", "Terminal"), window("4", "Notes")])
+    );
 }
 
 #[test]
@@ -202,6 +212,53 @@ fn a_blocked_or_unlisted_window_is_never_captured() {
             },
         );
         assert_eq!(answer, Answer::Failed(failure));
+        assert!(desktop.read.is_empty(), "window {id} was never touched");
+    }
+}
+
+fn act_on(id: &str) -> Request {
+    Request::Act {
+        window: id.to_owned(),
+        target: Target {
+            path: vec![0],
+            role: Role::Button,
+            name: String::from("Save"),
+            label: String::from("Save"),
+        },
+        action: Action::Press,
+        budget: Budget::MOST,
+    }
+}
+
+#[test]
+fn an_action_is_done_and_the_window_read_again_after_it() {
+    let mut desktop = desktop();
+    let answer = answer(&mut desktop, own(), act_on("4"));
+    let Answer::Acted {
+        window: acted,
+        summary,
+    } = answer
+    else {
+        panic!("not acted: {answer:?}");
+    };
+    assert_eq!(acted, window("4", "Notes"));
+    assert_eq!(summary.text, "inside 4");
+    assert_eq!(desktop.read, ["Press Save in 4", "4"]);
+}
+
+#[test]
+fn a_terminal_is_read_but_never_acted_on() {
+    for (id, failure) in [
+        ("1", Failure::ReadOnly),
+        ("2", Failure::Refused),
+        ("3", Failure::Refused),
+        ("99", Failure::Gone),
+    ] {
+        let mut desktop = desktop();
+        assert_eq!(
+            answer(&mut desktop, own(), act_on(id)),
+            Answer::Failed(failure)
+        );
         assert!(desktop.read.is_empty(), "window {id} was never touched");
     }
 }

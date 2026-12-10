@@ -54,6 +54,76 @@ fn a_gtk_window_is_listed_and_read_through_atspi() {
 }
 
 #[test]
+#[ignore = "needs a display and an accessibility bus; see docs/engineering/testing.md"]
+fn a_gtk_button_is_pressed_and_an_entry_set_through_atspi() {
+    let title = format!("dotori-act-{}", std::process::id());
+    let mut app = Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/window.py"))
+        .arg(&title)
+        .spawn()
+        .expect("the GTK window starts");
+    let mut desktop = Atspi::default();
+    let started = Instant::now();
+    let window = loop {
+        let windows = desktop.windows().expect("the windows are listed");
+        if let Some((window, _)) = windows
+            .into_iter()
+            .find(|(window, _)| window.title == title)
+        {
+            break window;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the window shows up in the list"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let (root, cut) = desktop.read(&window.id, Budget::MOST).expect("read");
+    let summary = summarize(
+        &Tree {
+            window: window.clone(),
+            root,
+            cut,
+        },
+        40_000,
+    );
+    let named = |label: &str| {
+        summary
+            .refs
+            .iter()
+            .find(|target| target.label == label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{label} in {}", summary.text))
+    };
+
+    let pressed = desktop.act(&window.id, &named("Next"), &Action::Press);
+    let typed = desktop.act(
+        &window.id,
+        &named("Email"),
+        &Action::SetText(String::from("주인@예시.한국")),
+    );
+    let secret = desktop.act(
+        &window.id,
+        &named("Password"),
+        &Action::SetText(String::from("guessed")),
+    );
+    let (root, cut) = desktop.read(&window.id, Budget::MOST).expect("read again");
+    let _ = app.kill();
+    let _ = app.wait();
+
+    assert_eq!(pressed, Ok(()));
+    assert_eq!(typed, Ok(()));
+    assert_eq!(secret, Err(Failure::Secret));
+    let text = summarize(&Tree { window, root, cut }, 40_000).text;
+    assert!(text.contains("Next was pressed"), "{text}");
+    assert!(
+        text.contains("text field: Email = 주인@예시.한국"),
+        "{text}"
+    );
+    assert!(!text.contains("guessed"), "{text}");
+}
+
+#[test]
 #[ignore = "needs an X display and an accessibility bus; see docs/engineering/testing.md"]
 fn a_gtk_window_is_captured_from_the_x_display() {
     let title = format!("dotori-capture-{}", std::process::id());

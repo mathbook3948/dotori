@@ -23,6 +23,7 @@ mod atspi {
     use std::time::Instant;
 
     use dotori_connectors::desktop::Helper;
+    use dotori_desktop::Action;
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
     use dotori_desktop::Failure;
@@ -84,6 +85,66 @@ mod atspi {
         );
         assert!(!summary.text.contains("hunter2"), "{}", summary.text);
         assert_eq!(summary.refs.len(), 4);
+    }
+
+    #[test]
+    #[ignore = "needs a display and an accessibility bus; see docs/engineering/testing.md"]
+    fn the_window_reader_presses_a_gtk_button_and_reads_the_window_after_it() {
+        let title = format!("dotori-helper-act-{}", std::process::id());
+        let mut app = Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../desktop/fixtures/window.py"
+            ))
+            .arg(&title)
+            .spawn()
+            .expect("the GTK window starts");
+        let helper = helper();
+        let started = Instant::now();
+        let window = loop {
+            let Answer::Windows(windows) = helper.ask(&Request::List) else {
+                panic!("the windows are listed");
+            };
+            if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                break window;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        let Answer::Read { summary, .. } = helper.ask(&Request::Read {
+            window: window.id.clone(),
+            budget: Budget::MOST,
+        }) else {
+            panic!("read");
+        };
+        let next = summary
+            .refs
+            .iter()
+            .find(|target| target.label == "Next")
+            .cloned()
+            .expect("the Next button is numbered");
+
+        let answer = helper.ask(&Request::Act {
+            window: window.id,
+            target: next,
+            action: Action::Press,
+            budget: Budget::MOST,
+        });
+        let _ = app.kill();
+        let _ = app.wait();
+
+        let Answer::Acted { summary, .. } = answer else {
+            panic!("not acted: {answer:?}");
+        };
+        assert!(
+            summary.text.contains("Next was pressed"),
+            "{}",
+            summary.text
+        );
+        assert!(!summary.text.contains("hunter2"), "{}", summary.text);
     }
 
     #[test]
