@@ -304,15 +304,6 @@ mod native {
                         break window;
                     }
                 }
-                Answer::Failed(Failure::NotAllowed) if cfg!(target_os = "macos") => {
-                    let _ = app.kill();
-                    let _ = app.wait();
-                    eprintln!(
-                        "macOS does not let this test read other apps' windows, as when the \
-                         runner is not allowed under Accessibility, so nothing was acted on"
-                    );
-                    return;
-                }
                 other => panic!("the windows are not listed: {other:?}"),
             }
             assert!(
