@@ -1243,9 +1243,12 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
         );
         assert!(view.at_bottom());
         let viewport = view.scroll.bounds();
-        let content = view.scroll.bounds_for_item(0).expect("drawn");
+        let end = view
+            .scroll
+            .bounds_for_item(view.scroll.items() - 1)
+            .expect("drawn");
         assert_eq!(
-            viewport.bottom() - (content.bottom() + view.scroll.offset().y),
+            viewport.bottom() - end.top(),
             px(BOTTOM_GAP),
             "while nothing works, only a narrow gap is left under the last reply"
         );
@@ -2801,4 +2804,95 @@ fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppC
     assert!(code.size.width > particle.size.width * 3.);
     assert_eq!(code.origin.y, particle.origin.y);
     assert!(code.origin.x + code.size.width <= particle.origin.x);
+}
+
+fn long_conversation(
+    pairs: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..pairs {
+        wired
+            .updates
+            .send(owner(&format!("질문 {n}, **굵게** 물어요")))
+            .expect("sent");
+        wired
+            .updates
+            .send(reply(&format!(
+                "답 {n}\n\n- 하나 **굵은** 말\n- 둘 `코드`\n\n여러 단어가 있는 문단이에요."
+            )))
+            .expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live))
+        .expect("sent");
+    cx.run_until_parked();
+    (view, cx, wired)
+}
+
+fn lines_built_by_a_wheel_turn(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> usize {
+    let (center, before) = view.read_with(cx, |view, _| {
+        (view.scroll.bounds().center(), view.selection.pens())
+    });
+    let offset = view.read_with(cx, |view, _| view.scroll.offset());
+    cx.simulate_event(ScrollWheelEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.scroll.offset().y > offset.y, "the wheel scrolled up");
+        view.selection.pens() - before
+    })
+}
+
+#[gpui::test]
+fn a_wheel_turn_builds_only_the_lines_in_sight_however_long_the_conversation(
+    cx: &mut TestAppContext,
+) {
+    let in_short = {
+        let (view, cx, _wired) = long_conversation(20, cx);
+        lines_built_by_a_wheel_turn(&view, cx)
+    };
+    let (view, cx, _wired) = long_conversation(500, cx);
+    let in_long = lines_built_by_a_wheel_turn(&view, cx);
+    assert!(in_short > 0, "the lines in sight are drawn again");
+    assert_eq!(
+        in_long, in_short,
+        "a thousand lines cost a wheel turn what forty do"
+    );
+}
+
+#[gpui::test]
+fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = long_conversation(3, cx);
+    let day = 86_400_000;
+    view.update(cx, |view, cx| {
+        view.apply(Update::Connected, cx);
+        for n in 0..6 {
+            view.apply(
+                Update::Event(ToWindow::Reply {
+                    text: format!("다시 {n}"),
+                    at: n * day,
+                }),
+                cx,
+            );
+        }
+        view.apply(Update::Event(ToWindow::Live), cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.lines.len(), 6, "as many lines as before");
+        assert_eq!(
+            view.marks,
+            marks(&view.lines, &view.zone, today(&view.zone)),
+            "each new day is marked, not the days of the lines before"
+        );
+        assert!(view.at_bottom());
+    });
 }
