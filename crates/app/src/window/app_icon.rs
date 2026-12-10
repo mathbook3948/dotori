@@ -85,7 +85,7 @@ fn dock(picture: Option<&Path>, side: u32) -> RgbaImage {
 
 const GRID: f32 = 1024.;
 const BODY: f32 = 824.;
-const ACORN_SHARE: f32 = 0.66;
+const ACORN_SHARE: f32 = 0.84;
 const SHAPE_EXPONENT: f32 = 5.;
 const SHAPE_POINTS: usize = 256;
 
