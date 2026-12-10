@@ -450,7 +450,6 @@ impl AssetSource for Assets {
         Ok(vec![
             SharedString::new_static(SETTINGS_ICON),
             SharedString::new_static(CLOSE_ICON),
-            SharedString::new_static(PAPERCLIP_ICON),
             SharedString::new_static(FILE_ICON),
             SharedString::new_static(MINIMIZE_ICON),
             SharedString::new_static(LOCK_ICON),
@@ -619,7 +618,6 @@ pub(crate) const SPINNER_ICON: &str = "icons/spinner.svg";
 pub(crate) const DECLINED_ICON: &str = "icons/declined.svg";
 /// Two sheets, one over the other, for copying what a message says.
 pub(crate) const COPY_ICON: &str = "icons/copy.svg";
-pub(crate) const PAPERCLIP_ICON: &str = "icons/paperclip.svg";
 pub(crate) const FILE_ICON: &str = "icons/file.svg";
 /// A box with an arrow leaving it, on a button that opens an address in the browser.
 pub(crate) const OPEN_ICON: &str = "icons/open.svg";
@@ -651,11 +649,7 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 /// An open book, for the skills dotori kept.
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
-const ICONS: [(&str, &str); 59] = [
-    (
-        PAPERCLIP_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5l-8.2 8.2a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9"/></svg>"#,
-    ),
+const ICONS: [(&str, &str); 58] = [
     (
         FILE_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>"#,
@@ -1153,6 +1147,35 @@ pub(crate) fn icon_button(
                 .path(icon)
                 .size(px(ICON_BUTTON_ICON))
                 .text_color(theme.muted),
+        )
+}
+
+/// An icon button with no fill: its `muted` icon takes the text color under the pointer, for
+/// a button that sits inside a field, such as the composer's.
+pub(crate) fn glyph_button(
+    id: &'static str,
+    icon: &'static str,
+    name: &'static str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let text = theme.text;
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .group(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(ICON_BUTTON_SIDE))
+        .cursor_pointer()
+        .tooltip(tip(vec![SharedString::new_static(name)]))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(ICON_BUTTON_ICON))
+                .text_color(theme.muted)
+                .group_hover(id, move |icon| icon.text_color(text)),
         )
 }
 
