@@ -33,6 +33,8 @@ pub(crate) enum Joint {
     /// The same word, as a bold part next to a plain one.
     Joined,
     Space,
+    /// The next cell of a table's row, copied as a tab so a pasted row keeps its columns.
+    Cell,
     Newline,
 }
 
@@ -362,7 +364,11 @@ impl Selection {
             };
             for (piece, written) in pieces.iter().enumerate() {
                 let key = Key { line, piece };
-                let Some(range) = state.marked_in(key, written.text.len()) else {
+                let within = written.text.is_empty() && key > start.key && key <= end.key;
+                let Some(range) = state
+                    .marked_in(key, written.text.len())
+                    .or(within.then_some(0..0))
+                else {
                     continue;
                 };
                 if key != start.key {
@@ -370,6 +376,7 @@ impl Selection {
                         _ if piece == 0 => "\n\n",
                         Joint::Joined => "",
                         Joint::Space => " ",
+                        Joint::Cell => "\t",
                         Joint::Newline => "\n",
                     });
                 }
@@ -377,6 +384,32 @@ impl Selection {
             }
         }
         (!text.is_empty()).then_some(text)
+    }
+
+    /// Selects every piece of the line `line`, as three presses on it would.
+    #[cfg(test)]
+    pub(crate) fn press_all(&self, line: usize) {
+        let mut state = self.0.borrow_mut();
+        let Some(pieces) = state.written.get(&line) else {
+            return;
+        };
+        let end = Spot {
+            key: Key {
+                line,
+                piece: pieces.len().saturating_sub(1),
+            },
+            byte: pieces.last().map_or(0, |piece| piece.text.len()),
+        };
+        state.anchor = Some(Spot {
+            key: Key { line, piece: 0 },
+            byte: 0,
+        });
+        state.head = Some(end);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pieces(&self, line: usize) -> usize {
+        self.0.borrow().written.get(&line).map_or(0, Vec::len)
     }
 
     #[cfg(test)]
