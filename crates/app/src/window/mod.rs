@@ -20,6 +20,7 @@ mod motion;
 mod pages;
 pub(crate) mod parts;
 mod pcs;
+mod pinned;
 mod place;
 mod rich;
 mod routines;

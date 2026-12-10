@@ -34,7 +34,6 @@ use crate::window::pages::back_head;
 use crate::window::pages::page_head;
 use crate::window::pages::tucked;
 use crate::window::parts::BACK_ICON;
-use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
@@ -314,36 +313,6 @@ impl KeptView {
                     }
                 })),
         );
-        let editing = self
-            .skills
-            .as_ref()
-            .is_some_and(|skills| skills.read(cx).is_editing());
-        if editing {
-            let said = &words().skills;
-            let save = icon_button("skill-save", CHECK_ICON, said.save, theme)
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(skills) = &view.skills {
-                        skills.update(cx, |skills, cx| skills.save(cx));
-                    }
-                }));
-            let cancel = div()
-                .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
-                .child(
-                    icon_button("skill-cancel", CLOSE_ICON, said.cancel, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            if let Some(skills) = &view.skills {
-                                skills.update(cx, |skills, cx| skills.stop_editing(cx));
-                            }
-                        })),
-                );
-            return back_head(
-                back,
-                &name,
-                Some(div().flex().items_center().child(save).child(cancel)),
-            );
-        }
         let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {

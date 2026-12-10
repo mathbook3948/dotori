@@ -494,31 +494,43 @@ fn the_save_key_keeps_the_body(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_card_head_holds_save_and_cancel_while_the_body_is_edited(cx: &mut TestAppContext) {
-    let (view, cx, folder, root) = editing_skill(cx, "skills-head-save");
-    let editing = |view: &Entity<KeptView>, cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, cx| {
-            view.skills
-                .as_ref()
-                .is_some_and(|skills| skills.read(cx).is_editing())
-        })
-    };
-    let head = cx.debug_bounds("section-title").expect("the head is drawn");
+fn save_stays_in_view_above_a_long_body_scrolled_to_its_end(cx: &mut TestAppContext) {
+    let (home, root) = a_home("skills-pinned-save");
+    let folder = home.skill_files().join("long");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let body: String = (1..=80).map(|n| format!("줄 {n}\n")).collect();
+    std::fs::write(
+        folder.join("SKILL.md"),
+        format!("---\nname: long\ndescription: 긴 스킬이에요.\n---\n\n{body}"),
+    )
+    .expect("a skill");
+    let (view, cx, _said) = opened(cx, home, Kept::Skills);
+    click(cx, "skill-long");
+    let edit = cx.debug_bounds("skill-edit").expect("edit is drawn");
+    click(cx, "skill-edit");
+    let save = cx.debug_bounds("skill-save").expect("save is drawn");
+    assert_eq!(save.top(), edit.top(), "save takes the place of edit");
+
+    cx.simulate_input("새 ");
+    view.update(cx, |view, _| {
+        view.scroll.set_offset(gpui::point(px(0.), px(-100_000.)))
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let page = cx.debug_bounds("page-skills").expect("the page is drawn");
     let save = cx.debug_bounds("skill-save").expect("save is drawn");
     assert!(
-        head.contains(&save.center()),
-        "save sits in the card's head"
+        view.read_with(cx, |view, _| view.scroll.offset().y) < px(-100.),
+        "the page scrolled"
+    );
+    assert!(
+        page.contains(&save.center()),
+        "save stays in view: {save:?} in {page:?}"
     );
 
-    click(cx, "skill-cancel");
-    assert!(!editing(&view, cx));
-
-    click(cx, "skill-edit");
-    cx.simulate_input("새 ");
     click(cx, "skill-save");
-    assert!(!editing(&view, cx));
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
-    assert!(kept.contains("새 영수증을 붙여요."), "{kept}");
+    assert!(kept.contains("새 줄 1"), "{kept}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
