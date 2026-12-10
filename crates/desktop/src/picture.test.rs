@@ -106,6 +106,7 @@ fn the_worst_picture_fits_in_one_message_of_the_helper() {
         window: crate::Window {
             id: String::from("1"),
             app: String::from("Paint"),
+            program: String::from("/usr/bin/paint"),
             pid: 1,
             title: "t".repeat(2000),
             focused: true,

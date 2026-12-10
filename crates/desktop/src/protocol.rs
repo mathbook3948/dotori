@@ -25,10 +25,11 @@ pub enum Request {
     Read { window: String, budget: Budget },
     /// Take a picture of the window with this id, scaled down and encoded.
     Capture { window: String },
-    /// Do `action` to the element `target` names in the window with this id, then read the
-    /// window again within `budget`.
+    /// Do `action` to the element `target` names in the window with this id, shown by
+    /// `program`, then read the window again within `budget`.
     Act {
         window: String,
+        program: String,
         target: Target,
         action: Action,
         budget: Budget,
@@ -85,6 +86,11 @@ pub enum Failure {
     Secret,
     /// The element has no way to take this action, and why.
     NoAction(String),
+    /// Which program shows the window is unknown, so nothing is done to it.
+    Unidentified,
+    /// The app was asked to take the action but did not answer in time, as when a press opens a
+    /// dialog that waits for the owner, so the action may have been taken.
+    Unanswered,
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -112,9 +118,9 @@ impl Failure {
             ),
             Self::Unsupported => String::from("this PC has no way to read its windows"),
             Self::NoCapture => String::from(
-                "this PC cannot take pictures of its windows, as on a Wayland desktop, an X desktop \
-                 without a compositing manager or macOS before 14; read the window as text \
-                 instead",
+                "this PC cannot take pictures of its windows, as on a Wayland desktop, an X \
+                 desktop without a compositing manager or macOS before 14; read the window as \
+                 text instead",
             ),
             Self::ReadOnly => {
                 String::from("this window belongs to a terminal, which is read but never acted on")
@@ -125,6 +131,14 @@ impl Failure {
             ),
             Self::Secret => String::from("this element takes a password, which is never set"),
             Self::NoAction(why) => why.clone(),
+            Self::Unidentified => String::from(
+                "which program shows this window is unknown, so dotori does not act on it",
+            ),
+            Self::Unanswered => String::from(
+                "the app was asked but did not answer in time, as when the press opened a dialog \
+                 that waits for the owner, so it may have been done; read the window again before \
+                 trying again",
+            ),
             Self::Other(why) => why.clone(),
         }
     }

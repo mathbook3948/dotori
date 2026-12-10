@@ -99,6 +99,8 @@ pub enum Unread {
     NoCapture,
     /// The element has no way to take the action asked for, and why.
     NoAction(String),
+    /// The app was asked to act but did not answer in time, so it may have acted.
+    Unanswered,
     /// The operating system failed, and how.
     Failed(String),
 }
@@ -344,6 +346,7 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::ToggleState_On;
     use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
     use windows::Win32::UI::Accessibility::UIA_DocumentControlTypeId;
+    use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
     use windows::Win32::UI::Accessibility::UIA_EditControlTypeId;
     use windows::Win32::UI::Accessibility::UIA_ExpandCollapseExpandCollapseStatePropertyId;
     use windows::Win32::UI::Accessibility::UIA_ExpandCollapsePatternId;
@@ -397,6 +400,14 @@ mod windows_desktop {
         Unread::Failed(error.message())
     }
 
+    fn pressed(error: windows::core::Error) -> Unread {
+        if error.code().0.cast_unsigned() == UIA_E_TIMEOUT {
+            Unread::Unanswered
+        } else {
+            failed(error)
+        }
+    }
+
     fn press(element: &IUIAutomationElement) -> Result<(), Unread> {
         // ast-grep-ignore
         // SAFETY: `element` is a live element, and each pattern asked of it is used only here.
@@ -404,17 +415,17 @@ mod windows_desktop {
             if let Ok(pattern) =
                 element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
             {
-                return pattern.Invoke().map_err(failed);
+                return pattern.Invoke().map_err(pressed);
             }
             if let Ok(pattern) =
                 element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
             {
-                return pattern.Toggle().map_err(failed);
+                return pattern.Toggle().map_err(pressed);
             }
             if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
                 UIA_SelectionItemPatternId,
             ) {
-                return pattern.Select().map_err(failed);
+                return pattern.Select().map_err(pressed);
             }
             if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
                 UIA_ExpandCollapsePatternId,
@@ -428,14 +439,14 @@ mod windows_desktop {
                 } else {
                     pattern.Expand()
                 }
-                .map_err(failed);
+                .map_err(pressed);
             }
             if let Ok(pattern) = element
                 .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
                     UIA_LegacyIAccessiblePatternId,
                 )
             {
-                return pattern.DoDefaultAction().map_err(failed);
+                return pattern.DoDefaultAction().map_err(pressed);
             }
         }
         Err(Unread::NoAction(String::from(
@@ -1002,7 +1013,7 @@ mod macos_desktop {
     const CALL_TIMEOUT_SECONDS: f32 = 1.0;
     const CAPTURE_WAIT: Duration = Duration::from_secs(10);
     const SECURE_FIELD: &str = "AXSecureTextField";
-    const PRESSES: [&str; 3] = ["AXPress", "AXConfirm", "AXPick"];
+    const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
 
     unsafe extern "C-unwind" {
         fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
@@ -1411,10 +1422,18 @@ mod macos_desktop {
             let _ = perform(element, "AXScrollToVisible");
             match act {
                 Act::Press => {
-                    for action in PRESSES {
+                    let menu_item = text(element, "AXRole")
+                        .is_some_and(|role| MENU_ITEMS.contains(&role.as_str()));
+                    let presses: &[&str] = if menu_item {
+                        &["AXPress", "AXPick"]
+                    } else {
+                        &["AXPress"]
+                    };
+                    for action in presses {
                         match perform(element, action) {
                             AXError::Success => return Ok(()),
                             AXError::ActionUnsupported => {}
+                            AXError::CannotComplete => return Err(Unread::Unanswered),
                             error => return Err(refused("press", error)),
                         }
                     }

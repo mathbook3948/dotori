@@ -9,6 +9,9 @@ pub struct Window {
     pub id: String,
     /// The name of the app the window belongs to, as the operating system reports it.
     pub app: String,
+    /// The program that shows the window: its bundle id on macOS, the file it runs from
+    /// elsewhere, or empty when the operating system does not tell.
+    pub program: String,
     pub pid: u32,
     pub title: String,
     /// Whether the window is the one the owner works in now.
@@ -122,11 +125,33 @@ pub struct Tree {
 pub struct Target {
     /// The index of each child on the way down from the window.
     pub path: Vec<u32>,
+    /// Each element on the way down, from the window to the one holding this element, one for
+    /// each index of the path.
+    pub steps: Vec<Step>,
     pub role: Role,
     /// The element's own name as the reading kept it, which may be empty.
     pub name: String,
     /// What the summary calls it: its name, or the text inside it when it has none.
     pub label: String,
+    /// The text around the element that tells it from others like it, as the row it sits in.
+    pub near: Option<Near>,
+}
+
+/// An element on the way down to a numbered one, as the reading saw it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    pub role: Role,
+    /// Its own name as the reading kept it, which may be empty.
+    pub name: String,
+}
+
+/// The nearest element holding a numbered one that shows more text than the numbered one, and
+/// that text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Near {
+    /// How many of the steps lead to it: the holder at `steps[depth]`.
+    pub depth: u32,
+    pub text: String,
 }
 
 /// What to do to an element of another app's window.

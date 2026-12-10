@@ -47,10 +47,21 @@ impl Desktop for Fake {
     }
 }
 
+fn path_of(app: &str) -> &'static str {
+    match app {
+        "Terminal" => "/usr/bin/gnome-terminal-server",
+        "KeePassXC" => "/usr/bin/keepassxc",
+        "dotori" => "/opt/dotori/dotori",
+        "Notes" => "/usr/bin/gnome-text-editor",
+        _ => "",
+    }
+}
+
 fn window(id: &str, app: &str) -> Window {
     Window {
         id: id.to_owned(),
         app: app.to_owned(),
+        program: path_of(app).to_owned(),
         pid: 1,
         title: format!("{app} window"),
         focused: false,
@@ -217,13 +228,29 @@ fn a_blocked_or_unlisted_window_is_never_captured() {
 }
 
 fn act_on(id: &str) -> Request {
+    let app = match id {
+        "1" => "Terminal",
+        "2" => "KeePassXC",
+        "3" => "dotori",
+        _ => "Notes",
+    };
+    act_as(id, path_of(app))
+}
+
+fn act_as(id: &str, program: &str) -> Request {
     Request::Act {
         window: id.to_owned(),
+        program: program.to_owned(),
         target: Target {
             path: vec![0],
+            steps: vec![Step {
+                role: Role::Group,
+                name: String::new(),
+            }],
             role: Role::Button,
             name: String::from("Save"),
             label: String::from("Save"),
+            near: None,
         },
         action: Action::Press,
         budget: Budget::MOST,
@@ -261,4 +288,19 @@ fn a_terminal_is_read_but_never_acted_on() {
         );
         assert!(desktop.read.is_empty(), "window {id} was never touched");
     }
+}
+
+#[test]
+fn a_window_now_shown_by_another_program_or_by_one_unknown_is_never_acted_on() {
+    let mut desktop = desktop();
+    assert_eq!(
+        answer(&mut desktop, own(), act_as("4", "/usr/bin/other")),
+        Answer::Failed(Failure::Gone)
+    );
+    desktop.windows[3].0.program = String::new();
+    assert_eq!(
+        answer(&mut desktop, own(), act_as("4", "")),
+        Answer::Failed(Failure::Unidentified)
+    );
+    assert!(desktop.read.is_empty());
 }

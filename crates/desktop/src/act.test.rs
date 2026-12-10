@@ -2,6 +2,10 @@ use super::*;
 use crate::model::Node;
 use crate::model::Role;
 use crate::model::States;
+use crate::model::Tree;
+use crate::model::Window;
+use crate::summary::summarize;
+use crate::walk::Source;
 
 fn node(role: Role, name: &str, children: Vec<Node>) -> Node {
     Node {
@@ -11,6 +15,10 @@ fn node(role: Role, name: &str, children: Vec<Node>) -> Node {
         states: States::default(),
         children,
     }
+}
+
+fn text(words: &str) -> Node {
+    node(Role::Text, words, Vec::new())
 }
 
 struct Fake {
@@ -51,14 +59,39 @@ impl Source for Fake {
             })
             .collect()
     }
+}
 
+impl Hands for Fake {
     fn act(&mut self, element: &Vec<usize>, action: &Action) -> Result<(), Failure> {
         self.done.push((element.clone(), action.clone()));
         Ok(())
     }
 }
 
-fn window() -> Node {
+fn targets(root: &Node) -> Vec<Target> {
+    let tree = Tree {
+        window: Window {
+            id: String::from("1"),
+            app: String::from("App"),
+            program: String::from("/usr/bin/app"),
+            pid: 1,
+            title: String::from("Title"),
+            focused: true,
+        },
+        root: root.clone(),
+        cut: Vec::new(),
+    };
+    summarize(&tree, 40_000).refs
+}
+
+fn numbered(root: &Node, label: &str) -> Target {
+    targets(root)
+        .into_iter()
+        .find(|target| target.label == label)
+        .expect("numbered")
+}
+
+fn sign_in() -> Node {
     let mut password = node(Role::TextField, "Password", Vec::new());
     password.states.secret = true;
     let mut off = node(Role::Button, "Later", Vec::new());
@@ -67,7 +100,7 @@ fn window() -> Node {
         Role::Group,
         "",
         vec![
-            node(Role::Text, "Sign in", Vec::new()),
+            text("Sign in"),
             node(
                 Role::Group,
                 "",
@@ -82,29 +115,42 @@ fn window() -> Node {
     )
 }
 
-fn target(path: &[u32], role: Role, name: &str) -> Target {
-    Target {
-        path: path.to_vec(),
-        role,
-        name: name.to_owned(),
-        label: name.to_owned(),
-    }
+fn mail(subjects: &[&str]) -> Node {
+    node(
+        Role::Group,
+        "Inbox",
+        vec![node(
+            Role::Group,
+            "",
+            subjects
+                .iter()
+                .map(|subject| {
+                    node(
+                        Role::Group,
+                        "",
+                        vec![text(subject), node(Role::Button, "삭제", Vec::new())],
+                    )
+                })
+                .collect(),
+        )],
+    )
 }
 
 #[test]
-fn the_element_is_found_again_by_its_path_and_acted_on() {
-    let mut fake = Fake::of(window());
+fn the_element_a_reading_numbered_is_found_again_and_acted_on() {
+    let window = sign_in();
+    let mut fake = Fake::of(window.clone());
     act(
         &mut fake,
         &Vec::new(),
-        &target(&[1, 2], Role::Button, "Next"),
+        &numbered(&window, "Next"),
         &Action::Press,
     )
     .expect("pressed");
     act(
         &mut fake,
         &Vec::new(),
-        &target(&[1, 0], Role::TextField, "Email"),
+        &numbered(&window, "Email"),
         &Action::SetText(String::from("주인@example.com")),
     )
     .expect("set");
@@ -122,49 +168,111 @@ fn the_element_is_found_again_by_its_path_and_acted_on() {
 
 #[test]
 fn another_element_where_the_reading_saw_one_is_refused() {
-    let mut fake = Fake::of(window());
-    for stale in [
-        target(&[1, 2], Role::Button, "Back"),
-        target(&[1, 2], Role::Link, "Next"),
-        target(&[1, 9], Role::Button, "Next"),
-        target(&[0, 0, 0], Role::Button, "Next"),
-    ] {
+    let next = numbered(&sign_in(), "Next");
+    let mut renamed = sign_in();
+    renamed.children[1].children[2].name = String::from("Back");
+    let mut moved = sign_in();
+    moved.children[1].children.remove(0);
+    let mut regrouped = sign_in();
+    regrouped.children[1].name = String::from("Payment");
+    let mut relinked = sign_in();
+    relinked.children[1].children[2].role = Role::Link;
+    for changed in [renamed, moved, regrouped, relinked] {
+        let mut fake = Fake::of(changed);
         assert_eq!(
-            act(&mut fake, &Vec::new(), &stale, &Action::Press),
-            Err(Failure::Changed),
-            "{stale:?}"
+            act(&mut fake, &Vec::new(), &next, &Action::Press),
+            Err(Failure::Changed)
         );
+        assert!(fake.done.is_empty());
     }
+}
+
+#[test]
+fn an_unnamed_control_whose_words_changed_is_refused() {
+    let unnamed = |words: &str| {
+        node(
+            Role::Group,
+            "",
+            vec![node(Role::Button, "", vec![text(words)])],
+        )
+    };
+    let cancel = numbered(&unnamed("취소"), "취소");
+    assert!(cancel.name.is_empty());
+    let mut fake = Fake::of(unnamed("삭제"));
+    assert_eq!(
+        act(&mut fake, &Vec::new(), &cancel, &Action::Press),
+        Err(Failure::Changed)
+    );
     assert!(fake.done.is_empty());
 }
 
 #[test]
-fn a_password_field_is_never_set_and_a_turned_off_one_never_pressed() {
-    let mut fake = Fake::of(window());
+fn a_row_that_moved_under_the_same_path_is_refused_by_the_text_around_it() {
+    let first = targets(&mail(&["Lunch on Friday", "Invoice 42"])).remove(0);
+    let near = first.near.as_ref().expect("near");
+    assert_eq!(near.text, "Lunch on Friday 삭제");
+
+    let mut same = Fake::of(mail(&["Lunch on Friday", "Invoice 42"]));
+    act(&mut same, &Vec::new(), &first, &Action::Press).expect("the same row");
+
+    let mut shifted = Fake::of(mail(&["Invoice 42"]));
     assert_eq!(
-        act(
-            &mut fake,
-            &Vec::new(),
-            &target(&[1, 1], Role::TextField, "Password"),
-            &Action::SetText(String::from("hunter2")),
-        ),
-        Err(Failure::Secret)
+        act(&mut shifted, &Vec::new(), &first, &Action::Press),
+        Err(Failure::Changed)
     );
+    assert!(shifted.done.is_empty());
+}
+
+#[test]
+fn what_a_text_field_holds_is_not_part_of_the_text_around_it() {
+    let row = |typed: Option<&str>| {
+        let mut field = node(Role::TextField, "Reply", Vec::new());
+        field.value = typed.map(str::to_owned);
+        node(
+            Role::Group,
+            "",
+            vec![node(
+                Role::Group,
+                "",
+                vec![text("Lunch"), field, node(Role::Button, "Send", Vec::new())],
+            )],
+        )
+    };
+    let send = numbered(&row(None), "Send");
+    let mut typed = Fake::of(row(Some("see you there")));
+    act(&mut typed, &Vec::new(), &send, &Action::Press).expect("typing keeps the row");
+}
+
+#[test]
+fn passwords_are_never_set_or_pressed_and_text_fields_never_pressed() {
+    let window = sign_in();
+    let password = numbered(&window, "Password");
+    let mut fake = Fake::of(window.clone());
+    for action in [Action::SetText(String::from("hunter2")), Action::Press] {
+        assert_eq!(
+            act(&mut fake, &Vec::new(), &password, &action),
+            Err(Failure::Secret)
+        );
+    }
     assert!(matches!(
         act(
             &mut fake,
             &Vec::new(),
-            &target(&[1, 3], Role::Button, "Later"),
-            &Action::Press,
+            &numbered(&window, "Email"),
+            &Action::Press
         ),
         Err(Failure::NoAction(_))
     ));
-    act(
-        &mut fake,
-        &Vec::new(),
-        &target(&[1, 1], Role::TextField, "Password"),
-        &Action::Focus,
-    )
-    .expect("a password field can take the keyboard");
+    assert!(matches!(
+        act(
+            &mut fake,
+            &Vec::new(),
+            &numbered(&window, "Later"),
+            &Action::Press
+        ),
+        Err(Failure::NoAction(_))
+    ));
+    act(&mut fake, &Vec::new(), &password, &Action::Focus)
+        .expect("a password field can take the keyboard");
     assert_eq!(fake.done, [(vec![1, 1], Action::Focus)]);
 }

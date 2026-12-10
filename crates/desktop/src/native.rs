@@ -25,6 +25,7 @@ use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
+use crate::walk::Hands;
 use crate::walk::Source;
 use crate::walk::Wall;
 
@@ -85,18 +86,20 @@ impl Desktop for Native {
         Ok(found
             .into_iter()
             .map(|found| {
+                let program = Program {
+                    executable: found.executable,
+                    bundle: found.bundle,
+                };
                 (
                     Window {
                         id: found.id,
                         app: found.app,
+                        program: program.name(),
                         pid: found.pid,
                         title: found.title,
                         focused: found.focused,
                     },
-                    Program {
-                        executable: found.executable,
-                        bundle: found.bundle,
-                    },
+                    program,
                 )
             })
             .collect())
@@ -135,7 +138,9 @@ impl<'r> Source for Opened<'r> {
     fn children(&mut self, element: &Element<'r>, most: usize) -> Vec<Element<'r>> {
         self.0.children(element, most)
     }
+}
 
+impl<'r> Hands for Opened<'r> {
     fn act(&mut self, element: &Element<'r>, action: &Action) -> Result<(), Failure> {
         let act = match action {
             Action::Press => Act::Press,
@@ -154,6 +159,7 @@ fn failure(unread: Unread) -> Failure {
         Unread::Unsupported => Failure::Unsupported,
         Unread::NoCapture => Failure::NoCapture,
         Unread::NoAction(why) => Failure::NoAction(why),
+        Unread::Unanswered => Failure::Unanswered,
         Unread::Failed(why) => Failure::Other(why),
     }
 }

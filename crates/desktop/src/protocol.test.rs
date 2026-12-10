@@ -1,12 +1,15 @@
 use std::io::Cursor;
 
 use super::*;
+use crate::model::Near;
 use crate::model::Role;
+use crate::model::Step;
 
 fn window() -> Window {
     Window {
         id: String::from("4242"),
         app: String::from("Terminal"),
+        program: String::from("com.apple.Terminal"),
         pid: 77,
         title: String::from("~/dotori"),
         focused: true,
@@ -26,11 +29,20 @@ fn requests_and_answers_arrive_as_sent() {
         },
         Request::Act {
             window: String::from("4242"),
+            program: String::from("com.apple.Terminal"),
             target: Target {
                 path: vec![1],
+                steps: vec![Step {
+                    role: Role::Group,
+                    name: String::from("대화"),
+                }],
                 role: Role::Button,
                 name: String::from("보내기"),
                 label: String::from("보내기"),
+                near: Some(Near {
+                    depth: 0,
+                    text: String::from("대화 보내기"),
+                }),
             },
             action: Action::SetText(String::from("안녕하세요")),
             budget: Budget::MOST,
@@ -44,15 +56,19 @@ fn requests_and_answers_arrive_as_sent() {
                 text: String::from("[1] text field: 터미널\n  $ ls\n  README.md"),
                 refs: vec![Target {
                     path: vec![0, 2],
+                    steps: Vec::new(),
                     role: Role::TextField,
                     name: String::from("터미널"),
                     label: String::from("터미널"),
+                    near: None,
                 }],
             },
         },
         Answer::Failed(Failure::NotAllowed),
         Answer::Failed(Failure::Changed),
         Answer::Failed(Failure::Gone),
+        Answer::Failed(Failure::Unanswered),
+        Answer::Failed(Failure::Unidentified),
         Answer::Failed(Failure::Other(String::from("broken"))),
     ];
     let mut wire = Vec::new();

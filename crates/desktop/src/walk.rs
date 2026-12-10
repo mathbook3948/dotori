@@ -72,7 +72,10 @@ pub(crate) trait Source {
     /// The first `most` elements right inside it, in the order the operating system gives, the
     /// rest never asked for.
     fn children(&mut self, element: &Self::Element, most: usize) -> Vec<Self::Element>;
+}
 
+/// A source whose elements can be acted on.
+pub(crate) trait Hands: Source {
     /// Does `action` to the element, through the operating system's accessibility API and never
     /// through the keyboard or the mouse.
     fn act(&mut self, element: &Self::Element, action: &Action) -> Result<(), Failure>;

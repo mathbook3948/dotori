@@ -19,6 +19,20 @@ pub struct Program {
     pub bundle: Option<String>,
 }
 
+impl Program {
+    /// What names the program to tell it from others: its bundle id, else the file it runs
+    /// from, else nothing.
+    #[must_use]
+    pub fn name(&self) -> String {
+        self.bundle.clone().unwrap_or_else(|| {
+            self.executable
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+    }
+}
+
 enum Mark {
     Bundle(&'static str),
     Executable(&'static str),

@@ -4,8 +4,10 @@ use std::sync::atomic::AtomicUsize;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::message::ImageFormat;
+use dotori_desktop::Near;
 use dotori_desktop::Role;
 use dotori_desktop::Shot;
+use dotori_desktop::Step;
 use dotori_desktop::Summary;
 use dotori_secret::Secret;
 
@@ -17,6 +19,7 @@ fn window(id: &str, app: &str, title: &str) -> Window {
     Window {
         id: id.to_owned(),
         app: app.to_owned(),
+        program: format!("/apps/{app}"),
         pid: 1,
         title: title.to_owned(),
         focused: id == "1",
@@ -31,13 +34,22 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                 window("1", "Terminal", &format!("claude on {pc}")),
                 window("2", "Notes", "groceries"),
             ]),
-            Request::Read { window: id, .. } if id == "1" => Answer::Read {
-                window: window("1", "Terminal", &format!("claude on {pc}")),
+            Request::Read { window: id, .. } if id == "1" || id == "3" => Answer::Read {
+                window: window(&id, "Terminal", &format!("claude on {pc}")),
                 summary: Summary {
                     text: format!(
                         "{pc}: all tests pass\n[1] button: Stop\n[2] button: Send report"
                     ),
-                    refs: vec![button(0, "Stop"), button(1, "Send report")],
+                    refs: vec![
+                        button(0, "Stop"),
+                        Target {
+                            near: Some(Near {
+                                depth: 0,
+                                text: String::from("Weekly report Send report"),
+                            }),
+                            ..button(1, "Send report")
+                        },
+                    ],
                 },
             },
             Request::Act {
@@ -45,8 +57,8 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                 target,
                 action,
                 ..
-            } if id == "1" => Answer::Acted {
-                window: window("1", "Terminal", &format!("claude on {pc}")),
+            } if id == "1" || id == "3" => Answer::Acted {
+                window: window(&id, "Terminal", &format!("claude on {pc}")),
                 summary: Summary {
                     text: format!(
                         "{pc}: did {action:?} on {}\n[1] button: Start",
@@ -75,9 +87,14 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
 fn button(index: u32, name: &str) -> Target {
     Target {
         path: vec![index],
+        steps: vec![Step {
+            role: Role::Group,
+            name: String::new(),
+        }],
         role: Role::Button,
         name: name.to_owned(),
         label: name.to_owned(),
+        near: None,
     }
 }
 
@@ -377,7 +394,7 @@ async fn an_act_needs_a_reading_of_its_window_and_a_number_it_gave() {
 }
 
 #[tokio::test]
-async fn the_first_act_on_an_app_waits_for_the_owner_and_then_the_app_is_allowed() {
+async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_allowed() {
     let asked = Arc::new(AtomicUsize::new(0));
     let (asking, app) = asking();
     let mut published = app.published();
@@ -423,7 +440,7 @@ async fn the_first_act_on_an_app_waits_for_the_owner_and_then_the_app_is_allowed
     assert_eq!(asked.load(Ordering::SeqCst), 2);
 
     let start = act(json!({ "window": "1", "element": 1, "action": "focus" }));
-    assert!(!tools.waits_for_owner(&start), "the app is allowed now");
+    assert!(!tools.waits_for_owner(&start), "the window is allowed now");
     let ran = tools.run(start).await.expect("ran at once").text;
     assert!(
         ran.contains("Moved the keyboard to button \"Start\""),
@@ -431,10 +448,20 @@ async fn the_first_act_on_an_app_waits_for_the_owner_and_then_the_app_is_allowed
     );
     assert!(ran.contains("[1] button: Start"), "the new reading: {ran}");
     assert_eq!(asked.load(Ordering::SeqCst), 3);
+
+    tools
+        .run(call(json!({ "window": "3" })))
+        .await
+        .expect("read another window of the same app");
+    let elsewhere = act(json!({ "window": "3", "element": 1, "action": "focus" }));
+    assert!(
+        tools.waits_for_owner(&elsewhere),
+        "another window of the allowed app asks again"
+    );
 }
 
 #[tokio::test]
-async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_app() {
+async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
     let asked = Arc::new(AtomicUsize::new(0));
     let (asking, app) = asking();
     let mut published = app.published();
@@ -471,6 +498,18 @@ async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_app() {
     assert_eq!(
         tools.run(send).await.expect("waits"),
         ToolOutput::from(WAITING)
+    );
+    let input = loop {
+        if let ToWindow::Ask { input, .. } = shown(&published.recv().await.expect("asked").line) {
+            break input;
+        }
+    };
+    let fields: Value = serde_json::from_str(&input).expect("fields");
+    assert_eq!(fields[shown::CONTROL], "button: Send report");
+    assert_eq!(
+        fields[shown::NEAR],
+        "Weekly report Send report",
+        "the card shows which row the control sits in"
     );
 }
 
@@ -521,6 +560,11 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
         "삭제하기",
         "결제",
         "메시지 전송",
+        "Move to Trash",
+        "Archive",
+        "Don't Save",
+        "휴지통으로 이동",
+        "저장 안 함",
     ] {
         assert!(irreversible(label), "{label}");
     }
@@ -532,6 +576,8 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
         "확인",
         "다음",
         "Reorder",
+        "Save",
+        "Don",
     ] {
         assert!(!irreversible(label), "{label}");
     }

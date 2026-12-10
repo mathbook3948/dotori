@@ -96,7 +96,6 @@ fn a_gtk_button_is_pressed_and_an_entry_set_through_atspi() {
             .unwrap_or_else(|| panic!("{label} in {}", summary.text))
     };
 
-    let pressed = desktop.act(&window.id, &named("Next"), &Action::Press);
     let typed = desktop.act(
         &window.id,
         &named("Email"),
@@ -107,6 +106,8 @@ fn a_gtk_button_is_pressed_and_an_entry_set_through_atspi() {
         &named("Password"),
         &Action::SetText(String::from("guessed")),
     );
+    let pressed = desktop.act(&window.id, &named("Next"), &Action::Press);
+    let stale = desktop.act(&window.id, &named("Email"), &Action::Focus);
     let (root, cut) = desktop.read(&window.id, Budget::MOST).expect("read again");
     let _ = app.kill();
     let _ = app.wait();
@@ -114,6 +115,11 @@ fn a_gtk_button_is_pressed_and_an_entry_set_through_atspi() {
     assert_eq!(pressed, Ok(()));
     assert_eq!(typed, Ok(()));
     assert_eq!(secret, Err(Failure::Secret));
+    assert_eq!(
+        stale,
+        Err(Failure::Changed),
+        "the press changed the text around the field, so the old reading no longer holds"
+    );
     let text = summarize(&Tree { window, root, cut }, 40_000).text;
     assert!(text.contains("Next was pressed"), "{text}");
     assert!(

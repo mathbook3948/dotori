@@ -32,6 +32,7 @@ use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
+use crate::walk::Hands;
 use crate::walk::Source;
 use crate::walk::Wall;
 use crate::x11;
@@ -124,18 +125,20 @@ impl Desktop for Atspi {
                 if !states.contains(State::Visible) && !states.contains(State::Showing) {
                     continue;
                 }
+                let program = Program {
+                    executable: executable.clone(),
+                    bundle: None,
+                };
                 found.push((
                     Window {
                         id: format!("{name}{path}"),
                         app: app_name.clone(),
+                        program: program.name(),
                         pid,
                         title: window.name().unwrap_or_default(),
                         focused: states.contains(State::Active),
                     },
-                    Program {
-                        executable: executable.clone(),
-                        bundle: None,
-                    },
+                    program,
                 ));
             }
         }
@@ -268,7 +271,9 @@ impl Source for Tree {
             })
             .collect()
     }
+}
 
+impl Hands for Tree {
     fn act(&mut self, (name, path): &Self::Element, action: &Action) -> Result<(), Failure> {
         if let Some(component) = proxy(ComponentProxyBlocking::builder(&self.bus), name, path) {
             let _ = component.scroll_to(atspi_common::ScrollType::Anywhere);
@@ -289,7 +294,14 @@ impl Source for Tree {
                     .ok_or_else(|| no_action("the element cannot be pressed"))?;
                 pressing
                     .do_action(i32::try_from(index).unwrap_or(i32::MAX))
-                    .map_err(|error| failed("the press", &error))?
+                    .map_err(|error| match &error {
+                        zbus::Error::InputOutput(io)
+                            if io.kind() == std::io::ErrorKind::TimedOut =>
+                        {
+                            Failure::Unanswered
+                        }
+                        _ => failed("the press", &error),
+                    })?
             }
             Action::SetText(text) => {
                 proxy(EditableTextProxyBlocking::builder(&self.bus), name, path)

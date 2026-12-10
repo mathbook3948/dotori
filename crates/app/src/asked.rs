@@ -213,6 +213,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         act_shown::CONTROL => chat.control_field,
         act_shown::ACTION => chat.action_field,
         act_shown::TEXT => chat.text_field,
+        act_shown::NEAR => chat.near_field,
         SKILL_NAME => chat.skill_name_field,
         SKILL_DESCRIPTION => chat.skill_description_field,
         SKILL_SOURCE => chat.skill_source_field,

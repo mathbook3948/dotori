@@ -17,6 +17,7 @@ fn tree(root: Node, cut: Vec<Limit>) -> Tree {
         window: Window {
             id: String::from("1"),
             app: String::from("App"),
+            program: String::from("/usr/bin/app"),
             pid: 1,
             title: String::from("Title"),
             focused: true,

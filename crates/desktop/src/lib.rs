@@ -39,7 +39,9 @@ use model::Tree;
 use summary::summarize;
 
 pub use model::Action;
+pub use model::Near;
 pub use model::Role;
+pub use model::Step;
 pub use model::Target;
 pub use model::Window;
 pub use picture::Format;
@@ -129,10 +131,17 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
         }),
         Request::Act {
             window,
+            program: shown_by,
             target,
             action,
             budget,
         } => open(listed, &window, own).and_then(|(window, program)| {
+            if window.program.is_empty() {
+                return Err(Failure::Unidentified);
+            }
+            if window.program != shown_by {
+                return Err(Failure::Gone);
+            }
             if terminal(&program) {
                 return Err(Failure::ReadOnly);
             }
