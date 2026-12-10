@@ -514,6 +514,8 @@ pub(crate) enum Keeping {
     /// The page had not moved past the login when dotori looked, so the account waits for the
     /// page to.
     Waiting,
+    /// The page asked for the password again, so the account under this site name was let go.
+    Refused(String),
     /// The account went into the vault under this site name.
     Kept(String),
     /// The vault refused the account, or the owner left a field empty, for this reason.
@@ -575,6 +577,10 @@ pub(crate) fn pressed(
         Keeping::Unoffered => {}
         Keeping::Left => said.push_str(" 주인이 계정을 금고에 넣지 않기로 했어요."),
         Keeping::Waiting => said.push_str(" 로그인이 끝나면 계정을 금고에 넣어요."),
+        Keeping::Refused(site) => {
+            said.push(' ');
+            said.push_str(&kept_never(site));
+        }
         Keeping::Kept(site) => {
             said.push(' ');
             said.push_str(&kept_now(site));
@@ -595,6 +601,12 @@ pub(crate) fn kept_now(site: &str) -> String {
 /// password again.
 pub(crate) fn kept_never(site: &str) -> String {
     format!("{site} 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요.")
+}
+
+/// What the model is told once a waiting account was let go because the page left its site
+/// before the login was seen through.
+pub(crate) fn kept_away(site: &str) -> String {
+    format!("로그인이 끝나기 전에 {site} 페이지를 떠나서 계정은 금고에 넣지 않았어요.")
 }
 
 /// What the model is told when a card closed without the owner pressing anything.

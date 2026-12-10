@@ -2860,6 +2860,7 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
             ("/code", CODE),
             ("/app", SPA),
             ("/later", LATER),
+            ("/home", HOME),
         ],
         Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
     )
@@ -2874,6 +2875,26 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
             json!({}),
         )
         .await;
+    assert!(
+        stayed.contains("로그인이 끝나면 계정을 금고에 넣어요"),
+        "{stayed}"
+    );
+    let went = window
+        .call(READ, json!({ "url": "https://other.test/home" }))
+        .await
+        .expect("joined")
+        .expect("read");
+    assert!(
+        !went.contains("금고"),
+        "the page the login left is judged before the model moves it: {went}"
+    );
+    let away = window.read().await;
+    assert!(
+        away.contains("로그인이 끝나기 전에 shop.test 페이지를 떠나서 계정은 금고에 넣지 않았어요"),
+        "{away}"
+    );
+    assert!(ids(&accounts).is_empty());
+
     window.open("https://shop.test/retry").await;
     let (_, asked_again) = window
         .press(
@@ -2883,14 +2904,9 @@ async fn an_account_is_kept_only_once_the_page_moves_past_the_password() {
         )
         .await;
     assert!(
-        stayed.contains("로그인이 끝나면 계정을 금고에 넣어요")
-            && asked_again.contains("로그인이 끝나면 계정을 금고에 넣어요"),
-        "{stayed}\n{asked_again}"
-    );
-    let let_go = window.read().await;
-    assert!(
-        let_go.contains("비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
-        "{let_go}"
+        asked_again
+            .contains("shop.test 페이지가 비밀번호를 다시 물어서 계정은 금고에 넣지 않았어요"),
+        "{asked_again}"
     );
     assert!(ids(&accounts).is_empty());
 

@@ -245,7 +245,7 @@ pub struct Browser {
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     carried: std::sync::Mutex<Option<Carried>>,
-    pending: std::sync::Mutex<Option<Pending>>,
+    pending: Arc<std::sync::Mutex<Option<Pending>>>,
     news: std::sync::Mutex<Vec<String>>,
     sizes: watch::Sender<Option<Fit>>,
 }
@@ -282,6 +282,7 @@ struct Checked {
 struct Pending {
     accounts: Arc<dyn Accounts>,
     account: card::Account,
+    origin: String,
     loader: String,
     url: String,
     at: Instant,
@@ -291,12 +292,13 @@ struct Pending {
 enum Login {
     Past,
     Asks,
+    Left,
     Stays,
 }
 
 struct Ran {
     page: String,
-    past_login: bool,
+    login: Option<Login>,
 }
 
 enum Step {
@@ -464,7 +466,7 @@ impl Browser {
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
             carried: std::sync::Mutex::new(None),
-            pending: std::sync::Mutex::new(None),
+            pending: Arc::default(),
             news: std::sync::Mutex::default(),
             sizes: watch::Sender::new(None),
         });
@@ -680,6 +682,19 @@ impl Browser {
             .collect()
     }
 
+    fn hold(&self, pending: Pending) {
+        let at = pending.at;
+        *self.pending.lock().expect("unpoisoned") = Some(pending);
+        let held = Arc::clone(&self.pending);
+        tokio::spawn(async move {
+            time::sleep(PENDING_WAIT).await;
+            let mut held = held.lock().expect("unpoisoned");
+            if held.as_ref().is_some_and(|pending| pending.at == at) {
+                *held = None;
+            }
+        });
+    }
+
     async fn settle_pending(&self, page: &Page<'_>) {
         let Some(pending) = self.pending.lock().expect("unpoisoned").take() else {
             return;
@@ -687,12 +702,13 @@ impl Browser {
         if pending.at.elapsed() > PENDING_WAIT {
             return;
         }
-        let told = match login_now(page, &pending.loader, &pending.url).await {
+        let told = match login_now(page, &pending.origin, &pending.loader, &pending.url).await {
             Login::Past => match pending.accounts.keep(&pending.account) {
                 Ok(()) => card::kept_now(&pending.account.site),
                 Err(error) => format!("계정은 금고에 넣지 못했어요: {error}"),
             },
             Login::Asks => card::kept_never(&pending.account.site),
+            Login::Left => card::kept_away(&pending.account.site),
             Login::Stays => {
                 *self.pending.lock().expect("unpoisoned") = Some(pending);
                 return;
@@ -1007,10 +1023,11 @@ impl Browser {
         let page = Page { running: &running };
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
-        let past_login = logs_in
-            && !typed.is_empty()
-            && done.is_ok()
-            && login_now(&page, &card.loader, &card.url).await == Login::Past;
+        let login = if logs_in && !typed.is_empty() && done.is_ok() {
+            Some(login_now(&page, &card.origin, &card.loader, &card.url).await)
+        } else {
+            None
+        };
         let cleared = if typed.is_empty() {
             Ok(())
         } else {
@@ -1041,7 +1058,7 @@ impl Browser {
             } else {
                 shown
             },
-            past_login,
+            login,
         })
     }
 
@@ -1296,19 +1313,23 @@ impl Browser {
         }
         let keeping = match to_keep {
             Err(keeping) => keeping,
-            Ok((accounts, account)) if !ran.past_login => {
-                *self.pending.lock().expect("unpoisoned") = Some(Pending {
-                    accounts,
-                    account,
-                    loader: card.loader.clone(),
-                    url: card.url.clone(),
-                    at: Instant::now(),
-                });
-                Keeping::Waiting
-            }
-            Ok((accounts, account)) => match accounts.keep(&account) {
-                Ok(()) => Keeping::Kept(account.site),
-                Err(error) => Keeping::Failed(error),
+            Ok((accounts, account)) => match ran.login {
+                Some(Login::Past | Login::Left) => match accounts.keep(&account) {
+                    Ok(()) => Keeping::Kept(account.site),
+                    Err(error) => Keeping::Failed(error),
+                },
+                Some(Login::Asks) => Keeping::Refused(account.site),
+                Some(Login::Stays) | None => {
+                    self.hold(Pending {
+                        accounts,
+                        account,
+                        origin: card.origin.clone(),
+                        loader: card.loader.clone(),
+                        url: card.url.clone(),
+                        at: Instant::now(),
+                    });
+                    Keeping::Waiting
+                }
             },
         };
         let told = card::pressed(&spec, at, &filled, &set, &keeping);
@@ -2318,20 +2339,20 @@ async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(
     ))
 }
 
-async fn login_now(page: &Page<'_>, loader: &str, url: &str) -> Login {
+async fn login_now(page: &Page<'_>, origin: &str, loader: &str, url: &str) -> Login {
     let Ok((_, now_loader)) = page.document().await else {
         return Login::Stays;
     };
     let Ok(now) = page.evaluate(ASKS_PASSWORD).await else {
         return Login::Stays;
     };
-    match now.get("asks").and_then(Value::as_bool) {
-        Some(true) => Login::Asks,
-        Some(false)
-            if now_loader != loader || now.get("href").and_then(Value::as_str) != Some(url) =>
-        {
-            Login::Past
-        }
+    let href = now.get("href").and_then(Value::as_str).unwrap_or_default();
+    let here = Url::parse(href).map(|url| url.origin().ascii_serialization());
+    let moved = now_loader != loader || href != url;
+    match (now.get("asks").and_then(Value::as_bool), moved) {
+        (Some(true), true) => Login::Asks,
+        _ if here.as_deref() != Ok(origin) => Login::Left,
+        (Some(false), true) => Login::Past,
         _ => Login::Stays,
     }
 }
@@ -2550,6 +2571,7 @@ impl BrowserTool {
         if open.is_none() {
             self.browser.locked_here(&page).await?;
         }
+        self.browser.settle_pending(&page).await;
         self.browser.screen.update(json!({ "mode": "agent" }));
         let mut stored = self.browser.stored_secrets(&page).await;
         let before = self.browser.origin_of_page(&page).await;
@@ -2586,7 +2608,6 @@ impl BrowserTool {
             Err(error) => Err(error),
         };
         stored.extend(self.browser.stored_secrets(&page).await);
-        self.browser.settle_pending(&page).await;
         let locked = self.browser.locked_here(&page).await;
         let site = self.browser.origin_of_page(&page).await;
         let broken = !running.cdp.open();
