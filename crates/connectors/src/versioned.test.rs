@@ -237,3 +237,30 @@ fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
         0
     );
 }
+
+#[test]
+fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
+    let path = folder("left").join("notes.sqlite3");
+    let earlier = open(&path, "", SCHEMA, 1).expect("opened");
+    let holder = Connection::open(&path).expect("opened");
+    let _: i64 = holder
+        .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+        .expect("read");
+    earlier
+        .execute("INSERT INTO notes (text) VALUES ('secret')", [])
+        .expect("written");
+    drop(earlier);
+    let log = path.with_extension("sqlite3-wal");
+    assert!(std::fs::metadata(&log).expect("kept").len() > 0);
+
+    let mut scrubbing = Scrubbing::new(open(&path, "", SCHEMA, 1).expect("opened"));
+    scrubbing
+        .run(|connection| {
+            connection.query_row("SELECT COUNT(*) FROM notes", [], |row| row.get::<_, i64>(0))
+        })
+        .expect("read");
+
+    assert!(!scrubbing.pending());
+    assert_eq!(std::fs::metadata(&log).expect("kept").len(), 0);
+    drop(holder);
+}

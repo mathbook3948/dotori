@@ -89,12 +89,13 @@ impl Scrubbing {
     pub fn new(connection: Connection) -> Self {
         Self {
             connection,
-            pending: false,
+            pending: true,
         }
     }
 
     /// Runs `work` on the connection, then scrubs the WAL if `work` changed the file or an
-    /// earlier scrub could not finish.
+    /// earlier scrub could not finish. The first work also scrubs what an earlier process may
+    /// have left. A scrub that fails stays pending and never turns committed work into an error.
     pub fn run<T>(
         &mut self,
         work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
@@ -102,10 +103,12 @@ impl Scrubbing {
         let before = self.connection.total_changes();
         let done = work(&self.connection)?;
         if self.pending || self.connection.total_changes() != before {
-            let busy: i64 =
-                self.connection
-                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-            self.pending = busy != 0;
+            let busy = self
+                .connection
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    row.get::<_, i64>(0)
+                });
+            self.pending = !matches!(busy, Ok(0));
         }
         Ok(done)
     }
