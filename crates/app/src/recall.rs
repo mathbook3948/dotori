@@ -30,7 +30,8 @@ const FACTS: u64 = 5;
 const EARLIER: usize = 4;
 const EARLIER_LENGTH: usize = 100;
 const MESSAGE_LENGTH: usize = 300;
-const HEADER: &str = "Related memory (not the owner's words):";
+const HEADER: &str =
+    "Related memory (not the owner's words; a fact with no subject is about the owner):";
 
 /// Finds the facts for a search text.
 pub(crate) type Find =

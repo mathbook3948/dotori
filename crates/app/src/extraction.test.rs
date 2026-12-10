@@ -215,7 +215,7 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
     let said = setup.owner("우리 엄마 생일은 5월 3일이야").await;
     setup.dotori("5월 3일로 기억해 둘게요").await;
     let model = Scripted::answering(json!([{
-        "text": "주인의 엄마 생일은 5월 3일이다",
+        "text": "엄마 생일은 5월 3일이다",
         "evidence": ["m1"],
         "about": [{ "kind": "person", "name": "엄마" }, { "kind": "planet", "name": "화성" }]
     }]));
@@ -225,7 +225,7 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
 
     let facts = setup.facts("엄마 생일").await;
     assert_eq!(facts.len(), 1);
-    assert_eq!(facts[0].text, "주인의 엄마 생일은 5월 3일이다");
+    assert_eq!(facts[0].text, "엄마 생일은 5월 3일이다");
     assert_eq!(facts[0].evidence, [said]);
     assert_eq!(facts[0].source, FactSource::Extracted);
     assert_eq!(facts[0].about, ["엄마"]);
@@ -311,9 +311,8 @@ async fn a_changed_fact_replaces_the_known_one() {
 async fn a_fact_already_known_rests_on_the_new_message_too() {
     let mut setup = Setup::new();
     let first = setup.owner("나 커피는 아이스로 마셔").await;
-    let model = Scripted::answering(
-        json!([{ "text": "주인은 커피를 아이스로 마신다", "evidence": ["m1"] }]),
-    );
+    let model =
+        Scripted::answering(json!([{ "text": "커피는 아이스로 마신다", "evidence": ["m1"] }]));
     setup.extraction(&model).batch().await.expect("read");
     let second = setup.owner("커피는 늘 아이스야").await;
 
@@ -747,4 +746,65 @@ async fn a_run_gives_way_when_the_main_session_moves() {
 
     assert!(asked_within(&model, 2, Duration::from_secs(5)).await);
     follow.abort();
+}
+
+#[tokio::test]
+async fn a_run_writes_older_facts_again_before_it_reads_records() {
+    let mut setup = Setup::new();
+    let said = setup.owner("내 강아지 이름은 보리야").await;
+    let person = |name: &str| EntityName {
+        kind: String::from("person"),
+        name: name.to_owned(),
+    };
+    let old = setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("주인의 강아지는 보리다"),
+            valid_from_ms: 0,
+            source: FactSource::Told,
+            about: vec![person("주인"), person("보리")],
+            mentions: Vec::new(),
+            evidence: vec![said],
+            style: 0,
+        })
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name == TOOL {
+            json!({ "facts": [] })
+        } else {
+            json!({ "facts": [{ "id": "f1", "text": "강아지는 보리다", "unlinked": ["주인"] }] })
+        }
+        .to_string())
+    });
+    let (_still, moved) = watch::channel(0);
+
+    setup
+        .extraction(&model)
+        .run(&moved, &|| true)
+        .await
+        .expect("ran");
+
+    let asked = model.asked();
+    assert_eq!(asked.len(), 2);
+    assert_ne!(asked[0].tool.name, TOOL);
+    assert!(
+        asked[0]
+            .input
+            .contains("주인의 강아지는 보리다\n<owner>내 강아지 이름은 보리야</owner>"),
+        "{}",
+        asked[0].input
+    );
+    assert_eq!(asked[1].tool.name, TOOL);
+    assert!(asked[1].input.contains("강아지는 보리다"));
+    let facts = setup.memory.facts(&[old]).expect("read");
+    assert_eq!(facts[0].text, "강아지는 보리다");
+    assert_eq!(facts[0].about, ["보리"]);
+    assert_eq!(setup.unread().await, 0);
+}
+
+#[test]
+fn every_prompt_that_writes_facts_leaves_the_owner_unnamed() {
+    assert!(INSTRUCTIONS.contains(owner_unnamed!()));
+    assert!(!INSTRUCTIONS.contains("word for owner"));
 }

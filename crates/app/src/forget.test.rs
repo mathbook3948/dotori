@@ -260,6 +260,7 @@ async fn a_fact_is_shown_on_the_card_and_erased_alone_with_the_owners_ok() {
         about: Vec::new(),
         mentions: Vec::new(),
         evidence: vec![ids[1].clone()],
+        style: 0,
     };
     let meeting = memory
         .add_fact(fact("내일 회의는 3시다"))
@@ -334,6 +335,7 @@ async fn erasing_a_record_takes_the_facts_that_rest_on_it_alone() {
         about: Vec::new(),
         mentions: Vec::new(),
         evidence: evidence.iter().map(|id| (*id).clone()).collect(),
+        style: 0,
     };
     memory
         .add_fact(fact("카드 번호는 1234다", &[&ids[0]]))
@@ -394,6 +396,7 @@ async fn with_facts(folder: &std::path::Path) -> (SqliteStore, Arc<Memory>, Vec<
                     about: Vec::new(),
                     mentions: Vec::new(),
                     evidence: vec![ids[1].clone()],
+                    style: 0,
                 })
                 .await
                 .expect("added"),

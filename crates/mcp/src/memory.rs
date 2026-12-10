@@ -40,9 +40,9 @@ impl Tool for MemorySearch {
 
     fn description(&self) -> &str {
         "Searches memory for these words, and for their meaning when that is set up, best \
-         matches first. Facts the owner told you come first: each shows its fact number, since \
-         when it is true, when it ended if a newer fact replaced it, and the records it rests \
-         on. Then come the records of everything you have heard and said: each shows its record \
+         matches first. Facts the owner told you come first, and one with no subject is about \
+         the owner: each shows its fact number, since when it is true, when it ended if a newer \
+         fact replaced it, and the records it rests on. Then come the records of everything you have heard and said: each shows its record \
          number, time, place, and who said it. Hits can hold the owner's private messages: pass \
          them on only to the owner."
     }

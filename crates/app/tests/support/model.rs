@@ -31,7 +31,7 @@ pub const REMINDED: &str = "알겠어요. 내일 아침 8시에 치과 예약을
 /// The reply after the week is searched.
 pub const LISTED: &str = "이번 주 일정이에요.\n\n- **화 10:00** 디자인 리뷰\n- **수 13:00** 민지 님과 점심\n- **목 10:30** 치과, 아침 8시에 알려 드려요";
 /// The fact the owner asks to keep.
-pub const FACT: &str = "주인은 커피를 아이스로 마신다";
+pub const FACT: &str = "커피는 아이스로 마신다";
 /// The reply after the fact is kept.
 pub const KEPT: &str = "기억할게요.";
 /// The reply once the fact is attached to the question or a search finds it.
@@ -313,7 +313,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             if said.text.contains("기억해") {
                 return call(
                     "add_memory",
-                    json!({ "text": FACT, "about": [{ "kind": "person", "name": "주인" }] }),
+                    json!({ "text": FACT, "about": [{ "kind": "thing", "name": "커피" }] }),
                 );
             }
             if said.text.contains("할 일 루틴") {
@@ -410,7 +410,7 @@ fn extracted(input: &str) -> Vec<Value> {
                 json!({
                     "text": FACT,
                     "evidence": [id],
-                    "about": [{ "kind": "person", "name": "주인" }]
+                    "about": [{ "kind": "thing", "name": "커피" }]
                 })
             })
         })

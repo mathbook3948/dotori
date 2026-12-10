@@ -29,6 +29,8 @@ use tokio::time;
 use tokio::time::Instant;
 
 use crate::confirm::DECISION;
+use crate::fact_style;
+use crate::fact_style::owner_unnamed;
 use crate::greeting::GREETING;
 use crate::instructions::one_line;
 use crate::main_tools::KINDS;
@@ -53,7 +55,8 @@ const MOST_BATCHES: usize = 10;
 const TRIES_ALONE: u32 = 3;
 const NOT_SAID: [&str; 3] = [ROUTINE, DECISION, GREETING];
 
-const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.
+const INSTRUCTIONS: &str = concat!(
+    "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.
 
 Input
 - <today> is today's date in the owner's time zone.
@@ -70,14 +73,18 @@ What to record
 - Skip what a known fact already says.
 
 How to write
-- One fact per item, as one short sentence that stands alone without the conversation. Name the people and places instead of he, she or there, and call the owner by the word for owner in that language.
+- One fact per item, as one short sentence that stands alone without the conversation. Name the people and places instead of he, she or there.
+- ",
+    owner_unnamed!(),
+    "
 - Write in the language the owner wrote in.
 - Turn relative times into dates against the time of the owner's message: write a date such as 2026-12-24, never next Friday.
 - `evidence`: the ids of the owner's messages that state the fact.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said it. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move. Write the new fact in full. Replace only a fact the owner's words contradict.
 - `about`: the people, places or things the fact is about. `mentions`: others it names. Each has a kind and the name the owner uses.
-- When nothing is worth keeping, call `add_facts` with an empty list.";
+- When nothing is worth keeping, call `add_facts` with an empty list."
+);
 
 /// What the main session does that extraction follows: every request to its model and every
 /// summary it writes.
@@ -148,8 +155,9 @@ struct Narrowed {
 
 /// Runs extraction after each summary and after each quiet time, one run at a time, while
 /// `runs_main` says this PC runs the main session. A run reads at most `MOST_BATCHES` batches,
-/// and stops sooner when none are left, the main session moves, or a batch fails. After a failure, runs wait longer and longer until one
-/// succeeds.
+/// of facts written in an older way first and then of records, and stops sooner when none are
+/// left, the main session moves, or a batch fails. After a failure, runs wait longer and longer
+/// until one succeeds.
 pub(crate) async fn follow(
     extraction: Extraction,
     activity: Arc<Activity>,
@@ -221,11 +229,18 @@ impl Extraction {
         runs_main: &impl Fn() -> bool,
     ) -> Result<(), String> {
         for _ in 0..MOST_BATCHES {
-            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.batch().await? {
+            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.step().await? {
                 break;
             }
         }
         Ok(())
+    }
+
+    async fn step(&self) -> Result<bool, String> {
+        if fact_style::reword_some(&self.memory, self.model.as_ref()).await? {
+            return Ok(true);
+        }
+        self.batch().await
     }
 
     /// Reads the next batch of records and keeps what the owner stated in it. Says whether
@@ -575,6 +590,7 @@ fn fact(item: Item, batch: &Batch, known: &[FoundFact], zone: &TimeZone) -> Opti
             about: entities(&item.about),
             mentions: entities(&item.mentions),
             evidence: evidence.into_iter().map(|(record, _)| record).collect(),
+            style: fact_style::STYLE,
         },
     })
 }
@@ -597,7 +613,7 @@ fn entities(listed: &[Value]) -> Vec<EntityName> {
     named
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

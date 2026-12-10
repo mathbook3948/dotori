@@ -146,7 +146,7 @@ async fn a_fact_the_owner_asks_to_keep_rests_on_their_message_and_search_finds_i
         .run(call(
             ADD_MEMORY,
             json!({
-                "text": "주인의 어머니 생일은 5월 3일이다",
+                "text": "어머니 생일은 5월 3일이다",
                 "about": [{ "kind": "person", "name": "어머니" }]
             }),
         ))
@@ -171,7 +171,7 @@ async fn a_fact_the_owner_asks_to_keep_rests_on_their_message_and_search_finds_i
     assert_eq!(found.facts.len(), 1);
     let fact = &found.facts[0];
     assert_eq!(fact.id, id);
-    assert_eq!(fact.text, "주인의 어머니 생일은 5월 3일이다");
+    assert_eq!(fact.text, "어머니 생일은 5월 3일이다");
     assert_eq!(fact.source, FactSource::Told);
     assert_eq!(fact.valid_from_ms, 1_767_225_600_000);
     assert_eq!(fact.about, ["어머니"]);
