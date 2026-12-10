@@ -1,0 +1,321 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use atspi_common::Interface;
+use atspi_common::Role as AtspiRole;
+use atspi_common::State;
+use atspi_proxies::accessible::AccessibleProxyBlocking;
+use atspi_proxies::bus::BusProxyBlocking;
+use atspi_proxies::text::TextProxyBlocking;
+use atspi_proxies::value::ValueProxyBlocking;
+use dotori_native::desktop::Ends;
+use dotori_native::desktop::Text;
+use zbus::blocking::Connection;
+use zbus::blocking::fdo::DBusProxy;
+use zbus::names::BusName;
+
+use crate::Desktop;
+use crate::blocked::Program;
+use crate::model::Limit;
+use crate::model::Node;
+use crate::model::Role;
+use crate::model::States;
+use crate::model::Window;
+use crate::protocol::Failure;
+use crate::walk;
+use crate::walk::Budget;
+use crate::walk::Source;
+use crate::walk::Wall;
+
+const REGISTRY: &str = "org.a11y.atspi.Registry";
+const ROOT: &str = "/org/a11y/atspi/accessible/root";
+const CALL_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The windows on a Linux desktop, read through AT-SPI on the accessibility bus.
+#[derive(Default)]
+pub(crate) struct Atspi {
+    bus: Option<Connection>,
+}
+
+impl Atspi {
+    fn bus(&mut self) -> Result<Connection, Failure> {
+        if let Some(bus) = &self.bus {
+            return Ok(bus.clone());
+        }
+        let address = match std::env::var("AT_SPI_BUS_ADDRESS") {
+            Ok(address) if !address.is_empty() => address,
+            _ => {
+                let session = Connection::session().map_err(|error| {
+                    Failure::Other(format!("the session bus cannot be reached: {error}"))
+                })?;
+                BusProxyBlocking::new(&session)
+                    .and_then(|bus| bus.get_address())
+                    .map_err(|error| {
+                        Failure::Other(format!("the accessibility bus cannot be found: {error}"))
+                    })?
+            }
+        };
+        let bus = zbus::blocking::connection::Builder::address(address.as_str())
+            .map(|builder| builder.method_timeout(CALL_TIMEOUT))
+            .and_then(|builder| builder.build())
+            .map_err(|error| {
+                Failure::Other(format!("the accessibility bus cannot be reached: {error}"))
+            })?;
+        self.bus = Some(bus.clone());
+        Ok(bus)
+    }
+}
+
+impl Desktop for Atspi {
+    fn windows(&mut self) -> Result<Vec<(Window, Program)>, Failure> {
+        let bus = self.bus()?;
+        let registry = accessible(&bus, REGISTRY, ROOT)
+            .ok_or_else(|| Failure::Other(String::from("the accessibility registry is gone")))?;
+        let apps = registry.get_children().map_err(|error| {
+            Failure::Other(format!(
+                "the accessibility registry did not answer: {error}"
+            ))
+        })?;
+        let daemon = DBusProxy::new(&bus).ok();
+        let mut found = Vec::new();
+        for app in apps {
+            let Some(name) = app.name_as_str().map(str::to_owned) else {
+                continue;
+            };
+            let Some(proxy) = accessible(&bus, &name, app.path_as_str()) else {
+                continue;
+            };
+            let pid = daemon
+                .as_ref()
+                .and_then(|daemon| {
+                    BusName::try_from(name.as_str())
+                        .ok()
+                        .and_then(|bus_name| daemon.get_connection_unix_process_id(bus_name).ok())
+                })
+                .unwrap_or(0);
+            let executable = (pid != 0)
+                .then(|| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
+                .flatten();
+            let app_name = proxy
+                .name()
+                .ok()
+                .filter(|app_name| !app_name.is_empty())
+                .or_else(|| executable_name(executable.as_ref()))
+                .unwrap_or_default();
+            let Ok(windows) = proxy.get_children() else {
+                continue;
+            };
+            for window in windows {
+                let path = window.path_as_str().to_owned();
+                let Some(window) = accessible(&bus, &name, &path) else {
+                    continue;
+                };
+                let states = window.get_state().unwrap_or_default();
+                if !states.contains(State::Visible) && !states.contains(State::Showing) {
+                    continue;
+                }
+                found.push((
+                    Window {
+                        id: format!("{name}{path}"),
+                        app: app_name.clone(),
+                        pid,
+                        title: window.name().unwrap_or_default(),
+                        focused: states.contains(State::Active),
+                    },
+                    Program {
+                        executable: executable.clone(),
+                        bundle: None,
+                    },
+                ));
+            }
+        }
+        Ok(found)
+    }
+
+    fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
+        let mut clock = Wall::start();
+        let bus = self.bus()?;
+        let at = id.find('/').ok_or(Failure::Gone)?;
+        let root = (id[..at].to_owned(), id[at..].to_owned());
+        let mut tree = Tree { bus };
+        walk::read(&mut tree, &root, budget, &mut clock).ok_or(Failure::Gone)
+    }
+}
+
+fn executable_name(executable: Option<&PathBuf>) -> Option<String> {
+    executable
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+fn accessible<'a>(bus: &Connection, name: &str, path: &str) -> Option<AccessibleProxyBlocking<'a>> {
+    AccessibleProxyBlocking::builder(bus)
+        .destination(name.to_owned())
+        .ok()?
+        .path(path.to_owned())
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .ok()
+}
+
+struct Tree {
+    bus: Connection,
+}
+
+impl Source for Tree {
+    type Element = (String, String);
+
+    fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Option<Node> {
+        let proxy = accessible(&self.bus, name, path)?;
+        let role = proxy.get_role().ok()?;
+        let states = proxy.get_state().unwrap_or_default();
+        let interfaces = proxy.get_interfaces().unwrap_or_default();
+        let secret = role == AtspiRole::PasswordText;
+        let checkable = matches!(
+            role,
+            AtspiRole::CheckBox
+                | AtspiRole::CheckMenuItem
+                | AtspiRole::RadioButton
+                | AtspiRole::RadioMenuItem
+                | AtspiRole::ToggleButton
+        ) || states.contains(State::Checkable);
+        let mut label = proxy.name().unwrap_or_default();
+        let mut value = None;
+        if !secret && interfaces.contains(Interface::Text) && holds_text(role) {
+            let text = TextProxyBlocking::builder(&self.bus)
+                .destination(name.clone())
+                .ok()
+                .and_then(|builder| builder.path(path.clone()).ok())
+                .and_then(|builder| builder.build().ok())
+                .and_then(|text| ends(&text, keep))
+                .map(walk::shown)
+                .filter(|text| !text.is_empty());
+            if role_of(role) == Role::Text && label.is_empty() {
+                label = text.unwrap_or_default();
+            } else {
+                value = text;
+            }
+        } else if interfaces.contains(Interface::Value) {
+            value = ValueProxyBlocking::builder(&self.bus)
+                .destination(name.clone())
+                .ok()
+                .and_then(|builder| builder.path(path.clone()).ok())
+                .and_then(|builder| builder.build().ok())
+                .and_then(|value| value.current_value().ok())
+                .map(|value| value.to_string());
+        }
+        Some(Node {
+            role: role_of(role),
+            name: label,
+            value,
+            states: States {
+                focused: states.contains(State::Focused),
+                disabled: !states.contains(State::Enabled) && !states.contains(State::Sensitive),
+                selected: states.contains(State::Selected),
+                checked: checkable.then(|| states.contains(State::Checked)),
+                expanded: states
+                    .contains(State::Expandable)
+                    .then(|| states.contains(State::Expanded)),
+                secret,
+            },
+            children: Vec::new(),
+        })
+    }
+
+    fn children(&mut self, (name, path): &Self::Element, most: usize) -> Vec<Self::Element> {
+        let Some(proxy) = accessible(&self.bus, name, path) else {
+            return Vec::new();
+        };
+        let count = proxy
+            .child_count()
+            .ok()
+            .and_then(|count| usize::try_from(count).ok())
+            .unwrap_or(0);
+        (0..count.min(most))
+            .filter_map(|index| proxy.get_child_at_index(i32::try_from(index).ok()?).ok())
+            .filter_map(|child| {
+                Some((
+                    child.name_as_str()?.to_owned(),
+                    child.path_as_str().to_owned(),
+                ))
+            })
+            .collect()
+    }
+}
+
+fn ends(text: &TextProxyBlocking<'_>, keep: Ends) -> Option<Text> {
+    let count = text.character_count().ok()?;
+    let head = i32::try_from(keep.head).ok()?;
+    let tail = i32::try_from(keep.tail).ok()?;
+    if count <= 0 {
+        return None;
+    }
+    if count <= head.saturating_add(tail) {
+        return Some(Text::Whole(text.get_text(0, count).ok()?));
+    }
+    Some(Text::Ends {
+        head: text.get_text(0, head).ok()?,
+        cut: usize::try_from(count - head - tail).ok(),
+        tail: text.get_text(count - tail, count).unwrap_or_default(),
+    })
+}
+
+fn holds_text(role: AtspiRole) -> bool {
+    matches!(
+        role,
+        AtspiRole::Text
+            | AtspiRole::Entry
+            | AtspiRole::Terminal
+            | AtspiRole::Paragraph
+            | AtspiRole::Label
+            | AtspiRole::Static
+            | AtspiRole::DocumentText
+            | AtspiRole::SpinButton
+            | AtspiRole::Caption
+    )
+}
+
+fn role_of(role: AtspiRole) -> Role {
+    match role {
+        AtspiRole::Button | AtspiRole::ToggleButton | AtspiRole::PushButtonMenu => Role::Button,
+        AtspiRole::Link => Role::Link,
+        AtspiRole::Text
+        | AtspiRole::Entry
+        | AtspiRole::PasswordText
+        | AtspiRole::Terminal
+        | AtspiRole::SpinButton
+        | AtspiRole::DateEditor
+        | AtspiRole::Editbar => Role::TextField,
+        AtspiRole::CheckBox | AtspiRole::CheckMenuItem => Role::CheckBox,
+        AtspiRole::RadioButton | AtspiRole::RadioMenuItem => Role::RadioButton,
+        AtspiRole::ComboBox => Role::ComboBox,
+        AtspiRole::MenuItem | AtspiRole::Menu | AtspiRole::TearoffMenuItem => Role::MenuItem,
+        AtspiRole::PageTab => Role::Tab,
+        AtspiRole::ListItem => Role::ListItem,
+        AtspiRole::TreeItem => Role::TreeItem,
+        AtspiRole::TableCell
+        | AtspiRole::ColumnHeader
+        | AtspiRole::RowHeader
+        | AtspiRole::TableColumnHeader
+        | AtspiRole::TableRowHeader => Role::Cell,
+        AtspiRole::Slider | AtspiRole::Dial => Role::Slider,
+        AtspiRole::Heading => Role::Heading,
+        AtspiRole::Label
+        | AtspiRole::Static
+        | AtspiRole::Paragraph
+        | AtspiRole::Caption
+        | AtspiRole::DocumentText
+        | AtspiRole::ToolTip => Role::Text,
+        AtspiRole::Image | AtspiRole::Icon => Role::Image,
+        AtspiRole::Separator
+        | AtspiRole::Filler
+        | AtspiRole::RedundantObject
+        | AtspiRole::ScrollBar => Role::Other,
+        _ => Role::Group,
+    }
+}
+
+#[cfg(test)]
+#[path = "atspi.test.rs"]
+mod tests;

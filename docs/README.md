@@ -7,6 +7,7 @@
 - [에이전트 실행](architecture/agents.md): 세션을 무엇으로 실행하는지 정한다.
 - [첨부 파일](architecture/attachments.md): 주인이 채팅창에서 보내는 파일을 어디에 두고 모델에 어떻게 넘기는지 정한다.
 - [브라우저](architecture/browser.md): 에이전트가 쓰는 브라우저를 어떻게 띄우고, 모델과 사용자가 어떻게 움직이는지 정한다.
+- [데스크톱 읽기](architecture/desktop.md): 메인 세션이 PC에 열린 창을 어떻게 나열하고 읽는지 정한다.
 - [여러 PC](architecture/devices.md): 여러 PC에 설치한 dotori를 비서 하나로 묶는 방법을 정한다.
 - [Discord 연결](architecture/discord.md): Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [문서 읽기](architecture/documents.md): 모델이 PDF와 워드 문서 파일을 어떻게 읽는지 정한다.

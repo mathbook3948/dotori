@@ -3,8 +3,6 @@ use std::io::BufWriter;
 use std::process::Child;
 use std::process::ChildStdin;
 use std::process::ChildStdout;
-use std::process::Command;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -17,6 +15,7 @@ use dotori_document::Answer;
 use dotori_document::Format;
 
 use super::Parser;
+use crate::process;
 use crate::process::Tree;
 
 const EOF_GRACE: Duration = Duration::from_secs(1);
@@ -37,19 +36,7 @@ pub(crate) struct Session {
 impl Session {
     /// Starts the parser, hands it `bytes`, and waits for it to open them.
     pub(crate) fn start(parser: &Parser, format: Format, bytes: &[u8]) -> Result<Self, String> {
-        let mut command = Command::new(&parser.program);
-        command
-            .args(&parser.args)
-            .env_clear()
-            .envs(dotori_document::memory_cap(parser.memory))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(root) = std::env::var_os("SYSTEMROOT") {
-            command.env("SYSTEMROOT", root);
-        }
-        hidden(&mut command);
-        let mut child = command
+        let mut child = process::capped(&parser.program, &parser.args, parser.memory, &[])
             .spawn()
             .map_err(|error| format!("could not start the document parser: {error}"))?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
@@ -179,19 +166,4 @@ fn lock(child: &Mutex<Option<Child>>) -> std::sync::MutexGuard<'_, Option<Child>
     child
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn hidden(command: &mut Command) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    #[cfg(not(any(unix, windows)))]
-    let _ = command;
 }
