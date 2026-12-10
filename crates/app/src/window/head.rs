@@ -76,6 +76,16 @@ impl Head {
         self.since = now;
     }
 
+    /// Starts its rest over from where it is at `now`, as its window comes to the front after
+    /// standing still behind, so the time that passed meanwhile never shows as a jump.
+    pub(crate) fn wake_up(&mut self, now: Instant) {
+        if self.working {
+            return;
+        }
+        self.from = self.pose(now);
+        self.since = now;
+    }
+
     /// Where the character is at `now`.
     pub(crate) fn pose(&self, now: Instant) -> Pose {
         let elapsed = now.saturating_duration_since(self.since);
@@ -110,7 +120,10 @@ impl Render for Head {
         let now = Instant::now();
         let pose = self.pose(now);
         if self.watching.is_none() {
-            self.watching = Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
+            self.watching = Some(cx.observe_window_activation(window, |head, _, cx| {
+                head.wake_up(Instant::now());
+                cx.notify();
+            }));
         }
         self.wake = None;
         match self.next(now, window.is_window_active()) {

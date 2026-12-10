@@ -171,3 +171,19 @@ fn a_window_not_in_front_never_wakes_the_resting_character() {
     head.work(true, still);
     assert_eq!(head.next(still, false), Next::Now, "work shows anyway");
 }
+
+#[test]
+fn coming_back_to_the_front_moves_on_from_where_it_stood() {
+    let start = Instant::now();
+    let mut head = Head::new();
+    head.since = start;
+    let aside = start + Duration::from_secs(3);
+    let shown = head.pose(aside);
+    assert!(shown.look > 10.);
+    let back = start + Duration::from_secs(8);
+
+    head.wake_up(aside);
+
+    assert!(apart(head.pose(aside), shown) < 1e-3, "no jump");
+    assert!(apart(head.pose(back), REST) < 1e-3, "then rests again");
+}
