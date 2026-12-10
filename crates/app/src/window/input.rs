@@ -1,7 +1,9 @@
 //! A text field of one line or several, adapted from gpui's `examples/input.rs`
 //! (Apache-2.0, Copyright Zed Industries). Changed: public constructors and text access,
-//! a `Submit` action in place of `Quit`, the project's import style, colors and size taken
-//! from the theme and the parent instead of fixed ones, and wrapped lines with a line break
+//! a `Submit` action in place of `Quit`, `Save` and `Cancel` actions for the view that holds
+//! the field, the project's import style, colors and size taken
+//! from the theme and the parent instead of fixed ones, a field that grows with its page,
+//! and wrapped lines with a line break
 //! on Shift+Enter, moving up and down, scrolling to the cursor, undo and redo, and one keymap
 //! per platform that moves, selects and deletes by character, word, row, paragraph and the
 //! whole text the way the platform's own text fields do, with a word or paragraph picked by a
@@ -75,6 +77,8 @@ actions!(
         Cut,
         Copy,
         Submit,
+        Save,
+        Cancel,
         Newline,
         Undo,
         Redo,
@@ -167,6 +171,7 @@ pub(crate) struct TextInput {
     shift: Pixels,
     is_selecting: bool,
     multiline: bool,
+    grows: bool,
     masked: bool,
     revealed: bool,
     locked: bool,
@@ -640,6 +645,7 @@ impl TextInput {
             shift: Pixels::ZERO,
             is_selecting: false,
             multiline: false,
+            grows: false,
             masked: false,
             revealed: false,
             locked: false,
@@ -697,6 +703,17 @@ impl TextInput {
         }
     }
 
+    /// A field of several lines that grows with its text without a limit, on a page that
+    /// scrolls with `page`, which it scrolls to keep the caret in view.
+    pub(crate) fn growing(page: ScrollHandle, cx: &mut Context<Self>) -> Self {
+        Self {
+            multiline: true,
+            grows: true,
+            scroll: page,
+            ..Self::new("", cx)
+        }
+    }
+
     /// Shows `placeholder` while the field is empty, from now on.
     pub(crate) fn set_placeholder(&mut self, placeholder: SharedString, cx: &mut Context<Self>) {
         if self.placeholder != placeholder {
@@ -727,6 +744,14 @@ impl TextInput {
         self.reset();
         self.content = SharedString::from(text.to_owned());
         self.selected_range = text.len()..text.len();
+        cx.notify();
+    }
+
+    /// Puts the caret at the start of the text, with nothing selected.
+    pub(crate) fn caret_to_start(&mut self, cx: &mut Context<Self>) {
+        self.selected_range = 0..0;
+        self.selection_reversed = false;
+        self.held = Held::default();
         cx.notify();
     }
 
@@ -1354,7 +1379,7 @@ impl Render for TextInput {
             .when(self.masked && !self.content.is_empty(), |field| {
                 field.gap_1().child(self.eye(window, cx))
             });
-        if !self.multiline {
+        if !self.multiline || self.grows {
             return field.into_any_element();
         }
         div()
@@ -1458,6 +1483,7 @@ fn keymap(keys: Keys) -> Keymap {
         ("shift-down", Box::new(SelectDown)),
         ("enter", Box::new(Submit)),
         ("shift-enter", Box::new(Newline)),
+        ("escape", Box::new(Cancel)),
     ];
     match keys {
         Keys::Mac => {
@@ -1505,6 +1531,7 @@ fn keymap(keys: Keys) -> Keymap {
                 ("cmd-c", Box::new(Copy)),
                 ("cmd-x", Box::new(Cut)),
                 ("cmd-v", Box::new(Paste)),
+                ("cmd-s", Box::new(Save)),
                 ("cmd-z", Box::new(Undo)),
                 ("cmd-shift-z", Box::new(Redo)),
                 ("ctrl-cmd-space", Box::new(ShowCharacterPalette)),
@@ -1542,6 +1569,7 @@ fn keymap(keys: Keys) -> Keymap {
                 ("shift-delete", Box::new(Cut)),
                 ("ctrl-v", Box::new(Paste)),
                 ("shift-insert", Box::new(Paste)),
+                ("ctrl-s", Box::new(Save)),
                 ("ctrl-z", Box::new(Undo)),
                 ("ctrl-y", Box::new(Redo)),
                 ("ctrl-shift-z", Box::new(Redo)),

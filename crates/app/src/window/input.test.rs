@@ -347,6 +347,8 @@ impl Render for Form {
         div()
             .w(px(240.))
             .on_action(cx.listener(|form, _: &Submit, _, _| form.seen.push("submit")))
+            .on_action(cx.listener(|form, _: &Save, _, _| form.seen.push("save")))
+            .on_action(cx.listener(|form, _: &Cancel, _, _| form.seen.push("cancel")))
             .capture_action(cx.listener(|form, _: &ShowCharacterPalette, _, cx| {
                 form.seen.push("palette");
                 cx.stop_propagation();
@@ -382,6 +384,8 @@ fn every_key_does(keys: Keys, cases: &[(&str, &str, &str)], cx: &mut TestAppCont
     let palette = keys == Keys::Mac;
     view.read_with(cx, |form, _| {
         assert!(form.seen.contains(&"submit"), "enter submits");
+        assert!(form.seen.contains(&"save"), "the save key saves");
+        assert!(form.seen.contains(&"cancel"), "escape cancels");
         assert_eq!(form.seen.contains(&"palette"), palette);
     });
 }
@@ -459,6 +463,8 @@ fn every_mac_key_edits_as_a_mac_text_field_does(cx: &mut TestAppContext) {
             ("backspace cmd-z cmd-shift-z", "ab|", "a|"),
             ("enter", "a|b", "a|b"),
             ("shift-enter", "a|b", "a\n|b"),
+            ("escape", "a|b", "a|b"),
+            ("cmd-s", "a|b", "a|b"),
             ("ctrl-cmd-space", "a|b", "a|b"),
         ],
         cx,
@@ -509,6 +515,8 @@ fn every_windows_and_linux_key_edits_as_their_text_fields_do(cx: &mut TestAppCon
             ("backspace ctrl-z ctrl-shift-z", "ab|", "a|"),
             ("enter", "a|b", "a|b"),
             ("shift-enter", "a|b", "a\n|b"),
+            ("escape", "a|b", "a|b"),
+            ("ctrl-s", "a|b", "a|b"),
         ],
         cx,
     );
