@@ -4,6 +4,8 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod desktop;
+
 use std::time::Duration;
 
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;

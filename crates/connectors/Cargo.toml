@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 dotori-core = { path = "../core" }
+dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }

@@ -1,0 +1,191 @@
+#![cfg_attr(
+    not(any(target_os = "windows", target_os = "macos")),
+    allow(dead_code, reason = "Linux reads its windows through AT-SPI instead")
+)]
+
+use dotori_native::desktop::Element;
+use dotori_native::desktop::ElementInfo;
+use dotori_native::desktop::Kind;
+use dotori_native::desktop::Reader;
+use dotori_native::desktop::Unread;
+
+use crate::Desktop;
+use crate::blocked::Program;
+use crate::model::Limit;
+use crate::model::Node;
+use crate::model::Role;
+use crate::model::States;
+use crate::model::Window;
+use crate::protocol::Failure;
+use crate::walk;
+use crate::walk::Budget;
+use crate::walk::Source;
+
+const UIA_BUTTON: i32 = 50000;
+const UIA_CHECK_BOX: i32 = 50002;
+const UIA_COMBO_BOX: i32 = 50003;
+const UIA_EDIT: i32 = 50004;
+const UIA_HYPERLINK: i32 = 50005;
+const UIA_IMAGE: i32 = 50006;
+const UIA_LIST_ITEM: i32 = 50007;
+const UIA_MENU_ITEM: i32 = 50011;
+const UIA_PROGRESS_BAR: i32 = 50012;
+const UIA_RADIO_BUTTON: i32 = 50013;
+const UIA_SCROLL_BAR: i32 = 50014;
+const UIA_SLIDER: i32 = 50015;
+const UIA_SPINNER: i32 = 50016;
+const UIA_TAB_ITEM: i32 = 50019;
+const UIA_TEXT: i32 = 50020;
+const UIA_TOOL_TIP: i32 = 50022;
+const UIA_TREE_ITEM: i32 = 50024;
+const UIA_THUMB: i32 = 50027;
+const UIA_DATA_ITEM: i32 = 50029;
+const UIA_SPLIT_BUTTON: i32 = 50031;
+const UIA_HEADER_ITEM: i32 = 50035;
+const UIA_SEPARATOR: i32 = 50038;
+const UIA_ROLES: &[(i32, Role)] = &[
+    (UIA_BUTTON, Role::Button),
+    (UIA_SPLIT_BUTTON, Role::Button),
+    (UIA_HEADER_ITEM, Role::Button),
+    (UIA_CHECK_BOX, Role::CheckBox),
+    (UIA_COMBO_BOX, Role::ComboBox),
+    (UIA_EDIT, Role::TextField),
+    (UIA_HYPERLINK, Role::Link),
+    (UIA_IMAGE, Role::Image),
+    (UIA_LIST_ITEM, Role::ListItem),
+    (UIA_DATA_ITEM, Role::ListItem),
+    (UIA_MENU_ITEM, Role::MenuItem),
+    (UIA_RADIO_BUTTON, Role::RadioButton),
+    (UIA_SLIDER, Role::Slider),
+    (UIA_SPINNER, Role::Slider),
+    (UIA_TAB_ITEM, Role::Tab),
+    (UIA_TEXT, Role::Text),
+    (UIA_TOOL_TIP, Role::Text),
+    (UIA_TREE_ITEM, Role::TreeItem),
+    (UIA_PROGRESS_BAR, Role::Other),
+    (UIA_SCROLL_BAR, Role::Other),
+    (UIA_THUMB, Role::Other),
+    (UIA_SEPARATOR, Role::Other),
+];
+
+/// The windows on Windows and macOS, read through the calls `dotori-native` makes.
+#[derive(Default)]
+pub(crate) struct Native;
+
+impl Desktop for Native {
+    fn windows(&mut self) -> Result<Vec<(Window, Program)>, Failure> {
+        let found = dotori_native::desktop::windows().map_err(failure)?;
+        Ok(found
+            .into_iter()
+            .map(|found| {
+                (
+                    Window {
+                        id: found.id,
+                        app: found.app,
+                        pid: found.pid,
+                        title: found.title,
+                        focused: found.focused,
+                    },
+                    Program {
+                        executable: found.executable,
+                        bundle: found.bundle,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
+        let (reader, root) = Reader::open(id).map_err(failure)?;
+        let mut source = Opened(reader);
+        walk::read(&mut source, &root, budget).ok_or(Failure::Gone)
+    }
+}
+
+struct Opened(Reader);
+
+impl Source for Opened {
+    type Element = Element;
+
+    fn node(&mut self, element: &Element) -> Option<Node> {
+        self.0.info(element).map(node)
+    }
+
+    fn children(&mut self, element: &Element) -> Vec<Element> {
+        self.0.children(element)
+    }
+}
+
+fn failure(unread: Unread) -> Failure {
+    match unread {
+        Unread::NotAllowed => Failure::NotAllowed,
+        Unread::Gone => Failure::Gone,
+        Unread::Unsupported => Failure::Unsupported,
+        Unread::Failed(why) => Failure::Other(why),
+    }
+}
+
+pub(crate) fn node(info: ElementInfo) -> Node {
+    let role = match &info.kind {
+        Kind::Uia(control_type) => uia_role(*control_type),
+        Kind::Ax { role, subrole } => ax_role(role, subrole.as_deref()),
+    };
+    Node {
+        role,
+        name: info.name,
+        value: info.value,
+        states: States {
+            focused: info.focused,
+            disabled: !info.enabled,
+            selected: info.selected,
+            checked: info.checked,
+            expanded: info.expanded,
+            secret: info.secret,
+        },
+        children: Vec::new(),
+    }
+}
+
+fn uia_role(control_type: i32) -> Role {
+    UIA_ROLES
+        .iter()
+        .find(|(id, _)| *id == control_type)
+        .map_or(Role::Group, |(_, role)| *role)
+}
+
+fn ax_role(role: &str, subrole: Option<&str>) -> Role {
+    match (role, subrole) {
+        ("AXRadioButton", Some("AXTabButton")) => Role::Tab,
+        ("AXCheckBox", _) => Role::CheckBox,
+        ("AXRadioButton", _) => Role::RadioButton,
+        ("AXRow", Some("AXOutlineRow")) => Role::TreeItem,
+        ("AXRow", _) => Role::ListItem,
+        (
+            "AXButton" | "AXMenuButton" | "AXDisclosureTriangle" | "AXColorWell" | "AXDockItem",
+            _,
+        ) => Role::Button,
+        ("AXPopUpButton" | "AXComboBox", _) => Role::ComboBox,
+        ("AXTextField" | "AXTextArea" | "AXDateField" | "AXSearchField", _) => Role::TextField,
+        ("AXLink", _) => Role::Link,
+        ("AXMenuItem" | "AXMenuBarItem", _) => Role::MenuItem,
+        ("AXCell", _) => Role::Cell,
+        ("AXSlider" | "AXIncrementor" | "AXStepper", _) => Role::Slider,
+        ("AXHeading", _) => Role::Heading,
+        ("AXStaticText", _) => Role::Text,
+        ("AXImage", _) => Role::Image,
+        (
+            "AXScrollBar"
+            | "AXSplitter"
+            | "AXValueIndicator"
+            | "AXProgressIndicator"
+            | "AXBusyIndicator"
+            | "AXRuler",
+            _,
+        ) => Role::Other,
+        _ => Role::Group,
+    }
+}
+
+#[cfg(test)]
+#[path = "native.test.rs"]
+mod tests;
