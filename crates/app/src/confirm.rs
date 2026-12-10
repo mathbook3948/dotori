@@ -337,7 +337,9 @@ impl Toolbox for Asking {
 }
 
 impl Asking {
-    fn ask(
+    /// Shows the owner a card for `call` and returns at once; when the owner allows it, `runs`
+    /// runs it, and what came of it arrives on the decision channel.
+    pub(crate) fn ask(
         &self,
         call: ToolCall,
         runs: Arc<dyn Toolbox>,

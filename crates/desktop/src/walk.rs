@@ -6,8 +6,10 @@ use dotori_native::desktop::Text;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::model::Action;
 use crate::model::Limit;
 use crate::model::Node;
+use crate::protocol::Failure;
 
 const NAME: usize = 2000;
 const NEARLY_EMPTY: u32 = 8;
@@ -70,6 +72,13 @@ pub(crate) trait Source {
     /// The first `most` elements right inside it, in the order the operating system gives, the
     /// rest never asked for.
     fn children(&mut self, element: &Self::Element, most: usize) -> Vec<Self::Element>;
+}
+
+/// A source whose elements can be acted on.
+pub(crate) trait Hands: Source {
+    /// Does `action` to the element, through the operating system's accessibility API and never
+    /// through the keyboard or the mouse.
+    fn act(&mut self, element: &Self::Element, action: &Action) -> Result<(), Failure>;
 }
 
 /// The time a reading has taken so far, and a way to wait.

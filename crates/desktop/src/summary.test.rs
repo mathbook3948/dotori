@@ -17,6 +17,7 @@ fn tree(root: Node, cut: Vec<Limit>) -> Tree {
         window: Window {
             id: String::from("1"),
             app: String::from("App"),
+            program: String::from("/usr/bin/app"),
             pid: 1,
             title: String::from("Title"),
             focused: true,
@@ -58,8 +59,10 @@ fn controls_are_numbered_in_reading_order_and_each_number_finds_its_element() {
     let found: Vec<&str> = summary
         .refs
         .iter()
-        .map(|path| {
-            path.iter()
+        .map(|target| {
+            target
+                .path
+                .iter()
                 .fold(&root, |node, index| &node.children[*index as usize])
                 .name
                 .as_str()
@@ -131,7 +134,16 @@ fn controls_inside_a_control_keep_their_own_numbers() {
         summary.text,
         "[1] list item: Report.pdf\n[2] button: Delete"
     );
-    assert_eq!(summary.refs, [vec![], vec![1]]);
+    let paths: Vec<&[u32]> = summary
+        .refs
+        .iter()
+        .map(|target| target.path.as_slice())
+        .collect();
+    assert_eq!(paths, [&[][..], &[1][..]]);
+    assert_eq!(summary.refs[0].role, Role::ListItem);
+    assert_eq!(summary.refs[0].name, "");
+    assert_eq!(summary.refs[0].label, "Report.pdf");
+    assert_eq!(summary.refs[1].name, "Delete");
 }
 
 #[test]

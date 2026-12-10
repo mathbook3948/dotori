@@ -23,6 +23,7 @@ mod atspi {
     use std::time::Instant;
 
     use dotori_connectors::desktop::Helper;
+    use dotori_desktop::Action;
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
     use dotori_desktop::Failure;
@@ -87,6 +88,67 @@ mod atspi {
     }
 
     #[test]
+    #[ignore = "needs a display and an accessibility bus; see docs/engineering/testing.md"]
+    fn the_window_reader_presses_a_gtk_button_and_reads_the_window_after_it() {
+        let title = format!("dotori-helper-act-{}", std::process::id());
+        let mut app = Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../desktop/fixtures/window.py"
+            ))
+            .arg(&title)
+            .spawn()
+            .expect("the GTK window starts");
+        let helper = helper();
+        let started = Instant::now();
+        let window = loop {
+            let Answer::Windows(windows) = helper.ask(&Request::List) else {
+                panic!("the windows are listed");
+            };
+            if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                break window;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        let Answer::Read { summary, .. } = helper.ask(&Request::Read {
+            window: window.id.clone(),
+            budget: Budget::MOST,
+        }) else {
+            panic!("read");
+        };
+        let next = summary
+            .refs
+            .iter()
+            .find(|target| target.label == "Next")
+            .cloned()
+            .expect("the Next button is numbered");
+
+        let answer = helper.ask(&Request::Act {
+            window: window.id,
+            program: window.program,
+            target: next,
+            action: Action::Press,
+            budget: Budget::MOST,
+        });
+        let _ = app.kill();
+        let _ = app.wait();
+
+        let Answer::Acted { summary, .. } = answer else {
+            panic!("not acted: {answer:?}");
+        };
+        assert!(
+            summary.text.contains("Next was pressed"),
+            "{}",
+            summary.text
+        );
+        assert!(!summary.text.contains("hunter2"), "{}", summary.text);
+    }
+
+    #[test]
     #[ignore = "needs an X display and an accessibility bus; see docs/engineering/testing.md"]
     fn the_window_reader_captures_a_gtk_window_within_its_memory_cap() {
         let title = format!("dotori-helper-capture-{}", std::process::id());
@@ -143,5 +205,153 @@ mod atspi {
         assert_eq!(window.title, title);
         assert!(picture.width > 50 && picture.height > 50);
         assert!(!picture.bytes.is_empty());
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod native {
+    use std::path::PathBuf;
+    use std::process::Child;
+    use std::process::Command;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use dotori_connectors::desktop::Helper;
+    use dotori_desktop::Action;
+    use dotori_desktop::Answer;
+    use dotori_desktop::Budget;
+    use dotori_desktop::Failure;
+    use dotori_desktop::Request;
+    use dotori_desktop::Summary;
+    use dotori_desktop::Target;
+    use dotori_desktop::Window;
+
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../desktop/fixtures");
+
+    fn helper() -> Helper {
+        Helper {
+            program: PathBuf::from(env!("CARGO_BIN_EXE_dotori")),
+            args: vec![String::from("desktop")],
+            limit: Duration::from_secs(20),
+            memory: dotori_desktop::MEMORY,
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn fixture(title: &str) -> Child {
+        let program =
+            std::env::temp_dir().join(format!("dotori-window-{}.exe", std::process::id()));
+        let built = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!(
+                "Add-Type -OutputAssembly '{}' -OutputType WindowsApplication \
+                 -ReferencedAssemblies System.Windows.Forms,System.Drawing -Path '{FIXTURES}/window.cs'",
+                program.display()
+            ))
+            .status()
+            .expect("PowerShell runs");
+        assert!(built.success(), "the test window builds");
+        Command::new(program)
+            .arg(title)
+            .spawn()
+            .expect("the test window starts")
+    }
+
+    #[cfg(target_os = "macos")]
+    fn fixture(title: &str) -> Child {
+        Command::new("osascript")
+            .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
+            .spawn()
+            .expect("the test window starts")
+    }
+
+    fn numbered(summary: &Summary, label: &str) -> Target {
+        summary
+            .refs
+            .iter()
+            .find(|target| target.label == label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{label} is not numbered in:\n{}", summary.text))
+    }
+
+    fn act(helper: &Helper, window: &Window, target: Target, action: Action) -> Answer {
+        helper.ask(&Request::Act {
+            window: window.id.clone(),
+            program: window.program.clone(),
+            target,
+            action,
+            budget: Budget::MOST,
+        })
+    }
+
+    fn acted(answer: Answer) -> Summary {
+        match answer {
+            Answer::Acted { summary, .. } => summary,
+            other => panic!("not acted: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_window_reader_types_into_presses_and_focuses_a_native_window() {
+        let title = format!("dotori-native-act-{}", std::process::id());
+        let mut app = fixture(&title);
+        let helper = helper();
+        let started = Instant::now();
+        let window = loop {
+            match helper.ask(&Request::List) {
+                Answer::Windows(windows) => {
+                    if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                        break window;
+                    }
+                }
+                other => panic!("the windows are not listed: {other:?}"),
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        let Answer::Read { summary, .. } = helper.ask(&Request::Read {
+            window: window.id.clone(),
+            budget: Budget::MOST,
+        }) else {
+            panic!("read");
+        };
+        assert!(!summary.text.contains("hunter2"), "{}", summary.text);
+
+        let typed = acted(act(
+            &helper,
+            &window,
+            numbered(&summary, "Email"),
+            Action::SetText(String::from("주인@예시.한국")),
+        ));
+        assert!(typed.text.contains("주인@예시.한국"), "{}", typed.text);
+        let refused = act(
+            &helper,
+            &window,
+            numbered(&typed, "Password"),
+            Action::SetText(String::from("guess")),
+        );
+        assert_eq!(refused, Answer::Failed(Failure::Secret));
+        let pressed = acted(act(
+            &helper,
+            &window,
+            numbered(&typed, "Next"),
+            Action::Press,
+        ));
+        assert!(
+            pressed.text.contains("Next was pressed"),
+            "{}",
+            pressed.text
+        );
+        acted(act(
+            &helper,
+            &window,
+            numbered(&pressed, "Email"),
+            Action::Focus,
+        ));
+        let _ = app.kill();
+        let _ = app.wait();
     }
 }

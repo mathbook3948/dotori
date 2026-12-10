@@ -1,16 +1,25 @@
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::ToWindow;
 use dotori_core::message::ImageFormat;
+use dotori_desktop::Near;
+use dotori_desktop::Role;
 use dotori_desktop::Shot;
+use dotori_desktop::Step;
 use dotori_desktop::Summary;
+use dotori_secret::Secret;
 
 use super::*;
+use crate::confirm::WAITING;
+use crate::room_cards::RoomCards;
 
 fn window(id: &str, app: &str, title: &str) -> Window {
     Window {
         id: id.to_owned(),
         app: app.to_owned(),
+        program: format!("/apps/{app}"),
         pid: 1,
         title: title.to_owned(),
         focused: id == "1",
@@ -25,13 +34,40 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                 window("1", "Terminal", &format!("claude on {pc}")),
                 window("2", "Notes", "groceries"),
             ]),
-            Request::Read { window: id, .. } if id == "1" => Answer::Read {
-                window: window("1", "Terminal", &format!("claude on {pc}")),
+            Request::Read { window: id, .. } if id == "1" || id == "3" => Answer::Read {
+                window: window(&id, "Terminal", &format!("claude on {pc}")),
                 summary: Summary {
-                    text: format!("{pc}: all tests pass\n[1] button: Stop"),
-                    refs: vec![vec![0]],
+                    text: format!(
+                        "{pc}: all tests pass\n[1] button: Stop\n[2] button: Send report"
+                    ),
+                    refs: vec![
+                        button(0, "Stop"),
+                        Target {
+                            near: Some(Near {
+                                depth: 0,
+                                text: String::from("Weekly report Send report"),
+                            }),
+                            ..button(1, "Send report")
+                        },
+                    ],
                 },
             },
+            Request::Act {
+                window: id,
+                target,
+                action,
+                ..
+            } if id == "1" || id == "3" => Answer::Acted {
+                window: window(&id, "Terminal", &format!("claude on {pc}")),
+                summary: Summary {
+                    text: format!(
+                        "{pc}: did {action:?} on {}\n[1] button: Start",
+                        target.label
+                    ),
+                    refs: vec![button(0, "Start")],
+                },
+            },
+            Request::Act { .. } => Answer::Failed(Failure::Changed),
             Request::Read { window: id, .. } if id == "2" => Answer::Failed(Failure::Refused),
             Request::Read { .. } => Answer::Failed(Failure::Gone),
             Request::Capture { window: id } if id == "1" => Answer::Captured {
@@ -46,6 +82,20 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
             Request::Capture { .. } => Answer::Failed(Failure::Refused),
         }
     })
+}
+
+fn button(index: u32, name: &str) -> Target {
+    Target {
+        path: vec![index],
+        steps: vec![Step {
+            role: Role::Group,
+            name: String::new(),
+        }],
+        role: Role::Button,
+        name: name.to_owned(),
+        label: name.to_owned(),
+        near: None,
+    }
 }
 
 fn pixels_on(pc: &str) -> Vec<u8> {
@@ -93,9 +143,22 @@ fn here(name: &str, asked: Arc<AtomicUsize>) -> Arc<Desktops> {
     Desktops::new(desktop_of("here", asked), work(name))
 }
 
+fn asking() -> (Arc<Asking>, Arc<AppChannel>) {
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let app = Arc::new(app);
+    let asking = Asking::new(
+        crate::settings::Asked::default(),
+        Arc::new(Nothing),
+        Arc::clone(&app),
+        RoomCards::new(Arc::clone(&app)).0,
+    );
+    (Arc::new(asking), app)
+}
+
 fn tools(desktops: Arc<Desktops>) -> WithDesktop {
     WithDesktop {
         desktops,
+        asking: asking().0,
         rest: Arc::new(Nothing),
     }
 }
@@ -115,7 +178,7 @@ fn names(tools: &WithDesktop) -> Vec<String> {
 fn both_tools_are_offered() {
     assert_eq!(
         names(&tools(here("offered", Arc::default()))),
-        [READ_DESKTOP, SCREENSHOT_DESKTOP]
+        [READ_DESKTOP, SCREENSHOT_DESKTOP, ACT_ON_DESKTOP]
     );
 }
 
@@ -180,7 +243,7 @@ async fn alone_the_windows_here_are_listed_and_read_as_data() {
         .expect("read")
         .text;
 
-    assert_eq!(names, [READ_DESKTOP, SCREENSHOT_DESKTOP]);
+    assert_eq!(names, [READ_DESKTOP, SCREENSHOT_DESKTOP, ACT_ON_DESKTOP]);
     assert!(
         listed.contains("- window \"1\": Terminal | claude on here (focused)"),
         "{listed}"
@@ -246,6 +309,278 @@ async fn alone_naming_a_pc_fails_at_once() {
 async fn an_input_with_an_unknown_field_is_refused() {
     let tools = tools(here("alone", Arc::default()));
     assert!(tools.run(call(json!({ "click": 3 }))).await.is_err());
+}
+
+fn act(input: Value) -> ToolCall {
+    ToolCall {
+        name: String::from(ACT_ON_DESKTOP),
+        ..call(input)
+    }
+}
+
+fn shown(line: &str) -> ToWindow {
+    serde_json::from_str(line).expect("a window line")
+}
+
+#[tokio::test]
+async fn an_act_needs_a_reading_of_its_window_and_a_number_it_gave() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let tools = tools(here("unread", Arc::clone(&asked)));
+
+    let unread = tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "press" }),
+        ))
+        .await
+        .expect_err("not read yet");
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    let unknown = tools
+        .run(act(
+            json!({ "window": "1", "element": 3, "action": "press" }),
+        ))
+        .await
+        .expect_err("no [3]");
+    let zero = tools
+        .run(act(
+            json!({ "window": "1", "element": 0, "action": "press" }),
+        ))
+        .await
+        .expect_err("no [0]");
+    let textless = tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "set_text" }),
+        ))
+        .await
+        .expect_err("no text");
+    let stray = tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "press", "text": "hi" }),
+        ))
+        .await
+        .expect_err("text with a press");
+    let forged = tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "press", "bound": {} }),
+        ))
+        .await
+        .expect_err("the model cannot bind an act itself");
+
+    assert!(
+        unread.detail.contains("read_desktop first"),
+        "{}",
+        unread.detail
+    );
+    assert!(unknown.detail.contains("has no [3]"), "{}", unknown.detail);
+    assert!(zero.detail.contains("has no [0]"), "{}", zero.detail);
+    assert!(
+        textless.detail.contains("`text` is required"),
+        "{}",
+        textless.detail
+    );
+    assert!(
+        stray.detail.contains("only with set_text"),
+        "{}",
+        stray.detail
+    );
+    assert!(forged.detail.contains("unknown field"), "{}", forged.detail);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        1,
+        "only the reading reached the helper"
+    );
+}
+
+#[tokio::test]
+async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_allowed() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let tools = WithDesktop {
+        desktops: here("allowed", Arc::clone(&asked)),
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    let stop = act(json!({ "window": "1", "element": 1, "action": "press" }));
+
+    assert!(tools.waits_for_owner(&stop));
+    let waited = tools.run(stop.clone()).await.expect("waits");
+    assert_eq!(waited, ToolOutput::from(WAITING));
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "nothing was pressed yet");
+    let ToWindow::Ask {
+        id, tool, input, ..
+    } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+    assert_eq!(tool, ACT_ON_DESKTOP);
+    let fields: Value = serde_json::from_str(&input).expect("fields");
+    assert_eq!(fields[shown::APP], "Terminal");
+    assert_eq!(fields[shown::WINDOW], "claude on here");
+    assert_eq!(fields[shown::CONTROL], "button: Stop");
+    assert_eq!(fields[shown::PC], "this PC");
+
+    let outcome = asking.decide(id, true).await.expect("waiting");
+    assert!(
+        outcome.text.contains("Pressed button \"Stop\""),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("here: did Press on Stop"),
+        "{}",
+        outcome.text
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+
+    let start = act(json!({ "window": "1", "element": 1, "action": "focus" }));
+    assert!(!tools.waits_for_owner(&start), "the window is allowed now");
+    let ran = tools.run(start).await.expect("ran at once").text;
+    assert!(
+        ran.contains("Moved the keyboard to button \"Start\""),
+        "{ran}"
+    );
+    assert!(ran.contains("[1] button: Start"), "the new reading: {ran}");
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+
+    tools
+        .run(call(json!({ "window": "3" })))
+        .await
+        .expect("read another window of the same app");
+    let elsewhere = act(json!({ "window": "3", "element": 1, "action": "focus" }));
+    assert!(
+        tools.waits_for_owner(&elsewhere),
+        "another window of the allowed app asks again"
+    );
+}
+
+#[tokio::test]
+async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let tools = WithDesktop {
+        desktops: here("irreversible", Arc::clone(&asked)),
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "press" }),
+        ))
+        .await
+        .expect("waits");
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    asking.decide(id, true).await.expect("waiting");
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read again");
+
+    let send = act(json!({ "window": "1", "element": 2, "action": "press" }));
+    let type_in =
+        act(json!({ "window": "1", "element": 2, "action": "set_text", "text": "보고서" }));
+
+    assert!(tools.waits_for_owner(&send));
+    assert!(!tools.waits_for_owner(&type_in), "only a press sends");
+    assert_eq!(
+        tools.run(send).await.expect("waits"),
+        ToolOutput::from(WAITING)
+    );
+    let input = loop {
+        if let ToWindow::Ask { input, .. } = shown(&published.recv().await.expect("asked").line) {
+            break input;
+        }
+    };
+    let fields: Value = serde_json::from_str(&input).expect("fields");
+    assert_eq!(fields[shown::CONTROL], "button: Send report");
+    assert_eq!(
+        fields[shown::NEAR],
+        "Weekly report Send report",
+        "the card shows which row the control sits in"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_s_ok_ends_when_the_main_session_moves_on() {
+    let desktops = here("forgotten", Arc::default());
+    let tools = tools(Arc::clone(&desktops));
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    let stop = act(json!({ "window": "1", "element": 1, "action": "focus" }));
+    let bound = desktops.bind(&stop.input).expect("bound");
+    desktops.allow(&bound);
+    assert!(!tools.waits_for_owner(&stop));
+
+    desktops.forget_allowed();
+
+    assert!(tools.waits_for_owner(&stop));
+}
+
+#[tokio::test]
+async fn an_element_that_changed_since_the_reading_fails_with_the_reason() {
+    let desktops = here("changed", Arc::default());
+    let tools = tools(Arc::clone(&desktops));
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    let mut bound = desktops
+        .bind(&act(json!({ "window": "1", "element": 1, "action": "press" })).input)
+        .expect("bound");
+    bound.window.id = String::from("2");
+
+    let changed = desktops.act(&bound).await.expect_err("changed");
+
+    assert_eq!(changed, Failure::Changed.describe());
+}
+
+#[test]
+fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
+    for label in [
+        "Send",
+        "Send report",
+        "Delete file",
+        "Pay now",
+        "보내기",
+        "삭제하기",
+        "결제",
+        "메시지 전송",
+        "Move to Trash",
+        "Archive",
+        "Don't Save",
+        "휴지통으로 이동",
+        "저장 안 함",
+    ] {
+        assert!(irreversible(label), "{label}");
+    }
+    for label in [
+        "Stop",
+        "Sender name",
+        "Postpone",
+        "Open",
+        "확인",
+        "다음",
+        "Reorder",
+        "Save",
+        "Don",
+    ] {
+        assert!(!irreversible(label), "{label}");
+    }
 }
 
 mod linked {
@@ -447,6 +782,35 @@ mod linked {
         );
         assert!(kept_in(&pcs.other.desktops.work).is_empty());
         assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 1);
+        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn an_allowed_act_on_a_linked_pc_runs_there_and_reads_it_again() {
+        let pcs = two_pcs("act", None, ANSWER_WAIT).await;
+        pcs.main
+            .run(call(json!({ "pc": "act-other", "window": "1" })))
+            .await
+            .expect("read there");
+        let stop =
+            act(json!({ "pc": "act-other", "window": "1", "element": 1, "action": "press" }));
+        assert!(
+            pcs.main.waits_for_owner(&stop),
+            "the app there is not allowed yet"
+        );
+        let bound = pcs.main.desktops.bind(&stop.input).expect("bound");
+        pcs.main.desktops.allow(&bound);
+        let here = act(json!({ "window": "1", "element": 1, "action": "press" }));
+        assert!(
+            pcs.main.run(here).await.is_err(),
+            "the same app here has no reading, nor the owner's OK"
+        );
+
+        let ran = pcs.main.run(stop).await.expect("pressed there").text;
+
+        assert!(ran.contains("on act-other"), "{ran}");
+        assert!(ran.contains("other: did Press on Stop"), "{ran}");
+        assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 2);
         assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 0);
     }
 

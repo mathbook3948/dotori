@@ -3,6 +3,9 @@
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
 
+use crate::desktop::ACT_ON_DESKTOP;
+use crate::desktop::HIDDEN as ACT_HIDDEN;
+use crate::desktop::shown as act_shown;
 use crate::forget::CARRIERS_SHOWN;
 use crate::forget::FACTS_SHOWN;
 use crate::forget::FORGET;
@@ -33,7 +36,7 @@ const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 pub(crate) fn is_own(tool: &str) -> bool {
     matches!(
         tool,
-        "run_shell" | "write_file" | "edit_file" | FORGET | UPLOAD
+        "run_shell" | "write_file" | "edit_file" | FORGET | UPLOAD | ACT_ON_DESKTOP
     ) || is_skill_tool(tool)
 }
 
@@ -204,6 +207,13 @@ pub(crate) fn field_label(key: &str) -> &str {
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
+        act_shown::PC => chat.pc_field,
+        act_shown::APP => chat.app_field,
+        act_shown::WINDOW => chat.window_field,
+        act_shown::CONTROL => chat.control_field,
+        act_shown::ACTION => chat.action_field,
+        act_shown::TEXT => chat.text_field,
+        act_shown::NEAR => chat.near_field,
         SKILL_NAME => chat.skill_name_field,
         SKILL_DESCRIPTION => chat.skill_description_field,
         SKILL_SOURCE => chat.skill_source_field,
@@ -227,6 +237,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         "run_shell" => &SHELL_HIDDEN,
         "write_file" | "edit_file" => &FILE_HIDDEN,
         UPLOAD => &UPLOAD_HIDDEN,
+        ACT_ON_DESKTOP => &ACT_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
@@ -296,6 +307,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         skill_tools::REMOVE => (chat.asking_to_remove_skill)(subject),
         skill_tools::ADD => (chat.asking_to_add_skill)(subject),
         UPLOAD => (chat.asking_to_upload)(subject),
+        ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
         _ => (chat.asking)(subject),
     }
 }

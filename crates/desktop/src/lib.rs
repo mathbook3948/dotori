@@ -1,5 +1,7 @@
 //! How dotori reads the windows on a PC: which windows there are, and each window as its tree of
 //! accessibility elements, written as text with an `[n]` on each element the owner can act on.
+//! It also acts on one such element, found again by where the reading saw it, and never on a
+//! terminal or a password field.
 //!
 //! The operating system's accessibility API is read in a helper process of its own that the
 //! daemon starts for each request, so an app that hangs or answers with a huge tree is ended
@@ -9,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod act;
 #[cfg(target_os = "linux")]
 mod atspi;
 mod blocked;
@@ -28,12 +31,18 @@ use std::path::Path;
 
 use blocked::Program;
 use blocked::blocked;
+use blocked::terminal;
 use dotori_native::desktop::Pixels;
 use model::Limit;
 use model::Node;
 use model::Tree;
 use summary::summarize;
 
+pub use model::Action;
+pub use model::Near;
+pub use model::Role;
+pub use model::Step;
+pub use model::Target;
 pub use model::Window;
 pub use picture::Format;
 pub use picture::LONG_EDGE;
@@ -75,6 +84,10 @@ pub(crate) trait Desktop {
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure>;
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure>;
+
+    /// Does `action` to the element `target` names in the window with `id`, and waits a moment
+    /// for the app to show what it did.
+    fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure>;
 }
 
 /// Serves one request as the helper process: reads it from `input` and writes the answer to
@@ -109,36 +122,61 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
                 .map(|(window, _)| window)
                 .collect(),
         )),
-        Request::Read { window, budget } => {
-            open(listed, &window, own).and_then(|window| read(desktop, window, budget.held()))
-        }
-        Request::Capture { window } => open(listed, &window, own).and_then(|window| {
+        Request::Read { window, budget } => open(listed, &window, own)
+            .and_then(|(window, _)| read(desktop, window, budget.held()))
+            .map(|(window, summary)| Answer::Read { window, summary }),
+        Request::Capture { window } => open(listed, &window, own).and_then(|(window, _)| {
             let picture = picture::shot(desktop.capture(&window)?)?;
             Ok(Answer::Captured { window, picture })
+        }),
+        Request::Act {
+            window,
+            program: shown_by,
+            target,
+            action,
+            budget,
+        } => open(listed, &window, own).and_then(|(window, program)| {
+            if window.program.is_empty() {
+                return Err(Failure::Unidentified);
+            }
+            if window.program != shown_by {
+                return Err(Failure::Gone);
+            }
+            if terminal(&program) {
+                return Err(Failure::ReadOnly);
+            }
+            desktop.act(&window.id, &target, &action)?;
+            let (window, summary) = read(desktop, window, budget.held())?;
+            Ok(Answer::Acted { window, summary })
         }),
     };
     answered.unwrap_or_else(Answer::Failed)
 }
 
-fn open(listed: Vec<(Window, Program)>, id: &str, own: Option<&Path>) -> Result<Window, Failure> {
+fn open(
+    listed: Vec<(Window, Program)>,
+    id: &str,
+    own: Option<&Path>,
+) -> Result<(Window, Program), Failure> {
     let (window, program) = listed
         .into_iter()
         .find(|(found, _)| found.id == id)
         .ok_or(Failure::Gone)?;
     match blocked(&program, own) {
         Some(_) => Err(Failure::Refused),
-        None => Ok(window),
+        None => Ok((window, program)),
     }
 }
 
-fn read(desktop: &mut impl Desktop, window: Window, budget: Budget) -> Result<Answer, Failure> {
+fn read(
+    desktop: &mut impl Desktop,
+    window: Window,
+    budget: Budget,
+) -> Result<(Window, Summary), Failure> {
     let (root, cut) = desktop.read(&window.id, budget)?;
     let tree = Tree { window, root, cut };
     let summary = summarize(&tree, budget.text as usize);
-    Ok(Answer::Read {
-        window: tree.window,
-        summary,
-    })
+    Ok((tree.window, summary))
 }
 
 #[cfg(test)]

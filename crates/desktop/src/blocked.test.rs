@@ -86,3 +86,25 @@ fn a_name_that_only_contains_a_blocked_one_is_readable() {
         None
     );
 }
+
+#[test]
+fn terminals_are_known_on_every_system_and_nothing_else_is() {
+    for program in [
+        bundle("com.apple.Terminal"),
+        bundle("com.googlecode.iterm2"),
+        executable("WindowsTerminal.exe"),
+        executable("powershell.exe"),
+        executable("/usr/libexec/gnome-terminal-server"),
+        executable("/usr/bin/konsole"),
+    ] {
+        assert!(terminal(&program), "{program:?}");
+        assert_eq!(blocked(&program, None), None, "{program:?}");
+    }
+    for program in [
+        bundle("com.anthropic.claudefordesktop"),
+        executable("Code.exe"),
+        executable("/usr/bin/gedit"),
+    ] {
+        assert!(!terminal(&program), "{program:?}");
+    }
+}
