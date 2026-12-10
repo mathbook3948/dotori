@@ -872,31 +872,56 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
 }
 
 #[tokio::test]
-async fn zz_measure_dictionary() {
+async fn zz_measure_first_run() {
     let mut lines = Vec::new();
-    for round in 0..3 {
+    for round in 0..6 {
+        let at = Instant::now();
+        let mut setup = Setup::new();
+        let made = at.elapsed();
+        let at = Instant::now();
+        setup.owner("엄마 생일은 5월 3일이야").await;
+        let owner = at.elapsed();
+        let at = Instant::now();
+        let _ = setup
+            .memory
+            .facts_written_before(fact_style::STYLE, fact_style::AT_ONCE)
+            .await;
+        let before = at.elapsed();
+        let at = Instant::now();
+        setup.unread().await;
+        let unread = at.elapsed();
+        let at = Instant::now();
+        let _ = setup.facts("엄마 생일").await;
+        let facts = at.elapsed();
+        let at = Instant::now();
+        let _ = setup.routines.zone();
+        let zone = at.elapsed();
+        lines.push(format!(
+            "phases {round}: setup {made:?}, owner {owner:?}, facts_written_before {before:?}, unextracted {unread:?}, search_facts {facts:?}, zone {zone:?}"
+        ));
+    }
+    for round in 0..6 {
         let mut setup = Setup::new();
         setup.owner("엄마 생일은 5월 3일이야").await;
-        let started = Instant::now();
+        let model = Scripted::new(|_| Err(ModelError::other("overloaded")));
+        let timing = Timing {
+            quiet: Duration::from_millis(300),
+            first_wait: LONG,
+            last_wait: LONG,
+        };
         let at = Instant::now();
-        setup.unread().await;
-        let plain = at.elapsed();
-        let mark = setup
-            .folder
-            .join("dictionaries/lindera-ko-dic/metadata.json");
-        while !mark.is_file() && started.elapsed() < Duration::from_secs(90) {
-            time::sleep(Duration::from_millis(20)).await;
-        }
-        let arrived = started.elapsed();
-        let at = Instant::now();
-        setup.unread().await;
-        let loaded = at.elapsed();
-        let at = Instant::now();
-        setup.unread().await;
-        let next = at.elapsed();
-        lines.push(format!(
-            "round {round}: plain {plain:?}, dictionary arrived after {arrived:?}, first call with it {loaded:?}, next {next:?}"
+        let follow = tokio::spawn(follow(
+            setup.extraction(&model),
+            Activity::new(),
+            || true,
+            timing,
         ));
+        let asked = asked_within(&model, 1, Duration::from_secs(60)).await;
+        lines.push(format!(
+            "follow {round}: first ask {:?} ({asked})",
+            at.elapsed()
+        ));
+        follow.abort();
     }
     panic!("MEASURE\n{}", lines.join("\n"));
 }
