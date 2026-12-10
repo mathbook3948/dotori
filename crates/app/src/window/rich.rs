@@ -2,6 +2,10 @@
 //! fenced code and tables. Anything else stays as written, and copying a reply still copies its
 //! text.
 
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
+
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
@@ -30,7 +34,7 @@ use crate::window::select::Pen;
 use crate::window::theme::Theme;
 
 /// A stretch of a word drawn one way.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Run {
     pub(crate) text: String,
     pub(crate) bold: bool,
@@ -54,8 +58,8 @@ pub(crate) enum Block {
     Code(Vec<String>),
     /// A table: a header row, a row under it that sets each column's alignment, such as `:---:`,
     /// with as many cells, and the rows after them up to a line without a pipe. Pipes part the
-    /// cells and a pipe after a backslash stays in its cell. A row with fewer cells than the
-    /// header is filled out with empty ones, and one with more loses the extra.
+    /// cells and a pipe after a backslash stays in its cell. A row keeps the cells written in it,
+    /// so it may have fewer than the header, and one with more loses the extra.
     Table {
         columns: Vec<Align>,
         head: Vec<Cell>,
@@ -140,10 +144,15 @@ fn table_at(lines: &[String]) -> Option<(Block, usize)> {
     let rows: Vec<Vec<String>> = rest.iter().map_while(|line| cells(line)).collect();
     let taken = 2 + rows.len();
     let row = |cells: Vec<String>| -> Vec<Cell> {
-        (0..columns.len())
-            .map(|column| match cells.get(column) {
-                Some(cell) if !cell.is_empty() => words(cell),
-                _ => Vec::new(),
+        cells
+            .iter()
+            .take(columns.len())
+            .map(|cell| {
+                if cell.is_empty() {
+                    Vec::new()
+                } else {
+                    words(cell)
+                }
             })
             .collect()
     };
@@ -401,6 +410,7 @@ fn table(
         .collect();
     div().child(Table {
         id: n,
+        count: columns.len(),
         words: all.iter().map(|cells| cells.to_vec()).collect(),
         rows: drawn,
         shown: None,
@@ -409,6 +419,7 @@ fn table(
 
 struct Table {
     id: usize,
+    count: usize,
     words: Vec<Vec<Cell>>,
     rows: Vec<(Div, Vec<Div>)>,
     shown: Option<AnyElement>,
@@ -427,7 +438,7 @@ impl Element for Table {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        None
+        Some(("table", self.id).into())
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
@@ -436,23 +447,26 @@ impl Element for Table {
 
     fn request_layout(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let count = self.words.first().map_or(0, Vec::len);
-        let mut wide = vec![0_f32; count];
-        let mut least = vec![0_f32; count];
-        for row in &self.words {
-            for (column, cell) in row.iter().enumerate() {
-                let sizes: Vec<f32> = cell.iter().map(|word| word_width(word, window)).collect();
-                let spaces = SPACE * sizes.len().saturating_sub(1) as f32;
-                wide[column] = wide[column].max(sizes.iter().sum::<f32>() + spaces);
-                least[column] = least[column].max(sizes.iter().copied().fold(0., f32::max));
-            }
-        }
+        let count = self.count;
+        let style = window.text_style();
+        let mut hasher = DefaultHasher::new();
+        let size = f32::from(style.font_size.to_pixels(window.rem_size()));
         let scale = window.scale_factor();
+        (&self.words, style.font(), size.to_bits(), scale.to_bits()).hash(&mut hasher);
+        let content = hasher.finish();
+        let id = id.expect("a table has an id");
+        let measured = window.with_element_state(id, |kept: Option<Columns>, window| {
+            let columns = kept
+                .filter(|kept| kept.content == content)
+                .unwrap_or_else(|| Columns::measure(content, &self.words, count, window));
+            (columns.clone(), columns)
+        });
+        let Columns { wide, least, .. } = measured;
         let pad = |column: usize| {
             let before = if column == 0 { 0. } else { CELL_GAP / 2. };
             let after = if column + 1 == count {
@@ -475,7 +489,8 @@ impl Element for Table {
         let rows = std::mem::take(&mut self.rows)
             .into_iter()
             .map(|(shell, cells)| {
-                shell.children(cells.into_iter().enumerate().map(|(column, cell)| {
+                let written = cells.len();
+                let shell = shell.children(cells.into_iter().enumerate().map(|(column, cell)| {
                     let (before, after) = pad(column);
                     cell.flex_basis(px(0.))
                         .flex_grow()
@@ -483,7 +498,16 @@ impl Element for Table {
                         .max_w(px(wide[column]))
                         .pl(px(before))
                         .pr(px(after))
-                }))
+                }));
+                let missing = count - written;
+                shell.when(missing > 0, |shell| {
+                    let mut rest = div()
+                        .flex_basis(px(0.))
+                        .min_w(px(least[written..].iter().sum()))
+                        .max_w(px(wide[written..].iter().sum()));
+                    rest.style().flex_grow = Some(missing as f32);
+                    shell.child(rest)
+                })
             });
         let mut scroller = div()
             .id(("table", self.id))
@@ -533,6 +557,33 @@ impl Element for Table {
     ) {
         if let Some(shown) = self.shown.as_mut() {
             shown.paint(window, cx);
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Columns {
+    content: u64,
+    wide: Vec<f32>,
+    least: Vec<f32>,
+}
+
+impl Columns {
+    fn measure(content: u64, rows: &[Vec<Cell>], count: usize, window: &Window) -> Self {
+        let mut wide = vec![0_f32; count];
+        let mut least = vec![0_f32; count];
+        for row in rows {
+            for (column, cell) in row.iter().enumerate() {
+                let sizes: Vec<f32> = cell.iter().map(|word| word_width(word, window)).collect();
+                let spaces = SPACE * sizes.len().saturating_sub(1) as f32;
+                wide[column] = wide[column].max(sizes.iter().sum::<f32>() + spaces);
+                least[column] = least[column].max(sizes.iter().copied().fold(0., f32::max));
+            }
+        }
+        Self {
+            content,
+            wide,
+            least,
         }
     }
 }

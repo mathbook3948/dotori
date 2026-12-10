@@ -408,6 +408,11 @@ impl Selection {
     }
 
     #[cfg(test)]
+    pub(crate) fn pieces(&self, line: usize) -> usize {
+        self.0.borrow().written.get(&line).map_or(0, Vec::len)
+    }
+
+    #[cfg(test)]
     pub(crate) fn pens(&self) -> usize {
         self.0.borrow().pens
     }

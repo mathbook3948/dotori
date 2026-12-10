@@ -164,11 +164,7 @@ fn a_table_reads_its_header_alignments_and_rows() {
                         vec![vec![plain("1만")], vec![plain("원")]],
                         vec![vec![code("한도")], vec![plain("있음")]],
                     ],
-                    vec![
-                        vec![vec![plain("기본")]],
-                        vec![vec![plain("2,600원")]],
-                        vec![],
-                    ],
+                    vec![vec![vec![plain("기본")]], vec![vec![plain("2,600원")]]],
                 ],
             },
             Block::Gap,
@@ -266,6 +262,27 @@ fn a_table_copies_as_rows_of_tab_separated_cells() {
         selection.copied(|_| None).as_deref(),
         Some("\t월 $100\t비고\n기본 할인\t\t없음"),
         "an empty cell keeps its place, so each row pastes into the same columns"
+    );
+}
+
+#[test]
+fn a_wide_table_of_short_rows_draws_only_the_cells_written() {
+    let (theme, _) = crate::window::theme::named("acorn").expect("the default theme");
+    let selection = crate::window::select::Selection::default();
+    selection.begin(theme.selection.into());
+    let pen = selection.pen(0);
+    let text = format!(
+        "|{}|\n|{}|\n{}",
+        vec!["a"; 1500].join("|"),
+        vec!["-"; 1500].join("|"),
+        vec!["|x"; 1000].join("\n")
+    );
+    let _ = rich(&text, &theme, &pen);
+
+    assert_eq!(
+        selection.pieces(0),
+        1500 + 1000,
+        "a short row is not filled out cell by cell to the header's width"
     );
 }
 
@@ -368,12 +385,12 @@ mod properties {
         }
 
         #[test]
-        fn every_row_of_a_table_has_a_cell_for_each_column(text in MARKUP_HEAVY) {
+        fn no_row_of_a_table_has_more_cells_than_its_header(text in MARKUP_HEAVY) {
             for block in blocks(&text) {
                 if let Block::Table { columns, head, rows } = block {
                     prop_assert!(!columns.is_empty());
                     prop_assert_eq!(head.len(), columns.len());
-                    prop_assert!(rows.iter().all(|row| row.len() == columns.len()));
+                    prop_assert!(rows.iter().all(|row| row.len() <= columns.len()));
                 }
             }
         }
