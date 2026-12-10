@@ -15,6 +15,24 @@ fn the_character_comes_at_twice_the_size_it_is_drawn_at() {
 }
 
 #[test]
+fn the_faded_character_fades_its_tile_into_the_canvas() {
+    let svg = Assets
+        .load(&format!("{DARK_FADED}/128.svg"))
+        .unwrap()
+        .unwrap();
+    let svg = std::str::from_utf8(&svg).unwrap();
+
+    assert!(svg.contains(r#"width="128" height="128""#));
+    assert!(svg.contains(&format!(
+        r#"offset="{}" stop-color="{}""#,
+        1. - FADE,
+        css(TILE_FILL.1)
+    )));
+    assert!(svg.contains(&css(LOGO.1.nut)));
+    assert_eq!(svg.matches("<svg").count(), 1);
+}
+
+#[test]
 fn every_coding_agent_has_its_own_mark() {
     for name in [CLAUDE_ICON, CODEX_ICON, OPENCODE_ICON, PI_ICON] {
         let svg = Assets.load(name).unwrap().unwrap();

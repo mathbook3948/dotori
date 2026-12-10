@@ -89,20 +89,9 @@ fn the_tile_and_feature_colors_match_design_md() {
 }
 
 #[test]
-fn the_glass_ring_matches_design_md() {
-    let with_alpha = |color: Rgba| {
-        let alpha = (color.a * 255.).round() as u8;
-        format!("{}{alpha:02X}", shown(color))
-    };
-    for (key, color) in [
-        ("light-high", GLASS_RING.0.0),
-        ("light-low", GLASS_RING.0.1),
-        ("dark-high", GLASS_RING.1.0),
-        ("dark-low", GLASS_RING.1.1),
-    ] {
-        assert_eq!(token("glass", key), with_alpha(color), "glass.{key}");
-    }
-    assert_eq!(token("spacing", "xs"), format!("{GLASS}px"));
+fn the_faded_tile_matches_design_md() {
+    assert_eq!(token("tile", "fade"), format!("{}%", (FADE * 100.).round()));
+    assert_eq!(token("spacing", "xs"), format!("{FADED_EDGE}px"));
 }
 
 #[test]

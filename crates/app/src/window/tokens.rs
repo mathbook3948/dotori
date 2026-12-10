@@ -52,16 +52,12 @@ pub(crate) const GROUP_INSET: f32 = 20.;
 /// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
 pub(crate) const RING_RADIUS: f32 = 8.;
 
-/// `spacing.xs`: how wide the glass ring is around the assistant's picture at the top of the chat
-/// window.
-pub(crate) const GLASS: f32 = 4.;
+/// `spacing.xs`: how much wider the faded tile at the top of the chat window is on each side than
+/// the picture on it.
+pub(crate) const FADED_EDGE: f32 = 4.;
 
-/// `glass`: the ring around the assistant's picture, from the light it catches at its top left to
-/// its shaded bottom right, in the light look and in the dark one.
-pub(crate) const GLASS_RING: ((Rgba, Rgba), (Rgba, Rgba)) = (
-    (hex(0xFFFFFFFF), hex(0x0000001F)),
-    (hex(0xFFFFFF8C), hex(0xFFFFFF14)),
-);
+/// `tile.fade`: how much of the faded tile's radius, from its edge in, fades into the canvas.
+pub(crate) const FADE: f32 = 0.22;
 
 /// `tile`: the fill of the picture tile in the light look and in the dark one.
 pub(crate) const TILE_FILL: (Rgba, Rgba) = (hex(0xFCE8CCFF), hex(0x30241AFF));
@@ -82,15 +78,6 @@ pub(crate) const FEATURE: Feature = Feature {
 };
 
 impl Theme {
-    /// The two ends of the glass ring in this look.
-    pub(crate) fn glass(&self) -> (Rgba, Rgba) {
-        if self.is_dark() {
-            GLASS_RING.1
-        } else {
-            GLASS_RING.0
-        }
-    }
-
     /// The fill of the picture tile in this look.
     pub(crate) fn tile(&self) -> Rgba {
         if self.is_dark() {

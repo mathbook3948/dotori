@@ -109,7 +109,7 @@ use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
-use crate::window::parts::glass_picture;
+use crate::window::parts::faded_picture;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::picture_tile;
@@ -136,8 +136,8 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
+use crate::window::tokens::FADED_EDGE;
 use crate::window::tokens::FORM;
-use crate::window::tokens::GLASS;
 use crate::window::tokens::PICTURE;
 use crate::window::when::Mark;
 use crate::window::when::marks;
@@ -165,7 +165,7 @@ const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
 const NAME_GAP: f32 = 4.;
 const NAME_LINE: f32 = 18.;
-const HEAD: f32 = HEAD_TOP + PICTURE + 2. * GLASS + NAME_GAP + NAME_LINE;
+const HEAD: f32 = HEAD_TOP + PICTURE + 2. * FADED_EDGE + NAME_GAP + NAME_LINE;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// The keys of the chat window: copying what the owner selected in the conversation.
@@ -3109,7 +3109,7 @@ impl Render for WorkingView {
 }
 
 fn head(theme: &Theme, working: bool) -> Div {
-    let picture = glass_picture(theme, PICTURE);
+    let picture = faded_picture(theme, PICTURE);
     let picture = if working {
         picture
             .with_animation(
