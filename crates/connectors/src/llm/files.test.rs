@@ -160,8 +160,8 @@ fn pictures_once_encoded_are_not_encoded_again_however_many_there_are() {
         unreachable!("sent makes a heard message")
     };
     let album = Mutex::new(Album::new());
-    looked(message.content.attachments(), &album);
-    looked(message.content.attachments(), &album);
+    looked(message.content.attachments(), &album, None);
+    looked(message.content.attachments(), &album, None);
     assert_eq!(album.lock().expect("album").encoded, paths.len());
 }
 
@@ -192,28 +192,38 @@ fn the_album_keeps_no_more_bytes_than_a_request_carries_and_drops_the_least_used
 }
 
 #[test]
-fn a_pasted_picture_is_marked_read_without_looking_changed() {
-    let work = folder("touch").join(WORK_FOLDER);
-    let attachments = work.join(PASTED_FOLDER);
-    fs::create_dir_all(&attachments).expect("dir");
-    let pasted = attachments.join("pasted.png");
+fn a_file_in_the_pasted_folder_is_marked_read_and_one_elsewhere_is_left_alone() {
+    let root = folder("touch");
+    let attachments = root.join("work").join("attachments");
+    let lookalike = root.join("mine").join("work").join("attachments");
+    let pasted = attachments.join("notes.txt");
+    let own = lookalike.join("notes.txt");
     let long_ago = SystemTime::now() - Duration::from_secs(40 * 24 * 60 * 60);
-    RgbaImage::new(4, 4).save(&pasted).expect("saved");
-    fs::File::options()
-        .write(true)
-        .open(&pasted)
-        .expect("opened")
-        .set_times(fs::FileTimes::new().set_accessed(long_ago))
-        .expect("set");
+    for path in [&pasted, &own] {
+        fs::create_dir_all(path.parent().expect("a folder")).expect("dir");
+        fs::write(path, b"notes").expect("written");
+    }
+    let conversation = sent(&[&pasted, &own]);
+    for path in [&pasted, &own] {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("opened")
+            .set_times(fs::FileTimes::new().set_accessed(long_ago))
+            .expect("set");
+    }
     let accessed = |path: &Path| fs::metadata(path).expect("meta").accessed().expect("time");
     let changed = |path: &Path| fs::metadata(path).expect("meta").modified().expect("time");
     let before = changed(&pasted);
 
-    let conversation = sent(&[&pasted]);
     let Entry::Heard { message, .. } = &conversation[0] else {
         unreachable!("sent makes a heard message")
     };
-    looked(message.content.attachments(), &Mutex::new(Album::new()));
+    looked(
+        message.content.attachments(),
+        &Mutex::new(Album::new()),
+        Some(&attachments),
+    );
 
     assert!(accessed(&pasted) > long_ago + Duration::from_secs(60));
     assert_eq!(
@@ -221,9 +231,8 @@ fn a_pasted_picture_is_marked_read_without_looking_changed() {
         before,
         "the modified time still tells a change"
     );
-}
-
-#[test]
-fn the_attachments_folder_is_the_one_pasted_pictures_are_saved_in() {
-    assert_eq!(PASTED_FOLDER, dotori_mcp::downloads::PASTED_FOLDER);
+    assert!(
+        accessed(&own) < long_ago + Duration::from_secs(60),
+        "a folder of the owner's with the same name is not dotori's"
+    );
 }

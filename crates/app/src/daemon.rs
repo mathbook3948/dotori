@@ -173,6 +173,9 @@ pub(crate) async fn serve(
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
     keep_to_itself();
+    dotori_connectors::attachment::pasted_into(
+        home.work().join(dotori_mcp::downloads::PASTED_FOLDER),
+    );
     dotori_native::return_freed_memory_at_once();
     let _lock = Exclusive::take(&home.lock())?;
     let store = PcStore::new(&home);

@@ -2,6 +2,8 @@ use std::fs::File;
 use std::io;
 use std::io::Read;
 use std::path::Path;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::message::Attachment;
@@ -10,6 +12,18 @@ use serde::Deserialize;
 use serde::Serialize;
 
 const HEAD: usize = 16;
+
+static PASTED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tells this process where the window saves pasted pictures, so the daemon marks them used
+/// when it shows them to the model. Only the first call counts.
+pub fn pasted_into(folder: PathBuf) {
+    let _ = PASTED.set(folder);
+}
+
+pub(crate) fn pasted_folder() -> Option<&'static Path> {
+    PASTED.get().map(PathBuf::as_path)
+}
 
 /// The file at `path` as the owner sends it now. It must be an absolute path to a file.
 pub fn describe(path: &Path) -> io::Result<Attachment> {

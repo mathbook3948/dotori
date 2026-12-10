@@ -26,8 +26,6 @@ const MOST_BYTES: usize = 3_750_000;
 const MOST_ON_DISK: u64 = 50 * 1024 * 1024;
 const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
-const PASTED_FOLDER: &str = "attachments";
-const WORK_FOLDER: &str = "work";
 const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The most pictures one request carries. Older ones past it are named but not shown.
@@ -124,7 +122,7 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
         return Files::default();
     }
     static ALBUM: Mutex<Album> = Mutex::new(Album::new());
-    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM))
+    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::pasted_folder()))
         .await
         .unwrap_or_default()
 }
@@ -137,15 +135,15 @@ pub(crate) async fn look_branch(request: &SummaryRequest) -> Files {
     }
 }
 
-fn looked(sent: &[Attachment], album: &Mutex<Album>) -> Files {
+fn looked(sent: &[Attachment], album: &Mutex<Album>, pasted: Option<&Path>) -> Files {
     Files(
         sent.iter()
-            .map(|attachment| (attachment.path.clone(), now(attachment, album)))
+            .map(|attachment| (attachment.path.clone(), now(attachment, album, pasted)))
             .collect(),
     )
 }
 
-fn now(sent: &Attachment, album: &Mutex<Album>) -> Now {
+fn now(sent: &Attachment, album: &Mutex<Album>, pasted: Option<&Path>) -> Now {
     let Ok(meta) = fs::metadata(&sent.path) else {
         return Now::Gone;
     };
@@ -155,20 +153,10 @@ fn now(sent: &Attachment, album: &Mutex<Album>) -> Now {
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
         return Now::Changed;
     }
-    if pasted(Path::new(&sent.path)) {
+    if pasted.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
         touch(Path::new(&sent.path), &meta, SystemTime::now());
     }
     Now::Same(sent.image.and_then(|format| picture(sent, format, album)))
-}
-
-fn pasted(path: &Path) -> bool {
-    let folder = path.parent();
-    let named = |folder: Option<&Path>, name: &str| {
-        folder
-            .and_then(Path::file_name)
-            .is_some_and(|it| it == name)
-    };
-    named(folder, PASTED_FOLDER) && named(folder.and_then(Path::parent), WORK_FOLDER)
 }
 
 fn touch(path: &Path, meta: &fs::Metadata, now: SystemTime) {
