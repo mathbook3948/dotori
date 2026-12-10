@@ -938,3 +938,65 @@ async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_not
     );
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[tokio::test]
+async fn zz_diagnose_vault_grant_timing() {
+    use std::time::Instant;
+    let mut report = Vec::new();
+    for round in 0..8 {
+        let folder = folder();
+        let t = Instant::now();
+        let mut granting = granting(&folder);
+        let made = t.elapsed();
+        let t = Instant::now();
+        crate::secrets::keep(
+            &granting.vault,
+            "quotes",
+            "q-123456",
+            &[String::from("api.quotes.example")],
+        )
+        .expect("kept");
+        let kept = t.elapsed();
+        granting.tools.turn.heard(&[heard(Role::Owner)]);
+        let wish = json!({"name": "가격","schedule": { "every_minutes": 5 },"task": "가격을 알려줘","secrets": ["quotes"],"check": QUOTES});
+        let t = Instant::now();
+        granting
+            .tools
+            .run(call(routines::ADD, wish))
+            .await
+            .expect("saved");
+        let added = t.elapsed();
+        let t = Instant::now();
+        let (id, _) = granting.card().await;
+        let carded = t.elapsed();
+        let t = Instant::now();
+        granting
+            .forms
+            .fill((id, Some(std::collections::BTreeMap::new())));
+        let _ = granting.outcome().await;
+        let allowed = t.elapsed();
+        let names = vec![String::from("quotes")];
+        let t = Instant::now();
+        crate::grants::allow(&granting.vault, &names, "x").expect("allowed");
+        let set = t.elapsed();
+        let t = Instant::now();
+        let secrets = crate::grants::secrets_for(&granting.vault, &names, "x").expect("secrets");
+        let opened = t.elapsed();
+        let t = Instant::now();
+        let tried = routines::try_check(QUOTES, &routines::NoWeb, secrets.as_ref()).await;
+        let checked = t.elapsed();
+        let t = Instant::now();
+        let plain = routines::try_check(
+            "async function check() { return 1; }",
+            &routines::NoWeb,
+            &dotori_mcp::routine::NoSecrets,
+        )
+        .await;
+        let bare = t.elapsed();
+        report.push(format!(
+            "round {round}: made {made:?} kept {kept:?} added {added:?} card {carded:?} allowed {allowed:?} | set {set:?} secrets_for {opened:?} try_check {checked:?} ({}) bare_check {bare:?} ({})",
+            tried.is_ok(), plain.is_ok()
+        ));
+    }
+    panic!("timings\n{}", report.join("\n"));
+}
