@@ -870,3 +870,33 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     assert_eq!(texts, ["주인의 강아지 0", "강아지", "강아지", "강아지"]);
     assert!(!extraction.reword().await.expect("done"));
 }
+
+#[tokio::test]
+async fn zz_measure_dictionary() {
+    let mut lines = Vec::new();
+    for round in 0..3 {
+        let mut setup = Setup::new();
+        setup.owner("엄마 생일은 5월 3일이야").await;
+        let started = Instant::now();
+        let at = Instant::now();
+        setup.unread().await;
+        let plain = at.elapsed();
+        let mark = setup
+            .folder
+            .join("dictionaries/lindera-ko-dic/metadata.json");
+        while !mark.is_file() && started.elapsed() < Duration::from_secs(90) {
+            time::sleep(Duration::from_millis(20)).await;
+        }
+        let arrived = started.elapsed();
+        let at = Instant::now();
+        setup.unread().await;
+        let loaded = at.elapsed();
+        let at = Instant::now();
+        setup.unread().await;
+        let next = at.elapsed();
+        lines.push(format!(
+            "round {round}: plain {plain:?}, dictionary arrived after {arrived:?}, first call with it {loaded:?}, next {next:?}"
+        ));
+    }
+    panic!("MEASURE\n{}", lines.join("\n"));
+}
