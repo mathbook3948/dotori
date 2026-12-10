@@ -550,21 +550,31 @@ async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
     let (screen, _) = Screen::new();
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(config(), screen, heard);
-    asks.send(Ask::Input(json!({ "kind": "ask", "later": true })))
-        .expect("sent");
-    time::sleep(Duration::from_millis(100)).await;
     let tools = browser.owner_tools();
     let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(asked);
     assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = browser.screen.state.lock().expect("unpoisoned")["ask"].clone();
+
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask.as_u64().expect("numbered") + 1, "later": true }),
+    ))
+    .expect("sent");
+    assert!(
         time::timeout(Duration::from_millis(200), &mut asked)
             .await
             .is_err(),
-        "putting off an ask that ended already leaves the next one"
+        "putting off another ask leaves this one"
     );
 
-    asks.send(Ask::Input(json!({ "kind": "ask", "later": true })))
-        .expect("sent");
+    asks.send(Ask::Input(
+        json!({ "kind": "ask", "id": ask, "later": true }),
+    ))
+    .expect("sent");
 
     let said = time::timeout(Duration::from_secs(5), asked)
         .await

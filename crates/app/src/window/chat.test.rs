@@ -1380,7 +1380,7 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "결제 전에 로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
     let windows = cx.update(|_, cx| cx.windows().len());
@@ -1420,14 +1420,14 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
 
     click(cx, "browser-later");
     assert_eq!(asks(&view, cx), "nothing");
     assert_eq!(
         wired.browser.try_recv().ok(),
-        Some(serde_json::json!({"kind": "ask", "later": true})),
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true})),
         "dotori hears the ask was put off"
     );
 
@@ -1435,7 +1435,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(asks(&view, cx), "page");
 
@@ -1445,7 +1445,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "캡차를 풀어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "캡차를 풀어 주세요"}),
     );
     assert_eq!(
         asks(&view, cx),
@@ -1468,7 +1468,7 @@ fn dotori_still_shows_it_works_after_the_owner_puts_the_card_away(cx: &mut TestA
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "인증 문자를 넣어 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
     view.read_with(cx, |view, _| {
         assert!(!view.shows_working(), "the card asks instead")
@@ -1487,7 +1487,7 @@ fn a_dropped_browser_asks_nothing(cx: &mut TestAppContext) {
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "로그인해 주세요"}),
     );
 
     wired
@@ -1645,7 +1645,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "agent", "asked": "다른 방법으로 로그인해 주세요"}),
+        serde_json::json!({"mode": "agent", "ask": 1, "asked": "다른 방법으로 로그인해 주세요"}),
     );
 
     type_and_send(&view, cx, "그걸 너가 해야지");
@@ -1669,7 +1669,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
     );
     assert_eq!(
         wired.browser.try_recv().ok(),
-        Some(serde_json::json!({"kind": "ask", "later": true}))
+        Some(serde_json::json!({"kind": "ask", "id": 1, "later": true}))
     );
     assert_eq!(asks(&view, cx), "nothing");
 }
@@ -1682,7 +1682,7 @@ fn a_message_leaves_the_browser_the_owner_holds(cx: &mut TestAppContext) {
         &view,
         cx,
         &wired,
-        serde_json::json!({"mode": "owner", "asked": "결제 전에 로그인해 주세요"}),
+        serde_json::json!({"mode": "owner", "ask": 1, "asked": "결제 전에 로그인해 주세요"}),
     );
 
     type_and_send(&view, cx, "잠깐만");
