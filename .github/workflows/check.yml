@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  # A push to main never cancels another: each one saves the cache for its Cargo.lock.
+  group: check-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
