@@ -104,6 +104,7 @@ pub(crate) enum AfterEdit {
 struct Edit {
     field: Entity<TextInput>,
     refused: Option<String>,
+    saving: bool,
 }
 
 struct Detail {
@@ -407,19 +408,22 @@ impl SkillsView {
         detail.edit = Some(Edit {
             field,
             refused: None,
+            saving: false,
         });
         cx.notify();
     }
 
     /// Keeps the text being changed, if the store takes it.
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(detail) = &self.open else {
+        let Some(detail) = &mut self.open else {
             return;
         };
-        let Some(edit) = &detail.edit else {
+        let Some(edit) = detail.edit.as_mut().filter(|edit| !edit.saving) else {
             return;
         };
+        edit.saving = true;
         let typed = edit.field.read(cx).text().to_owned();
+        let sent = typed.clone();
         let (name, base, description) = (
             detail.skill.name.clone(),
             detail.base.clone(),
@@ -436,22 +440,38 @@ impl SkillsView {
                     Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons)))
                 })
                 .await;
-            let _ = view.update(cx, |view, cx| view.saved(saved, cx));
+            let _ = view.update(cx, |view, cx| view.saved(saved, &sent, cx));
         })
         .detach();
     }
 
-    fn saved(&mut self, saved: Result<(Skill, Shelf), Refusal>, cx: &mut Context<Self>) {
+    fn saved(
+        &mut self,
+        saved: Result<(Skill, Shelf), Refusal>,
+        sent: &str,
+        cx: &mut Context<Self>,
+    ) {
         match (saved, &mut self.open) {
             (Ok((skill, shelf)), Some(detail)) => {
                 detail.base = skills::fingerprint(&skill.files);
                 detail.skill = skill;
-                detail.edit = None;
+                let typed_on = detail
+                    .edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.field.read(cx).text() != sent);
+                match &mut detail.edit {
+                    Some(edit) if typed_on => {
+                        edit.saving = false;
+                        edit.refused = None;
+                    }
+                    _ => detail.edit = None,
+                }
                 self.show(shelf, cx);
             }
             (Err(refusal), Some(detail)) => {
                 eprintln!("dotori: a skill was not saved: {refusal}");
                 if let Some(edit) = &mut detail.edit {
+                    edit.saving = false;
                     edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
                 }
             }
@@ -709,7 +729,16 @@ impl SkillsView {
                 }
             }))
             .on_action(cx.listener(|view, _: &Save, _, cx| view.save(cx)))
-            .on_action(cx.listener(|view, _: &Cancel, _, cx| view.leave(AfterEdit::Read, cx)))
+            .on_action(cx.listener(|view, _: &Cancel, _, cx| {
+                let composing = view
+                    .open
+                    .as_ref()
+                    .and_then(|detail| detail.edit.as_ref())
+                    .is_some_and(|edit| edit.field.read(cx).composing());
+                if !composing {
+                    view.leave(AfterEdit::Read, cx);
+                }
+            }))
             .child(edit.field.clone());
         div()
             .flex()

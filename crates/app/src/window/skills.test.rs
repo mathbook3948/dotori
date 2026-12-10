@@ -455,3 +455,41 @@ fn editing_keeps_the_body_where_it_was_and_as_tall_as_its_text(cx: &mut TestAppC
     assert!(rows >= 30., "the field holds every line, {rows} rows");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn typing_while_a_save_runs_keeps_the_editor_and_a_second_save_waits(cx: &mut TestAppContext) {
+    let (home, root) = seeded("saving");
+    let (view, cx) = opened(cx, &home);
+
+    click(cx, "skill-expense-report");
+    click(cx, "skill-edit");
+    type_into_editor(&view, cx, String::from("첫 줄"));
+    view.update(cx, |view, cx| {
+        view.save(cx);
+        view.save(cx);
+    });
+    type_into_editor(&view, cx, String::from("첫 줄 다음"));
+    cx.run_until_parked();
+
+    let kept = skills::read(&home.skill_files(), "expense-report").expect("still a skill");
+    assert_eq!(kept.body, "첫 줄");
+    assert!(view.read_with(cx, |view, _| view.is_editing()));
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.typed(cx)).as_deref(),
+        Some("첫 줄 다음")
+    );
+    let refused = view.read_with(cx, |view, _| {
+        view.open
+            .as_ref()
+            .and_then(|detail| detail.edit.as_ref())
+            .and_then(|edit| edit.refused.clone())
+    });
+    assert_eq!(refused, None);
+
+    view.update(cx, |view, cx| view.save(cx));
+    cx.run_until_parked();
+    let kept = skills::read(&home.skill_files(), "expense-report").expect("still a skill");
+    assert_eq!(kept.body, "첫 줄 다음");
+    assert!(!view.read_with(cx, |view, _| view.is_editing()));
+    let _ = std::fs::remove_dir_all(&root);
+}
