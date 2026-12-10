@@ -96,6 +96,16 @@ fn the_dock_cuts_the_owners_picture_to_the_tile() {
         blue,
         "the picture reaches the tile's edge"
     );
+    assert_eq!(
+        icon.get_pixel(side - inset - 3, side / 2).0,
+        blue,
+        "and its right edge"
+    );
+    assert_eq!(
+        icon.get_pixel(side / 2, side - inset - 3).0,
+        blue,
+        "and its bottom edge"
+    );
     assert_ne!(
         icon.get_pixel(inset + 6, inset + 6).0,
         blue,
