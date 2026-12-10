@@ -486,6 +486,15 @@ impl Element for Table {
             .enumerate()
             .map(|(c, w)| whole(c, *w))
             .collect();
+        let after = |widths: &[f32]| {
+            let mut sums = vec![0_f32; widths.len() + 1];
+            for column in (0..widths.len()).rev() {
+                sums[column] = sums[column + 1] + widths[column];
+            }
+            sums
+        };
+        let least_after = after(&least);
+        let wide_after = after(&wide);
         let rows = std::mem::take(&mut self.rows)
             .into_iter()
             .map(|(shell, cells)| {
@@ -503,8 +512,8 @@ impl Element for Table {
                 shell.when(missing > 0, |shell| {
                     let mut rest = div()
                         .flex_basis(px(0.))
-                        .min_w(px(least[written..].iter().sum()))
-                        .max_w(px(wide[written..].iter().sum()));
+                        .min_w(px(least_after[written]))
+                        .max_w(px(wide_after[written]));
                     rest.style().flex_grow = Some(missing as f32);
                     shell.child(rest)
                 })
@@ -516,12 +525,12 @@ impl Element for Table {
         scroller.style().restrict_scroll_to_axis = Some(true);
         let rows = div()
             .px(px(REPLY_PAD))
-            .min_w(px(least.iter().sum::<f32>() + 2. * REPLY_PAD))
+            .min_w(px(least_after[0] + 2. * REPLY_PAD))
             .children(rows);
         let mut shown = placed(
             div()
                 .my(px(4.))
-                .w(px(wide.iter().sum()))
+                .w(px(wide_after[0]))
                 .max_w(relative(1.))
                 .child(scroller.child(rows)),
         )
