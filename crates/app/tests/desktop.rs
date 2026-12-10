@@ -1,0 +1,87 @@
+use std::process::Command;
+use std::process::Stdio;
+
+#[test]
+fn the_window_reader_does_not_start_without_its_memory_cap() {
+    let status = Command::new(env!("CARGO_BIN_EXE_dotori"))
+        .arg("desktop")
+        .env_remove("MIMALLOC_RESERVE_OS_MEMORY")
+        .env_remove("MIMALLOC_DISALLOW_OS_ALLOC")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("ran");
+    assert!(!status.success());
+}
+
+#[cfg(target_os = "linux")]
+mod atspi {
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use dotori_connectors::desktop::Helper;
+    use dotori_desktop::Answer;
+    use dotori_desktop::Budget;
+    use dotori_desktop::Request;
+
+    fn helper() -> Helper {
+        Helper {
+            program: PathBuf::from(env!("CARGO_BIN_EXE_dotori")),
+            args: vec![String::from("desktop")],
+            limit: Duration::from_secs(20),
+            memory: dotori_desktop::MEMORY,
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a display and an accessibility bus; see docs/engineering/testing.md"]
+    fn the_window_reader_lists_and_reads_a_gtk_window_with_only_the_environment_it_keeps() {
+        let title = format!("dotori-helper-{}", std::process::id());
+        let mut app = Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../desktop/fixtures/window.py"
+            ))
+            .arg(&title)
+            .spawn()
+            .expect("the GTK window starts");
+        let helper = helper();
+        let started = Instant::now();
+        let window = loop {
+            let Answer::Windows(windows) = helper.ask(&Request::List) else {
+                panic!("the windows are listed");
+            };
+            if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                break window;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+
+        let answer = helper.ask(&Request::Read {
+            window: window.id,
+            budget: Budget::MOST,
+        });
+        let _ = app.kill();
+        let _ = app.wait();
+
+        let Answer::Read { summary, .. } = answer else {
+            panic!("not a reading: {answer:?}");
+        };
+        assert!(
+            summary
+                .text
+                .contains("[2] text field: Password (password, not shown)"),
+            "{}",
+            summary.text
+        );
+        assert!(!summary.text.contains("hunter2"), "{}", summary.text);
+        assert_eq!(summary.refs.len(), 4);
+    }
+}

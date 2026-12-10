@@ -28,9 +28,6 @@ pub const PARSERS: &str = "pdfleaf 0.1.1, docxleaf 0.1.4";
 /// The most memory the parser process takes, in bytes, past which it ends.
 pub const MEMORY: u64 = 1024 * 1024 * 1024;
 
-const RESERVE: &str = "MIMALLOC_RESERVE_OS_MEMORY";
-const ONLY_RESERVED: &str = "MIMALLOC_DISALLOW_OS_ALLOC";
-
 /// A document format dotori reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -78,30 +75,6 @@ impl Format {
             _ => None,
         }
     }
-}
-
-/// The environment the parser process starts with to take at most `memory` bytes: mimalloc
-/// reserves that much up front and takes nothing more from the operating system, so an
-/// allocation past it fails and the process ends.
-#[must_use]
-pub fn memory_cap(memory: u64) -> [(&'static str, String); 2] {
-    [
-        (RESERVE, format!("{}KiB", memory.div_ceil(1024))),
-        (ONLY_RESERVED, String::from("1")),
-    ]
-}
-
-/// Whether this process started with an environment [`memory_cap`] gives, so the parser may run
-/// in it.
-#[must_use]
-pub fn memory_capped() -> bool {
-    std::env::var(ONLY_RESERVED).is_ok_and(|only| only == "1")
-        && std::env::var(RESERVE).is_ok_and(|reserve| {
-            reserve
-                .strip_suffix("KiB")
-                .and_then(|kib| kib.parse::<u64>().ok())
-                .is_some_and(|kib| kib > 0)
-        })
 }
 
 #[cfg(test)]

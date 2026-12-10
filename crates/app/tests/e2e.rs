@@ -348,6 +348,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         "ask_owner_to_fill",
         "fill_login",
         "upload_files",
+        "read_desktop",
     ] {
         assert!(
             named.iter().any(|name| name == owner),

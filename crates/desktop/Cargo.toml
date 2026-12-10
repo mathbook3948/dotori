@@ -1,0 +1,25 @@
+[package]
+name = "dotori-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "How dotori reads the windows on a PC: the windows it lists, each window's accessibility tree as text, and the helper process that reads them"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[dependencies]
+dotori-native = { path = "../native" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+atspi-common = { version = "0.14.0", default-features = false }
+atspi-proxies = { version = "0.14.0", default-features = false }
+zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+
+[lints]
+workspace = true

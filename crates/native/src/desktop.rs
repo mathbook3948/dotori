@@ -1,0 +1,955 @@
+//! Reading other apps' windows through the operating system's accessibility API: UI Automation
+//! on Windows and the Accessibility API on macOS. Elsewhere there is nothing to read here.
+
+use std::marker::PhantomData;
+use std::path::PathBuf;
+
+/// A window on this PC and the program it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundWindow {
+    /// The window handle on Windows, or the process id and window number on macOS.
+    pub id: String,
+    pub pid: u32,
+    pub app: String,
+    pub title: String,
+    pub focused: bool,
+    pub executable: Option<PathBuf>,
+    /// The app's bundle id, on macOS.
+    pub bundle: Option<String>,
+}
+
+/// What an element is, in its operating system's own words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A UI Automation control type id.
+    Uia(i32),
+    /// An Accessibility API role and subrole.
+    Ax {
+        role: String,
+        subrole: Option<String>,
+    },
+}
+
+/// An element of a window without its children.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElementInfo {
+    pub kind: Kind,
+    pub name: String,
+    /// What it holds, which is never read for a password field.
+    pub value: Option<Text>,
+    pub focused: bool,
+    pub enabled: bool,
+    pub selected: bool,
+    pub checked: Option<bool>,
+    pub expanded: Option<bool>,
+    /// Whether it takes a password.
+    pub secret: bool,
+}
+
+/// How much of a long value a reading takes: its first `head` and its last `tail` characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ends {
+    pub head: usize,
+    pub tail: usize,
+}
+
+impl Ends {
+    /// `text`, already read whole, as these ends keep it.
+    #[must_use]
+    pub fn of(self, text: &str) -> Text {
+        let count = text.chars().count();
+        if count <= self.head + self.tail {
+            return Text::Whole(text.to_owned());
+        }
+        Text::Ends {
+            head: text.chars().take(self.head).collect(),
+            cut: Some(count - self.head - self.tail),
+            tail: text.chars().skip(count - self.tail).collect(),
+        }
+    }
+}
+
+/// A value as a reading takes it: whole, or only its two ends when it is longer than they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Text {
+    Whole(String),
+    /// The first and last characters, and how many were left out between them when the
+    /// operating system tells.
+    Ends {
+        head: String,
+        cut: Option<usize>,
+        tail: String,
+    },
+}
+
+/// Why windows could not be listed or read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// The operating system does not let this process read other apps' windows.
+    NotAllowed,
+    /// No window has the id.
+    Gone,
+    /// This operating system has no reader here.
+    Unsupported,
+    /// The operating system failed, and how.
+    Failed(String),
+}
+
+/// The windows on this PC that a person could switch to, in front-to-back order where the
+/// operating system gives one. On macOS, when this process is not yet allowed to read them,
+/// macOS asks the owner to allow it.
+pub fn windows() -> Result<Vec<FoundWindow>, Unread> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_desktop::windows()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_desktop::windows()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        Err(Unread::Unsupported)
+    }
+}
+
+/// An element of a window being read, which cannot outlive the [`Reader`] that found it.
+#[derive(Debug)]
+pub struct Element<'r>(Handle, PhantomData<&'r Reader>);
+
+#[cfg(target_os = "windows")]
+type Handle = windows::Win32::UI::Accessibility::IUIAutomationElement;
+#[cfg(target_os = "macos")]
+type Handle = objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[derive(Clone, Debug)]
+enum Handle {}
+
+/// One reading of one window, which ends when dropped. It stays on the thread that opened it.
+#[derive(Debug)]
+pub struct Reader {
+    root: Option<Handle>,
+    #[cfg_attr(
+        not(any(target_os = "windows", target_os = "macos")),
+        expect(dead_code, reason = "no reader opens where there is nothing to read")
+    )]
+    inner: Inner,
+}
+
+#[cfg(target_os = "windows")]
+type Inner = windows_desktop::Reader;
+#[cfg(target_os = "macos")]
+type Inner = macos_desktop::Reader;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+type Inner = ();
+
+impl Reader {
+    /// Opens the window with `id`, as [`windows`] gave it, for reading, with each call to the
+    /// app that owns it held to a short time so a hung app cannot stall the reading.
+    pub fn open(id: &str) -> Result<Self, Unread> {
+        #[cfg(target_os = "windows")]
+        let opened = windows_desktop::Reader::open(id);
+        #[cfg(target_os = "macos")]
+        let opened = macos_desktop::Reader::open(id);
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let opened: Result<(Inner, Handle), Unread> = {
+            let _ = id;
+            Err(Unread::Unsupported)
+        };
+        opened.map(|(inner, root)| Self {
+            root: Some(root),
+            inner,
+        })
+    }
+
+    /// The window itself.
+    pub fn root(&self) -> Option<Element<'_>> {
+        self.root.clone().map(|root| Element(root, PhantomData))
+    }
+
+    /// The element without its children, or nothing when it is gone. Of a long value it takes
+    /// only what `keep` keeps, and of a password field no value at all.
+    pub fn info(&self, element: &Element<'_>, keep: Ends) -> Option<ElementInfo> {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            self.inner.info(&element.0, keep)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let _ = keep;
+            match element.0 {}
+        }
+    }
+
+    /// The first `most` elements right inside `element`, the rest never asked for.
+    pub fn children(&self, element: &Element<'_>, most: usize) -> Vec<Element<'_>> {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            self.inner
+                .children(&element.0, most)
+                .into_iter()
+                .map(|child| Element(child, PhantomData))
+                .collect()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let _ = most;
+            match element.0 {}
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_desktop {
+    use std::path::PathBuf;
+
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
+    use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+    use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
+    use windows::Win32::System::Com::CoCreateInstance;
+    use windows::Win32::System::Com::CoInitializeEx;
+    use windows::Win32::System::Com::CoUninitialize;
+    use windows::Win32::System::Threading::OpenProcess;
+    use windows::Win32::System::Threading::PROCESS_NAME_WIN32;
+    use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
+    use windows::Win32::System::Threading::QueryFullProcessImageNameW;
+    use windows::Win32::UI::Accessibility::CUIAutomation8;
+    use windows::Win32::UI::Accessibility::ExpandCollapseState_Collapsed;
+    use windows::Win32::UI::Accessibility::ExpandCollapseState_Expanded;
+    use windows::Win32::UI::Accessibility::ExpandCollapseState_PartiallyExpanded;
+    use windows::Win32::UI::Accessibility::IUIAutomation;
+    use windows::Win32::UI::Accessibility::IUIAutomation2;
+    use windows::Win32::UI::Accessibility::IUIAutomationCacheRequest;
+    use windows::Win32::UI::Accessibility::IUIAutomationElement;
+    use windows::Win32::UI::Accessibility::IUIAutomationExpandCollapsePattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationSelectionItemPattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationTextPattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationTogglePattern;
+    use windows::Win32::UI::Accessibility::IUIAutomationTreeWalker;
+    use windows::Win32::UI::Accessibility::IUIAutomationValuePattern;
+    use windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End;
+    use windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start;
+    use windows::Win32::UI::Accessibility::TextUnit_Character;
+    use windows::Win32::UI::Accessibility::ToggleState_Off;
+    use windows::Win32::UI::Accessibility::ToggleState_On;
+    use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
+    use windows::Win32::UI::Accessibility::UIA_DocumentControlTypeId;
+    use windows::Win32::UI::Accessibility::UIA_EditControlTypeId;
+    use windows::Win32::UI::Accessibility::UIA_ExpandCollapseExpandCollapseStatePropertyId;
+    use windows::Win32::UI::Accessibility::UIA_ExpandCollapsePatternId;
+    use windows::Win32::UI::Accessibility::UIA_HasKeyboardFocusPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_IsEnabledPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_IsPasswordPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_NamePropertyId;
+    use windows::Win32::UI::Accessibility::UIA_SelectionItemIsSelectedPropertyId;
+    use windows::Win32::UI::Accessibility::UIA_SelectionItemPatternId;
+    use windows::Win32::UI::Accessibility::UIA_TextPatternId;
+    use windows::Win32::UI::Accessibility::UIA_TogglePatternId;
+    use windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId;
+    use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
+    use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
+    use windows::core::BOOL;
+    use windows::core::Interface;
+    use windows::core::PWSTR;
+
+    use super::ElementInfo;
+    use super::Ends;
+    use super::FoundWindow;
+    use super::Kind;
+    use super::Text;
+    use super::Unread;
+
+    const CALL_TIMEOUT_MS: u32 = 2000;
+    const TITLE: usize = 512;
+
+    fn failed(error: windows::core::Error) -> Unread {
+        Unread::Failed(error.message())
+    }
+
+    unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
+        // ast-grep-ignore
+        // SAFETY: `found` is the address of the Vec that `windows` lends EnumWindows for this call.
+        let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
+        found.push(window);
+        BOOL(1)
+    }
+
+    pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
+        let mut all: Vec<HWND> = Vec::new();
+        // ast-grep-ignore
+        // SAFETY: `collect` only pushes onto `all`, which outlives the call.
+        unsafe { EnumWindows(Some(collect), LPARAM(&raw mut all as isize)) }.map_err(failed)?;
+        // ast-grep-ignore
+        // SAFETY: GetForegroundWindow takes nothing and only answers a handle.
+        let front = unsafe { GetForegroundWindow() };
+        Ok(all
+            .into_iter()
+            .filter(|window| switchable(*window))
+            .filter_map(|window| {
+                let title = title(window)?;
+                let mut pid = 0u32;
+                // ast-grep-ignore
+                // SAFETY: `window` is a handle EnumWindows gave, and `pid` is a live u32 to fill.
+                unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+                let executable = executable(pid);
+                let app = executable
+                    .as_ref()
+                    .and_then(|path| path.file_stem())
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Some(FoundWindow {
+                    id: (window.0 as isize).to_string(),
+                    pid,
+                    app,
+                    title,
+                    focused: window == front,
+                    executable,
+                    bundle: None,
+                })
+            })
+            .collect())
+    }
+
+    fn switchable(window: HWND) -> bool {
+        // ast-grep-ignore
+        // SAFETY: IsWindowVisible takes any handle and only answers.
+        if !unsafe { IsWindowVisible(window) }.as_bool() {
+            return false;
+        }
+        // ast-grep-ignore
+        // SAFETY: GetWindow takes any handle and only answers its owner, if any.
+        if unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|owner| !owner.is_invalid()) {
+            return false;
+        }
+        // ast-grep-ignore
+        // SAFETY: GetWindowLongPtrW takes any handle and only reads its extended style.
+        let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
+        if style & (WS_EX_TOOLWINDOW.0 as isize) != 0 {
+            return false;
+        }
+        let mut cloaked = 0u32;
+        // ast-grep-ignore
+        // SAFETY: `cloaked` is a live u32 and the size given is its size.
+        let asked = unsafe {
+            DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+        asked.is_err() || cloaked == 0
+    }
+
+    fn title(window: HWND) -> Option<String> {
+        let mut text = [0u16; TITLE];
+        // ast-grep-ignore
+        // SAFETY: `text` is a live buffer of TITLE units, which the call fills at most.
+        let length = unsafe { GetWindowTextW(window, &mut text) };
+        let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
+        Some(String::from_utf16_lossy(&text[..length.min(TITLE)]))
+    }
+
+    fn executable(pid: u32) -> Option<PathBuf> {
+        // ast-grep-ignore
+        // SAFETY: OpenProcess takes any id and gives a handle only to query, closed below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut path = [0u16; 1024];
+        let mut length = path.len() as u32;
+        // ast-grep-ignore
+        // SAFETY: `path` holds `length` units, and the call writes at most that many.
+        let read = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(path.as_mut_ptr()),
+                &raw mut length,
+            )
+        };
+        // ast-grep-ignore
+        // SAFETY: `process` is the handle OpenProcess gave above, closed once here.
+        let _ = unsafe { CloseHandle(process) };
+        read.ok()?;
+        let length = (length as usize).min(path.len());
+        Some(PathBuf::from(String::from_utf16_lossy(&path[..length])))
+    }
+
+    #[derive(Debug)]
+    struct Com(bool);
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                // ast-grep-ignore
+                // SAFETY: this thread's CoInitializeEx succeeded, and every COM object it made is released first.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    pub(super) struct Reader {
+        _automation: IUIAutomation,
+        cache: IUIAutomationCacheRequest,
+        walker: IUIAutomationTreeWalker,
+        _com: Com,
+    }
+
+    impl Reader {
+        pub(super) fn open(id: &str) -> Result<(Self, IUIAutomationElement), Unread> {
+            let handle: isize = id.parse().map_err(|_| Unread::Gone)?;
+            let window = HWND(handle as *mut _);
+            // ast-grep-ignore
+            // SAFETY: IsWindow takes any value and only answers whether it names a live window.
+            if !unsafe { IsWindow(Some(window)) }.as_bool() {
+                return Err(Unread::Gone);
+            }
+            // ast-grep-ignore
+            // SAFETY: COM starts once on this thread, and Com ends it when the reader drops.
+            let com = Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
+            // ast-grep-ignore
+            // SAFETY: CUIAutomation8 is the UI Automation class, made in this process.
+            let automation: IUIAutomation =
+                unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }
+                    .map_err(failed)?;
+            if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+                // ast-grep-ignore
+                // SAFETY: the timeouts are plain numbers of milliseconds.
+                let _ = unsafe { timed.SetConnectionTimeout(CALL_TIMEOUT_MS) };
+                // ast-grep-ignore
+                // SAFETY: the timeouts are plain numbers of milliseconds.
+                let _ = unsafe { timed.SetTransactionTimeout(CALL_TIMEOUT_MS) };
+            }
+            // ast-grep-ignore
+            // SAFETY: every call below takes live objects made here and plain ids.
+            let (cache, walker, root) = unsafe {
+                let cache = automation.CreateCacheRequest().map_err(failed)?;
+                for property in [
+                    UIA_ControlTypePropertyId,
+                    UIA_NamePropertyId,
+                    UIA_IsEnabledPropertyId,
+                    UIA_HasKeyboardFocusPropertyId,
+                    UIA_IsPasswordPropertyId,
+                    UIA_ToggleToggleStatePropertyId,
+                    UIA_ExpandCollapseExpandCollapseStatePropertyId,
+                    UIA_SelectionItemIsSelectedPropertyId,
+                ] {
+                    cache.AddProperty(property).map_err(failed)?;
+                }
+                for pattern in [
+                    UIA_ValuePatternId,
+                    UIA_TextPatternId,
+                    UIA_TogglePatternId,
+                    UIA_ExpandCollapsePatternId,
+                    UIA_SelectionItemPatternId,
+                ] {
+                    cache.AddPattern(pattern).map_err(failed)?;
+                }
+                let walker = automation.ControlViewWalker().map_err(failed)?;
+                let root = automation
+                    .ElementFromHandleBuildCache(window, &cache)
+                    .map_err(|_| Unread::Gone)?;
+                (cache, walker, root)
+            };
+            Ok((
+                Self {
+                    _automation: automation,
+                    cache,
+                    walker,
+                    _com: com,
+                },
+                root,
+            ))
+        }
+
+        pub(super) fn info(
+            &self,
+            element: &IUIAutomationElement,
+            keep: Ends,
+        ) -> Option<ElementInfo> {
+            // ast-grep-ignore
+            // SAFETY: `element` is a live element built with this reader's cache, read from its cache.
+            unsafe {
+                let kind = element.CachedControlType().ok()?.0;
+                let name = element.CachedName().ok()?.to_string();
+                let secret = element
+                    .CachedIsPassword()
+                    .map_or(true, |secret| secret.as_bool());
+                let value = if secret {
+                    None
+                } else {
+                    value(element, kind, keep)
+                };
+                let checked = element
+                    .GetCachedPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                    .and_then(|pattern| pattern.CachedToggleState())
+                    .ok()
+                    .and_then(|state| {
+                        if state == ToggleState_On {
+                            Some(true)
+                        } else if state == ToggleState_Off {
+                            Some(false)
+                        } else {
+                            None
+                        }
+                    });
+                let expanded = element
+                    .GetCachedPatternAs::<IUIAutomationExpandCollapsePattern>(
+                        UIA_ExpandCollapsePatternId,
+                    )
+                    .and_then(|pattern| pattern.CachedExpandCollapseState())
+                    .ok()
+                    .and_then(|state| {
+                        if state == ExpandCollapseState_Expanded
+                            || state == ExpandCollapseState_PartiallyExpanded
+                        {
+                            Some(true)
+                        } else if state == ExpandCollapseState_Collapsed {
+                            Some(false)
+                        } else {
+                            None
+                        }
+                    });
+                let selected = element
+                    .GetCachedPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    )
+                    .and_then(|pattern| pattern.CachedIsSelected())
+                    .is_ok_and(|selected| selected.as_bool());
+                Some(ElementInfo {
+                    kind: Kind::Uia(kind),
+                    name,
+                    value,
+                    focused: element
+                        .CachedHasKeyboardFocus()
+                        .is_ok_and(|focused| focused.as_bool()),
+                    enabled: element
+                        .CachedIsEnabled()
+                        .is_ok_and(|enabled| enabled.as_bool()),
+                    selected,
+                    checked,
+                    expanded,
+                    secret,
+                })
+            }
+        }
+
+        pub(super) fn children(
+            &self,
+            element: &IUIAutomationElement,
+            most: usize,
+        ) -> Vec<IUIAutomationElement> {
+            let mut found = Vec::new();
+            if most == 0 {
+                return found;
+            }
+            // ast-grep-ignore
+            // SAFETY: `element` and each child are live elements, and the walker and cache are this reader's own.
+            unsafe {
+                let mut next = self
+                    .walker
+                    .GetFirstChildElementBuildCache(element, &self.cache)
+                    .ok();
+                while let Some(child) = next {
+                    next = if found.len() + 1 < most {
+                        self.walker
+                            .GetNextSiblingElementBuildCache(&child, &self.cache)
+                            .ok()
+                    } else {
+                        None
+                    };
+                    found.push(child);
+                }
+            }
+            found
+        }
+    }
+
+    fn value(element: &IUIAutomationElement, kind: i32, keep: Ends) -> Option<Text> {
+        if (kind == UIA_DocumentControlTypeId.0 || kind == UIA_EditControlTypeId.0)
+            && let Some(text) = document(element, keep)
+        {
+            return Some(text);
+        }
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element built with a cache that holds its value pattern.
+        let value = unsafe {
+            element
+                .GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|pattern| pattern.CurrentValue())
+        };
+        let value = value.ok()?.to_string();
+        (!value.is_empty()).then(|| keep.of(&value))
+    }
+
+    fn document(element: &IUIAutomationElement, keep: Ends) -> Option<Text> {
+        let both = keep.head + keep.tail;
+        let asked = i32::try_from(both + 1).ok()?;
+        let tail = i32::try_from(keep.tail).ok()?;
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element built with a cache that holds its text pattern, and each range is one it gave.
+        unsafe {
+            let range = element
+                .GetCachedPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .and_then(|pattern| pattern.DocumentRange())
+                .ok()?;
+            let start = range.GetText(asked).ok()?;
+            if start.is_empty() {
+                return None;
+            }
+            if start.len() <= both {
+                return Some(Text::Whole(start.to_string()));
+            }
+            let end = range.Clone().ok()?;
+            let tail = end
+                .MoveEndpointByRange(
+                    TextPatternRangeEndpoint_Start,
+                    &range,
+                    TextPatternRangeEndpoint_End,
+                )
+                .and_then(|()| {
+                    end.MoveEndpointByUnit(
+                        TextPatternRangeEndpoint_Start,
+                        TextUnit_Character,
+                        -tail,
+                    )
+                })
+                .and_then(|_| end.GetText(tail))
+                .map(|tail| tail.to_string())
+                .unwrap_or_default();
+            Some(Text::Ends {
+                head: start.to_string().chars().take(keep.head).collect(),
+                cut: None,
+                tail,
+            })
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_desktop {
+    use std::path::PathBuf;
+    use std::ptr::NonNull;
+
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    use objc2_app_kit::NSWorkspace;
+    use objc2_application_services::AXError;
+    use objc2_application_services::AXIsProcessTrusted;
+    use objc2_application_services::AXIsProcessTrustedWithOptions;
+    use objc2_application_services::AXUIElement;
+    use objc2_application_services::AXValue;
+    use objc2_application_services::AXValueType;
+    use objc2_application_services::kAXTrustedCheckOptionPrompt;
+    use objc2_core_foundation::CFArray;
+    use objc2_core_foundation::CFBoolean;
+    use objc2_core_foundation::CFDictionary;
+    use objc2_core_foundation::CFIndex;
+    use objc2_core_foundation::CFNumber;
+    use objc2_core_foundation::CFRange;
+    use objc2_core_foundation::CFRetained;
+    use objc2_core_foundation::CFString;
+    use objc2_core_foundation::CFType;
+
+    use super::ElementInfo;
+    use super::Ends;
+    use super::FoundWindow;
+    use super::Kind;
+    use super::Text;
+    use super::Unread;
+
+    const CALL_TIMEOUT_SECONDS: f32 = 1.0;
+    const SECURE_FIELD: &str = "AXSecureTextField";
+
+    unsafe extern "C-unwind" {
+        fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
+    }
+
+    type Ax = CFRetained<AXUIElement>;
+
+    fn trusted(ask: bool) -> bool {
+        if !ask {
+            // ast-grep-ignore
+            // SAFETY: AXIsProcessTrusted takes nothing and only answers.
+            return unsafe { AXIsProcessTrusted() };
+        }
+        // ast-grep-ignore
+        // SAFETY: kAXTrustedCheckOptionPrompt is a constant string HIServices sets up before any code runs.
+        let prompt: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
+        let options =
+            CFDictionary::<CFString, CFBoolean>::from_slices(&[prompt], &[CFBoolean::new(true)]);
+        // ast-grep-ignore
+        // SAFETY: `options` is a live dictionary of the one key the call reads.
+        unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) }
+    }
+
+    fn attribute(element: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
+        let name = CFString::from_str(name);
+        let mut value: *const CFType = std::ptr::null();
+        // ast-grep-ignore
+        // SAFETY: `value` is a live pointer the call fills with a value it retained for us, or leaves null.
+        let error = unsafe { element.copy_attribute_value(&name, NonNull::from(&mut value)) };
+        if error != AXError::Success {
+            return None;
+        }
+        // ast-grep-ignore
+        // SAFETY: on success the value is a CF object whose one retain is ours.
+        NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })
+    }
+
+    fn ranged(element: &AXUIElement, location: usize, length: usize) -> Option<String> {
+        let range = CFRange {
+            location: CFIndex::try_from(location).ok()?,
+            length: CFIndex::try_from(length).ok()?,
+        };
+        // ast-grep-ignore
+        // SAFETY: the pointer is to a live CFRange, the type the call is told it reads.
+        let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) }?;
+        let name = CFString::from_str("AXStringForRange");
+        let mut value: *const CFType = std::ptr::null();
+        // ast-grep-ignore
+        // SAFETY: `value` is a live pointer the call fills with a value it retained for us, or leaves null.
+        let error = unsafe {
+            element.copy_parameterized_attribute_value(&name, &range, NonNull::from(&mut value))
+        };
+        if error != AXError::Success {
+            return None;
+        }
+        // ast-grep-ignore
+        // SAFETY: on success the value is a CF object whose one retain is ours.
+        let value =
+            NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })?;
+        value
+            .downcast::<CFString>()
+            .ok()
+            .map(|text| text.to_string())
+    }
+
+    fn text(element: &AXUIElement, name: &str) -> Option<String> {
+        attribute(element, name)?
+            .downcast::<CFString>()
+            .ok()
+            .map(|text| text.to_string())
+    }
+
+    fn flag(element: &AXUIElement, name: &str) -> Option<bool> {
+        attribute(element, name)?
+            .downcast::<CFBoolean>()
+            .ok()
+            .map(|flag| flag.as_bool())
+    }
+
+    fn elements(element: &AXUIElement, name: &str) -> Vec<Ax> {
+        attribute(element, name)
+            .and_then(|value| value.downcast::<CFArray>().ok())
+            .map(listed)
+            .unwrap_or_default()
+    }
+
+    fn children(element: &AXUIElement, most: usize) -> Vec<Ax> {
+        if most == 0 {
+            return Vec::new();
+        }
+        let name = CFString::from_str("AXChildren");
+        let mut array: *const CFArray = std::ptr::null();
+        // ast-grep-ignore
+        // SAFETY: `array` is a live pointer the call fills with an array it retained for us, or leaves null.
+        let error = unsafe {
+            element.copy_attribute_values(
+                &name,
+                0,
+                CFIndex::try_from(most).unwrap_or(CFIndex::MAX),
+                NonNull::from(&mut array),
+            )
+        };
+        if error != AXError::Success {
+            return Vec::new();
+        }
+        // ast-grep-ignore
+        // SAFETY: on success the array is a CF object whose one retain is ours.
+        NonNull::new(array.cast_mut())
+            .map(|array| listed(unsafe { CFRetained::from_raw(array) }))
+            .unwrap_or_default()
+    }
+
+    fn listed(array: CFRetained<CFArray>) -> Vec<Ax> {
+        // ast-grep-ignore
+        // SAFETY: the arrays the Accessibility API gives hold only CF objects.
+        let array = unsafe { CFRetained::cast_unchecked::<CFArray<CFType>>(array) };
+        array
+            .iter()
+            .filter_map(|item| item.downcast::<AXUIElement>().ok())
+            .collect()
+    }
+
+    fn number(window: &AXUIElement) -> Option<u32> {
+        let mut number = 0u32;
+        // ast-grep-ignore
+        // SAFETY: `window` is a live element and `number` a live u32 the call fills.
+        let error = unsafe { _AXUIElementGetWindow(window, &raw mut number) };
+        (error == AXError::Success).then_some(number)
+    }
+
+    fn app_element(pid: i32) -> Ax {
+        // ast-grep-ignore
+        // SAFETY: any process id makes an element; one with no app answers no attribute.
+        unsafe { AXUIElement::new_application(pid) }
+    }
+
+    fn hold_every_call() {
+        // ast-grep-ignore
+        // SAFETY: AXUIElementCreateSystemWide takes nothing and gives a new element.
+        let everything = unsafe { AXUIElement::new_system_wide() };
+        // ast-grep-ignore
+        // SAFETY: `everything` is a live element and the timeout a plain number of seconds.
+        let _ = unsafe { everything.set_messaging_timeout(CALL_TIMEOUT_SECONDS) };
+    }
+
+    pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
+        if !trusted(true) {
+            return Err(Unread::NotAllowed);
+        }
+        hold_every_call();
+        let mut found = Vec::new();
+        for app in NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .to_vec()
+        {
+            if app.activationPolicy() == NSApplicationActivationPolicy::Prohibited {
+                continue;
+            }
+            let pid = app.processIdentifier();
+            let Ok(id) = u32::try_from(pid) else {
+                continue;
+            };
+            let name = app
+                .localizedName()
+                .map(|name| name.to_string())
+                .unwrap_or_default();
+            let bundle = app.bundleIdentifier().map(|bundle| bundle.to_string());
+            let executable = app
+                .executableURL()
+                .and_then(|url| url.path())
+                .map(|path| PathBuf::from(path.to_string()));
+            let active = app.isActive();
+            let element = app_element(pid);
+            for window in elements(&element, "AXWindows") {
+                let Some(number) = number(&window) else {
+                    continue;
+                };
+                found.push(FoundWindow {
+                    id: format!("{id}:{number}"),
+                    pid: id,
+                    app: name.clone(),
+                    title: text(&window, "AXTitle").unwrap_or_default(),
+                    focused: active && flag(&window, "AXMain").unwrap_or(false),
+                    executable: executable.clone(),
+                    bundle: bundle.clone(),
+                });
+            }
+        }
+        Ok(found)
+    }
+
+    #[derive(Debug)]
+    pub(super) struct Reader;
+
+    impl Reader {
+        pub(super) fn open(id: &str) -> Result<(Self, Ax), Unread> {
+            if !trusted(false) {
+                return Err(Unread::NotAllowed);
+            }
+            let (pid, number) = id.split_once(':').ok_or(Unread::Gone)?;
+            let pid: i32 = pid.parse().map_err(|_| Unread::Gone)?;
+            let number: u32 = number.parse().map_err(|_| Unread::Gone)?;
+            hold_every_call();
+            let app = app_element(pid);
+            let manual = CFString::from_str("AXManualAccessibility");
+            // ast-grep-ignore
+            // SAFETY: `app` is a live element, and the value a CF boolean, as the attribute takes.
+            let _ = unsafe { app.set_attribute_value(&manual, CFBoolean::new(true)) };
+            elements(&app, "AXWindows")
+                .into_iter()
+                .find(|window| self::number(window) == Some(number))
+                .map(|window| (Self, window))
+                .ok_or(Unread::Gone)
+        }
+
+        pub(super) fn info(&self, element: &AXUIElement, keep: Ends) -> Option<ElementInfo> {
+            let role = text(element, "AXRole")?;
+            let subrole = text(element, "AXSubrole");
+            let secret = subrole.as_deref() == Some(SECURE_FIELD);
+            let name = text(element, "AXTitle")
+                .filter(|title| !title.is_empty())
+                .or_else(|| text(element, "AXDescription"))
+                .unwrap_or_default();
+            let checked = (!secret && matches!(role.as_str(), "AXCheckBox" | "AXRadioButton"))
+                .then(|| {
+                    attribute(element, "AXValue")
+                        .and_then(|value| value.downcast::<CFNumber>().ok())
+                        .and_then(|value| value.as_i64())
+                        .and_then(|value| match value {
+                            0 => Some(false),
+                            1 => Some(true),
+                            _ => None,
+                        })
+                })
+                .flatten();
+            let value = if secret || checked.is_some() {
+                None
+            } else {
+                value(element, keep)
+            };
+            let expanded = flag(element, "AXExpanded").or_else(|| flag(element, "AXDisclosing"));
+            Some(ElementInfo {
+                kind: Kind::Ax { role, subrole },
+                name,
+                value,
+                focused: flag(element, "AXFocused").unwrap_or(false),
+                enabled: flag(element, "AXEnabled").unwrap_or(true),
+                selected: flag(element, "AXSelected").unwrap_or(false),
+                checked,
+                expanded,
+                secret,
+            })
+        }
+
+        pub(super) fn children(&self, element: &AXUIElement, most: usize) -> Vec<Ax> {
+            children(element, most)
+        }
+    }
+
+    fn value(element: &AXUIElement, keep: Ends) -> Option<Text> {
+        let count = attribute(element, "AXNumberOfCharacters")
+            .and_then(|count| count.downcast::<CFNumber>().ok())
+            .and_then(|count| count.as_i64())
+            .and_then(|count| usize::try_from(count).ok());
+        if let Some(count) = count
+            && count > keep.head + keep.tail
+        {
+            return Some(Text::Ends {
+                head: ranged(element, 0, keep.head)?,
+                cut: Some(count - keep.head - keep.tail),
+                tail: ranged(element, count - keep.tail, keep.tail).unwrap_or_default(),
+            });
+        }
+        let value = attribute(element, "AXValue")?
+            .downcast::<CFString>()
+            .ok()?
+            .to_string();
+        (!value.is_empty()).then(|| keep.of(&value))
+    }
+}
