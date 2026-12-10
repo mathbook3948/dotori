@@ -636,7 +636,6 @@ fn fill_state(id: u64, ticket: u64, keep: bool) -> Value {
                 { "ref": 4, "label": "비밀번호", "kind": "secret" },
             ],
             "submit": { "ref": 5, "label": "로그인" },
-            "note": "secret",
             "keep": keep.then(|| json!({ "on": true, "ask_id": null })),
         },
     })
