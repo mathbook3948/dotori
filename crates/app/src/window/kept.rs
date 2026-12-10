@@ -34,7 +34,6 @@ use crate::window::pages::back_head;
 use crate::window::pages::page_head;
 use crate::window::pages::tucked;
 use crate::window::parts::BACK_ICON;
-use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
@@ -241,7 +240,23 @@ impl KeptView {
         if let Some(skills) = &self.skills {
             skills.update(cx, |skills, cx| skills.discard(then, cx));
         }
+        if then == AfterEdit::Chat {
+            cx.emit(BackToChat);
+        }
         cx.notify();
+    }
+
+    fn leave_to_chat(&mut self, cx: &mut Context<Self>) {
+        let changed = self.page == Kept::Skills
+            && self
+                .skills
+                .as_ref()
+                .is_some_and(|skills| skills.read(cx).changed(cx));
+        if changed {
+            self.ask_discard(AfterEdit::Chat, cx);
+        } else {
+            cx.emit(BackToChat);
+        }
     }
 
     fn remove_asked(&mut self, name: String, base: String, cx: &mut Context<Self>) {
@@ -270,7 +285,7 @@ impl KeptView {
             .child(
                 icon_button("kept-close", CLOSE_ICON, words().screen.close, theme)
                     .in_tab_order(theme)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat))),
+                    .on_click(cx.listener(|view, _, _, cx| view.leave_to_chat(cx))),
             );
         let about = match self.page {
             Kept::Memory => self
@@ -314,36 +329,6 @@ impl KeptView {
                     }
                 })),
         );
-        let editing = self
-            .skills
-            .as_ref()
-            .is_some_and(|skills| skills.read(cx).is_editing());
-        if editing {
-            let said = &words().skills;
-            let save = icon_button("skill-save", CHECK_ICON, said.save, theme)
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(skills) = &view.skills {
-                        skills.update(cx, |skills, cx| skills.save(cx));
-                    }
-                }));
-            let cancel = div()
-                .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
-                .child(
-                    icon_button("skill-cancel", CLOSE_ICON, said.cancel, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            if let Some(skills) = &view.skills {
-                                skills.update(cx, |skills, cx| skills.stop_editing(cx));
-                            }
-                        })),
-                );
-            return back_head(
-                back,
-                &name,
-                Some(div().flex().items_center().child(save).child(cancel)),
-            );
-        }
         let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {
@@ -358,10 +343,14 @@ impl KeptView {
                     view.ask_remove(name, base, cx);
                 }
             }));
+        let editing = self
+            .skills
+            .as_ref()
+            .is_some_and(|skills| skills.read(cx).is_editing());
         back_head(
             back,
             &name,
-            Some(div().flex().items_center().child(remove).child(close)),
+            (!editing).then(|| div().flex().items_center().child(remove).child(close)),
         )
     }
 }
@@ -403,9 +392,9 @@ impl Render for KeptView {
             .overflow_hidden()
             .track_focus(&self.focus)
             .holds_tabs(&self.focus)
-            .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    cx.emit(BackToChat);
+                    view.leave_to_chat(cx);
                     cx.stop_propagation();
                 }
             }))
@@ -447,7 +436,7 @@ impl Render for KeptView {
                     .bg(theme.scrim)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|_, _, _, cx| cx.emit(BackToChat)),
+                        cx.listener(|view, _, _, cx| view.leave_to_chat(cx)),
                     ),
             )
             .child(card)

@@ -160,6 +160,18 @@ impl Skills {
         self.with(|connection| versioned::changes(connection).map_err(|error| error.to_string()))
     }
 
+    /// When each skill kept here last changed, in milliseconds, by name.
+    pub(crate) fn changed_ms(&self) -> Result<BTreeMap<String, i64>, String> {
+        self.with(|connection| {
+            let kept = rows(connection).map_err(|error| error.to_string())?;
+            Ok(kept
+                .into_iter()
+                .filter(|(_, row)| !row.removed)
+                .map(|(name, row)| (name, row.changed_ms))
+                .collect())
+        })
+    }
+
     /// The folder the skills are in.
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
