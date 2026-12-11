@@ -101,7 +101,9 @@ fn bar(fill: Rgba, width: f32, height: f32) -> Div {
         .bg(fill)
 }
 
-fn breathing(id: impl Into<ElementId>, shape: Div) -> impl IntoElement {
+/// Breathes `shape` the way every skeleton does, for a placeholder that is not a bar, such as
+/// an empty tile where a picture will go.
+pub(crate) fn breathing(id: impl Into<ElementId>, shape: Div) -> impl IntoElement {
     shape.with_animation(
         id,
         Animation::new(SKELETON.duration)

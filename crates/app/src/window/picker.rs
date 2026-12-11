@@ -416,9 +416,7 @@ impl SettingsView {
         let unnamed = !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen);
         let naming = match self.served {
             Served::Asking => true,
-            Served::Unasked => {
-                !(self.provider.needs_address() && self.base_url.read(cx).text().trim().is_empty())
-            }
+            Served::Unasked => self.can_ask_served(cx),
             Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
         };
         if unnamed {
@@ -1311,9 +1309,12 @@ impl SettingsView {
 
     /// Asks for the server's models once the model fields are shown and nothing was asked yet.
     pub(super) fn ask_served_once(&mut self, cx: &mut Context<Self>) {
-        let no_address = self.base_url.read(cx).text().trim().is_empty();
-        if self.served == Served::Unasked && !(self.provider.needs_address() && no_address) {
+        if self.served == Served::Unasked && self.can_ask_served(cx) {
             self.ask_served(cx);
         }
+    }
+
+    fn can_ask_served(&self, cx: &App) -> bool {
+        !(self.provider.needs_address() && self.base_url.read(cx).text().trim().is_empty())
     }
 }

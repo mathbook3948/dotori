@@ -98,6 +98,7 @@ use crate::settings::WindowSettings;
 use crate::settings::new_provider_id;
 use crate::settings::optional_key;
 use crate::site_icons;
+use crate::site_icons::Kept;
 use crate::site_icons::Source;
 use crate::vault;
 use crate::vault::Vault;
@@ -201,6 +202,7 @@ pub(crate) struct SettingsView {
     provider_card_seq: usize,
     provider_status_seq: usize,
     runner_models: RunnerModels,
+    read_runner_models: ReadModels,
     provider_form: Folding<ProviderForm>,
     ask: Option<Modal>,
     hidden: HashMap<Provider, Form>,
@@ -226,7 +228,7 @@ pub(crate) struct SettingsView {
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
     vault: Vault,
-    site_icons: HashMap<Source, PathBuf>,
+    site_icons: HashMap<Source, Option<PathBuf>>,
     site_icons_task: Option<Task<()>>,
     site_icons_stale: bool,
     read_site_icons: fn(&Path, &[Source]) -> bool,
@@ -704,6 +706,9 @@ struct ModelsOf {
     account: Option<PathBuf>,
 }
 
+type ReadModels =
+    fn(RunnerKind, Option<&Path>, Option<&Path>, &[String]) -> Vec<provider_status::Model>;
+
 #[derive(Default)]
 struct RunnerModels {
     read: HashMap<ModelsOf, Vec<provider_status::Model>>,
@@ -987,6 +992,11 @@ impl SettingsView {
             provider_card_seq: 0,
             provider_status_seq: 0,
             runner_models: RunnerModels::default(),
+            read_runner_models: if cfg!(test) {
+                |_, _, _, _| Vec::new()
+            } else {
+                provider_status::models
+            },
             provider_form: Folding::default(),
             ask: None,
             hidden,
@@ -3143,24 +3153,34 @@ impl SettingsView {
                         })
                         .await;
                     let _ = view.update(cx, |view, cx| {
-                        if view.provider_status_seq != seq {
-                            return;
-                        }
-                        let runs = matches!(
-                            status,
-                            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
-                        );
-                        if let Some(slot) = view.provider_status.get_mut(at) {
-                            *slot = status;
-                            cx.notify();
-                        }
-                        if named && runs && !view.runner_models.read.contains_key(&of) {
-                            view.read_models_of(of, cx);
+                        if view.provider_status_seq == seq {
+                            view.provider_checked(at, of, named, status, cx);
                         }
                     });
                 })
             })
             .collect();
+    }
+
+    fn provider_checked(
+        &mut self,
+        at: usize,
+        of: ModelsOf,
+        named: bool,
+        status: ProviderStatus,
+        cx: &mut Context<Self>,
+    ) {
+        let runs = matches!(
+            status,
+            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
+        );
+        if let Some(slot) = self.provider_status.get_mut(at) {
+            *slot = status;
+            cx.notify();
+        }
+        if named && runs && !self.runner_models.read.contains_key(&of) {
+            self.read_models_of(of, cx);
+        }
     }
 
     fn models_of(&self, kind: RunnerKind, command: &str, account: Option<&str>) -> ModelsOf {
@@ -3210,15 +3230,16 @@ impl SettingsView {
     }
 
     fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
-        if cfg!(test) || !self.runner_models.begin(&of) {
+        if !self.runner_models.begin(&of) {
             return;
         }
         let hidden = self.earlier.secret_names();
+        let read = self.read_runner_models;
         cx.spawn(async move |view, cx| {
             let asked = of.clone();
             let models = cx
                 .background_spawn(async move {
-                    provider_status::models(
+                    read(
                         asked.kind,
                         asked.program.as_deref(),
                         asked.account.as_deref(),
@@ -4065,10 +4086,8 @@ impl SettingsView {
         let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
-            let mark = Mark::picture_or_letter(
-                self.site_icons
-                    .get(&Source::Site(site.origin.clone()))
-                    .cloned(),
+            let mark = Mark::looked_up(
+                self.site_icon(&Source::Site(site.origin.clone())),
                 &site.site,
             );
             let id = site.id.as_deref().unwrap_or(said.no_id);
@@ -4138,11 +4157,26 @@ impl SettingsView {
         if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
             return Mark::Icon(preset.icon);
         }
-        let shown = self
-            .connector_icon_sources(server)
-            .iter()
-            .find_map(|source| self.site_icons.get(source).cloned());
-        Mark::picture_or_letter(shown, &server.name)
+        let mut shown = Awaited::Known(None);
+        for source in self.connector_icon_sources(server) {
+            match self.site_icon(&source) {
+                Awaited::Known(Some(icon)) => {
+                    shown = Awaited::Known(Some(icon));
+                    break;
+                }
+                Awaited::Reading => shown = Awaited::Reading,
+                Awaited::Known(None) => {}
+            }
+        }
+        Mark::looked_up(shown, &server.name)
+    }
+
+    fn site_icon(&self, source: &Source) -> Awaited<Option<PathBuf>> {
+        match self.site_icons.get(source) {
+            Some(icon) => Awaited::Known(icon.clone()),
+            None if self.site_icons_task.is_some() => Awaited::Reading,
+            None => Awaited::Known(None),
+        }
     }
 
     fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
@@ -4172,29 +4206,47 @@ impl SettingsView {
         sources.sort();
         sources.dedup();
         self.site_icons_task = Some(cx.spawn(async move |view, cx| {
-            let shown = cx
+            let (at, asked) = (folder.clone(), sources.clone());
+            let kept = cx
+                .background_spawn(async move {
+                    asked
+                        .into_iter()
+                        .filter_map(|source| match site_icons::kept(&at, &source) {
+                            Kept::Icon(icon) => Some((source, Some(icon))),
+                            Kept::Nothing => Some((source, None)),
+                            Kept::Due => None,
+                        })
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| view.show_site_icons(kept, cx));
+            let looked = cx
                 .background_spawn(async move {
                     read(&folder, &sources);
                     sources
                         .into_iter()
-                        .filter_map(|source| {
-                            let path = site_icons::shown(&folder, &source)?;
-                            Some((source, path))
+                        .map(|source| {
+                            let icon = site_icons::shown(&folder, &source);
+                            (source, icon)
                         })
-                        .collect::<HashMap<Source, PathBuf>>()
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.site_icons_task = None;
-                if view.site_icons != shown {
-                    view.site_icons = shown;
-                    cx.notify();
-                }
+                view.show_site_icons(looked, cx);
                 if view.site_icons_stale {
                     view.look_up_site_icons(cx);
                 }
             });
         }));
+    }
+
+    fn show_site_icons(&mut self, icons: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        if self.site_icons != icons {
+            self.site_icons = icons;
+            cx.notify();
+        }
     }
 
     fn secret_field(
