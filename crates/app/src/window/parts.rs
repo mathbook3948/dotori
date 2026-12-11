@@ -70,13 +70,7 @@ pub(crate) fn character_tile(theme: &Theme, character: Character, size: f32, rad
         .size(px(size))
         .rounded(px(radius))
         .bg(theme.tile())
-        .child(figure(
-            character,
-            theme,
-            size,
-            theme.tile().into(),
-            Moves::still(),
-        ))
+        .child(figure(character, theme, size, theme.tile(), Moves::still()))
 }
 
 /// A part with nothing in it yet: the part's own icon and a quiet title, and under the title

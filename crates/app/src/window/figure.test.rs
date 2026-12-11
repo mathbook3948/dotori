@@ -90,3 +90,81 @@ fn every_paint_has_a_token_in_design_md() {
     }
     assert_eq!(PAINTS.len(), Paint::BODIES.len() + Paint::TOPS.len());
 }
+
+#[test]
+fn every_top_stands_apart_from_its_body() {
+    for kind in Kind::ALL {
+        let top = drawn(&path_of(kind, "top"));
+        let body = drawn(&path_of(kind, "body"));
+        let near = |x: u32, y: u32| {
+            (x.saturating_sub(2)..=(x + 2).min(127)).any(|nx| {
+                (y.saturating_sub(2)..=(y + 2).min(127))
+                    .any(|ny| body.pixel(nx, ny).expect("in").alpha() > 0)
+            })
+        };
+        for y in 0..128 {
+            for x in 0..128 {
+                if top.pixel(x, y).expect("in").alpha() > 0 {
+                    assert!(!near(x, y), "{kind:?} touches its body at {x},{y}");
+                }
+            }
+        }
+    }
+}
+
+fn looks() -> impl Iterator<Item = Theme> {
+    crate::window::themes::THEMES
+        .iter()
+        .flat_map(|(_, light, dark)| [*light, *dark])
+}
+
+#[test]
+fn every_paint_shows_on_each_canvas_and_tile() {
+    for theme in looks() {
+        for (name, _, _) in PAINTS {
+            let shown = paint(
+                Paint::BODIES
+                    .into_iter()
+                    .chain(Paint::TOPS)
+                    .find(|paint| paint.name() == name)
+                    .expect("a paint"),
+                &theme,
+            );
+            for ground in [theme.canvas, theme.tile()] {
+                assert!(
+                    contrast(shown, ground) >= 1.5,
+                    "{name} on {ground:?}: {}",
+                    contrast(shown, ground)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_eyes_stand_out_from_every_body_on_every_ground() {
+    for theme in looks() {
+        for body in Paint::BODIES {
+            let body = paint(body, &theme);
+            for ground in [theme.canvas, theme.tile()] {
+                let eyes = eyes(body, ground, &theme);
+                assert!(
+                    contrast(eyes, body) >= 3.,
+                    "{body:?} on {ground:?}: {}",
+                    contrast(eyes, body)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dotoris_own_eyes_are_holes_on_every_ground() {
+    let own = crate::character::Character::default();
+    for theme in looks() {
+        let body = paint(own.body, &theme);
+        for ground in [theme.canvas, theme.tile()] {
+            assert_eq!(eyes(body, ground, &theme), ground);
+        }
+    }
+}

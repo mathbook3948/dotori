@@ -56,51 +56,52 @@ const ACORN: Shape = Shape {
 };
 
 const CHESTNUT: Shape = Shape {
-    top: r#"<path d="M256 96 C268 112 282 128 300 140 C276 150 236 150 212 140 C230 128 244 112 256 96 Z"/>"#,
+    top: r#"<path d="M256 74 C268 90 282 106 300 118 C276 128 236 128 212 118 C230 106 244 90 256 74 Z"/>"#,
     body: "M256 138 C318 164 410 230 410 330 C410 404 344 450 256 450 C168 450 102 404 102 330 C102 230 194 164 256 138 Z",
     marks: r#"<path d="M120 392 C170 420 342 420 392 392 C372 432 320 450 256 450 C192 450 140 432 120 392 Z"/>"#,
     eyes: r#"<rect x="187" y="287" width="38" height="62" rx="19"/><rect x="287" y="287" width="38" height="62" rx="19"/>"#,
-    top_foot: 144.,
+    top_foot: 124.,
     eye_middle: 318.,
 };
 
 const PEANUT: Shape = Shape {
-    top: r#"<path d="M256 150 C250 120 236 100 210 92 C204 118 222 140 256 150 Z"/><path d="M256 150 C262 116 282 96 316 92 C320 124 292 146 256 150 Z"/>"#,
+    top: r#"<path d="M256 130 C250 100 236 80 210 72 C204 98 222 120 256 130 Z"/><path d="M256 130 C262 96 282 76 316 72 C320 104 292 126 256 130 Z"/>"#,
     body: "M256 146 C330 146 362 196 362 244 C362 284 342 300 342 320 C342 342 370 360 370 396 C370 432 320 450 256 450 C192 450 142 432 142 396 C142 360 170 342 170 320 C170 300 150 284 150 244 C150 196 182 146 256 146 Z",
     marks: "",
     eyes: r#"<rect x="195" y="221" width="34" height="54" rx="17"/><rect x="283" y="221" width="34" height="54" rx="17"/>"#,
-    top_foot: 150.,
+    top_foot: 130.,
     eye_middle: 248.,
 };
 
 const PINE_CONE: Shape = Shape {
-    top: r#"<rect x="242" y="80" width="28" height="70" rx="14" transform="rotate(-10 256 115)"/>"#,
+    top: r#"<rect x="242" y="62" width="28" height="66" rx="14" transform="rotate(-10 256 95)"/>"#,
     body: "M256 142 C330 142 392 200 392 290 C392 372 330 438 256 450 C182 438 120 372 120 290 C120 200 182 142 256 142 Z",
     marks: "",
     eyes: r#"<rect x="187" y="269" width="38" height="62" rx="19"/><rect x="287" y="269" width="38" height="62" rx="19"/>"#,
-    top_foot: 146.,
+    top_foot: 128.,
     eye_middle: 300.,
 };
 
 const SEED: Shape = Shape {
-    top: r#"<path d="M236 112 C240 92 272 92 276 112 L268 138 H244 Z"/>"#,
+    top: r#"<path d="M236 88 C240 68 272 68 276 88 L268 114 H244 Z"/>"#,
     body: "M256 128 C322 150 372 230 372 316 C372 396 320 450 256 450 C192 450 140 396 140 316 C140 230 190 150 256 128 Z",
     marks: "",
     eyes: r#"<rect x="191" y="289" width="38" height="62" rx="19"/><rect x="283" y="289" width="38" height="62" rx="19"/>"#,
-    top_foot: 134.,
+    top_foot: 114.,
     eye_middle: 320.,
 };
 
 const BEAN: Shape = Shape {
-    top: r#"<path d="M262 196 C254 160 270 126 306 112 C318 146 304 180 262 196 Z"/><rect x="250" y="180" width="20" height="44" rx="10"/>"#,
+    top: r#"<path d="M262 196 C254 160 270 126 306 112 C318 146 304 180 262 196 Z"/><rect x="250" y="176" width="20" height="38" rx="10"/>"#,
     body: "M104 296 C104 232 160 206 212 222 C240 231 272 231 300 222 C352 206 408 232 408 296 C408 386 340 450 256 450 C172 450 104 386 104 296 Z",
     marks: "",
     eyes: r#"<rect x="187" y="295" width="38" height="62" rx="19"/><rect x="287" y="295" width="38" height="62" rx="19"/>"#,
-    top_foot: 224.,
+    top_foot: 214.,
     eye_middle: 326.,
 };
 
 const TEXTURE_SHADE: f32 = 0.2;
+const EYE_CONTRAST: f32 = 3.;
 
 const ROOT: &str = "character";
 
@@ -234,17 +235,43 @@ impl Moves {
     }
 }
 
-/// `character` in the look of `theme`, `side` points square, with its eyes in `eyes`, the color
-/// of what it stands on.
+/// The color of the eyes of a character whose body is `body`, standing on `ground`: holes that
+/// show the ground where they stand out from the body, and the theme's text where they would not.
+pub(crate) fn eyes(body: Rgba, ground: Rgba, theme: &Theme) -> Rgba {
+    if contrast(body, ground) >= EYE_CONTRAST {
+        ground
+    } else {
+        theme.text
+    }
+}
+
+/// The WCAG contrast ratio between `one` and `other`.
+pub(crate) fn contrast(one: Rgba, other: Rgba) -> f32 {
+    let luminance = |color: Rgba| {
+        let linear = |channel: f32| {
+            if channel <= 0.039_28 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// `character` in the look of `theme`, `side` points square, standing on `ground`.
 pub(crate) fn figure(
     character: Character,
     theme: &Theme,
     side: f32,
-    eyes: Hsla,
+    ground: Rgba,
     moves: Moves,
 ) -> Div {
     let kind = character.kind;
     let body = paint(character.body, theme);
+    let eyes = Hsla::from(eyes(body, ground, theme));
     let has_texture = character.texture != Texture::Plain || !shape(kind).marks.is_empty();
     let pieces = [
         Some((

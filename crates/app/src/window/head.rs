@@ -150,7 +150,7 @@ impl Render for Head {
                 character,
                 &theme,
                 PICTURE,
-                theme.canvas.into(),
+                theme.canvas,
                 moves,
             ))
     }

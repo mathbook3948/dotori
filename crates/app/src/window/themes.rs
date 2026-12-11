@@ -233,7 +233,7 @@ pub(crate) const LOGO: (Logo, Logo) = (
 /// The paints the owner dresses the character in: each one's name, its light look and its
 /// dark look.
 pub(crate) const PAINTS: [(&str, Rgba, Rgba); 18] = [
-    ("acorn", hex(0xC98A4BFF), hex(0xD99A5BFF)),
+    ("acorn", hex(0xB67839FF), hex(0xD99A5BFF)),
     ("chestnut", hex(0x9A6440FF), hex(0xB07A52FF)),
     ("peanut", hex(0xD8B27AFF), hex(0xDDBA86FF)),
     ("honey", hex(0xE0B04AFF), hex(0xE8BC5AFF)),
@@ -250,5 +250,5 @@ pub(crate) const PAINTS: [(&str, Rgba, Rgba); 18] = [
     ("plum", hex(0x6B3A5AFF), hex(0x935478FF)),
     ("brick", hex(0x9C4430FF), hex(0xBF6650FF)),
     ("mustard", hex(0xB08A2EFF), hex(0xC9A447FF)),
-    ("cream", hex(0xE8D2B0FF), hex(0xE8D2B0FF)),
+    ("cream", hex(0xC8A878FF), hex(0xE8D2B0FF)),
 ];
