@@ -72,6 +72,7 @@ use crate::window::pcs::copied_code;
 use crate::window::pcs::join_target;
 use crate::window::pcs::shown_name;
 use crate::window::sandbox::State as SandboxState;
+use crate::window::spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -911,20 +912,18 @@ impl SettingsView {
                 .mb_3(),
             );
         let key_intro = |uses: String, page: &'static str| {
-            div()
-                .mb_4()
-                .flex()
-                .flex_wrap()
-                .gap_x_1()
-                .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(theme.muted)
-                .children(
-                    uses.split(' ')
-                        .map(|word| div().child(word.to_owned()))
-                        .collect::<Vec<_>>(),
-                )
-                .child(link(theme, "make-key", words.make_key, page))
+            div().mb_4().child(
+                spaced::words()
+                    .text_size(px(13.))
+                    .line_height(px(20.))
+                    .text_color(theme.muted)
+                    .children(
+                        uses.split(' ')
+                            .map(|word| div().child(word.to_owned()))
+                            .collect::<Vec<_>>(),
+                    )
+                    .child(link(theme, "make-key", words.make_key, page)),
+            )
         };
         let intro = match chosen {
             Provider::Anthropic => key_intro((words.key_use)(), KEYS_PAGE),

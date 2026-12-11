@@ -841,9 +841,6 @@ const ACORN_WIDTH: f32 = 176.;
 const ACORN_HEIGHT: f32 = 196.;
 const ACORN: &str = include_str!("acorn.svg");
 
-/// Text that wraps only between words. GPUI breaks Korean between any two syllables, so each
-/// word is laid out on its own and lines break at the spaces. Runs of spaces and indentation keep
-/// their width. A word wider than the line still wraps inside itself.
 /// A `caption` line that leads somewhere else in the settings: the words before the link, the
 /// link in `text` underlined, and the words after. `id` names the link for tests.
 pub(crate) fn link_line(
@@ -851,12 +848,9 @@ pub(crate) fn link_line(
     id: &'static str,
     words: [&'static str; 3],
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> Div {
+) -> Spaced {
     let [before, link, after] = words;
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_1()
+    spaced::words()
         .text_xs()
         .text_color(theme.muted)
         .when(!before.is_empty(), |line| line.child(before))
@@ -904,6 +898,9 @@ pub(crate) fn thinking(
         )
 }
 
+/// Text that wraps only between words. GPUI breaks Korean between any two syllables, so each
+/// word is laid out on its own and lines break at the spaces. Runs of spaces and indentation keep
+/// their width. A word wider than the line still wraps inside itself.
 pub(crate) fn prose(text: &str) -> Div {
     prose_in(text, None)
 }
