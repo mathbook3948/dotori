@@ -147,6 +147,28 @@ pub enum Audience {
     Anyone(String),
 }
 
+impl Audience {
+    /// Who can read the room, as the model is told.
+    pub fn readers(&self) -> String {
+        match self {
+            Self::Owner => String::from("only the owner"),
+            Self::People { some, total } => {
+                let others = total.saturating_sub(1);
+                let person = if others == 1 { "person" } else { "people" };
+                if some.is_empty() {
+                    format!("the owner and {others} other {person}")
+                } else {
+                    format!(
+                        "the owner and {others} other {person}, such as {}",
+                        some.join(", ")
+                    )
+                }
+            }
+            Self::Anyone(scope) => format!("anyone in {scope}"),
+        }
+    }
+}
+
 /// Everything heard now is the owner's. `Other` survives only in records from before dotori
 /// heard the owner alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

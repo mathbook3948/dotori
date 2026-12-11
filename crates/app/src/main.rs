@@ -42,6 +42,7 @@ mod recall;
 mod replace;
 mod replication;
 mod room_cards;
+mod room_reading;
 mod routines;
 mod sandbox;
 mod screen_link;

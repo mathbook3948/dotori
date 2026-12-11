@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_connectors::channel::room::Rooms;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
@@ -554,6 +555,8 @@ impl Channel for Messenger {
         Place::new("dm")
     }
 }
+
+impl Rooms for Messenger {}
 
 impl Cards for Messenger {
     fn post(&self, _place: Place, _card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {

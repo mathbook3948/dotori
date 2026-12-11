@@ -66,6 +66,8 @@ impl Channel for Chat {
     }
 }
 
+impl Rooms for Chat {}
+
 impl Cards for Chat {
     fn post(&self, _: Place, _: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {
         Box::pin(async {

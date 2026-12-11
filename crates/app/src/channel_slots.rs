@@ -10,6 +10,9 @@ use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::discord::DISCORD;
+use dotori_connectors::channel::room::Listed;
+use dotori_connectors::channel::room::Page;
+use dotori_connectors::channel::room::Rooms;
 use dotori_connectors::channel::slack::SLACK;
 use dotori_connectors::channel::telegram::TELEGRAM;
 use dotori_core::BoxFuture;
@@ -140,6 +143,21 @@ impl Channel for Slot {
             .borrow()
             .as_ref()
             .map_or_else(|| Place::new(""), |chat| chat.private_place())
+    }
+}
+
+impl Rooms for Slot {
+    fn rooms(&self) -> BoxFuture<'_, Result<Vec<Listed>, ChannelError>> {
+        Box::pin(async move { self.held()?.rooms().await })
+    }
+
+    fn read(
+        &self,
+        place: Place,
+        before: Option<String>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Page, ChannelError>> {
+        Box::pin(async move { self.held()?.read(place, before, limit).await })
     }
 }
 

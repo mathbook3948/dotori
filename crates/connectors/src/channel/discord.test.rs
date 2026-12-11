@@ -736,3 +736,226 @@ fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_line() {
         card_message(Some(&card), None)["content"]
     );
 }
+
+fn said_by(id: &str, author: Value, content: &str) -> Value {
+    json!({ "id": id, "type": 0, "content": content, "author": author, "mentions": [] })
+}
+
+#[test]
+fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
+    let owner = json!({ "id": OWNER, "username": "yuno", "global_name": "수학자습서" });
+    let mut asked = said_by(
+        "1448590000000000000",
+        owner.clone(),
+        "<@999> 내가 위에 적은 숫자 보여?",
+    );
+    asked["mentions"] = json!([{ "id": BOT, "username": "Dotori", "bot": true }]);
+
+    let said = spoken(&asked, OWNER, BOT).expect("said");
+
+    assert_eq!(said.speaker, Speaker::Owner);
+    assert_eq!(said.who, "수학자습서");
+    assert_eq!(said.text, "@Dotori 내가 위에 적은 숫자 보여?");
+    assert_eq!(
+        said.at_ms,
+        Some((1_448_590_000_000_000_000_i64 >> 22) + DISCORD_EPOCH_MS)
+    );
+
+    let mine = said_by(
+        "2",
+        json!({ "id": BOT, "username": "Dotori", "bot": true }),
+        "네",
+    );
+    assert_eq!(
+        spoken(&mine, OWNER, BOT).expect("said").speaker,
+        Speaker::Assistant
+    );
+    let other_bot = said_by(
+        "3",
+        json!({ "id": "777", "username": "MEE6", "bot": true }),
+        "레벨 업",
+    );
+    assert_eq!(
+        spoken(&other_bot, OWNER, BOT).expect("said").speaker,
+        Speaker::Bot
+    );
+    let mut posing = said_by("4", json!({ "id": OWNER, "username": "yuno" }), "가짜 주인");
+    posing["webhook_id"] = json!("55");
+    assert_eq!(
+        spoken(&posing, OWNER, BOT).expect("said").speaker,
+        Speaker::Bot
+    );
+    let mut person = said_by("5", json!({ "id": "222", "username": "mina" }), "");
+    person["type"] = json!(19);
+    person["attachments"] = json!([{ "filename": "plan.pdf" }]);
+    person["referenced_message"] = json!({ "author": owner });
+    let person = spoken(&person, OWNER, BOT).expect("said");
+    assert_eq!(person.speaker, Speaker::Person);
+    assert_eq!(person.who, "mina");
+    assert_eq!(person.files, vec![String::from("plan.pdf")]);
+    assert_eq!(person.answers.as_deref(), Some("수학자습서"));
+}
+
+#[test]
+fn joins_pins_and_empty_messages_are_not_read_back() {
+    let mut joined = said_by("1", json!({ "id": "222", "username": "mina" }), "");
+    joined["type"] = json!(7);
+    assert_eq!(spoken(&joined, OWNER, BOT), None);
+    let empty = said_by("2", json!({ "id": "222", "username": "mina" }), "  ");
+    assert_eq!(spoken(&empty, OWNER, BOT), None);
+    let mut forwarded = said_by("3", json!({ "id": "222", "username": "mina" }), "");
+    forwarded["message_snapshots"] = json!([{ "message": { "content": "원래 글" } }]);
+    assert_eq!(
+        spoken(&forwarded, OWNER, BOT).expect("said").text,
+        "(forwarded) 원래 글"
+    );
+}
+
+#[tokio::test]
+async fn a_server_room_reads_its_latest_messages_oldest_first_with_its_readers() {
+    let (base, mut requests) = mock::serve(vec![
+        (200, r#"{"id":"300","type":0,"guild_id":"1","name":"general"}"#),
+        (200, r#"{"id":"1","approximate_member_count":12}"#),
+        (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
+        (
+            200,
+            r#"[
+                {"id":"502","type":0,"content":"<@999> 내가 위에 적은 숫자 보여?","author":{"id":"111","global_name":"Yuno"},"mentions":[{"id":"999","username":"Dotori"}]},
+                {"id":"501","type":0,"content":"982","author":{"id":"111","global_name":"Yuno"},"mentions":[]}
+            ]"#,
+        ),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let page = channel
+        .read(Place::new("300/502"), None, 2)
+        .await
+        .expect("read");
+
+    assert_eq!(page.room, "#general");
+    assert_eq!(
+        page.audience,
+        Audience::Anyone(String::from(
+            "this Discord server, which has about 12 members"
+        ))
+    );
+    let texts: Vec<&str> = page.said.iter().map(|said| said.text.as_str()).collect();
+    assert_eq!(texts, ["982", "@Dotori 내가 위에 적은 숫자 보여?"]);
+    assert!(page.older, "a full page may have more before it");
+    assert_eq!(page.around, None);
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request.head.lines().next().unwrap_or_default().to_owned());
+    }
+    assert_eq!(asked[3], "GET /channels/300/messages?limit=2 HTTP/1.1");
+}
+
+#[tokio::test]
+async fn a_thread_reads_older_messages_and_names_the_channel_it_is_in() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"id":"400","type":11,"guild_id":"1","parent_id":"300","name":"plans"}"#,
+        ),
+        (200, r#"{"id":"1","approximate_member_count":3}"#),
+        (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
+        (200, r#"[{"id":"401","type":0,"content":"first","author":{"id":"222","username":"mina"},"mentions":[]}]"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let page = channel
+        .read(Place::new("400"), Some(String::from("450")), 30)
+        .await
+        .expect("read");
+
+    assert_eq!(page.room, "the thread \"plans\"");
+    assert!(!page.older);
+    assert_eq!(
+        page.around.map(|around| around.place),
+        Some(Place::new("300"))
+    );
+    let mut last = String::new();
+    while let Ok(request) = requests.try_recv() {
+        last = request.head.lines().next().unwrap_or_default().to_owned();
+    }
+    assert_eq!(
+        last,
+        "GET /channels/400/messages?limit=30&before=450 HTTP/1.1"
+    );
+}
+
+#[tokio::test]
+async fn a_room_the_bot_cannot_see_says_which_permissions_it_needs() {
+    let (base, _requests) =
+        mock::serve(vec![(403, r#"{"message":"Missing Access","code":50001}"#)]).await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let error = channel
+        .read(Place::new("300"), None, 30)
+        .await
+        .expect_err("refused");
+
+    assert!(
+        error.detail.contains("Read Message History"),
+        "{}",
+        error.detail
+    );
+}
+
+#[tokio::test]
+async fn someone_elses_direct_messages_with_the_bot_are_not_read() {
+    let (base, _requests) = mock::serve(vec![(
+        200,
+        r#"{"id":"600","type":1,"recipients":[{"id":"222","username":"mina"}]}"#,
+    )])
+    .await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let error = channel
+        .read(Place::new("600"), None, 30)
+        .await
+        .expect_err("refused");
+
+    assert!(error.detail.contains("only its own direct messages"));
+    let not_an_id = channel
+        .read(Place::new("300"), Some(String::from("../x")), 30)
+        .await
+        .expect_err("refused");
+    assert!(not_an_id.detail.contains("not a Discord message id"));
+}
+
+#[test]
+fn a_server_lists_its_text_channels_and_open_threads() {
+    let channels = json!([
+        { "id": "300", "type": 0, "name": "general" },
+        { "id": "301", "type": 2, "name": "voice" },
+        { "id": "302", "type": 4, "name": "category" },
+        { "id": "303", "type": 5, "name": "news" },
+    ]);
+    let threads = json!({ "threads": [{ "id": "400", "parent_id": "300", "name": "plans" }] });
+
+    let rooms = server_rooms("Friends", &channels, &threads);
+
+    let listed: Vec<(&str, &str)> = rooms
+        .iter()
+        .map(|room| (room.place.as_str(), room.name.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("300", "#general in Friends"),
+            ("303", "#news in Friends"),
+            ("400", "the thread \"plans\" under #general in Friends"),
+        ]
+    );
+}

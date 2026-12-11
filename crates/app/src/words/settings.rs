@@ -395,7 +395,7 @@ pub(crate) const KOREAN: Settings = Settings {
     slack_about: || channel_about_ko("채널"),
     slack_steps: [
         "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
-        "봇 권한 app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read, groups:read를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
+        "봇 권한 app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
         "두 토큰을 아래에 붙여 넣어 주세요.",
     ],
     app_token: "앱 토큰",
@@ -642,7 +642,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     slack_about: || channel_about_en("channel"),
     slack_steps: [
         "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
-        "Give the bot the app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read and groups:read scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
+        "Give the bot the app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read and mpim:history scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
         "Paste both tokens below.",
     ],
     app_token: "App token",

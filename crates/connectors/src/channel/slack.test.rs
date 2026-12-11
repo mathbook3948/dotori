@@ -3,6 +3,7 @@ use std::time::Duration;
 use dotori_core::channel::InboxClosedError;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
+use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time;
@@ -512,5 +513,216 @@ fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_section() {
             .iter()
             .collect::<Vec<_>>(),
         kept
+    );
+}
+
+#[test]
+fn a_message_read_back_names_who_said_it_and_who_it_mentions() {
+    let message = json!({
+        "type": "message",
+        "user": "U2",
+        "ts": "1765425480.000200",
+        "text": "<@U1> <@UBOT> 회의는 3시 &amp; <#C1|general>",
+        "files": [{ "name": "plan.pdf" }],
+    });
+    let users = named(&message);
+    assert_eq!(users, ["U2", "U1", "UBOT"]);
+    let names: HashMap<String, String> = [("U2", "Mina"), ("U1", "Yuno"), ("UBOT", "dotori")]
+        .into_iter()
+        .map(|(id, name)| (id.to_owned(), name.to_owned()))
+        .collect();
+
+    let said = spoken(&message, "U1", "UBOT", &names).expect("said");
+
+    assert_eq!(said.who, "Mina");
+    assert_eq!(said.speaker, Speaker::Person);
+    assert_eq!(said.text, "@Yuno @dotori 회의는 3시 & #general");
+    assert_eq!(said.files, ["plan.pdf"]);
+    assert_eq!(said.at_ms, Some(1_765_425_480_000));
+
+    let mine = json!({ "user": "UBOT", "bot_id": "B1", "ts": "1.1", "text": "네" });
+    assert_eq!(
+        spoken(&mine, "U1", "UBOT", &names).expect("said").speaker,
+        Speaker::Assistant
+    );
+    let app = json!({ "subtype": "bot_message", "bot_id": "B2", "username": "Jira", "ts": "1.2", "text": "티켓" });
+    let app = spoken(&app, "U1", "UBOT", &names).expect("said");
+    assert_eq!((app.speaker, app.who.as_str()), (Speaker::Bot, "Jira"));
+    let joined = json!({ "subtype": "channel_join", "user": "U2", "ts": "1.3", "text": "joined" });
+    assert_eq!(spoken(&joined, "U1", "UBOT", &names), None);
+}
+
+#[tokio::test]
+async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true}}"#,
+        ),
+        (200, r#"{"ok":true,"user_id":"UBOT"}"#),
+        (
+            200,
+            r#"{"ok":true,"messages":[
+                {"user":"U2","ts":"1.000100","text":"982"},
+                {"user":"U1","ts":"1.000200","text":"<@UBOT> 위에 숫자 보여?"},
+                {"user":"UBOT","bot_id":"B1","ts":"1.000300","text":"982요"}
+            ]}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Yuno"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"dotori"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_private":false}}"#,
+        ),
+    ])
+    .await;
+    let channel = channel_at(base);
+
+    let page = channel
+        .read(Place::new("C1/1.000100"), None, 2)
+        .await
+        .expect("read");
+
+    assert_eq!(page.room, "a thread in #general");
+    let lines: Vec<(&str, &str)> = page
+        .said
+        .iter()
+        .map(|said| (said.who.as_str(), said.text.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [("Yuno", "@dotori 위에 숫자 보여?"), ("dotori", "982요")]
+    );
+    assert!(page.older, "the thread's first message was left out");
+    assert_eq!(page.audience, Audience::Anyone(String::from(WORKSPACE)));
+    assert_eq!(
+        page.around.map(|around| (around.place, around.name)),
+        Some((Place::new("C1"), String::from("#general")))
+    );
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request.head.lines().next().unwrap_or_default().to_owned());
+    }
+    assert_eq!(
+        asked[2],
+        "GET /conversations.replies?channel=C1&ts=1.000100&limit=1000 HTTP/1.1"
+    );
+}
+
+#[tokio::test]
+async fn a_channel_reads_older_messages_before_a_timestamp() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"D1","is_im":true,"user":"U1"}}"#,
+        ),
+        (200, r#"{"ok":true,"user_id":"UBOT"}"#),
+        (
+            200,
+            r#"{"ok":true,"has_more":true,"messages":[
+                {"user":"UBOT","ts":"5.000002","text":"둘"},
+                {"user":"U1","ts":"5.000001","text":"하나"}
+            ]}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Yuno"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"dotori"}}}"#,
+        ),
+    ])
+    .await;
+    let channel = channel_at(base);
+
+    let page = channel
+        .read(Place::new("D1"), Some(String::from("6.000000")), 2)
+        .await
+        .expect("read");
+
+    let texts: Vec<&str> = page.said.iter().map(|said| said.text.as_str()).collect();
+    assert_eq!(texts, ["하나", "둘"]);
+    assert!(page.older);
+    assert_eq!(page.audience, Audience::Owner);
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request.head.lines().next().unwrap_or_default().to_owned());
+    }
+    assert_eq!(
+        asked[2],
+        "GET /conversations.history?channel=D1&limit=2&latest=6.000000&inclusive=false HTTP/1.1"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_scope_says_which_scopes_to_add() {
+    let (base, _requests) = mock::serve(vec![(
+        200,
+        r#"{"ok":false,"error":"missing_scope","needed":"channels:history"}"#,
+    )])
+    .await;
+
+    let error = channel_at(base)
+        .read(Place::new("C1"), None, 30)
+        .await
+        .expect_err("refused");
+
+    assert!(
+        error.detail.contains("channels:history"),
+        "{}",
+        error.detail
+    );
+    let bad = channel_at(String::from("http://127.0.0.1:1"))
+        .read(Place::new("C1"), Some(String::from("1&x=2")), 30)
+        .await
+        .expect_err("refused");
+    assert!(bad.detail.contains("not a Slack message timestamp"));
+}
+
+#[tokio::test]
+async fn someone_elses_direct_messages_are_not_read_and_only_the_owners_are_listed() {
+    let (base, _requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"D2","is_im":true,"user":"U2"}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channels":[
+                {"id":"C1","name":"general","is_channel":true},
+                {"id":"D1","is_im":true,"user":"U1"},
+                {"id":"D2","is_im":true,"user":"U2"},
+                {"id":"G1","name":"mpdm-a--b-1","is_mpim":true}
+            ],"response_metadata":{"next_cursor":""}}"#,
+        ),
+    ])
+    .await;
+    let channel = channel_at(base);
+
+    let error = channel
+        .read(Place::new("D2"), None, 30)
+        .await
+        .expect_err("refused");
+    assert!(error.detail.contains("only its own direct messages"));
+
+    let rooms = channel.rooms().await.expect("listed");
+    let listed: Vec<(&str, &str)> = rooms
+        .iter()
+        .map(|room| (room.place.as_str(), room.name.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("C1", "#general"),
+            ("@owner", "direct messages with the owner"),
+            ("G1", "the group conversation mpdm-a--b-1"),
+        ]
     );
 }

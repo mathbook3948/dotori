@@ -37,6 +37,7 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::room::Rooms;
 
 /// The channel id of Telegram.
 pub const TELEGRAM: &str = "telegram";
@@ -594,6 +595,8 @@ impl Channel for TelegramChannel {
         })
     }
 }
+
+impl Rooms for TelegramChannel {}
 
 impl Cards for TelegramChannel {
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {
