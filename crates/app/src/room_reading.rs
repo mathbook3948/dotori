@@ -117,7 +117,21 @@ impl RoomReading {
             .read(Place::new(place), text("before").map(str::to_owned), limit)
             .await
             .map_err(|error| error.detail)?;
-        may_carry(asked_from.as_ref(), channel, place, &page)?;
+        let carried_to = match &asked_from {
+            Some(asked)
+                if asked.address.channel.as_str() == channel && page.public_in.is_some() =>
+            {
+                chat.space(asked.address.place.clone()).await.ok().flatten()
+            }
+            _ => None,
+        };
+        may_carry(
+            asked_from.as_ref(),
+            carried_to.as_deref(),
+            channel,
+            place,
+            &page,
+        )?;
         let routines = Arc::clone(&self.routines);
         let zone = tokio::task::spawn_blocking(move || routines.zone())
             .await
@@ -140,10 +154,11 @@ impl RoomReading {
 
 /// Whether what the room at `place` says may be read for an answer in the room the owner asked
 /// from, so no one can have the model carry a room's talk to people who cannot read that room.
-/// An owner-only room may read any room. A shared room, or a call with no room, reads only
-/// itself and rooms anyone in the same channel's wider group can read.
+/// An owner-only room may read any room. A shared room reads itself, and a room everyone in
+/// `space`, the space the shared room is wholly inside, can read. A call with no room reads none.
 pub(crate) fn may_carry(
     asked_from: Option<&Origin>,
+    space: Option<&str>,
     channel: &str,
     place: &str,
     page: &Page,
@@ -154,7 +169,8 @@ pub(crate) fn may_carry(
         asked.address.channel.as_str() == channel
             && room(asked.address.place.as_str()) == room(place)
     });
-    let public_here = matches!(page.audience, Audience::Anyone(_))
+    let public_here = space.is_some()
+        && page.public_in.as_deref() == space
         && asked_from.is_some_and(|asked| asked.address.channel.as_str() == channel);
     if owner_only || same_room || public_here {
         return Ok(());

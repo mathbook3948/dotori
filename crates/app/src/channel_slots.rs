@@ -159,6 +159,10 @@ impl Rooms for Slot {
     ) -> BoxFuture<'_, Result<Page, ChannelError>> {
         Box::pin(async move { self.held()?.read(place, before, limit).await })
     }
+
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        Box::pin(async move { self.held()?.space(place).await })
+    }
 }
 
 impl Cards for Slot {

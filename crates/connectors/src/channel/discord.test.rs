@@ -814,7 +814,11 @@ fn joins_pins_and_empty_messages_are_not_read_back() {
 #[tokio::test]
 async fn a_server_room_reads_its_latest_messages_oldest_first_with_its_readers() {
     let (base, mut requests) = mock::serve(vec![
-        (200, r#"{"id":"300","type":0,"guild_id":"1","name":"general"}"#),
+        (
+            200,
+            r#"{"id":"300","type":0,"guild_id":"1","name":"general","permission_overwrites":[]}"#,
+        ),
+        (200, r#"[{"id":"1","permissions":"1024"}]"#),
         (200, r#"{"id":"1","approximate_member_count":12}"#),
         (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
         (
@@ -846,11 +850,12 @@ async fn a_server_room_reads_its_latest_messages_oldest_first_with_its_readers()
     assert_eq!(texts, ["982", "@Dotori 내가 위에 적은 숫자 보여?"]);
     assert!(page.older, "a full page may have more before it");
     assert_eq!(page.around, None);
+    assert_eq!(page.public_in.as_deref(), Some("1"));
     let mut asked = Vec::new();
     while let Ok(request) = requests.try_recv() {
         asked.push(request.head.lines().next().unwrap_or_default().to_owned());
     }
-    assert_eq!(asked[3], "GET /channels/300/messages?limit=2 HTTP/1.1");
+    assert_eq!(asked[4], "GET /channels/300/messages?limit=2 HTTP/1.1");
 }
 
 #[tokio::test]
@@ -860,6 +865,11 @@ async fn a_thread_reads_older_messages_and_names_the_channel_it_is_in() {
             200,
             r#"{"id":"400","type":11,"guild_id":"1","parent_id":"300","name":"plans"}"#,
         ),
+        (
+            200,
+            r#"{"id":"300","type":0,"guild_id":"1","permission_overwrites":[]}"#,
+        ),
+        (200, r#"[{"id":"1","permissions":"1024"}]"#),
         (200, r#"{"id":"1","approximate_member_count":3}"#),
         (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
         (200, r#"[{"id":"401","type":0,"content":"first","author":{"id":"222","username":"mina"},"mentions":[]}]"#),
@@ -957,5 +967,103 @@ fn a_server_lists_its_text_channels_and_open_threads() {
             ("303", "#news in Friends"),
             ("400", "the thread \"plans\" under #general in Friends"),
         ]
+    );
+}
+
+#[test]
+fn a_room_is_the_whole_servers_only_when_the_everyone_role_sees_it() {
+    let roles = json!([{ "id": "1", "permissions": "1024" }, { "id": "7", "permissions": "0" }]);
+    let open = json!({ "permission_overwrites": [{ "id": "7", "type": 0, "deny": "1024" }] });
+    let locked = json!({ "permission_overwrites": [{ "id": "1", "type": 0, "deny": "1024", "allow": "0" }] });
+    assert!(everyone_sees("1", &roles, &open));
+    assert!(!everyone_sees("1", &roles, &locked));
+
+    let hidden_by_default = json!([{ "id": "1", "permissions": "0" }]);
+    let let_in = json!({ "permission_overwrites": [{ "id": "1", "type": 0, "allow": "1024", "deny": "0" }] });
+    assert!(!everyone_sees("1", &hidden_by_default, &open));
+    assert!(everyone_sees("1", &hidden_by_default, &let_in));
+    assert!(
+        !everyone_sees("1", &json!([]), &open),
+        "an unknown role sees nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_channel_locked_to_some_roles_is_not_the_whole_servers() {
+    let (base, _requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"id":"301","type":0,"guild_id":"1","name":"mods","permission_overwrites":[{"id":"1","type":0,"allow":"0","deny":"1024"}]}"#,
+        ),
+        (200, r#"[{"id":"1","permissions":"1024"}]"#),
+        (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
+        (200, r#"[]"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let page = channel
+        .read(Place::new("301"), None, 30)
+        .await
+        .expect("read");
+
+    assert_eq!(page.public_in, None);
+    assert_eq!(
+        page.audience,
+        Audience::Anyone(String::from(SOME_OF_SERVER))
+    );
+}
+
+#[tokio::test]
+async fn a_private_thread_or_a_server_whose_roles_cannot_be_read_is_not_the_whole_servers() {
+    let (base, _requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"id":"401","type":12,"guild_id":"1","parent_id":"300","name":"secret"}"#,
+        ),
+        (200, r#"{"id":"999","username":"Dotori","bot":true}"#),
+        (200, r#"[]"#),
+        (
+            200,
+            r#"{"id":"302","type":0,"guild_id":"1","name":"general"}"#,
+        ),
+        (500, r#"{"message":"down"}"#),
+        (200, r#"[]"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let thread = channel
+        .read(Place::new("401"), None, 30)
+        .await
+        .expect("read");
+    let unknown = channel
+        .read(Place::new("302"), None, 30)
+        .await
+        .expect("read");
+
+    assert_eq!(thread.public_in, None);
+    assert_eq!(unknown.public_in, None);
+}
+
+#[tokio::test]
+async fn a_rooms_space_is_its_server_and_a_direct_message_has_none() {
+    let (base, _requests) =
+        mock::serve(vec![(200, r#"{"id":"300","type":0,"guild_id":"1"}"#)]).await;
+    let mut config = DiscordConfig::new("token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    assert_eq!(
+        channel.space(Place::new("300/502")).await.expect("known"),
+        Some(String::from("1"))
+    );
+    assert_eq!(
+        channel.space(Place::new("@owner")).await.expect("known"),
+        None
     );
 }

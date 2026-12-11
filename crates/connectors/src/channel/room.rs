@@ -53,6 +53,10 @@ pub struct Page {
     pub older: bool,
     /// The room a thread is in, when the place read is a thread.
     pub around: Option<Listed>,
+    /// The space, such as a Discord server or a Slack workspace, everyone in which can read the
+    /// room, when the channel made sure of it. `None` when the room is narrower, or when the
+    /// channel could not tell.
+    pub public_in: Option<String>,
 }
 
 /// A room dotori can read.
@@ -81,6 +85,15 @@ pub trait Rooms: Channel {
     ) -> BoxFuture<'_, Result<Page, ChannelError>> {
         let _ = (place, before, limit);
         Box::pin(async move { Err(unreadable(self)) })
+    }
+
+    /// The space the room at `place` belongs to, such as its Discord server, so that whoever
+    /// reads the room is among everyone in that space. `None` when the room has people from
+    /// outside any one space, such as a Slack channel shared with another organization, or when
+    /// the channel cannot tell.
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        let _ = place;
+        Box::pin(async { Ok(None) })
     }
 }
 

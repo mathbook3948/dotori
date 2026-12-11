@@ -475,7 +475,16 @@ impl SlackChannel {
                 place: Place::new(channel.clone()),
                 name: room_name(&info),
             }),
+            public_in: (flag("is_channel") && !flag("is_private"))
+                .then(|| home(&info))
+                .flatten(),
         })
+    }
+
+    async fn room_space(&self, place: &Place) -> Result<Option<String>, ChannelError> {
+        let (channel, _) = self.destination(place).await?;
+        let info = self.api.info(&channel).await.map_err(unread)?;
+        Ok(home(&info))
     }
 
     async fn listed(&self) -> Result<Vec<Listed>, ChannelError> {
@@ -524,6 +533,30 @@ impl Rooms for SlackChannel {
     ) -> BoxFuture<'_, Result<Page, ChannelError>> {
         Box::pin(async move { self.page(&place, before, limit).await })
     }
+
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        Box::pin(async move { self.room_space(&place).await })
+    }
+}
+
+/// The workspace a conversation is wholly inside, or `None` when people from another workspace
+/// or organization can be in it.
+pub(crate) fn home(room: &Value) -> Option<String> {
+    let shared = [
+        "is_shared",
+        "is_ext_shared",
+        "is_org_shared",
+        "is_pending_ext_shared",
+    ]
+    .iter()
+    .any(|flag| room.get(*flag).and_then(Value::as_bool) != Some(false));
+    if shared {
+        return None;
+    }
+    room.get("context_team_id")
+        .and_then(Value::as_str)
+        .filter(|team| !team.is_empty())
+        .map(str::to_owned)
 }
 
 fn stamp(text: &str) -> bool {

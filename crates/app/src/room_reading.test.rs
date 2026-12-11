@@ -41,6 +41,7 @@ fn page(said: Vec<Said>, older: bool) -> Page {
         said,
         older,
         around: None,
+        public_in: Some(String::from("S1")),
     }
 }
 
@@ -183,12 +184,18 @@ impl Rooms for Room {
         let mut read = page(vec![said("1", Speaker::Owner, "Yuno", "982")], false);
         if place.as_str() == "@owner" {
             read.audience = Audience::Owner;
+            read.public_in = None;
         }
         self.asked
             .lock()
             .expect("unpoisoned")
             .push((place.as_str().to_owned(), before, limit));
         Box::pin(async { Ok(read) })
+    }
+
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        let space = (place.as_str() != "@owner").then(|| String::from("S1"));
+        Box::pin(async { Ok(space) })
     }
 }
 
@@ -284,9 +291,10 @@ fn asked(channel: &str, place: &str, audience: Audience) -> Origin {
     }
 }
 
-fn read_with(audience: Audience) -> Page {
+fn read_with(audience: Audience, public_in: Option<&str>) -> Page {
     let mut read = page(Vec::new(), false);
     read.audience = audience;
+    read.public_in = public_in.map(str::to_owned);
     read
 }
 
@@ -297,59 +305,73 @@ fn a_room_asked_from_a_shared_room_never_carries_a_more_private_rooms_talk_there
         "300/502",
         Audience::Anyone(String::from("a server")),
     );
-    let private = Audience::People {
-        some: vec![String::from("Mina")],
-        total: 3,
+    let server = Audience::Anyone(String::from("a server"));
+    let narrower = Audience::Anyone(String::from("part of a server"));
+    let carry = |space: Option<&str>, channel: &str, place: &str, read: &Page| {
+        may_carry(Some(&general), space, channel, place, read)
     };
 
-    let direct = may_carry(
-        Some(&general),
+    let direct = carry(
+        Some("A"),
         "discord",
         "@owner",
-        &read_with(Audience::Owner),
+        &read_with(Audience::Owner, None),
     );
-    assert!(direct.is_err());
     assert!(direct.expect_err("refused").contains("only the owner"));
     assert!(
-        may_carry(
-            Some(&general),
+        carry(
+            Some("A"),
             "discord",
-            "777",
-            &read_with(private.clone())
-        )
-        .is_err()
-    );
-    assert!(
-        may_carry(
-            Some(&general),
-            "slack",
-            "C1",
-            &read_with(Audience::Anyone(String::from("a workspace")))
+            "301",
+            &read_with(narrower.clone(), None)
         )
         .is_err(),
-        "a public room of another channel is not public to this room"
+        "a channel locked to some roles of the same server"
+    );
+    assert!(
+        carry(
+            Some("A"),
+            "discord",
+            "900",
+            &read_with(server.clone(), Some("B"))
+        )
+        .is_err(),
+        "a public channel of another server"
+    );
+    assert!(
+        carry(
+            None,
+            "discord",
+            "301",
+            &read_with(server.clone(), Some("A"))
+        )
+        .is_err(),
+        "a room whose space could not be told"
+    );
+    assert!(
+        carry(
+            Some("A"),
+            "slack",
+            "C1",
+            &read_with(server.clone(), Some("A"))
+        )
+        .is_err(),
+        "a public room of another channel"
     );
     assert!(
         may_carry(
             None,
+            None,
             "discord",
             "300",
-            &read_with(Audience::Anyone(String::from("a server")))
+            &read_with(server.clone(), Some("A"))
         )
         .is_err(),
         "with no room asked from, only an owner-only room could have asked"
     );
 
-    assert!(may_carry(Some(&general), "discord", "300", &read_with(private)).is_ok());
-    assert!(
-        may_carry(
-            Some(&general),
-            "discord",
-            "301",
-            &read_with(Audience::Anyone(String::from("a server")))
-        )
-        .is_ok()
-    );
+    assert!(carry(None, "discord", "300", &read_with(narrower, None)).is_ok());
+    assert!(carry(Some("A"), "discord", "301", &read_with(server, Some("A"))).is_ok());
 }
 
 #[test]
@@ -359,21 +381,26 @@ fn a_room_only_the_owner_reads_may_read_any_room() {
     assert!(
         may_carry(
             Some(&direct),
+            None,
             "discord",
             "@owner",
-            &read_with(Audience::Owner)
+            &read_with(Audience::Owner, None)
         )
         .is_ok()
     );
     assert!(
         may_carry(
             Some(&direct),
+            None,
             "slack",
             "G1",
-            &read_with(Audience::People {
-                some: Vec::new(),
-                total: 4
-            })
+            &read_with(
+                Audience::People {
+                    some: Vec::new(),
+                    total: 4
+                },
+                None
+            )
         )
         .is_ok()
     );

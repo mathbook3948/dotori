@@ -557,7 +557,7 @@ async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
     let (base, mut requests) = mock::serve(vec![
         (
             200,
-            r#"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true}}"#,
+            r#"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true,"is_private":false,"is_shared":false,"is_ext_shared":false,"is_org_shared":false,"is_pending_ext_shared":false,"context_team_id":"T1"}}"#,
         ),
         (200, r#"{"ok":true,"user_id":"UBOT"}"#),
         (
@@ -601,6 +601,7 @@ async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
     );
     assert!(page.older, "the thread's first message was left out");
     assert_eq!(page.audience, Audience::Anyone(String::from(WORKSPACE)));
+    assert_eq!(page.public_in.as_deref(), Some("T1"));
     assert_eq!(
         page.around.map(|around| (around.place, around.name)),
         Some((Place::new("C1"), String::from("#general")))
@@ -725,4 +726,29 @@ async fn someone_elses_direct_messages_are_not_read_and_only_the_owners_are_list
             ("G1", "the group conversation mpdm-a--b-1"),
         ]
     );
+}
+
+#[test]
+fn a_conversation_is_inside_its_workspace_only_when_slack_says_nobody_outside_is_in_it() {
+    let inside = json!({
+        "is_shared": false, "is_ext_shared": false, "is_org_shared": false,
+        "is_pending_ext_shared": false, "context_team_id": "T1",
+    });
+    assert_eq!(home(&inside).as_deref(), Some("T1"));
+
+    let mut connected = inside.clone();
+    connected["is_ext_shared"] = json!(true);
+    assert_eq!(home(&connected), None);
+    let mut unsaid = inside.clone();
+    unsaid
+        .as_object_mut()
+        .expect("object")
+        .remove("is_org_shared");
+    assert_eq!(home(&unsaid), None);
+    let mut no_team = inside;
+    no_team
+        .as_object_mut()
+        .expect("object")
+        .remove("context_team_id");
+    assert_eq!(home(&no_team), None);
 }

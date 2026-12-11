@@ -75,6 +75,9 @@ const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 const SERVERS_LISTED: usize = 20;
 const ROOMS_LISTED: usize = 300;
 const OWNER_ROOM: &str = "direct messages with the owner";
+const SOME_OF_SERVER: &str = "the part of this Discord server that can see this room";
+const VIEW_CHANNEL: u64 = 1 << 10;
+const ADMINISTRATOR: u64 = 1 << 3;
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
 /// heard.
@@ -923,7 +926,12 @@ impl DiscordChannel {
             .call(Method::GET, &format!("/channels/{channel}"), None)
             .await
             .map_err(refused)?;
+        let public_in = match info.get("guild_id").and_then(Value::as_str) {
+            Some(server) => self.public_in(server, &info).await,
+            None => None,
+        };
         let audience = match info.get("guild_id").and_then(Value::as_str) {
+            Some(_) if public_in.is_none() => Audience::Anyone(String::from(SOME_OF_SERVER)),
             Some(server) => self.audience(server).await,
             None if direct_with(&info, &self.owner) => Audience::Owner,
             None => {
@@ -961,7 +969,47 @@ impl DiscordChannel {
             said,
             older: messages.len() >= limit,
             around,
+            public_in,
         })
+    }
+
+    async fn public_in(&self, server: &str, channel: &Value) -> Option<String> {
+        let kind = channel.get("type").and_then(Value::as_u64);
+        let parent;
+        let gated = match kind {
+            Some(12) => return None,
+            Some(10 | 11) => {
+                let id = channel.get("parent_id").and_then(Value::as_str)?;
+                parent = self
+                    .call(Method::GET, &format!("/channels/{id}"), None)
+                    .await
+                    .ok()?;
+                &parent
+            }
+            _ => channel,
+        };
+        let roles = self
+            .call(Method::GET, &format!("/guilds/{server}/roles"), None)
+            .await
+            .ok()?;
+        everyone_sees(server, &roles, gated).then(|| server.to_owned())
+    }
+
+    async fn room_space(&self, place: &Place) -> Result<Option<String>, ChannelError> {
+        let (channel, _) = target(place.as_str()).ok_or_else(|| ChannelError {
+            detail: format!("{} is not a Discord room", place.as_str()),
+        })?;
+        let Some(channel) = channel else {
+            return Ok(None);
+        };
+        let info = self
+            .call(Method::GET, &format!("/channels/{channel}"), None)
+            .await
+            .map_err(refused)?;
+        Ok(info
+            .get("guild_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
     }
 
     async fn listed(&self) -> Result<Vec<Listed>, ChannelError> {
@@ -1014,6 +1062,39 @@ impl Rooms for DiscordChannel {
     ) -> BoxFuture<'_, Result<Page, ChannelError>> {
         Box::pin(async move { self.page(&place, before, limit).await })
     }
+
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        Box::pin(async move { self.room_space(&place).await })
+    }
+}
+
+/// Whether everyone in the server `server` can see `channel`: the server's everyone role may view
+/// channels, or administer, and the channel's own rules for that role do not take it away.
+pub(crate) fn everyone_sees(server: &str, roles: &Value, channel: &Value) -> bool {
+    let bits = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(|bits| bits.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let everyone = roles
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|role| role.get("id").and_then(Value::as_str) == Some(server))
+        .map(|role| bits(role.get("permissions")));
+    let Some(everyone) = everyone else {
+        return false;
+    };
+    let rule = channel
+        .get("permission_overwrites")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|rule| rule.get("id").and_then(Value::as_str) == Some(server));
+    let denied = rule.is_some_and(|rule| bits(rule.get("deny")) & VIEW_CHANNEL != 0);
+    let allowed = rule.is_some_and(|rule| bits(rule.get("allow")) & VIEW_CHANNEL != 0);
+    everyone & ADMINISTRATOR != 0 || (!denied && (allowed || everyone & VIEW_CHANNEL != 0))
 }
 
 fn snowflake(text: &str) -> bool {
