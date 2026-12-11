@@ -5,6 +5,7 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::room::Rooms;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -65,6 +66,8 @@ impl Channel for Chat {
         Place::new("@owner")
     }
 }
+
+impl Rooms for Chat {}
 
 impl Cards for Chat {
     fn post(&self, _: Place, _: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {

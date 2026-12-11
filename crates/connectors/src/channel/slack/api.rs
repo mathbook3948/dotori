@@ -15,6 +15,7 @@ use crate::channel::link::Block;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const ATTEMPTS: u32 = 3;
 const MEMBERS_PAGE: usize = 200;
+const JOINED_PAGE: usize = 200;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const REFUSED_TOKENS: [&str; 5] = [
@@ -65,6 +66,12 @@ pub(crate) enum Conversation {
     Channel(Option<String>),
     Direct,
     Group,
+}
+
+/// A page of conversations the assistant is in, and where the next page starts.
+pub(crate) struct Joined {
+    pub(crate) rooms: Vec<Value>,
+    pub(crate) next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -182,6 +189,93 @@ impl Api {
                 .pointer("/channel/num_members")
                 .and_then(Value::as_u64)
                 .and_then(|count| usize::try_from(count).ok()),
+        })
+    }
+
+    /// What Slack knows of the conversation `channel`, such as its name.
+    pub(crate) async fn info(&self, channel: &str) -> Result<Value, ApiError> {
+        let url = format!("{}/conversations.info?channel={channel}", self.base);
+        let reply = self
+            .call("conversations.info", || {
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
+            })
+            .await?;
+        Ok(reply.get("channel").cloned().unwrap_or(Value::Null))
+    }
+
+    /// At most `limit` of the latest messages in `channel`, or of those before `latest`, newest
+    /// first, and whether there are older ones.
+    pub(crate) async fn history(
+        &self,
+        channel: &str,
+        latest: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Value>, bool), ApiError> {
+        let mut url = format!(
+            "{}/conversations.history?channel={channel}&limit={limit}",
+            self.base
+        );
+        if let Some(latest) = latest {
+            url.push_str(&format!("&latest={latest}&inclusive=false"));
+        }
+        let reply = self
+            .call("conversations.history", || {
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
+            })
+            .await?;
+        Ok((messages(&reply), more(&reply)))
+    }
+
+    /// The first `limit` messages of the thread `thread` in `channel`, or of those before
+    /// `latest`, oldest first, the thread's first message among them.
+    pub(crate) async fn replies(
+        &self,
+        channel: &str,
+        thread: &str,
+        latest: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Value>, ApiError> {
+        let mut url = format!(
+            "{}/conversations.replies?channel={channel}&ts={thread}&limit={limit}",
+            self.base
+        );
+        if let Some(latest) = latest {
+            url.push_str(&format!("&latest={latest}&inclusive=false"));
+        }
+        let reply = self
+            .call("conversations.replies", || {
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
+            })
+            .await?;
+        Ok(messages(&reply))
+    }
+
+    /// A page of the conversations the assistant is in, from `cursor`.
+    pub(crate) async fn joined(&self, cursor: Option<&str>) -> Result<Joined, ApiError> {
+        let mut url = format!(
+            "{}/users.conversations?types=public_channel,private_channel,mpim,im\
+             &exclude_archived=true&limit={JOINED_PAGE}",
+            self.base
+        );
+        if let Some(cursor) = cursor {
+            url.push_str(&format!("&cursor={cursor}"));
+        }
+        let reply = self
+            .call("users.conversations", || {
+                self.client.get(&url).bearer_auth(self.bot_token.expose())
+            })
+            .await?;
+        Ok(Joined {
+            rooms: reply
+                .get("channels")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            next: reply
+                .pointer("/response_metadata/next_cursor")
+                .and_then(Value::as_str)
+                .filter(|cursor| !cursor.is_empty())
+                .map(str::to_owned),
         })
     }
 
@@ -357,6 +451,21 @@ fn read_reply(
     } else {
         Err(ApiError::Passing(detail))
     }
+}
+
+fn messages(reply: &Value) -> Vec<Value> {
+    reply
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn more(reply: &Value) -> bool {
+    reply
+        .get("has_more")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 fn text_at(reply: &Value, pointer: &str, method: &str) -> Result<String, ApiError> {

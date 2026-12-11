@@ -54,6 +54,12 @@ use crate::channel::link;
 use crate::channel::link::Block;
 use crate::channel::link::Link;
 use crate::channel::link::Pace;
+use crate::channel::room;
+use crate::channel::room::Listed;
+use crate::channel::room::Page;
+use crate::channel::room::Rooms;
+use crate::channel::room::Said;
+use crate::channel::room::Speaker;
 use names::Named;
 use names::Names;
 
@@ -80,6 +86,13 @@ const ROW: usize = 5;
 const ROWS: usize = 5;
 const LOOKUPS: usize = 3;
 const UNCOUNTED: &str = "this Discord server, whose members could not be counted";
+const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
+const SERVERS_LISTED: usize = 20;
+const ROOMS_LISTED: usize = 300;
+const OWNER_ROOM: &str = "direct messages with the owner";
+const SOME_OF_SERVER: &str = "the part of this Discord server that can see this room";
+const VIEW_CHANNEL: u64 = 1 << 10;
+const ADMINISTRATOR: u64 = 1 << 3;
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
 /// heard.
@@ -112,6 +125,7 @@ pub struct DiscordChannel {
     direct: Mutex<Option<String>>,
     servers: Mutex<HashMap<String, (Instant, Audience)>>,
     owner_name: Mutex<Option<String>>,
+    me: Mutex<Option<String>>,
     names: Mutex<Names>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
@@ -129,6 +143,8 @@ impl fmt::Debug for DiscordChannel {
 enum Failed {
     Blocked(Block, String),
     Passing(String, Option<Duration>),
+    /// Discord said the bot may not see it, or that it is not there.
+    Refused(String),
 }
 
 enum Ended {
@@ -189,6 +205,7 @@ impl DiscordChannel {
             direct: Mutex::new(None),
             servers: Mutex::new(HashMap::new()),
             owner_name: Mutex::new(None),
+            me: Mutex::new(None),
             names: Mutex::new(Names::new()),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
@@ -303,6 +320,9 @@ impl DiscordChannel {
         if status == StatusCode::UNAUTHORIZED {
             return Err(Failed::Blocked(Block::Token, detail));
         }
+        if status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND {
+            return Err(Failed::Refused(detail));
+        }
         let after = reply
             .get("retry_after")
             .and_then(Value::as_f64)
@@ -352,15 +372,18 @@ impl DiscordChannel {
                     link::say(&self.link, Link::Retrying);
                     lost.wait(None).await;
                 }
-                Err(Failed::Passing(detail, after)) => {
-                    if *self.link.borrow() != Link::Retrying {
-                        eprintln!("dotori: Discord: {detail}");
-                    }
-                    link::say(&self.link, Link::Retrying);
-                    lost.wait(after).await;
-                }
+                Err(Failed::Passing(detail, after)) => self.retry(&mut lost, &detail, after).await,
+                Err(Failed::Refused(detail)) => self.retry(&mut lost, &detail, None).await,
             }
         }
+    }
+
+    async fn retry(&self, lost: &mut Backoff, detail: &str, after: Option<Duration>) {
+        if *self.link.borrow() != Link::Retrying {
+            eprintln!("dotori: Discord: {detail}");
+        }
+        link::say(&self.link, Link::Retrying);
+        lost.wait(after).await;
     }
 
     async fn until_content_intent(&self) {
@@ -520,6 +543,9 @@ impl DiscordChannel {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned();
+                    if !bot.id.is_empty() {
+                        *self.me.lock().expect("unpoisoned") = Some(bot.id.clone());
+                    }
                     *session = Some(Session {
                         id: data
                             .get("session_id")
@@ -615,7 +641,9 @@ impl DiscordChannel {
             clicked.id,
             clicked.token.expose()
         );
-        if let Err(Failed::Blocked(_, detail) | Failed::Passing(detail, _)) = self
+        if let Err(
+            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Refused(detail),
+        ) = self
             .call_as(
                 Method::POST,
                 &path,
@@ -1010,6 +1038,391 @@ impl Channel for DiscordChannel {
     }
 }
 
+impl DiscordChannel {
+    async fn me(&self) -> Result<String, Failed> {
+        if let Some(known) = self.me.lock().expect("unpoisoned").clone() {
+            return Ok(known);
+        }
+        let me = self.call(Method::GET, "/users/@me", None).await?;
+        let id = me
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                Failed::Passing(String::from("Discord did not say who the bot is"), None)
+            })?
+            .to_owned();
+        *self.me.lock().expect("unpoisoned") = Some(id.clone());
+        Ok(id)
+    }
+
+    async fn page(
+        &self,
+        place: &Place,
+        before: Option<String>,
+        limit: usize,
+    ) -> Result<Page, ChannelError> {
+        let (channel, _) = target(place.as_str()).ok_or_else(|| ChannelError {
+            detail: format!("{} is not a Discord room", place.as_str()),
+        })?;
+        if let Some(before) = &before
+            && !snowflake(before)
+        {
+            return Err(ChannelError {
+                detail: format!("{before} is not a Discord message id"),
+            });
+        }
+        let channel = match channel {
+            Some(channel) => channel,
+            None => self.direct_channel().await.map_err(refused)?,
+        };
+        let info = self
+            .call(Method::GET, &format!("/channels/{channel}"), None)
+            .await
+            .map_err(refused)?;
+        let public_in = match info.get("guild_id").and_then(Value::as_str) {
+            Some(server) => self.public_in(server, &info).await,
+            None => None,
+        };
+        let audience = match info.get("guild_id").and_then(Value::as_str) {
+            Some(_) if public_in.is_none() => Audience::Anyone(String::from(SOME_OF_SERVER)),
+            Some(server) => self.audience(server).await,
+            None if direct_with(&info, &self.owner) => Audience::Owner,
+            None => {
+                return Err(ChannelError {
+                    detail: String::from(
+                        "dotori reads only its own direct messages with the owner",
+                    ),
+                });
+            }
+        };
+        let me = self.me().await.map_err(refused)?;
+        let limit = limit.clamp(1, room::MOST);
+        let mut path = format!("/channels/{channel}/messages?limit={limit}");
+        if let Some(before) = &before {
+            path.push_str(&format!("&before={before}"));
+        }
+        let messages = self.call(Method::GET, &path, None).await.map_err(refused)?;
+        let messages = messages.as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut said: Vec<Said> = messages
+            .iter()
+            .filter_map(|message| spoken(message, &self.owner, &me))
+            .collect();
+        said.reverse();
+        let around = info
+            .get("parent_id")
+            .and_then(Value::as_str)
+            .filter(|_| matches!(info.get("type").and_then(Value::as_u64), Some(10..=12)))
+            .map(|parent| Listed {
+                place: Place::new(parent),
+                name: String::from("the channel the thread is in"),
+            });
+        Ok(Page {
+            room: room_name(&info),
+            audience,
+            said,
+            older: messages.len() >= limit,
+            around,
+            public_in,
+        })
+    }
+
+    async fn public_in(&self, server: &str, channel: &Value) -> Option<String> {
+        let kind = channel.get("type").and_then(Value::as_u64);
+        let parent;
+        let gated = match kind {
+            Some(12) => return None,
+            Some(10 | 11) => {
+                let id = channel.get("parent_id").and_then(Value::as_str)?;
+                parent = self
+                    .call(Method::GET, &format!("/channels/{id}"), None)
+                    .await
+                    .ok()?;
+                &parent
+            }
+            _ => channel,
+        };
+        let roles = self
+            .call(Method::GET, &format!("/guilds/{server}/roles"), None)
+            .await
+            .ok()?;
+        everyone_sees(server, &roles, gated).then(|| server.to_owned())
+    }
+
+    async fn room_space(&self, place: &Place) -> Result<Option<String>, ChannelError> {
+        let (channel, _) = target(place.as_str()).ok_or_else(|| ChannelError {
+            detail: format!("{} is not a Discord room", place.as_str()),
+        })?;
+        let Some(channel) = channel else {
+            return Ok(None);
+        };
+        let info = self
+            .call(Method::GET, &format!("/channels/{channel}"), None)
+            .await
+            .map_err(refused)?;
+        Ok(info
+            .get("guild_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    async fn listed(&self) -> Result<Vec<Listed>, ChannelError> {
+        let mut rooms = vec![Listed {
+            place: Place::new(OWNER_DIRECT),
+            name: String::from(OWNER_ROOM),
+        }];
+        let servers = self
+            .call(Method::GET, "/users/@me/guilds", None)
+            .await
+            .map_err(refused)?;
+        for server in servers
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(SERVERS_LISTED)
+        {
+            let Some(id) = server.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let server_name = server.get("name").and_then(Value::as_str).unwrap_or(id);
+            let channels = self
+                .call(Method::GET, &format!("/guilds/{id}/channels"), None)
+                .await
+                .map_err(refused)?;
+            let threads = self
+                .call(Method::GET, &format!("/guilds/{id}/threads/active"), None)
+                .await
+                .unwrap_or(Value::Null);
+            rooms.extend(server_rooms(server_name, &channels, &threads));
+            if rooms.len() >= ROOMS_LISTED {
+                break;
+            }
+        }
+        rooms.truncate(ROOMS_LISTED);
+        Ok(rooms)
+    }
+}
+
+impl Rooms for DiscordChannel {
+    fn rooms(&self) -> BoxFuture<'_, Result<Vec<Listed>, ChannelError>> {
+        Box::pin(self.listed())
+    }
+
+    fn read(
+        &self,
+        place: Place,
+        before: Option<String>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Page, ChannelError>> {
+        Box::pin(async move { self.page(&place, before, limit).await })
+    }
+
+    fn space(&self, place: Place) -> BoxFuture<'_, Result<Option<String>, ChannelError>> {
+        Box::pin(async move { self.room_space(&place).await })
+    }
+}
+
+/// Whether everyone in the server `server` can see `channel`: the server's everyone role may view
+/// channels, or administer, and the channel's own rules for that role do not take it away.
+pub(crate) fn everyone_sees(server: &str, roles: &Value, channel: &Value) -> bool {
+    let bits = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(|bits| bits.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let everyone = roles
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|role| role.get("id").and_then(Value::as_str) == Some(server))
+        .map(|role| bits(role.get("permissions")));
+    let Some(everyone) = everyone else {
+        return false;
+    };
+    let rule = channel
+        .get("permission_overwrites")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|rule| rule.get("id").and_then(Value::as_str) == Some(server));
+    let denied = rule.is_some_and(|rule| bits(rule.get("deny")) & VIEW_CHANNEL != 0);
+    let allowed = rule.is_some_and(|rule| bits(rule.get("allow")) & VIEW_CHANNEL != 0);
+    everyone & ADMINISTRATOR != 0 || (!denied && (allowed || everyone & VIEW_CHANNEL != 0))
+}
+
+fn snowflake(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 20 && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn direct_with(channel: &Value, owner: &str) -> bool {
+    channel.get("type").and_then(Value::as_u64) == Some(1)
+        && channel
+            .get("recipients")
+            .and_then(Value::as_array)
+            .is_some_and(|people| {
+                people
+                    .iter()
+                    .any(|person| person.get("id").and_then(Value::as_str) == Some(owner))
+            })
+}
+
+/// The name people know a channel by.
+pub(crate) fn room_name(channel: &Value) -> String {
+    let name = channel
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match channel.get("type").and_then(Value::as_u64) {
+        Some(1) => String::from(OWNER_ROOM),
+        Some(10..=12) => format!("the thread \"{name}\""),
+        _ => format!("#{name}"),
+    }
+}
+
+/// The rooms of one server: its text and announcement channels, then its open threads.
+pub(crate) fn server_rooms(server: &str, channels: &Value, threads: &Value) -> Vec<Listed> {
+    let channels = channels.as_array().map(Vec::as_slice).unwrap_or_default();
+    let named = |id: &str| {
+        channels
+            .iter()
+            .find(|channel| channel.get("id").and_then(Value::as_str) == Some(id))
+            .and_then(|channel| channel.get("name"))
+            .and_then(Value::as_str)
+    };
+    let text = channels.iter().filter_map(|channel| {
+        if !matches!(channel.get("type").and_then(Value::as_u64), Some(0 | 5)) {
+            return None;
+        }
+        Some(Listed {
+            place: Place::new(channel.get("id")?.as_str()?),
+            name: format!("#{} in {server}", channel.get("name")?.as_str()?),
+        })
+    });
+    let open = threads
+        .get("threads")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|thread| {
+            let name = thread.get("name")?.as_str()?;
+            let parent = thread
+                .get("parent_id")
+                .and_then(Value::as_str)
+                .and_then(named)
+                .map(|parent| format!(" under #{parent}"))
+                .unwrap_or_default();
+            Some(Listed {
+                place: Place::new(thread.get("id")?.as_str()?),
+                name: format!("the thread \"{name}\"{parent} in {server}"),
+            })
+        });
+    text.chain(open).collect()
+}
+
+fn person_name(user: &Value) -> Option<&str> {
+    ["global_name", "username"]
+        .into_iter()
+        .filter_map(|key| user.get(key).and_then(Value::as_str))
+        .find(|name| !name.is_empty())
+}
+
+/// A message as dotori reads it back from a room, if it is something someone said: who said it,
+/// and its text with mentions as names. The bot's own messages are dotori's.
+pub(crate) fn spoken(message: &Value, owner: &str, me: &str) -> Option<Said> {
+    if !matches!(message.get("type").and_then(Value::as_u64), Some(0 | 19)) {
+        return None;
+    }
+    let id = message.get("id").and_then(Value::as_str)?;
+    let author = message.get("author")?;
+    let author_id = author.get("id").and_then(Value::as_str).unwrap_or_default();
+    let hooked = message
+        .get("webhook_id")
+        .is_some_and(|hook| !hook.is_null());
+    let speaker = if hooked || author.get("bot").and_then(Value::as_bool) == Some(true) {
+        if author_id == me {
+            Speaker::Assistant
+        } else {
+            Speaker::Bot
+        }
+    } else if author_id == owner {
+        Speaker::Owner
+    } else if author_id == me {
+        Speaker::Assistant
+    } else {
+        Speaker::Person
+    };
+    let mut text = message
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if text.is_empty()
+        && let Some(forwarded) = message
+            .pointer("/message_snapshots/0/message/content")
+            .and_then(Value::as_str)
+            .filter(|forwarded| !forwarded.is_empty())
+    {
+        text = format!("(forwarded) {forwarded}");
+    }
+    for user in message
+        .get("mentions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let (Some(user_id), Some(name)) =
+            (user.get("id").and_then(Value::as_str), person_name(user))
+        else {
+            continue;
+        };
+        let named = format!("@{name}");
+        text = text
+            .replace(&format!("<@{user_id}>"), &named)
+            .replace(&format!("<@!{user_id}>"), &named);
+    }
+    let files: Vec<String> = message
+        .get("attachments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| file.get("filename").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect();
+    if text.trim().is_empty() && files.is_empty() {
+        return None;
+    }
+    let at_ms = id
+        .parse::<u64>()
+        .ok()
+        .and_then(|id| i64::try_from(id >> 22).ok())
+        .map(|since| since + DISCORD_EPOCH_MS);
+    Some(Said {
+        id: id.to_owned(),
+        at_ms,
+        who: person_name(author).unwrap_or(author_id).to_owned(),
+        speaker,
+        text,
+        files,
+        answers: message
+            .pointer("/referenced_message/author")
+            .and_then(person_name)
+            .map(str::to_owned),
+    })
+}
+
+fn refused(failed: Failed) -> ChannelError {
+    match failed {
+        Failed::Refused(detail) => ChannelError {
+            detail: format!(
+                "{detail}; the bot needs View Channels and Read Message History in that room, \
+                 or the room is gone"
+            ),
+        },
+        failed => self::failed(failed),
+    }
+}
+
 impl Cards for DiscordChannel {
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {
         Box::pin(async move {
@@ -1082,7 +1495,9 @@ impl Cards for DiscordChannel {
 fn failed(failed: Failed) -> ChannelError {
     ChannelError {
         detail: match failed {
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) => detail,
+            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Refused(detail) => {
+                detail
+            }
         },
     }
 }

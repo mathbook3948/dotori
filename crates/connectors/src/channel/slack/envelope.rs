@@ -261,7 +261,8 @@ pub(crate) fn blocks(card: Option<&Card>, said: Option<&str>) -> Value {
     Value::Array(blocks)
 }
 
-fn plain(text: &str, bot: &str) -> String {
+/// Slack's markup as text people read, with dotori's own mention dropped when `bot` names it.
+pub(crate) fn plain(text: &str, bot: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(open) = rest.find('<') {

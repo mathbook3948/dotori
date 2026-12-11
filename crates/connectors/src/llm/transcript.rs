@@ -561,7 +561,7 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
                 ("from", message.sender.name.as_str()),
                 ("role", role),
             ]);
-            let readers = message.audience.as_ref().map(readers);
+            let readers = message.audience.as_ref().map(Audience::readers);
             if let Some(readers) = &readers {
                 attributes.push(("readers", readers));
             }
@@ -620,25 +620,6 @@ fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, &str) {
     match outcome {
         SubSessionOutcome::Finished(text) => ("finished", text),
         SubSessionOutcome::Failed(text) => ("failed", text),
-    }
-}
-
-fn readers(audience: &Audience) -> String {
-    match audience {
-        Audience::Owner => String::from("only the owner"),
-        Audience::People { some, total } => {
-            let others = total.saturating_sub(1);
-            let person = if others == 1 { "person" } else { "people" };
-            if some.is_empty() {
-                format!("the owner and {others} other {person}")
-            } else {
-                format!(
-                    "the owner and {others} other {person}, such as {}",
-                    some.join(", ")
-                )
-            }
-        }
-        Audience::Anyone(scope) => format!("anyone in {scope}"),
     }
 }
 

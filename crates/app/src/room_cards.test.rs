@@ -2,6 +2,7 @@ use std::future;
 use std::sync::atomic::AtomicU64;
 
 use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::room::Rooms;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -59,6 +60,8 @@ impl Channel for Room {
         Place::new("@owner")
     }
 }
+
+impl Rooms for Room {}
 
 impl Cards for Room {
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {

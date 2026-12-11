@@ -120,6 +120,7 @@ use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
 use crate::room_names;
+use crate::room_reading::RoomReading;
 use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
@@ -517,6 +518,10 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
         sites: Some(Arc::new(VaultListing::new(Arc::clone(&vault)))),
+        rooms: Some(Arc::new(RoomReading {
+            chats: slots.all(),
+            routines: Arc::clone(&routines),
+        })),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
             forms: Arc::clone(&forms),

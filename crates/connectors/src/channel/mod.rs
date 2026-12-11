@@ -4,6 +4,7 @@ pub mod discord;
 pub mod form;
 pub mod link;
 pub mod naming;
+pub mod room;
 pub mod slack;
 pub mod telegram;
 
