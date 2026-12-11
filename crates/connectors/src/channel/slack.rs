@@ -42,6 +42,9 @@ use crate::channel::card::Refusals;
 use crate::channel::link;
 use crate::channel::link::Link;
 use crate::channel::link::Pace;
+use crate::channel::naming;
+use crate::channel::naming::Kept;
+use crate::channel::naming::Thread;
 use crate::channel::room;
 use crate::channel::room::Listed;
 use crate::channel::room::Page;
@@ -50,6 +53,7 @@ use crate::channel::room::Said;
 use crate::channel::room::Speaker;
 use crate::channel::slack::api::Api;
 use crate::channel::slack::api::ApiError;
+use crate::channel::slack::api::Conversation;
 use crate::channel::slack::envelope::Clicked;
 use crate::channel::slack::envelope::Kind;
 
@@ -66,6 +70,7 @@ const ROOM_WAIT: Duration = Duration::from_secs(5);
 const ROOM_FRESH: Duration = Duration::from_secs(10 * 60);
 const ROOMS_KEPT: usize = 256;
 const NAMED: usize = 5;
+const GROUP_NAMED: usize = 3;
 /// The place in Slack that only the owner reads: the owner's direct messages with dotori.
 pub const OWNER_DIRECT: &str = "@owner";
 const WORKSPACE: &str = "the Slack workspace";
@@ -113,6 +118,7 @@ pub struct SlackChannel {
     api: Api,
     names: Mutex<HashMap<String, String>>,
     rooms: Mutex<HashMap<String, (Instant, Audience)>>,
+    titles: Mutex<Kept<String, naming::RoomName>>,
     direct: tokio::sync::Mutex<Option<String>>,
     me: tokio::sync::Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
@@ -144,6 +150,7 @@ impl SlackChannel {
             api,
             names: Mutex::new(HashMap::new()),
             rooms: Mutex::new(HashMap::new()),
+            titles: Mutex::new(Kept::new(ROOM_FRESH)),
             direct: tokio::sync::Mutex::new(None),
             me: tokio::sync::Mutex::new(None),
             presses: Mutex::new(None),
@@ -341,6 +348,54 @@ impl SlackChannel {
             .map(|member| self.name(member));
         let some = futures_util::future::join_all(named).await;
         Some(Audience::People { some, total })
+    }
+
+    async fn room_of(&self, place: &str) -> Option<naming::RoomName> {
+        if place == OWNER_DIRECT {
+            return Some(naming::RoomName::Direct);
+        }
+        let (channel, thread) = envelope::target(place);
+        let in_thread = |room: naming::RoomName| match room {
+            naming::RoomName::Shared { group, name, .. } if thread.is_some() => {
+                naming::RoomName::Shared {
+                    group,
+                    name,
+                    thread: Some(Thread::Untitled),
+                }
+            }
+            room => room,
+        };
+        let channel = channel.to_owned();
+        if let Some(known) = self.titles.lock().expect("unpoisoned").get(&channel) {
+            return Some(in_thread(known));
+        }
+        let named = match self.api.room(&channel).await.ok()?.kind {
+            Conversation::Direct => naming::RoomName::Direct,
+            Conversation::Channel(None) => return None,
+            Conversation::Channel(Some(name)) => naming::RoomName::Shared {
+                group: None,
+                name: format!("#{name}"),
+                thread: None,
+            },
+            Conversation::Group => {
+                let members = self.api.members(&channel).await.ok()?;
+                let others = members
+                    .iter()
+                    .filter(|member| **member != self.owner)
+                    .take(GROUP_NAMED)
+                    .map(|member| self.name(member));
+                naming::RoomName::Shared {
+                    group: None,
+                    name: futures_util::future::join_all(others).await.join(", "),
+                    thread: None,
+                }
+            }
+        };
+        self.titles
+            .lock()
+            .expect("unpoisoned")
+            .put(channel, named.clone());
+        Some(in_thread(named))
     }
 
     async fn owner_direct(&self) -> Result<String, ChannelError> {
@@ -779,6 +834,10 @@ impl Cards for SlackChannel {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
+    }
+
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<naming::RoomName>> {
+        Box::pin(async move { self.room_of(place.as_str()).await })
     }
 
     fn link(&self) -> watch::Receiver<Link> {

@@ -13,6 +13,7 @@ use tokio::sync::watch;
 
 use crate::channel::link::Link;
 
+use crate::channel::naming::RoomName;
 use crate::channel::room::Rooms;
 
 /// What a shortened card says at its end, since only the window shows a value whole.
@@ -75,6 +76,10 @@ pub trait Cards: Rooms {
 
     /// The place in this channel that only the owner reads, if it has one.
     fn direct_place(&self) -> Option<Place>;
+
+    /// What the owner sees `place` called in the chat app now, or `None` when the app cannot
+    /// tell. It may ask the app, so a caller bounds how long it waits.
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>>;
 
     /// How the connection is doing, from now on.
     fn link(&self) -> watch::Receiver<Link>;

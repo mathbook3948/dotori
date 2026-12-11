@@ -63,6 +63,7 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
         model: String::from("m"),
         max_tokens: None,
         context_window: None,
+        summary_model: None,
     };
     save(&fresh, &changed);
     let edited = fresh.current().expect("read");
@@ -143,6 +144,7 @@ fn a_pc_joining_keeps_what_its_owner_set_here_since_even_against_an_older_time()
         model: String::from("m"),
         max_tokens: None,
         context_window: None,
+        summary_model: None,
     };
     let running = pc("running-older");
     let joining = pc("joining-edited");

@@ -9,6 +9,7 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::naming::RoomName;
 use dotori_connectors::channel::room::Rooms;
 use dotori_connectors::channel::room::Said;
 use dotori_core::BoxFuture;
@@ -221,6 +222,10 @@ impl Cards for Room {
 
     fn direct_place(&self) -> Option<Place> {
         None
+    }
+
+    fn room(&self, _place: Place) -> BoxFuture<'_, Option<RoomName>> {
+        Box::pin(async { None })
     }
 
     fn link(&self) -> watch::Receiver<Link> {

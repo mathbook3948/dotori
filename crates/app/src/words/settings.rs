@@ -39,8 +39,13 @@ pub(crate) struct Settings {
     /// The section of the chat model and the embedding model.
     pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
-    /// The caption under the model card's title, which calls the assistant by its name.
-    pub(crate) model_about: fn() -> String,
+    /// The model that replies in the conversation.
+    pub(crate) chat_model: &'static str,
+    /// The model that does the background work: summaries, memory and site skills.
+    pub(crate) summary_model: &'static str,
+    /// The summary model's pick that follows the chat model, for a provider with no model of its
+    /// own for it.
+    pub(crate) same_as_chat: &'static str,
     /// The section of the runner that takes sub-sessions.
     pub(crate) sub_sessions: &'static str,
     pub(crate) sub_sessions_title: &'static str,
@@ -308,13 +313,10 @@ pub(crate) const KOREAN: Settings = Settings {
     general: "일반",
     messengers: "메신저",
     models: "모델",
-    model_title: "대화 모델",
-    model_about: || {
-        format!(
-            "{} 생각하고 답할 때 쓰는 모델이에요.",
-            identity::called(Particle::Subject)
-        )
-    },
+    model_title: "언어 모델",
+    chat_model: "대화 모델",
+    summary_model: "요약 모델",
+    same_as_chat: "대화 모델과 같게",
     openai_compatible: "OpenAI 호환",
     sub_sessions: "서브 세션",
     sub_sessions_title: "서브 세션 실행기",
@@ -427,7 +429,7 @@ pub(crate) const KOREAN: Settings = Settings {
     app_token: "앱 토큰",
     bot_token: "봇 토큰",
     slack_owner: "내 Slack 멤버 ID",
-    slack_owner_hint: "Slack에서 내 프로필을 열고 더보기 메뉴의 \"멤버 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
+    slack_owner_hint: "Slack에서 내 프로필을 열고 더보기 메뉴의 \"멤버 ID 복사\"로 얻어요. 내 말에만 답해요.",
     slack_owner_shape: "Slack 멤버 ID는 U012AB3CD처럼 U나 W로 시작하는 대문자와 숫자예요",
     telegram_about: || channel_about_ko("그룹"),
     telegram_steps: &[
@@ -444,7 +446,7 @@ pub(crate) const KOREAN: Settings = Settings {
     telegram_owner: "내 Telegram 사용자 ID",
     telegram_owner_hint: &[
         USER_INFO_BOT,
-        Said("에게 아무 말이나 보내면 알려 줘요. 이 사람의 말만 들어요."),
+        Said("에게 아무 말이나 보내면 알려 줘요. 내 말에만 답해요."),
     ],
     telegram_owner_shape: "Telegram 사용자 ID는 123456789처럼 숫자예요",
     discord_about: || channel_about_ko("서버"),
@@ -462,7 +464,7 @@ pub(crate) const KOREAN: Settings = Settings {
         &[Said("토큰을 아래에 붙여 넣어 주세요.")],
     ],
     discord_owner: "내 Discord 사용자 ID",
-    discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
+    discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 내 말에만 답해요.",
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
     openai_needs_model: "모델을 골라 주세요",
@@ -596,8 +598,10 @@ pub(crate) const ENGLISH: Settings = Settings {
     general: "General",
     messengers: "Messengers",
     models: "Models",
-    model_title: "Chat model",
-    model_about: || format!("The model {} thinks and replies with.", identity::name()),
+    model_title: "Language model",
+    chat_model: "Chat model",
+    summary_model: "Summary model",
+    same_as_chat: "Same as chat model",
     openai_compatible: "OpenAI compatible",
     sub_sessions: "Sub-sessions",
     sub_sessions_title: "Sub-session runner",
@@ -711,7 +715,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     app_token: "App token",
     bot_token: "Bot token",
     slack_owner: "Your Slack member ID",
-    slack_owner_hint: "Open your profile in Slack and choose \"Copy member ID\" from the more menu. I only listen to this person.",
+    slack_owner_hint: "Open your profile in Slack and choose \"Copy member ID\" from the more menu. Only your messages get an answer.",
     slack_owner_shape: "A Slack member ID starts with U or W and has only capital letters and digits, like U012AB3CD.",
     telegram_about: || channel_about_en("group"),
     telegram_steps: &[
@@ -729,7 +733,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     telegram_owner_hint: &[
         Said("Send anything to "),
         USER_INFO_BOT,
-        Said(" and it replies with your ID. I only listen to this person."),
+        Said(" and it replies with your ID. Only your messages get an answer."),
     ],
     telegram_owner_shape: "A Telegram user ID is a number, like 123456789.",
     discord_about: || channel_about_en("server"),
@@ -746,7 +750,7 @@ pub(crate) const ENGLISH: Settings = Settings {
         &[Said("Paste the token below.")],
     ],
     discord_owner: "Your Discord user ID",
-    discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". I only listen to this person.",
+    discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". Only your messages get an answer.",
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
     openai_needs_model: "Choose a model.",

@@ -477,6 +477,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A caption is one sentence, two at most. Anything longer becomes fewer words, not smaller text.
 - One word for one thing everywhere: the assistant is called by its name, the program and its windows too, never a lowercase dotori, and a key, a token, a channel, a routine and a PC keep the same name in every window.
 - A state is said in words, never by color alone.
+- Nothing is called by an id the owner never typed, such as a channel's number. It is called by the name its own app shows, such as a Discord server and channel, and while that name is read a skeleton stands in for it.
 
 ### Korean
 

@@ -777,3 +777,76 @@ fn a_conversation_is_inside_its_workspace_only_when_slack_says_nobody_outside_is
         .remove("context_team_id");
     assert_eq!(home(&no_team), None);
 }
+#[tokio::test]
+async fn a_slack_room_is_named_as_slack_shows_it() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r##"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true}}"##,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"G1","name":"mpdm-a--b-1","is_mpim":true}}"#,
+        ),
+        (200, r#"{"ok":true,"members":["U1","U2","UBOT"]}"#),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Mina"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"dotori"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"D1","name":"U1","is_im":true}}"#,
+        ),
+    ])
+    .await;
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    config.api_base = base;
+    let channel = SlackChannel::new(config).expect("built");
+
+    let general = Some(naming::RoomName::Shared {
+        group: None,
+        name: String::from("#general"),
+        thread: None,
+    });
+    assert_eq!(channel.room(Place::new("C1")).await, general);
+    assert_eq!(
+        channel.room(Place::new("C1/11.5")).await,
+        Some(naming::RoomName::Shared {
+            group: None,
+            name: String::from("#general"),
+            thread: Some(Thread::Untitled),
+        })
+    );
+    assert_eq!(
+        channel.room(Place::new("G1/12.5")).await,
+        Some(naming::RoomName::Shared {
+            group: None,
+            name: String::from("Mina, dotori"),
+            thread: Some(Thread::Untitled),
+        })
+    );
+    assert_eq!(
+        channel.room(Place::new("D1")).await,
+        Some(naming::RoomName::Direct)
+    );
+    assert_eq!(
+        channel.room(Place::new(OWNER_DIRECT)).await,
+        Some(naming::RoomName::Direct)
+    );
+    let asked = requests.recv().await.expect("asked");
+    assert!(
+        asked.head.contains("conversations.info?channel=C1"),
+        "{}",
+        asked.head
+    );
+    let asked = requests.recv().await.expect("asked");
+    assert!(
+        asked.head.contains("conversations.info?channel=G1"),
+        "{}",
+        asked.head
+    );
+}

@@ -788,3 +788,35 @@ fn a_picture_the_owner_sent_goes_as_an_image_block_after_the_message() {
         })
     );
 }
+
+fn configured(model: &str) -> AnthropicConfig {
+    let mut config = AnthropicConfig::new("key");
+    config.model = String::from(model);
+    config
+}
+
+fn every_body(config: &AnthropicConfig) -> [Value; 3] {
+    let reply = sent(config, &request(vec![heard("hi")]));
+    let summary = summary_body(config, &summary_request(), &Files::default()).expect("body");
+    let task = task_body(config, &task_request()).expect("body");
+    [
+        reply,
+        serde_json::from_str(&summary).expect("json"),
+        serde_json::from_str(&task).expect("json"),
+    ]
+}
+
+#[test]
+fn a_model_with_a_server_side_fallback_is_asked_with_it_in_every_kind_of_request() {
+    for body in every_body(&configured("claude-sonnet-5-5")) {
+        assert_eq!(body["fallbacks"], "default");
+    }
+}
+
+#[test]
+fn a_haiku_model_is_asked_without_fallbacks_in_every_kind_of_request() {
+    for body in every_body(&configured(DEFAULT_SUMMARY_MODEL)) {
+        assert_eq!(body["model"], "claude-haiku-5-5");
+        assert!(body.get("fallbacks").is_none());
+    }
+}
