@@ -146,6 +146,8 @@ use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::icon_button;
+use crate::window::parts::link;
+use crate::window::parts::linked;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::short_url;
@@ -176,6 +178,7 @@ use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
+use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
@@ -4678,7 +4681,7 @@ impl SettingsView {
             self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
         let bot_token =
             self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
-        card.child(guide(theme, &words.slack_steps))
+        card.child(guide(theme, "slack", words.slack_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -4723,13 +4726,17 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
-        card.child(guide(theme, &words.telegram_steps))
+        card.child(guide(theme, "telegram", words.telegram_steps))
             .child(field_ringed(
                 theme,
                 window,
                 cx,
                 words.telegram_owner,
-                [form::about(words.telegram_owner_hint)],
+                [form::about(linked(
+                    theme,
+                    "telegram-owner",
+                    words.telegram_owner_hint,
+                ))],
                 &self.telegram_owner,
                 self.alarmed(&self.telegram_owner),
             ))
@@ -4764,7 +4771,7 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
-        card.child(guide(theme, &words.discord_steps))
+        card.child(guide(theme, "discord", words.discord_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -5942,17 +5949,12 @@ impl SettingsView {
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
                 .trim_end_matches('/');
-            div()
-                .id("connector-token-page")
-                .debug_selector(|| String::from("connector-token-page"))
-                .text_xs()
-                .line_height(px(18.))
-                .text_color(theme.text)
-                .font_weight(FontWeight::SEMIBOLD)
-                .cursor_pointer()
-                .child(format!("{shown} \u{2197}"))
-                .in_tab_order(theme)
-                .on_click(move |_, _, cx| cx.open_url(page))
+            div().flex().text_xs().line_height(px(18.)).child(link(
+                theme,
+                "connector-token-page",
+                shown.to_owned(),
+                page,
+            ))
         });
         if fields.is_empty() && page.is_none() {
             return None;
@@ -6159,7 +6161,7 @@ fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> 
     (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
 }
 
-fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
+fn guide(theme: &Theme, key: &str, steps: &[Linked]) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -6189,7 +6191,11 @@ fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(SharedString::from((n + 1).to_string())),
                 )
-                .child(div().flex_1().min_w_0().child(prose(words)))
+                .child(div().flex_1().min_w_0().child(linked(
+                    theme,
+                    &format!("{key}-step-{n}"),
+                    words,
+                )))
         }))
 }
 
