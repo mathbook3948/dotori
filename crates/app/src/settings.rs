@@ -977,7 +977,7 @@ impl Settings {
             return Ok(chat);
         }
         let summary = self.model_named(self.model.summary_model(), &system, &key)?;
-        Ok(Arc::new(Split { chat, summary }))
+        Ok(Arc::new(Split::new(chat, summary)))
     }
 
     fn named(&self, system: &str) -> String {

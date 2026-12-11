@@ -114,10 +114,7 @@ fn split() -> (Arc<Named>, Arc<Named>, Split) {
         Some(Duration::from_secs(300)),
     );
     let summary = Named::new("summary", Room::DEFAULT, None);
-    let model = Split {
-        chat: chat.clone(),
-        summary: summary.clone(),
-    };
+    let model = Split::new(chat.clone(), summary.clone());
     (chat, summary, model)
 }
 
@@ -174,4 +171,59 @@ async fn a_task_is_the_summary_models() {
     assert_eq!(said, "summary");
     assert!(chat.tasks.lock().expect("unpoisoned").is_empty());
     assert_eq!(summary.tasks.lock().expect("unpoisoned").len(), 1);
+}
+
+struct Gone(Failure);
+
+impl Model for Gone {
+    fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        Box::pin(async { panic!("the summary model never replies in the conversation") })
+    }
+
+    fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        let failure = self.0;
+        Box::pin(async move {
+            Err(ModelError {
+                failure,
+                detail: String::from("gone"),
+            })
+        })
+    }
+
+    fn task(&self, _: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        let failure = self.0;
+        Box::pin(async move {
+            Err(ModelError {
+                failure,
+                detail: String::from("gone"),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_chat_model_does_the_work_while_the_provider_has_no_summary_model() {
+    let chat = Named::new("chat", Room::DEFAULT, None);
+    let model = Split::new(chat.clone(), Arc::new(Gone(Failure::Missing)));
+
+    let tasked = model.task(task_request()).await.expect("answered");
+    let summarized = model
+        .summarize(summary_request(None))
+        .await
+        .expect("answered");
+
+    assert_eq!((tasked.as_str(), summarized.as_str()), ("chat", "chat"));
+    assert_eq!(chat.tasks.lock().expect("unpoisoned").len(), 1);
+    assert_eq!(chat.summaries.lock().expect("unpoisoned").len(), 1);
+}
+
+#[tokio::test]
+async fn any_other_failure_of_the_summary_model_stays_its_own() {
+    let chat = Named::new("chat", Room::DEFAULT, None);
+    let model = Split::new(chat.clone(), Arc::new(Gone(Failure::Busy)));
+
+    let error = model.task(task_request()).await.expect_err("failed");
+
+    assert_eq!(error.failure, Failure::Busy);
+    assert!(chat.tasks.lock().expect("unpoisoned").is_empty());
 }
