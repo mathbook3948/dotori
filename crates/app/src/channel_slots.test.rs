@@ -1,6 +1,7 @@
 use std::future;
 use std::time::Duration;
 
+use dotori_connectors::channel::link::Block;
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Incoming;
 use tokio::time::timeout;
@@ -15,6 +16,7 @@ struct Chat {
     said: mpsc::UnboundedSender<(&'static str, String)>,
     runs: mpsc::UnboundedSender<&'static str>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
+    link: watch::Sender<Link>,
 }
 
 impl Chat {
@@ -29,6 +31,7 @@ impl Chat {
             said: said.clone(),
             runs: runs.clone(),
             presses: Mutex::new(None),
+            link: watch::Sender::new(Link::Starting),
         })
     }
 
@@ -92,6 +95,10 @@ impl Cards for Chat {
 
     fn direct_place(&self) -> Option<Place> {
         None
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        self.link.subscribe()
     }
 }
 
@@ -208,4 +215,44 @@ async fn presses_reach_the_room_cards_from_whichever_channel_the_slot_holds() {
     slots.fill(&[Arc::clone(&second) as Arc<dyn Cards>], &[SLACK]);
     second.press("b");
     assert_eq!(next(&mut presses).await.tag, "b");
+}
+
+#[tokio::test]
+async fn a_slot_says_how_the_channel_it_holds_is_connected() {
+    let (said, _heard) = mpsc::unbounded_channel();
+    let (runs, mut ran) = mpsc::unbounded_channel();
+    let slots = Arc::new(ChannelSlots::new().expect("slots"));
+    let (_, mut seen) = slots
+        .links()
+        .into_iter()
+        .find(|(kind, _)| kind.as_str() == SLACK)
+        .expect("a slack link");
+    let slack = slots
+        .all()
+        .into_iter()
+        .find(|slot| slot.id().as_str() == SLACK)
+        .expect("a slack slot");
+    let running = Arc::clone(&slack);
+    let session = tokio::spawn(async move { running.run(Arc::new(Nowhere)).await });
+    let seen_as = |wanted: Link, seen: &mut watch::Receiver<Link>| {
+        let mut seen = seen.clone();
+        async move {
+            timeout(WAIT, seen.wait_for(|now| *now == wanted))
+                .await
+                .expect("in time")
+                .expect("open");
+        }
+    };
+
+    let first = Chat::new("first", &said, &runs);
+    slots.fill(&[Arc::clone(&first) as Arc<dyn Cards>], &[SLACK]);
+    assert_eq!(next(&mut ran).await, "first");
+    first.link.send_replace(Link::Blocked(Block::ContentIntent));
+    seen_as(Link::Blocked(Block::ContentIntent), &mut seen).await;
+    first.link.send_replace(Link::Up);
+    seen_as(Link::Up, &mut seen).await;
+
+    slots.fill(&[], &[SLACK]);
+    seen_as(Link::Starting, &mut seen).await;
+    session.abort();
 }

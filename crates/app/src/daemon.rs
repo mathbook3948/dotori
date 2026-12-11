@@ -56,6 +56,7 @@ use crate::browser_route::BrowserRoute;
 use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
+use crate::channel_states;
 use crate::confirm;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
@@ -113,6 +114,8 @@ use crate::pc_store::Relayer;
 use crate::peers;
 use crate::recall;
 use crate::recall::Recall;
+use crate::relay_retries;
+use crate::relay_retries::Retries;
 use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
@@ -310,6 +313,7 @@ pub(crate) async fn serve(
     ));
     let slots = Arc::new(ChannelSlots::new()?);
     rooms.connect(&slots.all());
+    channel_states::follow(&store, slots.links());
     let relayed_at = live::looked(&home.settings(), &vault);
     let (relay_settings, relayed_at) = match Settings::load(&home.settings()) {
         Ok(fresh) => (fresh, Some(relayed_at)),
@@ -408,12 +412,42 @@ pub(crate) async fn serve(
             }
         });
     }
+    let connected = Arc::new(tokio::sync::Mutex::new(connected));
+    {
+        let connected = Arc::clone(&connected);
+        let guarded = Arc::clone(&guarded);
+        let own = Arc::clone(&own);
+        let store = store.clone();
+        tokio::spawn(async move {
+            let mut retries = Retries::default();
+            loop {
+                time::sleep(relay_retries::LOOK).await;
+                let planned = {
+                    let connected = connected.lock().await;
+                    if !retries.due(connected.retrying(), Instant::now()) {
+                        continue;
+                    }
+                    connected.plan_retry()
+                };
+                let Some(planned) = planned else {
+                    continue;
+                };
+                let retried = planned.run().await;
+                let mut connected = connected.lock().await;
+                connected.take_retry(retried);
+                connector_states::write(&store, Relayer::Daemon, &connected.states());
+                let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
+                all.extend(connected.tools());
+                guarded.swap(all);
+            }
+        });
+    }
     let reload: Arc<dyn Fn(Settings) + Send + Sync> = {
         let vault = Arc::clone(&vault);
         let guarded = Arc::clone(&guarded);
         let asking = Arc::clone(&asking);
         let own = Arc::clone(&own);
-        let connected = Arc::new(tokio::sync::Mutex::new(connected));
+        let connected = Arc::clone(&connected);
         let store = store.clone();
         Arc::new(move |settings: Settings| {
             let store = store.clone();

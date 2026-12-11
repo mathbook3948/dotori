@@ -34,16 +34,22 @@ use reqwest::header::RETRY_AFTER;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::time;
 use tokio::time::MissedTickBehavior;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::link;
+use crate::channel::link::Block;
+use crate::channel::link::Link;
+use crate::channel::link::Pace;
 
 /// The channel id of Discord.
 pub const DISCORD: &str = "discord";
@@ -52,9 +58,11 @@ pub const API_BASE: &str = "https://discord.com/api/v10";
 /// The place in Discord that only the owner reads: the owner's direct messages with the bot.
 pub const OWNER_DIRECT: &str = "@owner";
 const INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
+const CONTENT_INTENT: u64 = 1 << 18;
+const CONTENT_INTENT_LIMITED: u64 = 1 << 19;
+const CHANGEABLE_INTENTS: u64 = (1 << 13) | (1 << 15) | CONTENT_INTENT_LIMITED;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_WAIT: Duration = Duration::from_secs(30);
-const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(30);
 const PIECE: usize = 2000;
@@ -73,6 +81,7 @@ pub struct DiscordConfig {
     pub token: Secret<String>,
     pub owner: String,
     pub api_base: String,
+    pub pace: Pace,
 }
 
 impl DiscordConfig {
@@ -81,6 +90,7 @@ impl DiscordConfig {
             token: token.into(),
             owner: owner.into(),
             api_base: String::from(API_BASE),
+            pace: Pace::default(),
         }
     }
 }
@@ -97,6 +107,8 @@ pub struct DiscordChannel {
     owner_name: Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
+    pace: Pace,
+    link: watch::Sender<Link>,
 }
 
 impl fmt::Debug for DiscordChannel {
@@ -107,7 +119,7 @@ impl fmt::Debug for DiscordChannel {
 
 #[derive(Debug)]
 enum Failed {
-    Fatal(String),
+    Blocked(Block, String),
     Passing(String, Option<Duration>),
 }
 
@@ -171,7 +183,47 @@ impl DiscordChannel {
             owner_name: Mutex::new(None),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
+            pace: config.pace,
+            link: watch::Sender::new(Link::Starting),
         })
+    }
+
+    /// Whether Message Content Intent is on for the bot, as its application's flags say. Asking
+    /// takes no gateway connection, so it can be asked often.
+    pub async fn content_intent(&self) -> Result<bool, ChannelError> {
+        let flags = self.flags(None).await.map_err(failed)?;
+        Ok(flags & (CONTENT_INTENT | CONTENT_INTENT_LIMITED) != 0)
+    }
+
+    async fn turn_on_content_intent(&self) -> bool {
+        let Ok(flags) = self.flags(None).await else {
+            return false;
+        };
+        if flags & (CONTENT_INTENT | CONTENT_INTENT_LIMITED) != 0 {
+            return true;
+        }
+        let wanted = (flags & CHANGEABLE_INTENTS) | CONTENT_INTENT_LIMITED;
+        self.flags(Some(wanted))
+            .await
+            .is_ok_and(|now| now & CONTENT_INTENT_LIMITED != 0)
+    }
+
+    async fn flags(&self, set: Option<u64>) -> Result<u64, Failed> {
+        let application = match set {
+            None => self.call(Method::GET, "/applications/@me", None).await?,
+            Some(flags) => {
+                self.call(
+                    Method::PATCH,
+                    "/applications/@me",
+                    Some(json!({ "flags": flags })),
+                )
+                .await?
+            }
+        };
+        Ok(application
+            .get("flags")
+            .and_then(Value::as_u64)
+            .unwrap_or_default())
     }
 
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, Failed> {
@@ -240,7 +292,7 @@ impl DiscordChannel {
                 .unwrap_or("no reason given")
         );
         if status == StatusCode::UNAUTHORIZED {
-            return Err(Failed::Fatal(detail));
+            return Err(Failed::Blocked(Block::Token, detail));
         }
         let after = reply
             .get("retry_after")
@@ -252,29 +304,63 @@ impl DiscordChannel {
     }
 
     async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
-        let mut wait = FIRST_WAIT;
+        let mut lost = Backoff::new(self.pace.first, self.pace.most);
+        let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
         let mut session: Option<Session> = None;
         let mut bot = Bot::default();
+        let mut intent_seen_on = false;
         loop {
             let started = Instant::now();
-            match self.session(&mut session, &mut bot, inbox.as_ref()).await {
+            let ended = self.session(&mut session, &mut bot, inbox.as_ref()).await;
+            if *self.link.borrow() == Link::Up {
+                if started.elapsed() >= STEADY {
+                    lost.reset();
+                }
+                turned.reset();
+                intent_seen_on = false;
+            }
+            match ended {
                 Ok(Ended::InboxClosed) => return Ok(()),
-                Err(Failed::Fatal(detail)) => return Err(ChannelError { detail }),
-                Ok(Ended::Again) => {
-                    if started.elapsed() >= STEADY {
-                        wait = FIRST_WAIT;
+                Err(Failed::Blocked(Block::ContentIntent, _))
+                    if !intent_seen_on && self.turn_on_content_intent().await =>
+                {
+                    intent_seen_on = true;
+                    session = None;
+                    lost.wait(None).await;
+                }
+                Err(Failed::Blocked(block, detail)) => {
+                    eprintln!("dotori: Discord: {detail}");
+                    link::say(&self.link, Link::Blocked(block));
+                    session = None;
+                    if block == Block::ContentIntent && !intent_seen_on {
+                        self.until_content_intent().await;
+                        intent_seen_on = true;
+                    } else {
+                        turned.wait(None).await;
                     }
-                    wait = pause(wait, None).await;
+                }
+                Ok(Ended::Again) => {
+                    link::say(&self.link, Link::Retrying);
+                    lost.wait(None).await;
                 }
                 Err(Failed::Passing(detail, after)) => {
-                    if wait == FIRST_WAIT {
+                    if *self.link.borrow() != Link::Retrying {
                         eprintln!("dotori: Discord: {detail}");
                     }
-                    if started.elapsed() >= STEADY {
-                        wait = FIRST_WAIT;
-                    }
-                    wait = pause(wait, after).await;
+                    link::say(&self.link, Link::Retrying);
+                    lost.wait(after).await;
                 }
+            }
+        }
+    }
+
+    async fn until_content_intent(&self) {
+        loop {
+            time::sleep(self.pace.look).await;
+            match self.flags(None).await {
+                Ok(flags) if flags & (CONTENT_INTENT | CONTENT_INTENT_LIMITED) != 0 => return,
+                Err(Failed::Blocked(Block::Token, _)) => return,
+                _ => {}
             }
         }
     }
@@ -287,13 +373,29 @@ impl DiscordChannel {
     ) -> Result<Ended, Failed> {
         let url = match session {
             Some(resumed) => resumed.url.clone(),
-            None => self
-                .call(Method::GET, "/gateway/bot", None)
-                .await?
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| Failed::Passing(String::from("no gateway address"), None))?
-                .to_owned(),
+            None => {
+                let gateway = self.call(Method::GET, "/gateway/bot", None).await?;
+                let limit = gateway.get("session_start_limit");
+                if limit
+                    .and_then(|limit| limit.get("remaining"))
+                    .and_then(Value::as_u64)
+                    == Some(0)
+                {
+                    let reset = limit
+                        .and_then(|limit| limit.get("reset_after"))
+                        .and_then(Value::as_u64)
+                        .map(Duration::from_millis);
+                    return Err(Failed::Passing(
+                        String::from("no new gateway sessions are left for today"),
+                        reset,
+                    ));
+                }
+                gateway
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| Failed::Passing(String::from("no gateway address"), None))?
+                    .to_owned()
+            }
         };
         let address = format!("{}/?v=10&encoding=json", url.trim_end_matches('/'));
         let (mut socket, _) =
@@ -398,7 +500,9 @@ impl DiscordChannel {
             }
             let data = event.get("d").unwrap_or(&Value::Null);
             match event.get("t").and_then(Value::as_str) {
+                Some("RESUMED") => link::say(&self.link, Link::Up),
                 Some("READY") => {
+                    link::say(&self.link, Link::Up);
                     bot.id = data
                         .pointer("/user/id")
                         .and_then(Value::as_str)
@@ -493,7 +597,7 @@ impl DiscordChannel {
             clicked.id,
             clicked.token.expose()
         );
-        if let Err(Failed::Fatal(detail) | Failed::Passing(detail, _)) = self
+        if let Err(Failed::Blocked(_, detail) | Failed::Passing(detail, _)) = self
             .call_as(
                 Method::POST,
                 &path,
@@ -598,26 +702,26 @@ impl DiscordChannel {
 
 fn closed(code: u16, session: &mut Option<Session>) -> Result<Ended, Failed> {
     match code {
-        4004 => Err(Failed::Fatal(String::from(
-            "Discord did not accept the bot token",
-        ))),
-        4014 => Err(Failed::Fatal(String::from(
-            "turn on Message Content Intent for the bot in the Discord Developer Portal",
-        ))),
-        4010..=4013 => Err(Failed::Fatal(format!(
-            "Discord refused the connection ({code})"
-        ))),
+        4004 => Err(Failed::Blocked(
+            Block::Token,
+            String::from("Discord did not accept the bot token"),
+        )),
+        4014 => Err(Failed::Blocked(
+            Block::ContentIntent,
+            String::from(
+                "turn on Message Content Intent for the bot in the Discord Developer Portal",
+            ),
+        )),
+        4010..=4013 => Err(Failed::Blocked(
+            Block::Refused,
+            format!("Discord refused the connection ({code})"),
+        )),
         4007 | 4009 => {
             *session = None;
             Ok(Ended::Again)
         }
         _ => Ok(Ended::Again),
     }
-}
-
-async fn pause(wait: Duration, after: Option<Duration>) -> Duration {
-    time::sleep(after.unwrap_or(wait).min(MAX_WAIT)).await;
-    (wait * 2).min(MAX_WAIT)
 }
 
 /// The owner's message in a `MESSAGE_CREATE`, if it is one the assistant should hear: any text
@@ -919,12 +1023,16 @@ impl Cards for DiscordChannel {
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
     }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        self.link.subscribe()
+    }
 }
 
 fn failed(failed: Failed) -> ChannelError {
     ChannelError {
         detail: match failed {
-            Failed::Fatal(detail) | Failed::Passing(detail, _) => detail,
+            Failed::Blocked(_, detail) | Failed::Passing(detail, _) => detail,
         },
     }
 }

@@ -2,6 +2,7 @@
 //! owner turns on, off or changes in the settings swaps in under a running session. The session
 //! keeps the reply it is writing and the messages that wait, as nothing about it starts again.
 
+use std::future;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -10,6 +11,8 @@ use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::discord::DISCORD;
+use dotori_connectors::channel::link;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::channel::slack::SLACK;
 use dotori_connectors::channel::telegram::TELEGRAM;
 use dotori_core::BoxFuture;
@@ -47,6 +50,14 @@ impl ChannelSlots {
         }
     }
 
+    /// How each kind's connection is doing, from now on.
+    pub(crate) fn links(&self) -> Vec<(ChannelId, watch::Receiver<Link>)> {
+        self.slots
+            .iter()
+            .map(|slot| (slot.id.clone(), slot.link.subscribe()))
+            .collect()
+    }
+
     /// The slots as the channels the session and the room cards use.
     pub(crate) fn all(&self) -> Vec<Arc<dyn Cards>> {
         self.slots
@@ -59,6 +70,7 @@ impl ChannelSlots {
 struct Slot {
     id: ChannelId,
     held: watch::Sender<Option<Arc<dyn Cards>>>,
+    link: watch::Sender<Link>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
 }
 
@@ -69,6 +81,7 @@ impl Slot {
         Ok(Self {
             id,
             held,
+            link: watch::Sender::new(Link::Starting),
             presses: Mutex::new(None),
         })
     }
@@ -111,17 +124,25 @@ impl Channel for Slot {
             let mut held = self.held.subscribe();
             loop {
                 let chat = held.borrow_and_update().clone();
-                match chat {
-                    None => {}
-                    Some(chat) => {
-                        tokio::select! {
-                            ended = chat.run(Arc::clone(&inbox)) => {
-                                if let Err(error) = ended {
-                                    eprintln!("dotori: {} stopped: {error}", self.id.as_str());
-                                }
+                link::say(&self.link, Link::Starting);
+                if let Some(chat) = chat {
+                    let mut told = chat.link();
+                    let follow = async {
+                        loop {
+                            link::say(&self.link, *told.borrow_and_update());
+                            if told.changed().await.is_err() {
+                                return future::pending().await;
                             }
-                            _ = held.changed() => continue,
                         }
+                    };
+                    tokio::select! {
+                        ended = chat.run(Arc::clone(&inbox)) => {
+                            if let Err(error) = ended {
+                                eprintln!("dotori: {} stopped: {error}", self.id.as_str());
+                            }
+                        }
+                        _ = held.changed() => continue,
+                        () = follow => {}
                     }
                 }
                 if held.changed().await.is_err() {
@@ -171,6 +192,10 @@ impl Cards for Slot {
             .borrow()
             .as_ref()
             .and_then(|chat| chat.direct_place())
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        self.link.subscribe()
     }
 }
 
