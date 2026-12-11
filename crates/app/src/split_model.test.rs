@@ -134,7 +134,7 @@ async fn the_conversation_is_the_chat_models() {
 }
 
 #[tokio::test]
-async fn a_summary_is_asked_of_the_summary_model_on_its_own() {
+async fn a_summary_that_reads_the_chat_cache_is_the_chat_models() {
     let (chat, summary, model) = split();
 
     let said = model
@@ -142,11 +142,26 @@ async fn a_summary_is_asked_of_the_summary_model_on_its_own() {
         .await
         .expect("answered");
 
+    assert_eq!(said, "chat");
+    assert!(summary.summaries.lock().expect("unpoisoned").is_empty());
+    let asked = chat.summaries.lock().expect("unpoisoned");
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].branch.is_some());
+}
+
+#[tokio::test]
+async fn a_summary_asked_on_its_own_is_the_summary_models() {
+    let (chat, summary, model) = split();
+
+    let said = model
+        .summarize(summary_request(None))
+        .await
+        .expect("answered");
+
     assert_eq!(said, "summary");
     assert!(chat.summaries.lock().expect("unpoisoned").is_empty());
     let asked = summary.summaries.lock().expect("unpoisoned");
     assert_eq!(asked.len(), 1);
-    assert!(asked[0].branch.is_none());
     assert_eq!(asked[0].previous.as_deref(), Some("before"));
 }
 

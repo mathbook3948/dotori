@@ -12,7 +12,9 @@ use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
 
 /// Two models behind one: the `chat` model replies in the conversation, and the `summary` model
-/// does the work that goes on behind it, such as summaries and tasks. Everything about the
+/// does the work that goes on behind it: tasks, and summaries that cannot read the chat model's
+/// cache. A summary that can stays with the chat model, since reading its cache costs less than
+/// sending the whole conversation to any other model. Everything about the
 /// conversation itself, such as its room and how long its cache lasts, is the chat model's.
 pub(crate) struct Split {
     pub(crate) chat: Arc<dyn Model>,
@@ -24,13 +26,12 @@ impl Model for Split {
         self.chat.complete(request)
     }
 
-    // ast-grep-ignore
-    // Another model cannot read the chat model's provider cache, so the summary stands alone.
     fn summarize(&self, request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-        self.summary.summarize(SummaryRequest {
-            branch: None,
-            ..request
-        })
+        if request.branch.is_some() {
+            self.chat.summarize(request)
+        } else {
+            self.summary.summarize(request)
+        }
     }
 
     fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
