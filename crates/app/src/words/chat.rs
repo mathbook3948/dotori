@@ -135,8 +135,6 @@ pub(crate) struct Chat {
     /// Above what the owner said on another connection, from the connection's name.
     pub(crate) sent_from: fn(&str) -> String,
     pub(crate) decision_channel: &'static str,
-    /// A thread in the given room.
-    pub(crate) thread: fn(&str) -> String,
     pub(crate) tool_row: &'static str,
     /// What a card in a chat room says once the given owner allowed it (`true`) or declined it.
     pub(crate) decided_by: fn(&str, bool) -> String,
@@ -348,7 +346,6 @@ pub(crate) const KOREAN: Chat = Chat {
     sent_to: |name| format!("{name}에 보낸 메시지"),
     sent_from: |name| format!("{name}에서 보낸 메시지"),
     decision_channel: "허락한 일",
-    thread: |room| format!("{room} 스레드"),
     tool_row: "도구",
     decided_by: |owner, allowed| {
         if allowed {
@@ -561,7 +558,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     sent_to: |name| format!("Sent to {name}"),
     sent_from: |name| format!("Sent from {name}"),
     decision_channel: "Approvals",
-    thread: |room| format!("{room} thread"),
     tool_row: "Tool",
     decided_by: |owner, allowed| {
         if allowed {

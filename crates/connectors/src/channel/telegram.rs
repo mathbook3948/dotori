@@ -37,6 +37,8 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::room::Kept;
+use crate::channel::room::Room;
 
 /// The channel id of Telegram.
 pub const TELEGRAM: &str = "telegram";
@@ -51,6 +53,7 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(30);
 const PIECE: usize = 4000;
+const TITLE_FRESH: Duration = Duration::from_secs(10 * 60);
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
 const BUTTONS: usize = 25;
@@ -83,6 +86,7 @@ pub struct TelegramChannel {
     base: String,
     client: Client,
     owner_name: Mutex<Option<String>>,
+    titles: Mutex<Kept<i64, String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
 }
@@ -143,8 +147,45 @@ impl TelegramChannel {
             base: config.api_base.trim_end_matches('/').to_owned(),
             client,
             owner_name: Mutex::new(None),
+            titles: Mutex::new(Kept::new(TITLE_FRESH)),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
+        })
+    }
+
+    fn learn_title(&self, chat: &Value) {
+        if let (Some(id), Some(title)) = (
+            chat.get("id").and_then(Value::as_i64),
+            chat.get("title").and_then(Value::as_str),
+        ) {
+            self.titles
+                .lock()
+                .expect("unpoisoned")
+                .put(id, title.to_owned());
+        }
+    }
+
+    async fn room_of(&self, place: &str) -> Option<Room> {
+        let (chat, _) = target(place, self.owner)?;
+        if chat == self.owner {
+            return Some(Room::Direct);
+        }
+        let known = self.titles.lock().expect("unpoisoned").get(&chat);
+        let title = match known {
+            Some(title) => title,
+            None => {
+                let found = self
+                    .call("getChat", json!({ "chat_id": chat }), TIMEOUT)
+                    .await
+                    .ok()?;
+                self.learn_title(&found);
+                self.titles.lock().expect("unpoisoned").get(&chat)?
+            }
+        };
+        Some(Room::Shared {
+            group: None,
+            name: title,
+            thread: None,
         })
     }
 
@@ -265,6 +306,9 @@ impl TelegramChannel {
                 if let Some(query) = update.get("callback_query") {
                     self.pressed(query).await;
                     continue;
+                }
+                if let Some(chat) = update.pointer("/message/chat") {
+                    self.learn_title(chat);
                 }
                 let Some(arrived) = read(update, self.owner, &bot, since) else {
                     continue;
@@ -667,6 +711,10 @@ impl Cards for TelegramChannel {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
+    }
+
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<Room>> {
+        Box::pin(async move { self.room_of(place.as_str()).await })
     }
 }
 

@@ -106,7 +106,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
         ("chat.cut_note", (chat.cut_note)(700)),
-        ("chat.thread", (chat.thread)("general")),
         (
             "chat.decided_by",
             [true, false]

@@ -35,8 +35,11 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::room;
+use crate::channel::room::Kept;
 use crate::channel::slack::api::Api;
 use crate::channel::slack::api::ApiError;
+use crate::channel::slack::api::Conversation;
 use crate::channel::slack::envelope::Clicked;
 use crate::channel::slack::envelope::Kind;
 
@@ -55,6 +58,7 @@ const ROOM_WAIT: Duration = Duration::from_secs(5);
 const ROOM_FRESH: Duration = Duration::from_secs(10 * 60);
 const ROOMS_KEPT: usize = 256;
 const NAMED: usize = 5;
+const GROUP_NAMED: usize = 3;
 /// The place in Slack that only the owner reads: the owner's direct messages with dotori.
 pub const OWNER_DIRECT: &str = "@owner";
 const WORKSPACE: &str = "the Slack workspace";
@@ -92,6 +96,7 @@ pub struct SlackChannel {
     api: Api,
     names: Mutex<HashMap<String, String>>,
     rooms: Mutex<HashMap<String, (Instant, Audience)>>,
+    titles: Mutex<Kept<String, room::Room>>,
     direct: tokio::sync::Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
@@ -120,6 +125,7 @@ impl SlackChannel {
             api,
             names: Mutex::new(HashMap::new()),
             rooms: Mutex::new(HashMap::new()),
+            titles: Mutex::new(Kept::new(ROOM_FRESH)),
             direct: tokio::sync::Mutex::new(None),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
@@ -295,6 +301,44 @@ impl SlackChannel {
         Some(Audience::People { some, total })
     }
 
+    async fn room_of(&self, place: &str) -> Option<room::Room> {
+        if place == OWNER_DIRECT {
+            return Some(room::Room::Direct);
+        }
+        let (channel, _) = envelope::target(place);
+        let channel = channel.to_owned();
+        if let Some(known) = self.titles.lock().expect("unpoisoned").get(&channel) {
+            return Some(known);
+        }
+        let named = match self.api.room(&channel).await.ok()?.kind {
+            Conversation::Direct => room::Room::Direct,
+            Conversation::Channel(None) => return None,
+            Conversation::Channel(Some(name)) => room::Room::Shared {
+                group: None,
+                name: format!("#{name}"),
+                thread: None,
+            },
+            Conversation::Group => {
+                let members = self.api.members(&channel).await.ok()?;
+                let others = members
+                    .iter()
+                    .filter(|member| **member != self.owner)
+                    .take(GROUP_NAMED)
+                    .map(|member| self.name(member));
+                room::Room::Shared {
+                    group: None,
+                    name: futures_util::future::join_all(others).await.join(", "),
+                    thread: None,
+                }
+            }
+        };
+        self.titles
+            .lock()
+            .expect("unpoisoned")
+            .put(channel, named.clone());
+        Some(named)
+    }
+
     async fn owner_direct(&self) -> Result<String, ChannelError> {
         let mut direct = self.direct.lock().await;
         if let Some(channel) = direct.as_ref() {
@@ -428,6 +472,10 @@ impl Cards for SlackChannel {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
+    }
+
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<room::Room>> {
+        Box::pin(async move { self.room_of(place.as_str()).await })
     }
 }
 

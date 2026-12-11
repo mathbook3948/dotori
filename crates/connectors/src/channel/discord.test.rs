@@ -736,3 +736,57 @@ fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_line() {
         card_message(Some(&card), None)["content"]
     );
 }
+
+#[tokio::test]
+async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one_as_direct() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"id":"40","type":11,"name":"Trip plans","guild_id":"1","parent_id":"30"}"#,
+        ),
+        (
+            200,
+            r#"{"id":"30","type":0,"name":"general","guild_id":"1"}"#,
+        ),
+        (200, r#"{"id":"1","name":"Home"}"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    let room = channel.room(Place::new("40/77")).await;
+    let again = channel.room(Place::new("40/78")).await;
+
+    let home = Some(Room::Shared {
+        group: Some(String::from("Home")),
+        name: String::from("#general"),
+        thread: Some(String::from("Trip plans")),
+    });
+    assert_eq!(room, home);
+    assert_eq!(again, home);
+    for path in ["/channels/40", "/channels/30", "/guilds/1"] {
+        let asked = requests.recv().await.expect("asked");
+        assert!(
+            asked.head.starts_with(&format!("GET {path} ")),
+            "{}",
+            asked.head
+        );
+    }
+    assert!(requests.try_recv().is_err());
+    assert_eq!(channel.room(Place::new("300")).await, Some(Room::Direct));
+    assert_eq!(
+        channel.room(Place::new(OWNER_DIRECT)).await,
+        Some(Room::Direct)
+    );
+}
+
+#[tokio::test]
+async fn a_channel_discord_does_not_show_has_no_name() {
+    let (base, _requests) = mock::serve(vec![(403, r#"{"message":"Missing Access"}"#)]).await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    assert_eq!(channel.room(Place::new("40/77")).await, None);
+}

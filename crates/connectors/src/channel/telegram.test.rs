@@ -516,3 +516,46 @@ async fn a_card_settled_with_nothing_to_say_is_edited_without_a_trailing_line() 
         serde_json::from_str(&requests.recv().await.expect("edit").body).expect("json");
     assert_eq!(edited["text"], log_in_card().text(None, 4096));
 }
+
+#[tokio::test]
+async fn a_group_is_named_by_its_title_and_the_private_chat_as_direct() {
+    let (base, mut requests) = mock::serve(vec![(
+        200,
+        r#"{"ok":true,"result":{"id":-100,"type":"supergroup","title":"Family"}}"#,
+    )])
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+
+    let family = Some(Room::Shared {
+        group: None,
+        name: String::from("Family"),
+        thread: None,
+    });
+    assert_eq!(channel.room(Place::new("-100/31")).await, family);
+    assert_eq!(channel.room(Place::new("-100/32")).await, family);
+    assert_eq!(
+        channel.room(Place::new(OWNER.to_string())).await,
+        Some(Room::Direct)
+    );
+    assert_eq!(
+        channel.room(Place::new(OWNER_DIRECT)).await,
+        Some(Room::Direct)
+    );
+    let asked = requests.recv().await.expect("asked");
+    assert!(asked.head.contains("/getChat"), "{}", asked.head);
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn a_new_group_title_replaces_the_kept_one() {
+    let channel = TelegramChannel::new(TelegramConfig::new("123:t", OWNER)).expect("made");
+    channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Family" }));
+    channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Home" }));
+    channel.learn_title(&json!({ "id": OWNER, "type": "private", "first_name": "Yuno" }));
+
+    let titles = channel.titles.lock().expect("unpoisoned");
+    assert_eq!(titles.get(&-100).as_deref(), Some("Home"));
+    assert_eq!(titles.get(&OWNER), None);
+}

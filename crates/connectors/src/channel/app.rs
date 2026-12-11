@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
@@ -36,6 +38,7 @@ use serde::Serialize;
 use crate::attachment;
 use crate::channel::form::Closed;
 use crate::channel::form::Form;
+use crate::channel::room::Room;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -148,6 +151,15 @@ pub enum ToWindow {
         #[serde(default)]
         at: i64,
     },
+    /// What the chat app calls the place of the lines of `channel` at `place` now, or `None`
+    /// when it cannot tell. Sent once a place is looked up and again when its name changes, and
+    /// a window keeps the last one per place. Every window that connects gets them before the
+    /// backlog. Another PC passes them over, as its own daemon names the places for its windows.
+    Named {
+        channel: String,
+        place: String,
+        room: Option<Room>,
+    },
     /// A message or reply on another channel, such as Slack.
     Traffic {
         channel: String,
@@ -218,7 +230,7 @@ pub struct AppChannel {
 
 #[derive(Debug)]
 struct Hub {
-    backlog: Mutex<VecDeque<String>>,
+    shown: Mutex<Shown>,
     live: broadcast::Sender<Published>,
     next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
@@ -228,6 +240,12 @@ struct Hub {
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
+}
+
+#[derive(Debug, Default)]
+struct Shown {
+    rooms: HashMap<(String, String), String>,
+    lines: VecDeque<String>,
 }
 
 /// What the owner typed on a form card, by its id: the values by field, or `None` when they put
@@ -255,7 +273,7 @@ impl AppChannel {
             still: STILL,
             listener: Mutex::new(Some(listener)),
             hub: Arc::new(Hub {
-                backlog: Mutex::new(VecDeque::new()),
+                shown: Mutex::new(Shown::default()),
                 live,
                 next_id: AtomicU64::new(0),
                 browser: watch::channel(None).0,
@@ -302,7 +320,10 @@ impl AppChannel {
         if serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
             !matches!(
                 shown,
-                ToWindow::BrowserAt { .. } | ToWindow::Live | ToWindow::Working { .. }
+                ToWindow::BrowserAt { .. }
+                    | ToWindow::Live
+                    | ToWindow::Working { .. }
+                    | ToWindow::Named { .. }
             )
         }) {
             self.hub.publish_line(line.to_owned(), None);
@@ -406,14 +427,49 @@ impl AppChannel {
         self.hub.retry();
     }
 
+    /// Tells every window what the place of `channel`'s lines at `place` is called now.
+    pub fn named(&self, channel: String, place: String, room: Option<Room>) {
+        let Ok(line) = serde_json::to_string(&ToWindow::Named {
+            channel: channel.clone(),
+            place: place.clone(),
+            room,
+        }) else {
+            return;
+        };
+        let mut shown = self
+            .hub
+            .shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        shown.rooms.insert((channel, place), line.clone());
+        if shown.rooms.len() > BACKLOG {
+            let places = places(&shown.lines);
+            shown.rooms.retain(|place, _| places.contains(place));
+        }
+        let _ = self.hub.live.send(Published { line, origin: None });
+    }
+
+    /// The channels and places of the other channels' lines windows are shown now.
+    pub fn shown_places(&self) -> HashSet<(String, String)> {
+        places(
+            &self
+                .hub
+                .shown
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .lines,
+        )
+    }
+
     /// Puts lines said before dotori started ahead of everything windows are shown, without
     /// sending them to the other PCs.
     pub fn show_earlier(&self, lines: &[ToWindow]) {
-        let mut backlog = self
+        let mut shown = self
             .hub
-            .backlog
+            .shown
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let backlog = &mut shown.lines;
         let room = BACKLOG.saturating_sub(backlog.len());
         let earlier: Vec<String> = lines
             .iter()
@@ -511,10 +567,11 @@ impl Hub {
     }
 
     fn publish_line(&self, line: String, origin: Option<String>) {
-        let mut backlog = self
-            .backlog
+        let mut shown = self
+            .shown
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let backlog = &mut shown.lines;
         if backlog.len() == BACKLOG {
             backlog.pop_front();
         }
@@ -523,11 +580,12 @@ impl Hub {
     }
 
     fn join(&self) -> (Vec<String>, broadcast::Receiver<Published>) {
-        let backlog = self
-            .backlog
+        let shown = self
+            .shown
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        (backlog.iter().cloned().collect(), self.live.subscribe())
+        let first = shown.rooms.values().chain(&shown.lines).cloned().collect();
+        (first, self.live.subscribe())
     }
 
     fn message_id(&self) -> ExternalMessageId {
@@ -750,6 +808,16 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
         _ = sending => {}
         () = receiving => {}
     }
+}
+
+fn places(lines: &VecDeque<String>) -> HashSet<(String, String)> {
+    lines
+        .iter()
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(ToWindow::Traffic { channel, place, .. }) => Some((channel, place)),
+            _ => None,
+        })
+        .collect()
 }
 
 async fn described(files: Vec<String>) -> Vec<Attachment> {

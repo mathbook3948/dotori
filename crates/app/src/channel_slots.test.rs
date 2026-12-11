@@ -93,6 +93,17 @@ impl Cards for Chat {
     fn direct_place(&self) -> Option<Place> {
         None
     }
+
+    fn room(&self, _: Place) -> BoxFuture<'_, Option<Room>> {
+        let name = self.name;
+        Box::pin(async move {
+            Some(Room::Shared {
+                group: None,
+                name: String::from(name),
+                thread: None,
+            })
+        })
+    }
 }
 
 struct Nowhere;

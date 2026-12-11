@@ -10,6 +10,7 @@ use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::form;
+use dotori_connectors::channel::room::Room;
 use dotori_core::llm::Failure;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
@@ -140,6 +141,8 @@ use crate::window::settings::SettingsView;
 use crate::window::side;
 use crate::window::side::Held;
 use crate::window::side::Keeper;
+use crate::window::skeleton::Awaited;
+use crate::window::skeleton::Skeleton;
 use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -164,6 +167,7 @@ const RECORDS_FIRST: usize = 5;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
 const CHANNEL_ICON: f32 = 12.;
+const ROOM_SKELETON: f32 = 120.;
 const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
@@ -195,6 +199,7 @@ pub(crate) struct ChatView {
     screen: Entity<ScreenView>,
     link: LinkState,
     browser_at: Option<(String, bool)>,
+    rooms: HashMap<(String, String), Option<Room>>,
     input: Entity<TextInput>,
     say: mpsc::UnboundedSender<FromWindow>,
     scroll: Feed,
@@ -539,6 +544,7 @@ impl ChatView {
             screen,
             link: LinkState::Opening,
             browser_at: None,
+            rooms: HashMap::new(),
             input,
             say,
             scroll: Feed::new(),
@@ -612,6 +618,7 @@ impl ChatView {
                 self.unfolded.clear();
                 self.failure_open = None;
                 self.browser_at = None;
+                self.rooms.clear();
                 self.live = false;
                 self.entered.clear();
                 self.follow = None;
@@ -647,6 +654,13 @@ impl ChatView {
                 self.show(event);
             }
             ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
+            ToWindow::Named {
+                channel,
+                place,
+                room,
+            } => {
+                self.rooms.insert((channel, place), room);
+            }
             ToWindow::Live => {
                 self.live = true;
                 self.scroll.scroll_to_bottom();
@@ -1187,6 +1201,7 @@ impl ChatView {
         let pen = self.selection.pen(n);
         let row = match event {
             ToWindow::BrowserAt { .. }
+            | ToWindow::Named { .. }
             | ToWindow::Live
             | ToWindow::Working { .. }
             | ToWindow::Decided { .. }
@@ -1365,17 +1380,18 @@ impl ChatView {
                 );
             }
         } else {
-            let at = match room_name(place) {
-                Some(room) => format!("{} {room}", channel_name(channel)),
-                None => channel_name(channel),
+            head = head.max_w_full().children(channel_icon(channel).map(logo));
+            head = match self.room(channel, place) {
+                Awaited::Reading => head.child(Skeleton::words(theme, ("room", n), ROOM_SKELETON)),
+                Awaited::Known(room) => {
+                    let at = said_at(channel, room);
+                    head.child(line(if mine {
+                        (words().chat.sent_from)(&at)
+                    } else {
+                        (words().chat.sent_to)(&at)
+                    }))
+                }
             };
-            head = head
-                .children(channel_icon(channel).map(logo))
-                .child(SharedString::from(if mine {
-                    (words().chat.sent_from)(&at)
-                } else {
-                    (words().chat.sent_to)(&at)
-                }));
         }
         let bubble = if mine {
             hug(
@@ -1422,6 +1438,13 @@ impl ChatView {
                 }
             })
             .child(if mine { under.justify_end() } else { under })
+    }
+
+    fn room(&self, channel: &str, place: &str) -> Awaited<Option<&Room>> {
+        match self.rooms.get(&(channel.to_owned(), place.to_owned())) {
+            Some(room) => Awaited::Known(room.as_ref()),
+            None => Awaited::Reading,
+        }
     }
 
     fn sent_with(&self, n: usize, place: &str) -> Option<Deliver> {
@@ -3781,19 +3804,26 @@ fn channel_name(channel: &str) -> String {
     }
 }
 
-fn room_name(place: &str) -> Option<String> {
-    let (room, thread) = match place.split_once('/') {
-        Some((room, _)) => (room, true),
-        None => (place, false),
+fn said_at(channel: &str, room: Option<&Room>) -> String {
+    let app = channel_name(channel);
+    let Some(Room::Shared {
+        group,
+        name,
+        thread,
+    }) = room
+    else {
+        return app;
     };
-    if room == "@owner" || room.starts_with('D') {
-        return None;
+    let room = [Some(&app), group.as_ref(), Some(name)]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    match thread {
+        Some(thread) => format!("{room} › {thread}"),
+        None => room,
     }
-    Some(if thread {
-        (words().chat.thread)(room)
-    } else {
-        room.to_owned()
-    })
 }
 
 #[path = "form_card.rs"]

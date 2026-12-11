@@ -3175,3 +3175,83 @@ fn a_card_of_dotoris_own_or_a_browser_tool_shows_how_it_ended_and_not_what_the_m
     assert!(wrote.body.is_empty(), "dotori's own tools answer the model");
     assert!(mail.body.contains("[1] button: New"));
 }
+
+#[gpui::test]
+fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from("discord"),
+            place: String::from("1580794940093374616/1580794940093374617"),
+            who: String::from("Yuno"),
+            text: String::from("이 메시지 보여?"),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    let room = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.room("discord", "1580794940093374616/1580794940093374617")
+                .map(|room| room.cloned())
+        })
+    };
+
+    assert_eq!(room(cx), Awaited::Reading);
+    assert!(cx.debug_bounds("skeleton").is_some(), "the place breathes");
+
+    let home = Room::Shared {
+        group: Some(String::from("Home")),
+        name: String::from("#general"),
+        thread: None,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Named {
+            channel: String::from("discord"),
+            place: String::from("1580794940093374616/1580794940093374617"),
+            room: Some(home.clone()),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert_eq!(room(cx), Awaited::Known(Some(home)));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.lines.len()),
+        1,
+        "a name is not a line"
+    );
+
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+
+    assert_eq!(room(cx), Awaited::Reading, "a new connection names again");
+}
+
+#[test]
+fn a_place_is_said_in_the_names_its_app_shows() {
+    let shared = |group: Option<&str>, name: &str, thread: Option<&str>| Room::Shared {
+        group: group.map(str::to_owned),
+        name: name.to_owned(),
+        thread: thread.map(str::to_owned),
+    };
+
+    assert_eq!(said_at("discord", None), "Discord");
+    assert_eq!(said_at("discord", Some(&Room::Direct)), "Discord");
+    assert_eq!(
+        said_at("discord", Some(&shared(Some("Home"), "#general", None))),
+        "Discord Home #general"
+    );
+    assert_eq!(
+        said_at(
+            "discord",
+            Some(&shared(Some("Home"), "#ideas", Some("Trip plans")))
+        ),
+        "Discord Home #ideas › Trip plans"
+    );
+    assert_eq!(
+        said_at("telegram", Some(&shared(None, "Family", None))),
+        "Telegram Family"
+    );
+}

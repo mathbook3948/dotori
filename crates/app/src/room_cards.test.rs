@@ -86,6 +86,10 @@ impl Cards for Room {
         heard
     }
 
+    fn room(&self, _place: Place) -> BoxFuture<'_, Option<dotori_connectors::channel::room::Room>> {
+        Box::pin(async { None })
+    }
+
     fn direct_place(&self) -> Option<Place> {
         self.direct.clone()
     }

@@ -600,3 +600,102 @@ async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
     );
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
 }
+
+fn home(name: &str) -> Option<Room> {
+    Some(Room::Shared {
+        group: Some(String::from("Home")),
+        name: name.to_owned(),
+        thread: None,
+    })
+}
+
+fn general(place: &str, name: &str) -> ToWindow {
+    ToWindow::Named {
+        channel: String::from("discord"),
+        place: place.to_owned(),
+        room: home(name),
+    }
+}
+
+#[tokio::test]
+async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
+    let (channel, address, _inbox) = start().await;
+    channel.show_earlier(&[ToWindow::Traffic {
+        channel: String::from("discord"),
+        place: String::from("30/40"),
+        who: String::from("Yuno"),
+        text: String::from("hi"),
+        at: 1,
+    }]);
+    let mut live = Window::open(address, "secret").await;
+    assert!(matches!(live.next().await, Some(ToWindow::Traffic { .. })));
+
+    channel.named(
+        String::from("discord"),
+        String::from("30/40"),
+        Some(Room::Direct),
+    );
+    channel.named(
+        String::from("discord"),
+        String::from("30/40"),
+        home("#general"),
+    );
+
+    assert_eq!(
+        live.next().await,
+        Some(ToWindow::Named {
+            channel: String::from("discord"),
+            place: String::from("30/40"),
+            room: Some(Room::Direct),
+        })
+    );
+    assert_eq!(live.next().await, Some(general("30/40", "#general")));
+    let mut late = Window::open(address, "secret").await;
+    assert_eq!(late.next().await, Some(general("30/40", "#general")));
+    assert!(matches!(late.next().await, Some(ToWindow::Traffic { .. })));
+    assert_eq!(
+        channel.shown_places(),
+        HashSet::from([(String::from("discord"), String::from("30/40"))])
+    );
+}
+
+#[tokio::test]
+async fn a_name_from_another_pc_is_passed_over() {
+    let (channel, address, _inbox) = start().await;
+    let line = serde_json::to_string(&general("30/40", "#general")).expect("json");
+    channel.show_line(&line);
+    channel.show_line(r#"{"kind":"retried"}"#);
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
+}
+
+#[tokio::test]
+async fn names_of_places_no_longer_shown_are_let_go() {
+    let (channel, address, _inbox) = start().await;
+    for n in 0..=BACKLOG {
+        channel.named(String::from("discord"), n.to_string(), None);
+    }
+    channel.show_earlier(&[ToWindow::Traffic {
+        channel: String::from("discord"),
+        place: String::from("kept"),
+        who: String::from("Yuno"),
+        text: String::from("hi"),
+        at: 1,
+    }]);
+    channel.named(String::from("discord"), String::from("kept"), None);
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Named {
+            channel: String::from("discord"),
+            place: String::from("kept"),
+            room: None,
+        })
+    );
+    assert!(matches!(
+        window.next().await,
+        Some(ToWindow::Traffic { .. })
+    ));
+}

@@ -44,6 +44,12 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::room::Room;
+
+mod names;
+
+use names::Named;
+use names::Names;
 
 /// The channel id of Discord.
 pub const DISCORD: &str = "discord";
@@ -64,6 +70,7 @@ const SERVERS_KEPT: usize = 256;
 const SEND_TRIES: usize = 4;
 const ROW: usize = 5;
 const ROWS: usize = 5;
+const LOOKUPS: usize = 3;
 const UNCOUNTED: &str = "this Discord server, whose members could not be counted";
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
@@ -95,6 +102,7 @@ pub struct DiscordChannel {
     direct: Mutex<Option<String>>,
     servers: Mutex<HashMap<String, (Instant, Audience)>>,
     owner_name: Mutex<Option<String>>,
+    names: Mutex<Names>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
 }
@@ -169,6 +177,7 @@ impl DiscordChannel {
             direct: Mutex::new(None),
             servers: Mutex::new(HashMap::new()),
             owner_name: Mutex::new(None),
+            names: Mutex::new(Names::new()),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
         })
@@ -397,6 +406,9 @@ impl DiscordChannel {
                 _ => continue,
             }
             let data = event.get("d").unwrap_or(&Value::Null);
+            if let Some(kind) = event.get("t").and_then(Value::as_str) {
+                self.names.lock().expect("unpoisoned").heard(kind, data);
+            }
             match event.get("t").and_then(Value::as_str) {
                 Some("READY") => {
                     bot.id = data
@@ -539,6 +551,7 @@ impl DiscordChannel {
             .ok()
             .and_then(Result::ok)
             .and_then(|found| {
+                self.names.lock().expect("unpoisoned").server(&found);
                 found
                     .get("approximate_member_count")
                     .and_then(Value::as_u64)
@@ -555,6 +568,33 @@ impl DiscordChannel {
         }
         servers.insert(server.to_owned(), (Instant::now(), audience.clone()));
         audience
+    }
+
+    async fn room_of(&self, place: &str) -> Option<Room> {
+        let (Some(channel), Some(_)) = target(place)? else {
+            return Some(Room::Direct);
+        };
+        for _ in 0..=LOOKUPS {
+            let named = self.names.lock().expect("unpoisoned").named(&channel);
+            match named {
+                Named::Room(room) => return Some(room),
+                Named::Channel(id) => {
+                    let found = self
+                        .call(Method::GET, &format!("/channels/{id}"), None)
+                        .await
+                        .ok()?;
+                    self.names.lock().expect("unpoisoned").channel(&found);
+                }
+                Named::Server(id) => {
+                    let found = self
+                        .call(Method::GET, &format!("/guilds/{id}"), None)
+                        .await
+                        .ok()?;
+                    self.names.lock().expect("unpoisoned").server(&found);
+                }
+            }
+        }
+        None
     }
 
     async fn direct_channel(&self) -> Result<String, Failed> {
@@ -918,6 +958,10 @@ impl Cards for DiscordChannel {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
+    }
+
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<Room>> {
+        Box::pin(async move { self.room_of(place.as_str()).await })
     }
 }
 

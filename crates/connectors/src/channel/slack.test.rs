@@ -514,3 +514,70 @@ fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_section() {
         kept
     );
 }
+
+#[tokio::test]
+async fn a_slack_room_is_named_as_slack_shows_it() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r##"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true}}"##,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"G1","name":"mpdm-a--b-1","is_mpim":true}}"#,
+        ),
+        (200, r#"{"ok":true,"members":["U1","U2","UBOT"]}"#),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Mina"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"dotori"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"D1","name":"U1","is_im":true}}"#,
+        ),
+    ])
+    .await;
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    config.api_base = base;
+    let channel = SlackChannel::new(config).expect("built");
+
+    let general = Some(room::Room::Shared {
+        group: None,
+        name: String::from("#general"),
+        thread: None,
+    });
+    assert_eq!(channel.room(Place::new("C1/10.5")).await, general);
+    assert_eq!(channel.room(Place::new("C1/11.5")).await, general);
+    assert_eq!(
+        channel.room(Place::new("G1/12.5")).await,
+        Some(room::Room::Shared {
+            group: None,
+            name: String::from("Mina, dotori"),
+            thread: None,
+        })
+    );
+    assert_eq!(
+        channel.room(Place::new("D1")).await,
+        Some(room::Room::Direct)
+    );
+    assert_eq!(
+        channel.room(Place::new(OWNER_DIRECT)).await,
+        Some(room::Room::Direct)
+    );
+    let asked = requests.recv().await.expect("asked");
+    assert!(
+        asked.head.contains("conversations.info?channel=C1"),
+        "{}",
+        asked.head
+    );
+    let asked = requests.recv().await.expect("asked");
+    assert!(
+        asked.head.contains("conversations.info?channel=G1"),
+        "{}",
+        asked.head
+    );
+}

@@ -116,6 +116,7 @@ use crate::recall::Recall;
 use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
+use crate::room_names;
 use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
@@ -507,6 +508,11 @@ pub(crate) async fn serve(
         Ok(earlier) => app.show_earlier(&history::lines(&earlier)),
         Err(error) => eprintln!("dotori: the earlier conversation cannot be shown: {error}"),
     }
+    tokio::spawn(room_names::follow(
+        Arc::clone(&app),
+        slots.all(),
+        room_names::Timing::DEFAULT,
+    ));
     let door = Door {
         port: address.port(),
         token,
