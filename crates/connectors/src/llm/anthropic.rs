@@ -305,7 +305,7 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
 }
 
 // ast-grep-ignore
-// The API refuses a request to a model without a server-side fallback that carries the field.
+// Claude Haiku has no server-side fallback, and Anthropic asks that its requests leave the field out.
 fn with_fallbacks(mut body: Value, model: &str) -> Value {
     if !model.starts_with("claude-haiku-") {
         body["fallbacks"] = json!("default");

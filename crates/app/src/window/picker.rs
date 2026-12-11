@@ -396,12 +396,10 @@ impl SettingsView {
 
     fn model_picks(&self, id: &'static str, cx: &App) -> Picker {
         let summary = id == SUMMARY_PICKER;
-        let input = if summary {
-            &self.summary_model
-        } else {
-            &self.model
-        };
-        let typed = input.read(cx).text().trim().to_owned();
+        let typed = self
+            .model_part_input(id)
+            .map(|input| input.read(cx).text().trim().to_owned())
+            .unwrap_or_default();
         let said = &words().settings;
         let claude = self.provider.knows_models();
         let usual = if summary {
