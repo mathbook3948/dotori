@@ -251,7 +251,7 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
 
     view.update(cx, |view, cx| {
         let of = view.form_models_of(cx).expect("a provider form");
-        view.runner_models.insert(
+        view.runner_models.read.insert(
             of,
             vec![
                 provider_status::Model {
@@ -305,7 +305,7 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
     settle(cx);
     view.update(cx, |view, cx| {
         let of = view.form_models_of(cx).expect("a provider form");
-        view.runner_models.insert(
+        view.runner_models.read.insert(
             of,
             vec![provider_status::Model {
                 value: String::from("opus"),
@@ -323,7 +323,8 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
     assert_eq!(section.providers[0].model.as_deref(), Some("opus"));
     let row = view.read_with(cx, |view, _| view.runner_model_caption(0));
     assert_eq!(
-        row, "Opus 5.5",
+        row,
+        Awaited::Known(SharedString::from("Opus 5.5")),
         "the row shows the agent's name, not its value"
     );
 
@@ -339,8 +340,106 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
             .expect("listed")
             .label
     });
-    assert_eq!(row, picked, "the row and the picker name the model alike");
+    assert_eq!(
+        row,
+        Awaited::Known(picked),
+        "the row and the picker name the model alike"
+    );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-waits", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    fill_provider(&view, cx, "Work", "claude", "opus");
+    click(cx, "provider-save");
+    settle(cx);
+    let of = view.read_with(cx, |view, _| {
+        let provider = &view.providers[0];
+        view.models_of(
+            provider.kind,
+            &provider.command,
+            provider.account.as_deref(),
+        )
+    });
+
+    let checking = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        checking,
+        Awaited::Reading,
+        "while the agent is checked, its models may still be read"
+    );
+
+    view.update(cx, |view, _| {
+        view.provider_status[0] = ProviderStatus::Present {
+            version: String::from("1.0"),
+        };
+        assert!(view.runner_models.begin(&of));
+    });
+    let reading = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(reading, Awaited::Reading, "the models are being read");
+
+    view.update(cx, |view, _| {
+        view.runner_models.end(
+            of.clone(),
+            vec![provider_status::Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            }],
+        );
+    });
+    let read = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(read, Awaited::Known(SharedString::from("Opus 5.5")));
+
+    view.update(cx, |view, _| {
+        assert!(view.runner_models.begin(&of));
+    });
+    let again = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        again,
+        Awaited::Known(SharedString::from("Opus 5.5")),
+        "reading the models again keeps the name already known"
+    );
+
+    view.update(cx, |view, _| {
+        view.runner_models.end(of.clone(), Vec::new());
+        view.provider_status[0] = ProviderStatus::Missing;
+    });
+    let unread = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        unread,
+        Awaited::Known(SharedString::from("opus")),
+        "with no names to read, the model shows as it was typed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_a_named_runner_model_waits_for_its_agents_names() {
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Reading, "opus"),
+        Awaited::Reading
+    );
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Reading, " "),
+        Awaited::Known(SharedString::new_static(
+            words().settings.provider_default_model
+        )),
+        "the default needs no names"
+    );
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Known(&[]), "opus"),
+        Awaited::Known(SharedString::from("opus"))
+    );
 }
 
 #[test]
@@ -349,16 +448,16 @@ fn a_runner_model_goes_by_its_agents_name_the_default_or_as_typed() {
         value: String::from("opus"),
         label: String::from("Opus 5.5"),
     }];
-    assert_eq!(runner_model_name(&models, "opus"), "Opus 5.5");
+    assert_eq!(picker::runner_model_name(&models, "opus"), "Opus 5.5");
     assert_eq!(
-        runner_model_name(&models, " "),
+        picker::runner_model_name(&models, " "),
         words().settings.provider_default_model
     );
     assert_eq!(
-        runner_model_name(&models, "claude-sonnet-5-5-20260101"),
+        picker::runner_model_name(&models, "claude-sonnet-5-5-20260101"),
         "claude-sonnet-5-5-20260101"
     );
-    assert_eq!(runner_model_name(&[], "opus"), "opus");
+    assert_eq!(picker::runner_model_name(&[], "opus"), "opus");
 }
 
 #[gpui::test]
@@ -386,7 +485,7 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
                 label: String::from("DeepSeek V4.1 Flash"),
             }])
             .collect();
-        view.runner_models.insert(of, models);
+        view.runner_models.read.insert(of, models);
     });
 
     click(cx, "runner-model-picker-toggle");
@@ -2077,6 +2176,12 @@ fn unlisted(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>,
     told
 }
 
+fn unanswered(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
+    let (tell, told) = oneshot::channel();
+    std::mem::forget(tell);
+    told
+}
+
 fn saved_model(home: &Home) -> ModelSettings {
     Settings::load(&home.settings()).expect("loaded").model
 }
@@ -2238,6 +2343,57 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
         panic!("an OpenAI compatible model");
     };
     assert_eq!(model, "qwen3");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_model_waits_for_its_name_while_the_server_is_asked(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "served-waits",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "gemma4"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| view.list = unanswered);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.served.clone()),
+        Served::Asking
+    );
+    assert!(
+        cx.debug_bounds("model-picker-skeleton").is_some(),
+        "the model waits for the server's name for it"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_model_the_server_named_shows_without_waiting(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "served-named",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "gemma4"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    assert!(cx.debug_bounds("model-picker-skeleton").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
 

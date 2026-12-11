@@ -29,11 +29,14 @@ use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
+use crate::window::skeleton::Awaited;
+use crate::window::skeleton::Skeleton;
 use crate::window::theme::Theme;
 
 const MARK: f32 = 32.;
 const BUTTON: f32 = 30.;
 const BUTTON_ICON: f32 = 16.;
+const UNDER_SKELETON: f32 = 64.;
 
 /// How wide a column is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -260,9 +263,26 @@ fn line_up(
 }
 
 /// The cell that opens a row: the mark, the name on one line, and under it one `muted` line,
-/// such as the address the thing lives at, unless `under` is empty. Both lines take the cell's
-/// whole width.
-pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyElement {
+/// such as the address the thing lives at, unless `under` is empty. While `under` is still
+/// being read, a skeleton takes its line. Both lines take the cell's whole width.
+pub(crate) fn named<'a>(
+    theme: &Theme,
+    mark: &Mark,
+    name: &str,
+    under: impl Into<Awaited<&'a str>>,
+) -> AnyElement {
+    let under = match under.into() {
+        Awaited::Known("") => None,
+        Awaited::Known(under) => Some(line(under.to_owned()).into_any_element()),
+        Awaited::Reading => Some(
+            Skeleton::words(
+                theme,
+                SharedString::from(format!("{name}-under-skeleton")),
+                UNDER_SKELETON,
+            )
+            .into_any_element(),
+        ),
+    };
     div()
         .flex()
         .flex_1()
@@ -282,13 +302,8 @@ pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyE
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(line(name.to_owned())),
                 )
-                .when(!under.is_empty(), |lines| {
-                    lines.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(line(under.to_owned())),
-                    )
+                .when_some(under, |lines, under| {
+                    lines.child(div().text_xs().text_color(theme.muted).child(under))
                 }),
         )
         .into_any_element()

@@ -17,6 +17,7 @@ use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
 use dotori_connectors::llm::openai_compatible::OpenAiCompatibleConfig;
 use dotori_core::llm::CheckError;
 use dotori_secret::Secret;
+use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
 use gpui::Corner;
@@ -54,6 +55,8 @@ use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::tip;
+use crate::window::skeleton::Awaited;
+use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -83,6 +86,18 @@ pub(super) fn runner_model_name(models: &[provider_status::Model], value: &str) 
         )
 }
 
+/// The name a runner's model goes by once its agent's names are read. The default needs no
+/// names; any other model waits for them, so the value never shows in place of its name.
+pub(super) fn runner_model_shown(
+    models: Awaited<&[provider_status::Model]>,
+    value: &str,
+) -> Awaited<SharedString> {
+    match models {
+        Awaited::Reading if !value.trim().is_empty() => Awaited::Reading,
+        models => Awaited::Known(runner_model_name(models.known().unwrap_or_default(), value)),
+    }
+}
+
 const CLAUDE_ADDRESS: &str = "https://api.anthropic.com";
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -95,6 +110,8 @@ fn default_effort(model: &str) -> &'static str {
 }
 
 const ROW: f32 = 38.;
+
+const SHOWN_SKELETON: f32 = 96.;
 const DETAILED_ROW: f32 = 56.;
 const DETAILED_WIDTH: f32 = 320.;
 const ROWS_SHOWN: usize = 8;
@@ -256,12 +273,29 @@ pub(super) enum Sits {
 struct Picker {
     id: &'static str,
     sits: Sits,
-    shown: SharedString,
+    shown: Awaited<SharedString>,
     chosen: String,
     picks: Vec<Pick>,
     searchable: bool,
     prefix: Option<&'static str>,
     input: Option<Entity<TextInput>>,
+}
+
+fn shown_line(theme: &Theme, picker: &Picker) -> AnyElement {
+    match &picker.shown {
+        Awaited::Known(shown) => line(shown.clone()).into_any_element(),
+        Awaited::Reading => {
+            let id = picker.id;
+            div()
+                .debug_selector(move || format!("{id}-skeleton"))
+                .child(Skeleton::words(
+                    theme,
+                    SharedString::from(format!("{id}-skeleton")),
+                    SHOWN_SKELETON,
+                ))
+                .into_any_element()
+        }
+    }
 }
 
 fn tip_lines(label: &SharedString, value: &str) -> Vec<SharedString> {
@@ -379,7 +413,15 @@ impl SettingsView {
         } else {
             typed.clone()
         };
-        if !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen) {
+        let unnamed = !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen);
+        let naming = match self.served {
+            Served::Asking => true,
+            Served::Unasked => {
+                !(self.provider.needs_address() && self.base_url.read(cx).text().trim().is_empty())
+            }
+            Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
+        };
+        if unnamed {
             picks.insert(
                 0,
                 Pick {
@@ -389,10 +431,14 @@ impl SettingsView {
                 },
             );
         }
-        let shown = picks.iter().find(|pick| pick.value == chosen).map_or_else(
-            || SharedString::new_static(said.choose_model),
-            |pick| pick.label.clone(),
-        );
+        let shown = if unnamed && naming {
+            Awaited::Reading
+        } else {
+            Awaited::Known(picks.iter().find(|pick| pick.value == chosen).map_or_else(
+                || SharedString::new_static(said.choose_model),
+                |pick| pick.label.clone(),
+            ))
+        };
         let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: MODEL_PICKER,
@@ -447,7 +493,7 @@ impl SettingsView {
         Picker {
             id: EFFORT_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: false,
@@ -460,7 +506,7 @@ impl SettingsView {
         let idle = Picker {
             id: RUNNER_MODEL_PICKER,
             sits: Sits::Settings,
-            shown: SharedString::default(),
+            shown: Awaited::Known(SharedString::default()),
             chosen: String::new(),
             picks: Vec::new(),
             searchable: false,
@@ -471,7 +517,8 @@ impl SettingsView {
             return idle;
         };
         let typed = form.model.read(cx).text().trim().to_owned();
-        let models = self.form_models(cx);
+        let awaited = self.form_models(cx);
+        let models = awaited.known().unwrap_or_default();
         let mut picks: Vec<Pick> = vec![Pick {
             value: String::new(),
             label: SharedString::new_static(words().settings.provider_default_model),
@@ -489,7 +536,7 @@ impl SettingsView {
             label: SharedString::from(model.label.clone()),
             default: false,
         }));
-        let shown = runner_model_name(models, &typed);
+        let shown = runner_model_shown(awaited, &typed);
         let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: RUNNER_MODEL_PICKER,
@@ -520,7 +567,7 @@ impl SettingsView {
         Picker {
             id: LANGUAGE_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: false,
@@ -553,7 +600,7 @@ impl SettingsView {
         Picker {
             id: ZONE_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: true,
@@ -688,7 +735,7 @@ impl SettingsView {
                     .when(picker.chosen.is_empty(), |text| {
                         text.text_color(theme.muted)
                     })
-                    .child(line(picker.shown.clone()))
+                    .child(shown_line(theme, &picker))
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         window.focus(&focus);
                         cx.stop_propagation();
@@ -699,7 +746,7 @@ impl SettingsView {
                 .flex_1()
                 .min_w_0()
                 .when(unchosen, |text| text.text_color(theme.muted))
-                .child(line(picker.shown.clone()))
+                .child(shown_line(theme, &picker))
                 .into_any_element(),
         };
         let chevron = div()
@@ -730,7 +777,9 @@ impl SettingsView {
             .bg(theme.canvas)
             .when_some(
                 (id == MODEL_PICKER || id == RUNNER_MODEL_PICKER)
-                    .then(|| tip_lines(&picker.shown, &picker.chosen)),
+                    .then_some(&picker.shown)
+                    .and_then(|shown| shown.as_ref().known())
+                    .map(|shown| tip_lines(shown, &picker.chosen)),
                 |trigger, lines| trigger.tooltip(tip(lines)),
             )
             .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())

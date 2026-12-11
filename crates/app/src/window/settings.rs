@@ -156,6 +156,7 @@ use crate::window::pcs::join_in_background;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
 use crate::window::sign_in;
+use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -199,8 +200,7 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
-    runner_models_reading: HashSet<ModelsOf>,
+    runner_models: RunnerModels,
     provider_form: Folding<ProviderForm>,
     ask: Option<Modal>,
     hidden: HashMap<Provider, Form>,
@@ -704,6 +704,35 @@ struct ModelsOf {
     account: Option<PathBuf>,
 }
 
+#[derive(Default)]
+struct RunnerModels {
+    read: HashMap<ModelsOf, Vec<provider_status::Model>>,
+    reading: HashSet<ModelsOf>,
+}
+
+impl RunnerModels {
+    fn of(&self, of: &ModelsOf) -> Awaited<&[provider_status::Model]> {
+        match self.read.get(of) {
+            Some(models) => Awaited::Known(models.as_slice()),
+            None if self.reading.contains(of) => Awaited::Reading,
+            None => Awaited::Known(&[]),
+        }
+    }
+
+    fn begin(&mut self, of: &ModelsOf) -> bool {
+        self.reading.insert(of.clone())
+    }
+
+    fn end(&mut self, of: ModelsOf, models: Vec<provider_status::Model>) {
+        self.reading.remove(&of);
+        if models.is_empty() {
+            self.read.remove(&of);
+        } else {
+            self.read.insert(of, models);
+        }
+    }
+}
+
 struct Signing {
     previous: Option<String>,
     id: Option<String>,
@@ -957,8 +986,7 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            runner_models: HashMap::new(),
-            runner_models_reading: HashSet::new(),
+            runner_models: RunnerModels::default(),
             provider_form: Folding::default(),
             ask: None,
             hidden,
@@ -2286,7 +2314,12 @@ impl SettingsView {
         Row::new(
             format!("provider-{at}"),
             vec![
-                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, &model),
+                table::named(
+                    theme,
+                    &Mark::Icon(provider_icon(kind)),
+                    &label,
+                    model.as_ref().map(SharedString::as_str),
+                ),
                 account,
             ],
         )
@@ -3121,7 +3154,7 @@ impl SettingsView {
                             *slot = status;
                             cx.notify();
                         }
-                        if named && runs && !view.runner_models.contains_key(&of) {
+                        if named && runs && !view.runner_models.read.contains_key(&of) {
                             view.read_models_of(of, cx);
                         }
                     });
@@ -3148,23 +3181,26 @@ impl SettingsView {
         ))
     }
 
-    fn form_models(&self, cx: &App) -> &[provider_status::Model] {
+    fn form_models(&self, cx: &App) -> Awaited<&[provider_status::Model]> {
         self.form_models_of(cx)
-            .and_then(|of| self.runner_models.get(&of))
-            .map_or(&[], Vec::as_slice)
+            .map_or(Awaited::Known(&[]), |of| self.runner_models.of(&of))
     }
 
-    fn runner_model_caption(&self, at: usize) -> SharedString {
+    fn runner_model_caption(&self, at: usize) -> Awaited<SharedString> {
         let Some(provider) = self.providers.get(at) else {
-            return SharedString::default();
+            return Awaited::Known(SharedString::default());
         };
         let of = self.models_of(
             provider.kind,
             &provider.command,
             provider.account.as_deref(),
         );
-        let models = self.runner_models.get(&of).map_or(&[][..], Vec::as_slice);
-        runner_model_name(models, &provider.model)
+        let checking = matches!(self.provider_status.get(at), Some(ProviderStatus::Checking));
+        let models = match self.runner_models.of(&of) {
+            Awaited::Known([]) if checking => Awaited::Reading,
+            models => models,
+        };
+        runner_model_shown(models, &provider.model)
     }
 
     fn read_models(&mut self, cx: &mut Context<Self>) {
@@ -3174,7 +3210,7 @@ impl SettingsView {
     }
 
     fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
-        if cfg!(test) || !self.runner_models_reading.insert(of.clone()) {
+        if cfg!(test) || !self.runner_models.begin(&of) {
             return;
         }
         let hidden = self.earlier.secret_names();
@@ -3191,12 +3227,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.runner_models_reading.remove(&of);
-                if models.is_empty() {
-                    view.runner_models.remove(&of);
-                } else {
-                    view.runner_models.insert(of, models);
-                }
+                view.runner_models.end(of, models);
                 cx.notify();
             });
         })
@@ -4016,7 +4047,7 @@ impl SettingsView {
                         theme,
                         &Mark::picture_or_letter(None, &name),
                         &name,
-                        &named.hosts.join(", "),
+                        named.hosts.join(", ").as_str(),
                     ),
                     table::stacked(theme, said.token, said.token_sent),
                 ],
@@ -4064,7 +4095,12 @@ impl SettingsView {
             Row::new(
                 name.clone(),
                 vec![
-                    table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                    table::named(
+                        theme,
+                        &mark,
+                        &site.site,
+                        accounts::host(&site.origin).as_str(),
+                    ),
                     table::stacked(theme, id, login),
                 ],
             )
@@ -6601,7 +6637,7 @@ mod search;
 
 use picker::Served;
 use picker::Sits;
-use picker::runner_model_name;
+use picker::runner_model_shown;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]

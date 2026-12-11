@@ -555,7 +555,7 @@ impl SkillsView {
         let name = skill.name.clone();
         let mark = shelf.mark(skill).unwrap_or(Mark::Icon(SKILL_ICON));
         let cells = vec![
-            table::named(theme, &mark, &skill.name, &skill.summary()),
+            table::named(theme, &mark, &skill.name, skill.summary().as_str()),
             table::said((said.files)(skill.files.len()), theme.muted),
         ];
         let remove = table::remove(
