@@ -4219,7 +4219,7 @@ impl SettingsView {
                         .collect::<HashMap<Source, Option<PathBuf>>>()
                 })
                 .await;
-            let _ = view.update(cx, |view, cx| view.show_site_icons(kept, cx));
+            let _ = view.update(cx, |view, cx| view.keep_site_icons(kept, cx));
             let looked = cx
                 .background_spawn(async move {
                     read(&folder, &sources);
@@ -4240,6 +4240,12 @@ impl SettingsView {
                 }
             });
         }));
+    }
+
+    fn keep_site_icons(&mut self, kept: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        let mut icons = self.site_icons.clone();
+        icons.extend(kept);
+        self.show_site_icons(icons, cx);
     }
 
     fn show_site_icons(&mut self, icons: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {

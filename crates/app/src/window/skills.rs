@@ -144,6 +144,19 @@ impl Shelf {
         Self { listing, icons }
     }
 
+    fn after(mut self, earlier: Option<&Self>) -> Self {
+        if let Some(earlier) = earlier {
+            for (origin, icon) in &mut self.icons {
+                if *icon == Awaited::Reading
+                    && let Some(known @ Awaited::Known(_)) = earlier.icons.get(origin)
+                {
+                    *icon = known.clone();
+                }
+            }
+        }
+        self
+    }
+
     fn named(&self, name: &str) -> Option<&Skill> {
         self.listing.skills.iter().find(|skill| skill.name == name)
     }
@@ -315,6 +328,7 @@ impl SkillsView {
     }
 
     fn show(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        let shelf = shelf.after(self.shelf.as_ref());
         if self.shelf.as_ref() != Some(&shelf) {
             self.shelf = Some(shelf);
             cx.notify();

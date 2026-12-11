@@ -5270,6 +5270,17 @@ fn a_connectors_tile_waits_while_its_icon_is_looked_up_and_a_letter_shows_only_a
         Mark::Reading,
         "while the icon is looked up, no letter stands in for it"
     );
+
+    view.update(cx, |view, cx| {
+        let source = view.connector_icon_sources(&view.connectors[0])[0].clone();
+        view.show_site_icons(HashMap::from([(source, None)]), cx);
+        view.keep_site_icons(HashMap::new(), cx);
+    });
+    assert_eq!(
+        mark(cx),
+        Mark::Letter(String::from("P")),
+        "a look that cannot keep what it finds leaves the letter it showed, never the skeleton again"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
