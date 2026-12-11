@@ -57,6 +57,33 @@ static ENGLISH: Words = Words {
     skills: skills::ENGLISH,
 };
 
+/// A piece of [`Linked`] words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bit {
+    Said(&'static str),
+    /// An address written without `https://`, shown as written and opened as that page.
+    Address(&'static str),
+    /// A name the owner sees, such as `@BotFather`, that opens `page`.
+    Named {
+        shown: &'static str,
+        page: &'static str,
+    },
+}
+
+impl Bit {
+    /// The page this piece opens, when it is a link.
+    pub(crate) fn page(self) -> Option<String> {
+        match self {
+            Bit::Said(_) => None,
+            Bit::Address(address) => Some(format!("https://{address}")),
+            Bit::Named { page, .. } => Some(page.to_owned()),
+        }
+    }
+}
+
+/// Words that name pages the owner opens from them, such as where to make a bot.
+pub(crate) type Linked = &'static [Bit];
+
 /// The strings in `language`.
 pub(crate) fn of(language: Language) -> &'static Words {
     match language {

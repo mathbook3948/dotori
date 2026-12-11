@@ -56,6 +56,8 @@ use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
 use crate::window::tokens::TOOLTIP;
+use crate::words::Bit;
+use crate::words::Linked;
 use crate::words::words;
 
 /// The assistant's picture on its tile: the owner's picture filling it, or dotori's character in
@@ -1019,6 +1021,86 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
                     })
                 }))
         }))
+}
+
+/// A link to a page outside the windows, which opens in the system's browser. It reads in `text`
+/// with a line under it, so it stands out of `muted` words around it.
+pub(crate) fn link(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    shown: impl Into<SharedString>,
+    page: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let id = id.into();
+    let selector = id.clone();
+    let page = page.into();
+    div()
+        .id(id)
+        .debug_selector(move || selector.to_string())
+        .rounded_sm()
+        .text_color(theme.text)
+        .underline()
+        .cursor_pointer()
+        .hover(|link| link.bg(theme.bubble))
+        .child(shown.into())
+        .in_tab_order(theme)
+        .on_click(move |_, _, cx| cx.open_url(&page))
+}
+
+/// [`prose`] for [`Linked`] words: each page they name is a [`link`], and a link stays on one
+/// line with the words it touches, such as a particle after it. Each link's id is `key`, then
+/// `-link-` and its place among the links.
+pub(crate) fn linked(theme: &Theme, key: &str, bits: Linked) -> Div {
+    let mut links = 0;
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(SPACE))
+        .children(units(bits).into_iter().map(|unit| {
+            placed(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .children(unit.into_iter().map(|bit| match bit.page() {
+                        None => SharedString::new_static(shown(bit)).into_any_element(),
+                        Some(page) => {
+                            let id = format!("{key}-link-{links}");
+                            links += 1;
+                            link(theme, id, shown(bit), page).into_any_element()
+                        }
+                    })),
+            )
+        }))
+}
+
+fn shown(bit: Bit) -> &'static str {
+    match bit {
+        Bit::Said(words) | Bit::Address(words) => words,
+        Bit::Named { shown, .. } => shown,
+    }
+}
+
+fn units(bits: &[Bit]) -> Vec<Vec<Bit>> {
+    let mut units = Vec::new();
+    let mut unit = Vec::new();
+    for &bit in bits {
+        let Bit::Said(words) = bit else {
+            unit.push(bit);
+            continue;
+        };
+        for (n, word) in words.split(' ').enumerate() {
+            if n > 0 && !unit.is_empty() {
+                units.push(std::mem::take(&mut unit));
+            }
+            if !word.is_empty() {
+                unit.push(Bit::Said(word));
+            }
+        }
+    }
+    if !unit.is_empty() {
+        units.push(unit);
+    }
+    units
 }
 
 pub(in crate::window) fn words_keeping_spaces(paragraph: &str) -> Vec<String> {

@@ -31,6 +31,7 @@ use super::Note;
 use super::SettingsView;
 use super::Step;
 use super::VaultEdit;
+use super::guide;
 use super::picker::AVATAR_MENU;
 use super::picker::Action;
 use super::switch;
@@ -62,6 +63,7 @@ use crate::window::parts::GLOBE_ICON;
 use crate::window::parts::LOCK_ICON;
 use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::Value;
+use crate::window::parts::link;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
@@ -82,6 +84,7 @@ use crate::window::tokens::GREET_TEXT;
 use crate::window::tokens::SIDEBAR;
 use crate::window::tokens::TILE;
 use crate::window::tokens::WALK;
+use crate::words::Linked;
 use crate::words::words;
 
 pub(super) const FIELD: f32 = 12.;
@@ -923,16 +926,7 @@ impl SettingsView {
                         .map(|word| div().child(word.to_owned()))
                         .collect::<Vec<_>>(),
                 )
-                .child(
-                    div()
-                        .id("make-key")
-                        .text_color(theme.text)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .child(words.make_key)
-                        .in_tab_order(theme)
-                        .on_click(move |_, _, cx| cx.open_url(page)),
-                )
+                .child(link(theme, "make-key", words.make_key, page))
         };
         let intro = match chosen {
             Provider::Anthropic => key_intro((words.key_use)(), KEYS_PAGE),
@@ -1154,11 +1148,13 @@ impl SettingsView {
     }
 
     fn elsewhere_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
+        let settings_words = &words().settings;
         let words = &words().onboarding;
         let channel = |id: &'static str,
                        part: &'static str,
                        name: &'static str,
                        on: bool,
+                       steps: &[Linked],
                        inputs: Vec<(&'static str, &Entity<TextInput>)>,
                        flip: fn(&mut SettingsView),
                        cx: &mut gpui::Context<Self>| {
@@ -1189,6 +1185,7 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap_2()
+                        .child(guide(theme, part, steps))
                         .children(inputs.into_iter().map(|(id, input)| {
                             field(
                                 theme,
@@ -1219,6 +1216,7 @@ impl SettingsView {
                 "slack",
                 "Slack",
                 self.slack_on,
+                settings_words.slack_steps,
                 vec![
                     ("slack-app-token", &self.slack_app_token),
                     ("slack-bot-token", &self.slack_bot_token),
@@ -1232,6 +1230,7 @@ impl SettingsView {
                 "telegram",
                 "Telegram",
                 self.telegram_on,
+                settings_words.telegram_steps,
                 vec![
                     ("telegram-token", &self.telegram_token),
                     ("telegram-owner", &self.telegram_owner),
@@ -1244,6 +1243,7 @@ impl SettingsView {
                 "discord",
                 "Discord",
                 self.discord_on,
+                settings_words.discord_steps,
                 vec![
                     ("discord-token", &self.discord_token),
                     ("discord-owner", &self.discord_owner),

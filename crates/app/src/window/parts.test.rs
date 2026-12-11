@@ -140,3 +140,37 @@ fn a_tooltip_shows_nothing_while_a_modal_waits_in_its_own_window(cx: &mut gpui::
         "an answered modal lets them back"
     );
 }
+
+#[test]
+fn a_link_wraps_with_the_words_it_touches() {
+    let bits = [
+        Bit::Said("Telegram에서 "),
+        Bit::Named {
+            shown: "@BotFather",
+            page: "https://t.me/BotFather",
+        },
+        Bit::Said("에게 /newbot을 보내요."),
+        Bit::Address("api.slack.com/apps"),
+    ];
+
+    let units = units(&bits);
+
+    assert_eq!(
+        units,
+        vec![
+            vec![Bit::Said("Telegram에서")],
+            vec![bits[1], Bit::Said("에게")],
+            vec![Bit::Said("/newbot을")],
+            vec![Bit::Said("보내요."), bits[3]],
+        ]
+    );
+}
+
+#[test]
+fn an_address_opens_over_https() {
+    assert_eq!(
+        Bit::Address("discord.com/developers/applications").page(),
+        Some(String::from("https://discord.com/developers/applications"))
+    );
+    assert_eq!(Bit::Said("discord.com").page(), None);
+}
