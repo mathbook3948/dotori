@@ -3238,7 +3238,7 @@ fn a_place_is_said_in_the_names_its_app_shows() {
     };
 
     assert_eq!(said_at("discord", None), "Discord");
-    assert_eq!(said_at("discord", Some(&Room::Direct)), "Discord");
+    assert_eq!(said_at("discord", Some(&Room::Direct)), "Discord DM");
     assert_eq!(
         said_at("discord", Some(&shared(Some("Home"), "#general", None))),
         "Discord Home #general"

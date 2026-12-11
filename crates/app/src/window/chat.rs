@@ -3806,13 +3806,14 @@ fn channel_name(channel: &str) -> String {
 
 fn said_at(channel: &str, room: Option<&Room>) -> String {
     let app = channel_name(channel);
-    let Some(Room::Shared {
-        group,
-        name,
-        thread,
-    }) = room
-    else {
-        return app;
+    let (group, name, thread) = match room {
+        None => return app,
+        Some(Room::Direct) => return (words().chat.direct)(&app),
+        Some(Room::Shared {
+            group,
+            name,
+            thread,
+        }) => (group, name, thread),
     };
     let room = [Some(&app), group.as_ref(), Some(name)]
         .into_iter()

@@ -46,6 +46,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.also_sent", (chat.also_sent)("Telegram")),
         ("chat.sent_to", (chat.sent_to)("Slack")),
         ("chat.sent_from", (chat.sent_from)("Slack")),
+        ("chat.direct", (chat.direct)("Slack")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         (
             "chat.asking_to_write_skill",
