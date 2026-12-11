@@ -790,3 +790,31 @@ fn a_card_settled_with_nothing_to_say_loses_its_buttons_and_adds_no_line() {
         card_message(Some(&card), None)["content"]
     );
 }
+
+#[tokio::test]
+async fn with_no_gateway_sessions_left_it_waits_for_discord_to_give_more() {
+    let (socket, _heard) = gateway(vec![ready()], None).await;
+    let spent = leaked(
+        json!({ "url": socket, "session_start_limit": { "remaining": 0, "reset_after": 60_000 } })
+            .to_string(),
+    );
+    let (base, mut requests) = mock::serve(vec![(200, spent), (200, spent)]).await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    config.pace = link::quick();
+    let channel = Arc::new(DiscordChannel::new(config).expect("built"));
+    let mut seen = channel.link();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    link::reaches(&mut seen, Link::Retrying).await;
+    requests.recv().await.expect("asked once");
+    assert!(
+        time::timeout(Duration::from_millis(500), requests.recv())
+            .await
+            .is_err(),
+        "it asks again only after Discord's reset"
+    );
+    run.abort();
+}

@@ -28,12 +28,12 @@ impl Backoff {
         self.next = self.first;
     }
 
-    /// The wait before the next try: `asked` when the service named one, else the next doubling
-    /// with jitter. Never more than `most`.
+    /// The wait before the next try: `asked` in full when the service named one, else the next
+    /// doubling with jitter, which is never more than `most`.
     pub fn step(&mut self, asked: Option<Duration>) -> Duration {
         let base = self.next;
         self.next = (self.next * 2).min(self.most);
-        asked.unwrap_or_else(|| jittered(base)).min(self.most)
+        asked.unwrap_or_else(|| jittered(base).min(self.most))
     }
 
     pub async fn wait(&mut self, asked: Option<Duration>) {

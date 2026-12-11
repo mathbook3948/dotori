@@ -1534,3 +1534,30 @@ fn only_troubles_that_may_pass_by_themselves_are_retried() {
         assert!(!trouble.may_pass(), "{trouble:?}");
     }
 }
+
+#[tokio::test]
+async fn a_retry_that_ends_after_the_settings_changed_leaves_the_new_servers_alone() {
+    let Some(python) = python() else {
+        return;
+    };
+    let ghost = RelayConfig {
+        name: String::from("ghost"),
+        reach: Reach::Command {
+            program: String::from("/nonexistent/dotori-mcp-ghost"),
+            args: Vec::new(),
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    };
+    let mut set = RelaySet::default();
+    set.connect(vec![ghost]).await;
+    let planned = set.plan_retry().expect("the ghost may come back");
+
+    assert!(set.connect(vec![who("one", &python, &[])]).await.is_empty());
+    let retried = planned.run().await;
+    assert!(set.take_retry(retried).is_empty());
+
+    let names: Vec<String> = set.states().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["one"]);
+    assert!(set.tools().iter().any(|tool| tool.name() == "one__who"));
+}

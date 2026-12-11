@@ -422,11 +422,19 @@ pub(crate) async fn serve(
             let mut retries = Retries::default();
             loop {
                 time::sleep(relay_retries::LOOK).await;
-                let mut connected = connected.lock().await;
-                if !retries.due(connected.retrying(), Instant::now()) {
+                let planned = {
+                    let connected = connected.lock().await;
+                    if !retries.due(connected.retrying(), Instant::now()) {
+                        continue;
+                    }
+                    connected.plan_retry()
+                };
+                let Some(planned) = planned else {
                     continue;
-                }
-                connected.retry().await;
+                };
+                let retried = planned.run().await;
+                let mut connected = connected.lock().await;
+                connected.take_retry(retried);
                 connector_states::write(&store, Relayer::Daemon, &connected.states());
                 let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
                 all.extend(connected.tools());

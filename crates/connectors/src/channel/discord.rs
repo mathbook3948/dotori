@@ -312,10 +312,10 @@ impl DiscordChannel {
         loop {
             let started = Instant::now();
             let ended = self.session(&mut session, &mut bot, inbox.as_ref()).await;
-            if started.elapsed() >= STEADY {
-                lost.reset();
-            }
             if *self.link.borrow() == Link::Up {
+                if started.elapsed() >= STEADY {
+                    lost.reset();
+                }
                 turned.reset();
                 intent_seen_on = false;
             }
@@ -357,8 +357,10 @@ impl DiscordChannel {
     async fn until_content_intent(&self) {
         loop {
             time::sleep(self.pace.look).await;
-            if matches!(self.content_intent().await, Ok(true)) {
-                return;
+            match self.flags(None).await {
+                Ok(flags) if flags & (CONTENT_INTENT | CONTENT_INTENT_LIMITED) != 0 => return,
+                Err(Failed::Blocked(Block::Token, _)) => return,
+                _ => {}
             }
         }
     }
@@ -371,13 +373,29 @@ impl DiscordChannel {
     ) -> Result<Ended, Failed> {
         let url = match session {
             Some(resumed) => resumed.url.clone(),
-            None => self
-                .call(Method::GET, "/gateway/bot", None)
-                .await?
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| Failed::Passing(String::from("no gateway address"), None))?
-                .to_owned(),
+            None => {
+                let gateway = self.call(Method::GET, "/gateway/bot", None).await?;
+                let limit = gateway.get("session_start_limit");
+                if limit
+                    .and_then(|limit| limit.get("remaining"))
+                    .and_then(Value::as_u64)
+                    == Some(0)
+                {
+                    let reset = limit
+                        .and_then(|limit| limit.get("reset_after"))
+                        .and_then(Value::as_u64)
+                        .map(Duration::from_millis);
+                    return Err(Failed::Passing(
+                        String::from("no new gateway sessions are left for today"),
+                        reset,
+                    ));
+                }
+                gateway
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| Failed::Passing(String::from("no gateway address"), None))?
+                    .to_owned()
+            }
         };
         let address = format!("{}/?v=10&encoding=json", url.trim_end_matches('/'));
         let (mut socket, _) =

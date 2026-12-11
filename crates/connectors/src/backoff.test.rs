@@ -28,7 +28,7 @@ fn waits_are_spread_so_channels_do_not_come_back_together() {
 }
 
 #[test]
-fn a_wait_the_service_names_is_kept_up_to_the_most_and_a_reset_starts_over() {
+fn a_wait_the_service_names_is_kept_in_full_and_a_reset_starts_over() {
     let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
     assert_eq!(
         backoff.step(Some(Duration::from_secs(5))),
@@ -36,7 +36,7 @@ fn a_wait_the_service_names_is_kept_up_to_the_most_and_a_reset_starts_over() {
     );
     assert_eq!(
         backoff.step(Some(Duration::from_secs(600))),
-        Duration::from_secs(60)
+        Duration::from_secs(600)
     );
     backoff.reset();
     assert!(backoff.step(None) <= Duration::from_secs(1));

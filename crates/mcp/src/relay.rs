@@ -332,6 +332,48 @@ pub struct RelaySet {
     servers: Vec<Connected>,
     states: States,
     wanted: Vec<RelayConfig>,
+    generation: u64,
+}
+
+/// Servers to connect again, planned by [`RelaySet::plan_retry`]. It holds no part of the set, so
+/// the set can change while they connect.
+#[derive(Debug)]
+pub struct Retry {
+    generation: u64,
+    configs: Vec<RelayConfig>,
+    states: States,
+}
+
+impl Retry {
+    /// Connects the planned servers, for [`RelaySet::take_retry`].
+    pub async fn run(self) -> Retried {
+        Retried {
+            generation: self.generation,
+            tried: try_all(self.configs, &self.states).await,
+        }
+    }
+}
+
+/// What a [`Retry`] connected.
+pub struct Retried {
+    generation: u64,
+    tried: Vec<Tried>,
+}
+
+impl std::fmt::Debug for Retried {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Retried").finish_non_exhaustive()
+    }
+}
+
+type Tried = (RelayConfig, Result<Connection, Unconnected>);
+
+async fn try_all(configs: Vec<RelayConfig>, states: &States) -> Vec<Tried> {
+    futures_util::future::join_all(configs.into_iter().map(|config| async move {
+        let result = connect_one(&config, states).await;
+        (config, result)
+    }))
+    .await
 }
 
 struct Connected {
@@ -369,7 +411,20 @@ impl RelaySet {
     /// cannot be reached in time is named in the returned list; one that was connected before
     /// keeps its old tools.
     pub async fn connect(&mut self, configs: Vec<RelayConfig>) -> Vec<String> {
-        self.connect_only(configs, None).await
+        self.wanted.clone_from(&configs);
+        self.generation += 1;
+        self.retire(&configs);
+        let unconnected: Vec<RelayConfig> = configs
+            .into_iter()
+            .filter(|config| {
+                !self
+                    .servers
+                    .iter()
+                    .any(|server| server.config.same_server(config))
+            })
+            .collect();
+        let tried = try_all(unconnected, &self.states).await;
+        self.take(tried)
     }
 
     /// Whether a server of the last `connect` failed in a way that may pass by itself.
@@ -380,11 +435,37 @@ impl RelaySet {
     /// Connects again the servers of the last `connect` that failed in a way that may pass by
     /// itself, such as a server that was down. Returns what fails, as `connect` does.
     pub async fn retry(&mut self) -> Vec<String> {
+        let Some(retry) = self.plan_retry() else {
+            return Vec::new();
+        };
+        let retried = retry.run().await;
+        self.take_retry(retried)
+    }
+
+    /// The servers to connect again, as [`retry`](Self::retry) would, for a caller that must not
+    /// hold the set while they connect. `None` when none failed in a way that may pass.
+    pub fn plan_retry(&self) -> Option<Retry> {
         let failing: Vec<String> = self.failing().collect();
-        if failing.is_empty() {
+        let configs: Vec<RelayConfig> = self
+            .wanted
+            .iter()
+            .filter(|config| failing.contains(&config.name))
+            .cloned()
+            .collect();
+        (!configs.is_empty()).then(|| Retry {
+            generation: self.generation,
+            configs,
+            states: self.states.clone(),
+        })
+    }
+
+    /// Takes in what a planned retry connected, unless a `connect` came in between, whose
+    /// servers stand. Returns what fails, as `connect` does.
+    pub fn take_retry(&mut self, retried: Retried) -> Vec<String> {
+        if retried.generation != self.generation {
             return Vec::new();
         }
-        self.connect_only(self.wanted.clone(), Some(&failing)).await
+        self.take(retried.tried)
     }
 
     fn failing(&self) -> impl Iterator<Item = String> {
@@ -395,13 +476,8 @@ impl RelaySet {
             .map(|(name, _)| name)
     }
 
-    async fn connect_only(
-        &mut self,
-        configs: Vec<RelayConfig>,
-        only: Option<&[String]>,
-    ) -> Vec<String> {
-        self.wanted.clone_from(&configs);
-        self.retire(&configs);
+    fn take(&mut self, tried: Vec<Tried>) -> Vec<String> {
+        let configs = &self.wanted;
         let order: Vec<String> = configs.iter().map(|config| config.name.clone()).collect();
         let (mut kept, mut old): (Vec<Connected>, Vec<Connected>) =
             std::mem::take(&mut self.servers)
@@ -411,17 +487,6 @@ impl RelaySet {
                         .iter()
                         .any(|config| config.same_server(&server.config))
                 });
-        let wanted: Vec<RelayConfig> = configs
-            .into_iter()
-            .filter(|config| !kept.iter().any(|server| server.config.same_server(config)))
-            .filter(|config| only.is_none_or(|names| names.contains(&config.name)))
-            .collect();
-        let states = &self.states;
-        let tried = futures_util::future::join_all(wanted.into_iter().map(|config| async move {
-            let result = connect_one(&config, states).await;
-            (config, result)
-        }))
-        .await;
         let mut failed = Vec::new();
         self.states.keep_only(&order);
         for (config, result) in tried {
@@ -447,16 +512,11 @@ impl RelaySet {
                     failed.extend(skipped);
                 }
                 Err(unconnected) => {
-                    if let Some(at) = old
-                        .iter()
-                        .position(|server| server.config.name == config.name)
-                    {
-                        kept.push(old.remove(at));
-                    }
                     failed.push(format!("{}: {}", config.name, unconnected.why));
                 }
             }
         }
+        kept.extend(old);
         kept.sort_by_key(|server| {
             order
                 .iter()
