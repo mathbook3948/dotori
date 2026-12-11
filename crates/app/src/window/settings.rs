@@ -188,6 +188,7 @@ pub(crate) struct SettingsView {
     earlier: Settings,
     provider: Provider,
     model: Entity<TextInput>,
+    summary_model: Entity<TextInput>,
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
     context_window: Entity<TextInput>,
@@ -978,6 +979,7 @@ impl SettingsView {
             earlier: settings,
             provider: form.provider,
             model: field("", form.model, cx),
+            summary_model: field("", form.summary_model, cx),
             base_url: field("", form.base_url, cx),
             api_key,
             context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
@@ -1105,6 +1107,7 @@ impl SettingsView {
             });
         };
         fill(&self.model, next.model, cx);
+        fill(&self.summary_model, next.summary_model, cx);
         fill(&self.base_url, next.base_url, cx);
         self.api_key.update(cx, |input, cx| input.set_text("", cx));
         fill(&self.effort, next.effort, cx);
@@ -1136,6 +1139,7 @@ impl SettingsView {
         Form {
             provider: self.provider,
             model: read(&self.model),
+            summary_model: read(&self.summary_model),
             base_url: read(&self.base_url),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
                 .ok()
@@ -1213,9 +1217,10 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 self.provider,
                 text(&self.model),
+                text(&self.summary_model),
                 text(&self.base_url),
                 text(&self.api_key),
                 text(&self.effort),
@@ -1330,6 +1335,7 @@ impl SettingsView {
         }
         let fields = [
             (&self.model, "model"),
+            (&self.summary_model, "model"),
             (&self.base_url, "model"),
             (&self.api_key, "model"),
             (&self.context_window, "model"),
@@ -1605,7 +1611,13 @@ impl SettingsView {
     }
 
     fn lock_model_fields(&self, locked: bool, cx: &mut Context<Self>) {
-        for input in [&self.api_key, &self.base_url, &self.model, &self.effort] {
+        for input in [
+            &self.api_key,
+            &self.base_url,
+            &self.model,
+            &self.summary_model,
+            &self.effort,
+        ] {
             input.update(cx, |input, cx| input.set_locked(locked, cx));
         }
     }
@@ -2129,9 +2141,15 @@ impl SettingsView {
         });
         let model = form::row(
             theme,
-            words.model,
+            words.chat_model,
             self.model_picker(theme, window, cx, Sits::Settings),
             served,
+        );
+        let summary = form::row(
+            theme,
+            words.summary_model,
+            self.summary_model_picker(theme, window, cx),
+            [],
         );
         let address = field(
             theme,
@@ -2171,6 +2189,7 @@ impl SettingsView {
             fields
                 .child(address)
                 .child(model)
+                .child(summary)
                 .child(key)
                 .child(capacity)
         } else {
@@ -2183,6 +2202,7 @@ impl SettingsView {
             fields
                 .child(address)
                 .child(model)
+                .child(summary)
                 .child(key)
                 .child(effort)
                 .child(capacity)
@@ -2217,7 +2237,7 @@ impl SettingsView {
         form::titled(
             theme,
             words.model_title,
-            Some((words.model_about)()),
+            None::<Div>,
             None::<Div>,
             form::filled(theme, body),
         )

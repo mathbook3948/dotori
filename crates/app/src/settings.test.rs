@@ -96,6 +96,7 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
             model: String::from("m"),
             max_tokens: None,
             context_window: None,
+            summary_model: None,
         },
         ..Settings::default()
     };
@@ -169,6 +170,7 @@ fn an_openai_compatible_server_needs_an_address_and_a_model() {
             model: String::from("qwen3"),
             max_tokens: None,
             context_window: None,
+            summary_model: None,
         }
     );
     assert!(parse(json!({"model": {"provider": "openai-compatible", "model": "x"}})).is_err());
@@ -195,6 +197,7 @@ fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
             base_url: None,
             max_tokens: None,
             context_window: None,
+            summary_model: None,
         }
     );
     assert_eq!(asked.into_inner(), [OPENAI_KEY]);
@@ -301,6 +304,7 @@ fn a_form_round_trips_through_the_settings_it_shows() {
         max_tokens: Some(8000),
         context_window: Some(400_000),
         effort: Some(String::from("low")),
+        summary_model: None,
     };
 
     let form = Form::of(&earlier);
@@ -319,6 +323,7 @@ fn a_form_round_trips_through_the_settings_it_shows() {
             model: String::from("qwen3"),
             max_tokens: Some(8000),
             context_window: Some(400_000),
+            summary_model: None,
         }
     );
 }
@@ -1280,6 +1285,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
         model: String::from("mine"),
         max_tokens: None,
         context_window: None,
+        summary_model: None,
     };
     let saving = std::thread::spawn({
         let path = path.clone();
@@ -1301,6 +1307,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
             model: String::from("theirs"),
             max_tokens: None,
             context_window: None,
+            summary_model: None,
         };
         vec![("model", 150)]
     })
@@ -1332,6 +1339,7 @@ fn a_part_first_given_its_default_is_not_a_choice_but_going_back_to_it_is() {
         model: String::from("m"),
         max_tokens: None,
         context_window: None,
+        summary_model: None,
     };
     settings.save_parts(&path, &["model"]).expect("saved");
     let chosen = Settings::load_timed(&path).expect("loaded").1["model"];
@@ -1572,4 +1580,82 @@ fn providers_kept_before_ids_get_one_each_once_and_keep_it() {
         .collect();
     assert_eq!(kept, ids);
     let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
+}
+
+fn model_of(part: Value) -> ModelSettings {
+    parse(json!({ "model": part })).expect("parsed").model
+}
+
+#[test]
+fn the_summary_model_defaults_to_haiku_on_anthropic_and_to_the_chat_model_elsewhere() {
+    let anthropic = model_of(json!({"provider": "anthropic"}));
+    let sonnet = model_of(json!({"provider": "anthropic", "model": "claude-opus-5-5"}));
+    let openai = model_of(json!({"provider": "openai", "model": "gpt-a"}));
+    let local = model_of(
+        json!({"provider": "openai-compatible", "base_url": "http://a", "model": "qwen3"}),
+    );
+
+    assert_eq!(anthropic.chat_model(), "claude-sonnet-5-5");
+    assert_eq!(anthropic.summary_model(), "claude-haiku-5-5");
+    assert_eq!(sonnet.chat_model(), "claude-opus-5-5");
+    assert_eq!(sonnet.summary_model(), "claude-haiku-5-5");
+    assert_eq!(openai.summary_model(), "gpt-a");
+    assert_eq!(local.summary_model(), "qwen3");
+}
+
+#[test]
+fn a_named_summary_model_is_the_one_used_on_every_provider() {
+    let anthropic = model_of(json!({"provider": "anthropic", "summary_model": "claude-opus-5-5"}));
+    let openai =
+        model_of(json!({"provider": "openai", "model": "gpt-a", "summary_model": "gpt-b"}));
+    let local = model_of(json!({
+        "provider": "openai-compatible",
+        "base_url": "http://a",
+        "model": "qwen3",
+        "summary_model": "qwen3-small"
+    }));
+
+    assert_eq!(anthropic.summary_model(), "claude-opus-5-5");
+    assert_eq!(openai.summary_model(), "gpt-b");
+    assert_eq!(openai.chat_model(), "gpt-a");
+    assert_eq!(local.summary_model(), "qwen3-small");
+}
+
+#[test]
+fn a_summary_model_written_back_reads_the_same_and_none_is_not_written() {
+    let named =
+        parse(json!({"model": {"provider": "anthropic", "summary_model": "claude-opus-5-5"}}))
+            .expect("parsed");
+    let unnamed = parse(json!({"model": {"provider": "anthropic"}})).expect("parsed");
+
+    assert_eq!(kept("summary-named", &named), named);
+    assert_eq!(
+        serde_json::to_value(&unnamed.model).expect("json"),
+        json!({"provider": "anthropic"})
+    );
+    assert_eq!(
+        Form::of(&named.model).settings().expect("valid"),
+        named.model
+    );
+    assert_eq!(
+        Form::of(&unnamed.model).settings().expect("valid"),
+        unnamed.model
+    );
+}
+
+#[test]
+fn a_model_is_built_with_or_without_a_summary_model_of_its_own() {
+    let key = |_: &str| Some(Secret::from("k"));
+    let apart = model_of(json!({"provider": "anthropic", "summary_model": "claude-opus-5-5"}));
+    let same = model_of(json!({"provider": "anthropic", "summary_model": "claude-sonnet-5-5"}));
+    let local =
+        model_of(json!({"provider": "openai-compatible", "base_url": "http://a", "model": "m"}));
+
+    for model in [apart, same, local] {
+        let settings = Settings {
+            model,
+            ..Settings::default()
+        };
+        assert!(settings.model(key).is_ok());
+    }
 }

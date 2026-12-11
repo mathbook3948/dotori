@@ -22,8 +22,13 @@ pub(crate) struct Settings {
     /// The section of the chat model and the embedding model.
     pub(crate) models: &'static str,
     pub(crate) model_title: &'static str,
-    /// The caption under the model card's title, which calls the assistant by its name.
-    pub(crate) model_about: fn() -> String,
+    /// The model that replies in the conversation.
+    pub(crate) chat_model: &'static str,
+    /// The model that does the background work: summaries, memory and site skills.
+    pub(crate) summary_model: &'static str,
+    /// The summary model's pick that follows the chat model, for a provider with no model of its
+    /// own for it.
+    pub(crate) same_as_chat: &'static str,
     /// The section of the runner that takes sub-sessions.
     pub(crate) sub_sessions: &'static str,
     pub(crate) sub_sessions_title: &'static str,
@@ -289,13 +294,10 @@ pub(crate) const KOREAN: Settings = Settings {
     general: "일반",
     messengers: "메신저",
     models: "모델",
-    model_title: "대화 모델",
-    model_about: || {
-        format!(
-            "{} 생각하고 답할 때 쓰는 모델이에요.",
-            identity::called(Particle::Subject)
-        )
-    },
+    model_title: "언어 모델",
+    chat_model: "대화 모델",
+    summary_model: "요약 모델",
+    same_as_chat: "대화 모델과 같게",
     openai_compatible: "OpenAI 호환",
     sub_sessions: "서브 세션",
     sub_sessions_title: "서브 세션 실행기",
@@ -540,8 +542,10 @@ pub(crate) const ENGLISH: Settings = Settings {
     general: "General",
     messengers: "Messengers",
     models: "Models",
-    model_title: "Chat model",
-    model_about: || format!("The model {} thinks and replies with.", identity::name()),
+    model_title: "Language model",
+    chat_model: "Chat model",
+    summary_model: "Summary model",
+    same_as_chat: "Same as chat model",
     openai_compatible: "OpenAI compatible",
     sub_sessions: "Sub-sessions",
     sub_sessions_title: "Sub-session runner",

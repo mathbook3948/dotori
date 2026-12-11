@@ -228,7 +228,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.asks", (screen.asks)("a code")),
         ("memory.about", (memory.about)()),
         ("memory.overview", (memory.overview)(87, 4)),
-        ("settings.model_about", (settings.model_about)()),
         (
             "settings.account_signed_in_with",
             (settings.account_signed_in_with)("ChatGPT"),
