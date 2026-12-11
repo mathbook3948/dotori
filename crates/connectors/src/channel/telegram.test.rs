@@ -528,7 +528,7 @@ async fn a_group_is_named_by_its_title_and_the_private_chat_as_direct() {
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
 
-    let family = Some(Room::Shared {
+    let family = Some(RoomName::Shared {
         group: None,
         name: String::from("Family"),
         thread: None,
@@ -537,11 +537,11 @@ async fn a_group_is_named_by_its_title_and_the_private_chat_as_direct() {
     assert_eq!(channel.room(Place::new("-100/32")).await, family);
     assert_eq!(
         channel.room(Place::new(OWNER.to_string())).await,
-        Some(Room::Direct)
+        Some(RoomName::Direct)
     );
     assert_eq!(
         channel.room(Place::new(OWNER_DIRECT)).await,
-        Some(Room::Direct)
+        Some(RoomName::Direct)
     );
     let asked = requests.recv().await.expect("asked");
     assert!(asked.head.contains("/getChat"), "{}", asked.head);

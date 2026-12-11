@@ -12,7 +12,7 @@ use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::card::Cards;
-use dotori_connectors::channel::room::Room;
+use dotori_connectors::channel::naming::RoomName;
 use dotori_core::message::Place;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
@@ -37,9 +37,9 @@ type Key = (String, String);
 
 pub(crate) async fn follow(app: Arc<AppChannel>, chats: Vec<Arc<dyn Cards>>, timing: Timing) {
     let mut published = app.published();
-    let mut told: HashMap<Key, Option<Room>> = HashMap::new();
+    let mut told: HashMap<Key, Option<RoomName>> = HashMap::new();
     let mut asked: HashSet<Key> = HashSet::new();
-    let mut answers: JoinSet<(Key, Option<Room>)> = JoinSet::new();
+    let mut answers: JoinSet<(Key, Option<RoomName>)> = JoinSet::new();
     let mut again = time::interval(timing.again);
     again.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     loop {

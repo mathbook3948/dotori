@@ -94,10 +94,10 @@ impl Cards for Chat {
         None
     }
 
-    fn room(&self, _: Place) -> BoxFuture<'_, Option<Room>> {
+    fn room(&self, _: Place) -> BoxFuture<'_, Option<RoomName>> {
         let name = self.name;
         Box::pin(async move {
-            Some(Room::Shared {
+            Some(RoomName::Shared {
                 group: None,
                 name: String::from(name),
                 thread: None,

@@ -37,8 +37,8 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
-use crate::channel::room::Kept;
-use crate::channel::room::Room;
+use crate::channel::naming::Kept;
+use crate::channel::naming::RoomName;
 
 /// The channel id of Telegram.
 pub const TELEGRAM: &str = "telegram";
@@ -165,10 +165,10 @@ impl TelegramChannel {
         }
     }
 
-    async fn room_of(&self, place: &str) -> Option<Room> {
+    async fn room_of(&self, place: &str) -> Option<RoomName> {
         let (chat, _) = target(place, self.owner)?;
         if chat == self.owner {
-            return Some(Room::Direct);
+            return Some(RoomName::Direct);
         }
         let known = self.titles.lock().expect("unpoisoned").get(&chat);
         let title = match known {
@@ -182,7 +182,7 @@ impl TelegramChannel {
                 self.titles.lock().expect("unpoisoned").get(&chat)?
             }
         };
-        Some(Room::Shared {
+        Some(RoomName::Shared {
             group: None,
             name: title,
             thread: None,
@@ -713,7 +713,7 @@ impl Cards for TelegramChannel {
         Some(Place::new(OWNER_DIRECT))
     }
 
-    fn room(&self, place: Place) -> BoxFuture<'_, Option<Room>> {
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>> {
         Box::pin(async move { self.room_of(place.as_str()).await })
     }
 }

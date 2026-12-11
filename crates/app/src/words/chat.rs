@@ -136,6 +136,8 @@ pub(crate) struct Chat {
     pub(crate) sent_from: fn(&str) -> String,
     /// The owner's direct messages with dotori in the given chat app.
     pub(crate) direct: fn(&str) -> String,
+    /// A thread without a title in the given room.
+    pub(crate) thread: fn(&str) -> String,
     pub(crate) decision_channel: &'static str,
     pub(crate) tool_row: &'static str,
     /// What a card in a chat room says once the given owner allowed it (`true`) or declined it.
@@ -348,6 +350,7 @@ pub(crate) const KOREAN: Chat = Chat {
     sent_to: |name| format!("{name}에 보낸 메시지"),
     sent_from: |name| format!("{name}에서 보낸 메시지"),
     direct: |app| format!("{app} DM"),
+    thread: |room| format!("{room} 스레드"),
     decision_channel: "허락한 일",
     tool_row: "도구",
     decided_by: |owner, allowed| {
@@ -561,6 +564,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     sent_to: |name| format!("Sent to {name}"),
     sent_from: |name| format!("Sent from {name}"),
     direct: |app| format!("{app} DM"),
+    thread: |room| format!("{room} thread"),
     decision_channel: "Approvals",
     tool_row: "Tool",
     decided_by: |owner, allowed| {

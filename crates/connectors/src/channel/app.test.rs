@@ -601,8 +601,8 @@ async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
 }
 
-fn home(name: &str) -> Option<Room> {
-    Some(Room::Shared {
+fn home(name: &str) -> Option<RoomName> {
+    Some(RoomName::Shared {
         group: Some(String::from("Home")),
         name: name.to_owned(),
         thread: None,
@@ -633,7 +633,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
     channel.named(
         String::from("discord"),
         String::from("30/40"),
-        Some(Room::Direct),
+        Some(RoomName::Direct),
     );
     channel.named(
         String::from("discord"),
@@ -646,7 +646,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
         Some(ToWindow::Named {
             channel: String::from("discord"),
             place: String::from("30/40"),
-            room: Some(Room::Direct),
+            room: Some(RoomName::Direct),
         })
     );
     assert_eq!(live.next().await, Some(general("30/40", "#general")));

@@ -545,16 +545,23 @@ async fn a_slack_room_is_named_as_slack_shows_it() {
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
 
-    let general = Some(room::Room::Shared {
+    let general = Some(naming::RoomName::Shared {
         group: None,
         name: String::from("#general"),
         thread: None,
     });
-    assert_eq!(channel.room(Place::new("C1/10.5")).await, general);
-    assert_eq!(channel.room(Place::new("C1/11.5")).await, general);
+    assert_eq!(channel.room(Place::new("C1")).await, general);
+    assert_eq!(
+        channel.room(Place::new("C1/11.5")).await,
+        Some(naming::RoomName::Shared {
+            group: None,
+            name: String::from("#general"),
+            thread: Some(Thread::Untitled),
+        })
+    );
     assert_eq!(
         channel.room(Place::new("G1/12.5")).await,
-        Some(room::Room::Shared {
+        Some(naming::RoomName::Shared {
             group: None,
             name: String::from("Mina, dotori"),
             thread: None,
@@ -562,11 +569,11 @@ async fn a_slack_room_is_named_as_slack_shows_it() {
     );
     assert_eq!(
         channel.room(Place::new("D1")).await,
-        Some(room::Room::Direct)
+        Some(naming::RoomName::Direct)
     );
     assert_eq!(
         channel.room(Place::new(OWNER_DIRECT)).await,
-        Some(room::Room::Direct)
+        Some(naming::RoomName::Direct)
     );
     let asked = requests.recv().await.expect("asked");
     assert!(

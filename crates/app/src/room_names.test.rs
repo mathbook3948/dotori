@@ -90,12 +90,12 @@ impl Cards for Chat {
         None
     }
 
-    fn room(&self, place: Place) -> BoxFuture<'_, Option<Room>> {
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>> {
         let _ = self.asked.send(place.as_str().to_owned());
         let name = self.name.lock().expect("unpoisoned").clone();
         Box::pin(async move {
             match name {
-                Some(name) => Some(Room::Shared {
+                Some(name) => Some(RoomName::Shared {
                     group: None,
                     name,
                     thread: None,
@@ -147,7 +147,7 @@ fn named(channel: &str, place: &str, name: Option<&str>) -> ToWindow {
     ToWindow::Named {
         channel: channel.to_owned(),
         place: place.to_owned(),
-        room: name.map(|name| Room::Shared {
+        room: name.map(|name| RoomName::Shared {
             group: None,
             name: name.to_owned(),
             thread: None,

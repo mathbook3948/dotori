@@ -9,6 +9,7 @@ use tokio::time;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 use super::*;
+use crate::channel::naming::Thread;
 use crate::llm::mock;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -758,10 +759,12 @@ async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one
     let room = channel.room(Place::new("40/77")).await;
     let again = channel.room(Place::new("40/78")).await;
 
-    let home = Some(Room::Shared {
+    let home = Some(RoomName::Shared {
         group: Some(String::from("Home")),
         name: String::from("#general"),
-        thread: Some(String::from("Trip plans")),
+        thread: Some(Thread::Titled {
+            title: String::from("Trip plans"),
+        }),
     });
     assert_eq!(room, home);
     assert_eq!(again, home);
@@ -774,10 +777,13 @@ async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one
         );
     }
     assert!(requests.try_recv().is_err());
-    assert_eq!(channel.room(Place::new("300")).await, Some(Room::Direct));
+    assert_eq!(
+        channel.room(Place::new("300")).await,
+        Some(RoomName::Direct)
+    );
     assert_eq!(
         channel.room(Place::new(OWNER_DIRECT)).await,
-        Some(Room::Direct)
+        Some(RoomName::Direct)
     );
 }
 
@@ -789,4 +795,33 @@ async fn a_channel_discord_does_not_show_has_no_name() {
     let channel = DiscordChannel::new(config).expect("built");
 
     assert_eq!(channel.room(Place::new("40/77")).await, None);
+}
+
+#[tokio::test]
+async fn a_channel_is_direct_only_when_discord_says_so_whatever_its_place_looks_like() {
+    let (base, _requests) = mock::serve(vec![
+        (200, r#"{"id":"300","type":1}"#),
+        (
+            200,
+            r#"{"id":"30","type":0,"name":"general","guild_id":"1"}"#,
+        ),
+        (200, r#"{"id":"1","name":"Home"}"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    assert_eq!(
+        channel.room(Place::new("300")).await,
+        Some(RoomName::Direct)
+    );
+    assert_eq!(
+        channel.room(Place::new("30")).await,
+        Some(RoomName::Shared {
+            group: Some(String::from("Home")),
+            name: String::from("#general"),
+            thread: None,
+        })
+    );
 }

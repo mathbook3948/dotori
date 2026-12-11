@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
-use dotori_connectors::channel::room::Room;
+use dotori_connectors::channel::naming::RoomName;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
@@ -582,7 +582,7 @@ impl Cards for Messenger {
         Some(Place::new("dm"))
     }
 
-    fn room(&self, _place: Place) -> BoxFuture<'_, Option<Room>> {
+    fn room(&self, _place: Place) -> BoxFuture<'_, Option<RoomName>> {
         Box::pin(async { None })
     }
 }

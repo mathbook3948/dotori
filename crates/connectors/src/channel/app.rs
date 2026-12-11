@@ -38,7 +38,7 @@ use serde::Serialize;
 use crate::attachment;
 use crate::channel::form::Closed;
 use crate::channel::form::Form;
-use crate::channel::room::Room;
+use crate::channel::naming::RoomName;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -158,7 +158,7 @@ pub enum ToWindow {
     Named {
         channel: String,
         place: String,
-        room: Option<Room>,
+        room: Option<RoomName>,
     },
     /// A message or reply on another channel, such as Slack.
     Traffic {
@@ -428,7 +428,7 @@ impl AppChannel {
     }
 
     /// Tells every window what the place of `channel`'s lines at `place` is called now.
-    pub fn named(&self, channel: String, place: String, room: Option<Room>) {
+    pub fn named(&self, channel: String, place: String, room: Option<RoomName>) {
         let Ok(line) = serde_json::to_string(&ToWindow::Named {
             channel: channel.clone(),
             place: place.clone(),

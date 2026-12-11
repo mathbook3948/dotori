@@ -44,7 +44,7 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
-use crate::channel::room::Room;
+use crate::channel::naming::RoomName;
 
 mod names;
 
@@ -455,7 +455,13 @@ impl DiscordChannel {
                     *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
                     let audience = match &arrived.server {
                         Some(server) => self.audience(server).await,
-                        None => Audience::Owner,
+                        None => {
+                            self.names
+                                .lock()
+                                .expect("unpoisoned")
+                                .direct(&arrived.place);
+                            Audience::Owner
+                        }
                     };
                     let incoming = Incoming {
                         id: ExternalMessageId::new(arrived.id),
@@ -570,9 +576,9 @@ impl DiscordChannel {
         audience
     }
 
-    async fn room_of(&self, place: &str) -> Option<Room> {
-        let (Some(channel), Some(_)) = target(place)? else {
-            return Some(Room::Direct);
+    async fn room_of(&self, place: &str) -> Option<RoomName> {
+        let (Some(channel), _) = target(place)? else {
+            return Some(RoomName::Direct);
         };
         for _ in 0..=LOOKUPS {
             let named = self.names.lock().expect("unpoisoned").named(&channel);
@@ -960,7 +966,7 @@ impl Cards for DiscordChannel {
         Some(Place::new(OWNER_DIRECT))
     }
 
-    fn room(&self, place: Place) -> BoxFuture<'_, Option<Room>> {
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>> {
         Box::pin(async move { self.room_of(place.as_str()).await })
     }
 }

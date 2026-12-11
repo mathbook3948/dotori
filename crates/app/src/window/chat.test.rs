@@ -3201,7 +3201,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
     assert_eq!(room(cx), Awaited::Reading);
     assert!(cx.debug_bounds("skeleton").is_some(), "the place breathes");
 
-    let home = Room::Shared {
+    let home = RoomName::Shared {
         group: Some(String::from("Home")),
         name: String::from("#general"),
         thread: None,
@@ -3231,14 +3231,16 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
 
 #[test]
 fn a_place_is_said_in_the_names_its_app_shows() {
-    let shared = |group: Option<&str>, name: &str, thread: Option<&str>| Room::Shared {
+    let shared = |group: Option<&str>, name: &str, thread: Option<&str>| RoomName::Shared {
         group: group.map(str::to_owned),
         name: name.to_owned(),
-        thread: thread.map(str::to_owned),
+        thread: thread.map(|title| Thread::Titled {
+            title: title.to_owned(),
+        }),
     };
 
     assert_eq!(said_at("discord", None), "Discord");
-    assert_eq!(said_at("discord", Some(&Room::Direct)), "Discord DM");
+    assert_eq!(said_at("discord", Some(&RoomName::Direct)), "Discord DM");
     assert_eq!(
         said_at("discord", Some(&shared(Some("Home"), "#general", None))),
         "Discord Home #general"
@@ -3253,5 +3255,16 @@ fn a_place_is_said_in_the_names_its_app_shows() {
     assert_eq!(
         said_at("telegram", Some(&shared(None, "Family", None))),
         "Telegram Family"
+    );
+    assert_eq!(
+        said_at(
+            "slack",
+            Some(&RoomName::Shared {
+                group: None,
+                name: String::from("#general"),
+                thread: Some(Thread::Untitled),
+            })
+        ),
+        (words().chat.thread)("Slack #general")
     );
 }

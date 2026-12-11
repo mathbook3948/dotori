@@ -3,10 +3,12 @@ use serde_json::json;
 use super::*;
 
 fn shared(group: &str, name: &str, thread: Option<&str>) -> Named {
-    Named::Room(Room::Shared {
+    Named::Room(RoomName::Shared {
         group: Some(group.to_owned()),
         name: name.to_owned(),
-        thread: thread.map(str::to_owned),
+        thread: thread.map(|title| Thread::Titled {
+            title: title.to_owned(),
+        }),
     })
 }
 
@@ -65,4 +67,16 @@ fn a_rename_the_gateway_tells_replaces_the_kept_name_at_once() {
     );
 
     assert_eq!(names.named("30"), shared("Family", "#lobby", None));
+}
+
+#[test]
+fn a_direct_message_channel_is_direct_and_needs_no_name() {
+    let mut names = Names::new();
+    names.channel(&json!({ "id": "300", "type": 1 }));
+    names.direct("301");
+    names.channel(&json!({ "id": "302", "type": 0 }));
+
+    assert_eq!(names.named("300"), Named::Room(RoomName::Direct));
+    assert_eq!(names.named("301"), Named::Room(RoomName::Direct));
+    assert_eq!(names.named("302"), Named::Channel(String::from("302")));
 }

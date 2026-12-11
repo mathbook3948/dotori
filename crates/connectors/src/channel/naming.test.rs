@@ -25,19 +25,21 @@ fn a_full_store_makes_room_for_a_new_name() {
 #[test]
 fn a_room_reads_back_as_it_was_written() {
     for room in [
-        Room::Direct,
-        Room::Shared {
+        RoomName::Direct,
+        RoomName::Shared {
             group: Some(String::from("Home")),
             name: String::from("#ideas"),
-            thread: Some(String::from("Trip plans")),
+            thread: Some(Thread::Titled {
+                title: String::from("Trip plans"),
+            }),
         },
-        Room::Shared {
+        RoomName::Shared {
             group: None,
             name: String::from("Family"),
-            thread: None,
+            thread: Some(Thread::Untitled),
         },
     ] {
         let line = serde_json::to_string(&room).expect("written");
-        assert_eq!(serde_json::from_str::<Room>(&line).expect("read"), room);
+        assert_eq!(serde_json::from_str::<RoomName>(&line).expect("read"), room);
     }
 }

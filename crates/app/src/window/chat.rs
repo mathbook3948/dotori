@@ -10,7 +10,8 @@ use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::FromWindow;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::form;
-use dotori_connectors::channel::room::Room;
+use dotori_connectors::channel::naming::RoomName;
+use dotori_connectors::channel::naming::Thread;
 use dotori_core::llm::Failure;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
@@ -199,7 +200,7 @@ pub(crate) struct ChatView {
     screen: Entity<ScreenView>,
     link: LinkState,
     browser_at: Option<(String, bool)>,
-    rooms: HashMap<(String, String), Option<Room>>,
+    rooms: HashMap<(String, String), Option<RoomName>>,
     input: Entity<TextInput>,
     say: mpsc::UnboundedSender<FromWindow>,
     scroll: Feed,
@@ -1440,7 +1441,7 @@ impl ChatView {
             .child(if mine { under.justify_end() } else { under })
     }
 
-    fn room(&self, channel: &str, place: &str) -> Awaited<Option<&Room>> {
+    fn room(&self, channel: &str, place: &str) -> Awaited<Option<&RoomName>> {
         match self.rooms.get(&(channel.to_owned(), place.to_owned())) {
             Some(room) => Awaited::Known(room.as_ref()),
             None => Awaited::Reading,
@@ -3804,12 +3805,12 @@ fn channel_name(channel: &str) -> String {
     }
 }
 
-fn said_at(channel: &str, room: Option<&Room>) -> String {
+fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     let app = channel_name(channel);
     let (group, name, thread) = match room {
         None => return app,
-        Some(Room::Direct) => return (words().chat.direct)(&app),
-        Some(Room::Shared {
+        Some(RoomName::Direct) => return (words().chat.direct)(&app),
+        Some(RoomName::Shared {
             group,
             name,
             thread,
@@ -3822,7 +3823,8 @@ fn said_at(channel: &str, room: Option<&Room>) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     match thread {
-        Some(thread) => format!("{room} › {thread}"),
+        Some(Thread::Titled { title }) => format!("{room} › {title}"),
+        Some(Thread::Untitled) => (words().chat.thread)(&room),
         None => room,
     }
 }
