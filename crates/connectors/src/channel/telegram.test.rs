@@ -202,19 +202,53 @@ async fn a_reply_in_a_group_answers_the_mention_as_plain_text() {
 }
 
 #[tokio::test]
-async fn a_token_telegram_does_not_know_ends_the_channel() {
-    let (base, _requests) =
-        mock::serve(vec![(401, r#"{"ok":false,"description":"Unauthorized"}"#)]).await;
+async fn a_token_telegram_does_not_know_is_shown_and_tried_again_later() {
+    let unknown = r#"{"ok":false,"description":"Unauthorized"}"#;
+    let (base, mut requests) = mock::serve(vec![(401, unknown), (401, unknown)]).await;
     let mut config = TelegramConfig::new("123:bad", OWNER);
     config.api_base = base;
-    let channel = TelegramChannel::new(config).expect("made");
+    config.pace = link::quick();
+    let channel = Arc::new(TelegramChannel::new(config).expect("made"));
+    let mut seen = channel.link();
     let (tx, _inbox) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
 
-    let ended = time::timeout(WAIT, channel.run(Arc::new(Collect(tx))))
-        .await
-        .expect("in time");
+    link::reaches(&mut seen, Link::Blocked(Block::Token)).await;
+    for _ in 0..2 {
+        time::timeout(WAIT, requests.recv())
+            .await
+            .expect("asked again in time")
+            .expect("a request");
+    }
+    assert!(!run.is_finished());
+    run.abort();
+}
 
-    assert!(ended.expect_err("fatal").detail.contains("Unauthorized"));
+#[tokio::test]
+async fn a_bot_read_elsewhere_is_shown_and_becomes_up_once_it_is_free() {
+    let (base, _requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"ok":true,"result":{"id":7,"username":"dotori_bot"}}"#,
+        ),
+        (
+            409,
+            r#"{"ok":false,"description":"Conflict: terminated by other getUpdates request"}"#,
+        ),
+    ])
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    config.pace = link::quick();
+    let channel = Arc::new(TelegramChannel::new(config).expect("made"));
+    let mut seen = channel.link();
+    let (tx, _inbox) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    link::reaches(&mut seen, Link::Blocked(Block::Elsewhere)).await;
+    run.abort();
 }
 
 #[test]

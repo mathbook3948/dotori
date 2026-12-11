@@ -2,6 +2,7 @@ pub mod app;
 pub mod card;
 pub mod discord;
 pub mod form;
+pub mod link;
 pub mod room;
 pub mod slack;
 pub mod telegram;

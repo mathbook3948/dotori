@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::channel::room::Rooms;
 use dotori_connectors::channel::room::Said;
 use dotori_core::BoxFuture;
@@ -19,6 +20,7 @@ use dotori_core::message::Address;
 use dotori_core::message::Audience;
 use dotori_core::tool::asked_from;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use super::*;
 
@@ -219,6 +221,10 @@ impl Cards for Room {
 
     fn direct_place(&self) -> Option<Place> {
         None
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        watch::channel(Link::Up).1
     }
 }
 

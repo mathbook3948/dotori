@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::channel::room::Rooms;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
@@ -15,6 +16,7 @@ use jiff::civil::Date;
 use jiff::civil::date;
 use jiff::tz::offset;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use super::*;
 use crate::language::Language;
@@ -582,6 +584,10 @@ impl Cards for Messenger {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new("dm"))
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        watch::channel(Link::Up).1
     }
 }
 

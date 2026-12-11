@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 use super::*;
+use crate::channel::link::Block;
 use crate::llm::mock;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -162,20 +163,44 @@ async fn a_refused_reply_is_a_delivery_error() {
 }
 
 #[tokio::test]
-async fn a_revoked_token_ends_the_channel() {
-    let (base, _requests) =
-        mock::serve(vec![(200, r#"{"ok":false,"error":"invalid_auth"}"#)]).await;
+async fn a_revoked_token_is_shown_and_tried_again_later() {
+    let revoked = r#"{"ok":false,"error":"invalid_auth"}"#;
+    let (base, mut requests) = mock::serve(vec![(200, revoked), (200, revoked)]).await;
     let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
     config.api_base = base;
-    let channel = SlackChannel::new(config).expect("built");
+    config.pace = link::quick();
+    let channel = Arc::new(SlackChannel::new(config).expect("built"));
+    let mut seen = channel.link();
     let (tx, _rx) = mpsc::unbounded_channel();
-    let ended = time::timeout(WAIT, channel.run(Arc::new(Collect(tx))))
-        .await
-        .expect("in time");
-    assert_eq!(
-        ended.expect_err("fatal").detail,
-        "auth.test failed: invalid_auth"
-    );
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    link::reaches(&mut seen, Link::Blocked(Block::Token)).await;
+    for _ in 0..2 {
+        time::timeout(WAIT, requests.recv())
+            .await
+            .expect("asked again in time")
+            .expect("a request");
+    }
+    assert!(!run.is_finished());
+    run.abort();
+}
+
+#[tokio::test]
+async fn a_missing_scope_is_shown_as_a_missing_permission() {
+    let (base, _requests) =
+        mock::serve(vec![(200, r#"{"ok":false,"error":"missing_scope"}"#)]).await;
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    config.api_base = base;
+    config.pace = link::quick();
+    let channel = Arc::new(SlackChannel::new(config).expect("built"));
+    let mut seen = channel.link();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    link::reaches(&mut seen, Link::Blocked(Block::Permission)).await;
+    run.abort();
 }
 
 #[test]

@@ -9,6 +9,9 @@ use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
+
+use crate::channel::link::Link;
 
 use crate::channel::room::Rooms;
 
@@ -72,6 +75,9 @@ pub trait Cards: Rooms {
 
     /// The place in this channel that only the owner reads, if it has one.
     fn direct_place(&self) -> Option<Place>;
+
+    /// How the connection is doing, from now on.
+    fn link(&self) -> watch::Receiver<Link>;
 }
 
 /// Who was already told that a card's buttons are the owner's, so each person hears it once per

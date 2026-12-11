@@ -2163,6 +2163,39 @@ fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 #[gpui::test]
+fn a_channel_turned_away_says_why_under_its_name_and_one_off_says_nothing(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::link::Block;
+    use dotori_connectors::channel::link::Link as Connected;
+
+    let (home, root) = onboarding_home(
+        "channel-link",
+        json!({ "discord": { "owner": "123456789012345678" } }),
+    );
+    let store = PcStore::new(&home);
+    store
+        .keep_channel_state("discord", Connected::Blocked(Block::ContentIntent))
+        .expect("kept");
+    store
+        .keep_channel_state("slack", Connected::Retrying)
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-messengers");
+
+    assert!(cx.debug_bounds("discord-link").is_some());
+    assert!(
+        cx.debug_bounds("slack-link").is_none(),
+        "Slack is off, so how it was last connected is not shown"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.channel_states.get("discord").copied()),
+        Some(Connected::Blocked(Block::ContentIntent))
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn closing_the_window_on_the_settings_saves_the_field_still_being_typed(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("close", json!({}));
     let (updates_tx, updates) = mpsc::unbounded_channel();
