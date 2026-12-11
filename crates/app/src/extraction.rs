@@ -10,7 +10,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
+use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityName;
@@ -143,8 +145,8 @@ impl Timing {
     }
 }
 
-/// What extraction reads with and writes to: memory, the main session's model as the settings
-/// choose it now, and the owner's time zone.
+/// What extraction reads with and writes to: memory, the model the settings choose for the work
+/// behind the conversation, and the owner's time zone.
 pub(crate) struct Extraction {
     memory: Arc<Memory>,
     model: Arc<dyn Model>,
@@ -152,6 +154,28 @@ pub(crate) struct Extraction {
     narrowed: Mutex<Option<Narrowed>>,
     reword_narrowed: Mutex<Option<Narrowed>>,
     restyled: AtomicBool,
+}
+
+enum Missed {
+    Provider(String),
+    Asked(String),
+}
+
+impl From<ModelError> for Missed {
+    fn from(error: ModelError) -> Self {
+        match error.failure {
+            Failure::Key | Failure::Missing | Failure::Busy | Failure::Unreachable => {
+                Self::Provider(error.detail)
+            }
+            Failure::Unfinished | Failure::Other => Self::Asked(error.detail),
+        }
+    }
+}
+
+impl From<String> for Missed {
+    fn from(error: String) -> Self {
+        Self::Asked(error)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -255,7 +279,8 @@ impl Extraction {
 
     /// Writes again the next facts written in an older way. Says whether there were any. After
     /// a batch fails, the next one from the same fact holds half as many facts, and a fact that
-    /// still fails alone is left as it is. Once none are left, this process asks no more, since
+    /// still fails alone is left as it is. A provider that cannot take the request at all fails
+    /// nothing. Once none are left, this process asks no more, since
     /// every fact it writes is in the way facts are written now.
     pub(crate) async fn reword(&self) -> Result<bool, String> {
         if self.restyled.load(Ordering::SeqCst) {
@@ -275,7 +300,8 @@ impl Extraction {
         old.truncate(narrowed.as_ref().map_or(old.len(), |it| it.most));
         let reworded = match self.ask_reword(&old).await {
             Ok(reworded) => reworded,
-            Err(error) => {
+            Err(Missed::Provider(error)) => return Err(error),
+            Err(Missed::Asked(error)) => {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(old.len() == 1);
                 if failed_alone < TRIES_ALONE {
@@ -298,7 +324,7 @@ impl Extraction {
         Ok(true)
     }
 
-    async fn ask_reword(&self, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
+    async fn ask_reword(&self, old: &[OldFact]) -> Result<Vec<Reworded>, Missed> {
         let answer = self
             .model
             .task(TaskRequest {
@@ -306,14 +332,14 @@ impl Extraction {
                 input: fact_style::input(old),
                 tool: fact_style::spec(),
             })
-            .await
-            .map_err(|error| error.detail)?;
-        fact_style::decide(&answer, old)
+            .await?;
+        Ok(fact_style::decide(&answer, old)?)
     }
 
     /// Reads the next batch of records and keeps what the owner stated in it. Says whether
     /// there was one. After a batch fails, the next one from the same record holds half as
-    /// many records, and a record that still fails alone is read without its facts.
+    /// many records, and a record that still fails alone is read without its facts. A provider
+    /// that cannot take the request at all, such as one without the model, fails nothing.
     pub(crate) async fn batch(&self) -> Result<bool, String> {
         let unread = self.memory.unextracted(READ_AT_ONCE).await?;
         let Some(first) = unread.first().map(|record| record.id.clone()) else {
@@ -329,7 +355,8 @@ impl Extraction {
         }
         let found = match self.read(&batch).await {
             Ok(found) => found,
-            Err(error) => {
+            Err(Missed::Provider(error)) => return Err(error),
+            Err(Missed::Asked(error)) => {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(batch.read.len() == 1);
                 if failed_alone < TRIES_ALONE {
@@ -349,7 +376,7 @@ impl Extraction {
         Ok(true)
     }
 
-    async fn read(&self, batch: &Batch) -> Result<Vec<Extracted>, String> {
+    async fn read(&self, batch: &Batch) -> Result<Vec<Extracted>, Missed> {
         let known = self.related(batch).await;
         let zone = self.routines.zone();
         let answer = self
@@ -359,9 +386,8 @@ impl Extraction {
                 input: batch.input(&known, &zone, Timestamp::now()),
                 tool: spec(),
             })
-            .await
-            .map_err(|error| error.detail)?;
-        decide(&answer, batch, &known, &zone)
+            .await?;
+        Ok(decide(&answer, batch, &known, &zone)?)
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {

@@ -676,6 +676,33 @@ async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone
 }
 
 #[tokio::test]
+async fn a_provider_without_the_model_leaves_every_record_unread() {
+    let mut setup = Setup::new();
+    for n in 0..4 {
+        setup.owner(&format!("엄마 생일은 5월 {n}일이야")).await;
+    }
+    let model = Scripted::new(|_| {
+        Err(ModelError {
+            failure: Failure::Missing,
+            detail: String::from("no such model"),
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    for _ in 0..TRIES_ALONE * 3 {
+        assert!(extraction.batch().await.is_err());
+    }
+
+    let shown: Vec<usize> = model
+        .asked()
+        .iter()
+        .map(|asked| asked.input.matches("<owner ").count())
+        .collect();
+    assert_eq!(shown, vec![4; (TRIES_ALONE * 3) as usize]);
+    assert_eq!(setup.unread().await, 4);
+}
+
+#[tokio::test]
 async fn a_run_reads_no_more_than_its_most_batches() {
     let mut setup = Setup::new();
     for n in 0..=MOST_BATCHES {
@@ -869,4 +896,46 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
         .collect();
     assert_eq!(texts, ["주인의 강아지 0", "강아지", "강아지", "강아지"]);
     assert!(!extraction.reword().await.expect("done"));
+}
+
+#[tokio::test]
+async fn a_provider_that_stays_busy_leaves_every_fact_as_it_was() {
+    let mut setup = Setup::new();
+    let said = setup.owner("내 강아지 이름은 보리야").await;
+    let id = setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("주인의 강아지"),
+            valid_from_ms: 0,
+            source: FactSource::Told,
+            about: Vec::new(),
+            mentions: Vec::new(),
+            evidence: vec![said],
+            style: 0,
+        })
+        .await
+        .expect("added");
+    let model = Scripted::new(|_| {
+        Err(ModelError {
+            failure: Failure::Busy,
+            detail: String::from("overloaded"),
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    for _ in 0..TRIES_ALONE * 3 {
+        assert!(extraction.reword().await.is_err());
+    }
+
+    assert_eq!(model.asked().len(), (TRIES_ALONE * 3) as usize);
+    let fact = &setup.memory.facts(&[id]).expect("read")[0];
+    assert_eq!(fact.text, "주인의 강아지");
+    assert!(
+        !setup
+            .memory
+            .facts_written_before(fact_style::STYLE, 1)
+            .await
+            .expect("read")
+            .is_empty()
+    );
 }
