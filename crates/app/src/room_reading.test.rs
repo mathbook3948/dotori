@@ -15,7 +15,9 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
+use dotori_core::message::Address;
 use dotori_core::message::Audience;
+use dotori_core::tool::asked_from;
 use tokio::sync::mpsc;
 
 use super::*;
@@ -178,11 +180,15 @@ impl Rooms for Room {
         before: Option<String>,
         limit: usize,
     ) -> BoxFuture<'_, Result<Page, ChannelError>> {
+        let mut read = page(vec![said("1", Speaker::Owner, "Yuno", "982")], false);
+        if place.as_str() == "@owner" {
+            read.audience = Audience::Owner;
+        }
         self.asked
             .lock()
             .expect("unpoisoned")
             .push((place.as_str().to_owned(), before, limit));
-        Box::pin(async { Ok(page(vec![said("1", Speaker::Owner, "Yuno", "982")], false)) })
+        Box::pin(async { Ok(read) })
     }
 }
 
@@ -225,13 +231,19 @@ fn reading(folder: &Path) -> (RoomReading, Arc<Room>) {
 async fn the_model_reads_a_room_of_the_channel_it_names() {
     let (reading, room) = reading(&folder());
 
-    let text = reading
-        .run(
+    let text = asked_from(
+        Some(asked(
+            "discord",
+            "300/502",
+            Audience::Anyone(String::from("a server")),
+        )),
+        reading.run(
             READ_ROOM,
             &json!({ "channel": "discord", "place": "300/502", "before": "501" }),
-        )
-        .await
-        .expect("read");
+        ),
+    )
+    .await
+    .expect("read");
     let listed = reading
         .run(LIST_ROOMS, &json!({ "channel": "discord" }))
         .await
@@ -259,4 +271,133 @@ async fn an_unknown_channel_the_app_or_a_bad_limit_is_refused() {
         assert!(reading.run(READ_ROOM, &input).await.is_err(), "{input}");
     }
     assert!(room.asked.lock().expect("unpoisoned").is_empty());
+}
+
+fn asked(channel: &str, place: &str, audience: Audience) -> Origin {
+    Origin {
+        address: Address {
+            channel: ChannelId::parse(channel).expect("valid"),
+            place: Place::new(place),
+        },
+        owner: String::from("Yuno"),
+        audience: Some(audience),
+    }
+}
+
+fn read_with(audience: Audience) -> Page {
+    let mut read = page(Vec::new(), false);
+    read.audience = audience;
+    read
+}
+
+#[test]
+fn a_room_asked_from_a_shared_room_never_carries_a_more_private_rooms_talk_there() {
+    let general = asked(
+        "discord",
+        "300/502",
+        Audience::Anyone(String::from("a server")),
+    );
+    let private = Audience::People {
+        some: vec![String::from("Mina")],
+        total: 3,
+    };
+
+    let direct = may_carry(
+        Some(&general),
+        "discord",
+        "@owner",
+        &read_with(Audience::Owner),
+    );
+    assert!(direct.is_err());
+    assert!(direct.expect_err("refused").contains("only the owner"));
+    assert!(
+        may_carry(
+            Some(&general),
+            "discord",
+            "777",
+            &read_with(private.clone())
+        )
+        .is_err()
+    );
+    assert!(
+        may_carry(
+            Some(&general),
+            "slack",
+            "C1",
+            &read_with(Audience::Anyone(String::from("a workspace")))
+        )
+        .is_err(),
+        "a public room of another channel is not public to this room"
+    );
+    assert!(
+        may_carry(
+            None,
+            "discord",
+            "300",
+            &read_with(Audience::Anyone(String::from("a server")))
+        )
+        .is_err(),
+        "with no room asked from, only an owner-only room could have asked"
+    );
+
+    assert!(may_carry(Some(&general), "discord", "300", &read_with(private)).is_ok());
+    assert!(
+        may_carry(
+            Some(&general),
+            "discord",
+            "301",
+            &read_with(Audience::Anyone(String::from("a server")))
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_room_only_the_owner_reads_may_read_any_room() {
+    let direct = asked("discord", "600", Audience::Owner);
+
+    assert!(
+        may_carry(
+            Some(&direct),
+            "discord",
+            "@owner",
+            &read_with(Audience::Owner)
+        )
+        .is_ok()
+    );
+    assert!(
+        may_carry(
+            Some(&direct),
+            "slack",
+            "G1",
+            &read_with(Audience::People {
+                some: Vec::new(),
+                total: 4
+            })
+        )
+        .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn reading_the_owners_direct_messages_from_a_server_room_is_refused() {
+    let (reading, _room) = reading(&folder());
+    let general = asked(
+        "discord",
+        "300/502",
+        Audience::Anyone(String::from("a server")),
+    );
+
+    let refused = asked_from(
+        Some(general),
+        reading.run(
+            READ_ROOM,
+            &json!({ "channel": "discord", "place": "@owner" }),
+        ),
+    )
+    .await;
+
+    let detail = refused.expect_err("refused");
+    assert!(detail.contains("only the owner"), "{detail}");
+    assert!(!detail.contains("982"), "{detail}");
 }

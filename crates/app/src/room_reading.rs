@@ -9,8 +9,11 @@ use dotori_connectors::channel::room;
 use dotori_connectors::channel::room::Listed;
 use dotori_connectors::channel::room::Page;
 use dotori_connectors::channel::room::Speaker;
+use dotori_core::message::Audience;
 use dotori_core::message::Place;
+use dotori_core::tool::Origin;
 use dotori_core::tool::ToolSpec;
+use dotori_core::tool::origin;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
@@ -87,6 +90,7 @@ impl RoomReading {
     }
 
     pub(crate) async fn run(&self, tool: &str, input: &Value) -> Result<String, String> {
+        let asked_from = origin();
         let text = |key: &str| {
             input
                 .get(key)
@@ -113,6 +117,7 @@ impl RoomReading {
             .read(Place::new(place), text("before").map(str::to_owned), limit)
             .await
             .map_err(|error| error.detail)?;
+        may_carry(asked_from.as_ref(), channel, place, &page)?;
         let routines = Arc::clone(&self.routines);
         let zone = tokio::task::spawn_blocking(move || routines.zone())
             .await
@@ -131,6 +136,35 @@ impl RoomReading {
             .find(|chat| chat.id().as_str() == channel)
             .ok_or_else(|| format!("there is no chat channel `{channel}`"))
     }
+}
+
+/// Whether what the room at `place` says may be read for an answer in the room the owner asked
+/// from, so no one can have the model carry a room's talk to people who cannot read that room.
+/// An owner-only room may read any room. A shared room, or a call with no room, reads only
+/// itself and rooms anyone in the same channel's wider group can read.
+pub(crate) fn may_carry(
+    asked_from: Option<&Origin>,
+    channel: &str,
+    place: &str,
+    page: &Page,
+) -> Result<(), String> {
+    let room = |place: &str| place.split('/').next().unwrap_or_default().to_owned();
+    let owner_only = asked_from.is_some_and(|asked| asked.audience == Some(Audience::Owner));
+    let same_room = asked_from.is_some_and(|asked| {
+        asked.address.channel.as_str() == channel
+            && room(asked.address.place.as_str()) == room(place)
+    });
+    let public_here = matches!(page.audience, Audience::Anyone(_))
+        && asked_from.is_some_and(|asked| asked.address.channel.as_str() == channel);
+    if owner_only || same_room || public_here {
+        return Ok(());
+    }
+    Err(format!(
+        "{} is read by {}, not by everyone who reads the room you are answering in, so it is not \
+         read here; the owner can ask for it from their direct messages with you",
+        page.room,
+        page.audience.readers()
+    ))
 }
 
 /// The rooms as the model reads them.
