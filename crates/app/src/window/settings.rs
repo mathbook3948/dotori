@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use std::thread;
 
+use dotori_connectors::channel::link::Link;
 use dotori_core::llm::CheckError;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
@@ -51,6 +52,7 @@ use tokio::sync::oneshot;
 use crate::accounts;
 use crate::accounts::Site;
 use crate::accounts::Unchanged;
+use crate::channel_states;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
@@ -222,6 +224,7 @@ pub(crate) struct SettingsView {
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
     connector_states: BTreeMap<String, State>,
+    channel_states: BTreeMap<String, Link>,
     connector_login: Option<ConnectorLogin>,
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
@@ -859,6 +862,7 @@ impl SettingsView {
         let sites = accounts::sites(&vault).unwrap_or_default();
         let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
+        let channel_states = channel_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
             let states_store = PcStore::new(&home);
@@ -872,13 +876,22 @@ impl SettingsView {
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
                     let states_at = states_store.clone();
-                    let states = cx
-                        .background_spawn(async move { connector_states::read(&states_at) })
+                    let (states, links) = cx
+                        .background_spawn(async move {
+                            (
+                                connector_states::read(&states_at),
+                                channel_states::read(&states_at),
+                            )
+                        })
                         .await;
                     let shown = view.update(cx, |view, cx| {
                         if view.connector_states != states {
                             view.connector_states = states;
                             view.look_up_site_icons(cx);
+                            cx.notify();
+                        }
+                        if view.channel_states != links {
+                            view.channel_states = links;
                             cx.notify();
                         }
                     });
@@ -980,6 +993,7 @@ impl SettingsView {
             connector_note: None,
             connector_bad: None,
             connector_states,
+            channel_states,
             connector_login: None,
             copied: Copied::default(),
             connector_said: None,
@@ -4638,6 +4652,7 @@ impl SettingsView {
             theme,
             "Slack",
             (words.slack_about)(),
+            self.link_line(theme, "slack", on),
             switch(theme, "slack-switch", on, self.flipped("slack-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -4681,6 +4696,7 @@ impl SettingsView {
             theme,
             "Telegram",
             (words.telegram_about)(),
+            self.link_line(theme, "telegram", on),
             switch(
                 theme,
                 "telegram-switch",
@@ -4715,6 +4731,25 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    fn link_line(&self, theme: &Theme, kind: &str, on: bool) -> Option<gpui::Div> {
+        let link = self.channel_states.get(kind).filter(|_| on)?;
+        let said = (words().settings.channel_link)(*link)?;
+        let color = match link {
+            Link::Retrying => theme.warn,
+            _ => theme.danger,
+        };
+        Some(
+            div()
+                .debug_selector({
+                    let kind = kind.to_owned();
+                    move || format!("{kind}-link")
+                })
+                .text_xs()
+                .text_color(color)
+                .child(said),
+        )
+    }
+
     fn discord_card(
         &self,
         theme: &Theme,
@@ -4727,6 +4762,7 @@ impl SettingsView {
             theme,
             "Discord",
             (words.discord_about)(),
+            self.link_line(theme, "discord", on),
             switch(theme, "discord-switch", on, self.flipped("discord-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -6029,6 +6065,7 @@ fn channel_card(
     theme: &Theme,
     title: &'static str,
     about: impl Into<SharedString>,
+    link: Option<gpui::Div>,
     switch: impl IntoElement,
 ) -> gpui::Div {
     div().flex().flex_col().gap_4().child(
@@ -6054,7 +6091,8 @@ fn channel_card(
                             .text_xs()
                             .text_color(theme.muted)
                             .child(prose(&about.into())),
-                    ),
+                    )
+                    .children(link),
             )
             .child(switch),
     )

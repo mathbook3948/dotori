@@ -352,39 +352,93 @@ async fn a_private_answer_opens_the_owners_direct_messages_once() {
 }
 
 #[tokio::test]
-async fn a_token_discord_refuses_ends_the_channel() {
-    let (base, _requests) =
-        mock::serve(vec![(401, r#"{"message":"401: Unauthorized","code":0}"#)]).await;
+async fn a_token_discord_refuses_is_shown_and_tried_again_later() {
+    let refused = r#"{"message":"401: Unauthorized","code":0}"#;
+    let (base, mut requests) = mock::serve(vec![(401, refused), (401, refused)]).await;
     let mut config = DiscordConfig::new("bad", OWNER);
     config.api_base = base;
-    let channel = DiscordChannel::new(config).expect("built");
+    config.pace = link::quick();
+    let channel = Arc::new(DiscordChannel::new(config).expect("built"));
+    let mut seen = channel.link();
     let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
 
-    let ended = time::timeout(WAIT, channel.run(Arc::new(Collect(tx))))
-        .await
-        .expect("in time");
-    assert!(ended.expect_err("ended").detail.contains("Unauthorized"));
+    link::reaches(&mut seen, Link::Blocked(Block::Token)).await;
+    for _ in 0..2 {
+        time::timeout(WAIT, requests.recv())
+            .await
+            .expect("asked again in time")
+            .expect("a request");
+    }
+    assert!(!run.is_finished());
+    run.abort();
+}
+
+fn flags(flags: u64) -> &'static str {
+    leaked(json!({ "id": "app", "flags": flags }).to_string())
 }
 
 #[tokio::test]
-async fn a_missing_message_content_intent_ends_the_channel_and_says_what_to_turn_on() {
-    let (socket, _heard) = gateway(Vec::new(), Some(4014)).await;
-    let (base, _requests) =
-        mock::serve(vec![(200, leaked(format!(r#"{{"url":"{socket}"}}"#)))]).await;
+async fn a_missing_message_content_intent_is_turned_on_with_the_bots_own_token() {
+    let (refusing, _) = gateway(Vec::new(), Some(4014)).await;
+    let (welcoming, _) = gateway(vec![ready()], None).await;
+    let other_flags = (1 << 15) | (1 << 23);
+    let (base, mut requests) = mock::serve(vec![
+        (200, leaked(format!(r#"{{"url":"{refusing}"}}"#))),
+        (200, flags(other_flags)),
+        (200, flags(other_flags | CONTENT_INTENT_LIMITED)),
+        (200, leaked(format!(r#"{{"url":"{welcoming}"}}"#))),
+    ])
+    .await;
     let mut config = DiscordConfig::new("bot-token", OWNER);
     config.api_base = base;
-    let channel = DiscordChannel::new(config).expect("built");
+    config.pace = link::quick();
+    let channel = Arc::new(DiscordChannel::new(config).expect("built"));
+    let mut seen = channel.link();
     let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
 
-    let ended = time::timeout(WAIT, channel.run(Arc::new(Collect(tx))))
-        .await
-        .expect("in time");
-    assert!(
-        ended
-            .expect_err("ended")
-            .detail
-            .contains("Message Content Intent")
-    );
+    link::reaches(&mut seen, Link::Up).await;
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request);
+    }
+    let patch = asked
+        .iter()
+        .find(|request| request.head.starts_with("PATCH /applications/@me"))
+        .expect("the intent was turned on");
+    let sent: Value = serde_json::from_str(&patch.body).expect("json");
+    assert_eq!(sent["flags"], (1 << 15) | CONTENT_INTENT_LIMITED);
+    run.abort();
+}
+
+#[tokio::test]
+async fn a_message_content_intent_it_cannot_turn_on_is_shown_until_the_owner_turns_it_on() {
+    let (refusing, _) = gateway(Vec::new(), Some(4014)).await;
+    let (welcoming, _) = gateway(vec![ready()], None).await;
+    let (base, _requests) = mock::serve(vec![
+        (200, leaked(format!(r#"{{"url":"{refusing}"}}"#))),
+        (200, flags(0)),
+        (403, r#"{"message":"Missing Access","code":50001}"#),
+        (200, flags(0)),
+        (200, flags(CONTENT_INTENT)),
+        (200, leaked(format!(r#"{{"url":"{welcoming}"}}"#))),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    config.pace = link::quick();
+    let channel = Arc::new(DiscordChannel::new(config).expect("built"));
+    let mut seen = channel.link();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    let run = tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    link::reaches(&mut seen, Link::Blocked(Block::ContentIntent)).await;
+    link::reaches(&mut seen, Link::Up).await;
+    run.abort();
 }
 
 #[tokio::test]

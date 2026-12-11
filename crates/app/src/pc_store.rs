@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
+use dotori_connectors::channel::link::Block;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::peer::Book;
 use dotori_connectors::peer::Identity;
 use dotori_connectors::peer::Invite;
@@ -37,7 +39,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -73,6 +75,7 @@ CREATE TABLE IF NOT EXISTS connector_states (
     icon TEXT,
     PRIMARY KEY (relay, name)
 );
+CREATE TABLE IF NOT EXISTS channel_states (kind TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
@@ -103,6 +106,17 @@ CREATE TABLE IF NOT EXISTS window_places (
 ";
 
 const DEVICE: &str = "device";
+
+const LINKS: [(&str, Link); 8] = [
+    ("starting", Link::Starting),
+    ("up", Link::Up),
+    ("retrying", Link::Retrying),
+    ("token", Link::Blocked(Block::Token)),
+    ("permission", Link::Blocked(Block::Permission)),
+    ("content_intent", Link::Blocked(Block::ContentIntent)),
+    ("elsewhere", Link::Blocked(Block::Elsewhere)),
+    ("refused", Link::Blocked(Block::Refused)),
+];
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
     if found < 4 {
@@ -469,6 +483,40 @@ impl PcStore {
                     _ => continue,
                 };
                 states.insert(name, state);
+            }
+            Ok(states)
+        })
+    }
+
+    /// Keeps how the chat channel `kind` is connected now.
+    pub(crate) fn keep_channel_state(&self, kind: &str, link: Link) -> Result<(), String> {
+        let code = LINKS
+            .iter()
+            .find(|(_, known)| *known == link)
+            .map_or("starting", |(code, _)| code);
+        self.with(|connection| {
+            connection.execute(
+                "INSERT INTO channel_states (kind, state) VALUES (?1, ?2) \
+                 ON CONFLICT (kind) DO UPDATE SET state = excluded.state",
+                params![kind, code],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// How each chat channel is connected, by its kind, as the daemon last kept it.
+    pub(crate) fn channel_states(&self) -> Result<BTreeMap<String, Link>, String> {
+        self.with(|connection| {
+            let mut select = connection.prepare("SELECT kind, state FROM channel_states")?;
+            let rows = select.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut states = BTreeMap::new();
+            for row in rows {
+                let (kind, code) = row?;
+                if let Some((_, link)) = LINKS.iter().find(|(known, _)| *known == code) {
+                    states.insert(kind, *link);
+                }
             }
             Ok(states)
         })

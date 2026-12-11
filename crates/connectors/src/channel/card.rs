@@ -10,6 +10,9 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
+
+use crate::channel::link::Link;
 
 /// What a shortened card says at its end, since only the window shows a value whole.
 pub const WHOLE_ON_PC: &str = "전체 보기는 PC의 dotori 창에서 해요";
@@ -71,6 +74,9 @@ pub trait Cards: Channel {
 
     /// The place in this channel that only the owner reads, if it has one.
     fn direct_place(&self) -> Option<Place>;
+
+    /// How the connection is doing, from now on.
+    fn link(&self) -> watch::Receiver<Link>;
 }
 
 /// Who was already told that a card's buttons are the owner's, so each person hears it once per

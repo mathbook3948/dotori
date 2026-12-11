@@ -29,14 +29,20 @@ use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::time;
 
+use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::link;
+use crate::channel::link::Block;
+use crate::channel::link::Link;
+use crate::channel::link::Pace;
 
 /// The channel id of Telegram.
 pub const TELEGRAM: &str = "telegram";
@@ -47,8 +53,6 @@ pub const OWNER_DIRECT: &str = "@owner";
 const POLL_SECONDS: u64 = 50;
 const POLL_MARGIN: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(30);
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-const MAX_WAIT: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(30);
 const PIECE: usize = 4000;
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
@@ -63,6 +67,7 @@ pub struct TelegramConfig {
     pub token: Secret<String>,
     pub owner: i64,
     pub api_base: String,
+    pub pace: Pace,
 }
 
 impl TelegramConfig {
@@ -71,6 +76,7 @@ impl TelegramConfig {
             token: token.into(),
             owner,
             api_base: String::from(API_BASE),
+            pace: Pace::default(),
         }
     }
 }
@@ -85,6 +91,8 @@ pub struct TelegramChannel {
     owner_name: Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
+    pace: Pace,
+    link: watch::Sender<Link>,
 }
 
 impl fmt::Debug for TelegramChannel {
@@ -95,7 +103,7 @@ impl fmt::Debug for TelegramChannel {
 
 #[derive(Debug)]
 enum Failed {
-    Fatal(String),
+    Blocked(Block, String),
     Passing(String, Option<Duration>),
     Conflict(String),
 }
@@ -145,6 +153,8 @@ impl TelegramChannel {
             owner_name: Mutex::new(None),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
+            pace: config.pace,
+            link: watch::Sender::new(Link::Starting),
         })
     }
 
@@ -187,7 +197,7 @@ impl TelegramChannel {
             .and_then(Value::as_u64)
             .map(Duration::from_secs);
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND) {
-            return Err(Failed::Fatal(detail));
+            return Err(Failed::Blocked(Block::Token, detail));
         }
         if status == StatusCode::CONFLICT {
             return Err(Failed::Conflict(detail));
@@ -196,68 +206,83 @@ impl TelegramChannel {
     }
 
     async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
-        let mut wait = FIRST_WAIT;
         let since = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| {
                 i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
             })
             .saturating_sub(LATE_SECONDS);
-        let bot = loop {
-            match self.call("getMe", json!({}), TIMEOUT).await {
-                Ok(me) => {
-                    break Bot {
+        let mut lost = Backoff::new(self.pace.first, self.pace.most);
+        let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
+        let mut bot: Option<Bot> = None;
+        let mut offset: i64 = 0;
+        loop {
+            let started = Instant::now();
+            let polled = match &bot {
+                None => self.call("getMe", json!({}), TIMEOUT).await.map(|me| {
+                    bot = Some(Bot {
                         id: me.get("id").and_then(Value::as_i64).unwrap_or_default(),
                         username: me
                             .get("username")
                             .and_then(Value::as_str)
                             .unwrap_or_default()
                             .to_owned(),
-                    };
+                    });
+                    None
+                }),
+                Some(_) => {
+                    let asked = json!({
+                        "offset": offset,
+                        "timeout": POLL_SECONDS,
+                        "allowed_updates": ["message", "callback_query"],
+                    });
+                    self.call(
+                        "getUpdates",
+                        asked,
+                        Duration::from_secs(POLL_SECONDS) + POLL_MARGIN,
+                    )
+                    .await
+                    .map(Some)
                 }
-                Err(Failed::Fatal(detail)) => return Err(ChannelError { detail }),
-                Err(Failed::Passing(_, after)) => wait = pause(wait, after).await,
-                Err(Failed::Conflict(_)) => wait = pause(wait, Some(CONFLICT_WAIT)).await,
+            };
+            if started.elapsed() >= STEADY {
+                lost.reset();
             }
-        };
-        let mut offset: i64 = 0;
-        wait = FIRST_WAIT;
-        loop {
-            let started = Instant::now();
-            let asked = json!({
-                "offset": offset,
-                "timeout": POLL_SECONDS,
-                "allowed_updates": ["message", "callback_query"],
-            });
-            let updates = match self
-                .call(
-                    "getUpdates",
-                    asked,
-                    Duration::from_secs(POLL_SECONDS) + POLL_MARGIN,
-                )
-                .await
-            {
-                Ok(updates) => updates,
-                Err(Failed::Fatal(detail)) => return Err(ChannelError { detail }),
+            let updates = match polled {
+                Ok(None) => continue,
+                Ok(Some(updates)) => updates,
+                Err(Failed::Blocked(block, detail)) => {
+                    eprintln!("dotori: Telegram: {detail}");
+                    link::say(&self.link, Link::Blocked(block));
+                    bot = None;
+                    turned.wait(None).await;
+                    continue;
+                }
                 Err(Failed::Conflict(detail)) => {
-                    eprintln!(
-                        "dotori: Telegram is read elsewhere too, as by another dotori or a webhook: {detail}"
-                    );
+                    if *self.link.borrow() != Link::Blocked(Block::Elsewhere) {
+                        eprintln!(
+                            "dotori: Telegram is read elsewhere too, as by another dotori or a webhook: {detail}"
+                        );
+                    }
+                    link::say(&self.link, Link::Blocked(Block::Elsewhere));
                     time::sleep(CONFLICT_WAIT).await;
                     continue;
                 }
                 Err(Failed::Passing(detail, after)) => {
-                    if wait == FIRST_WAIT {
+                    if *self.link.borrow() != Link::Retrying {
                         eprintln!("dotori: Telegram: {detail}");
                     }
-                    if started.elapsed() >= STEADY {
-                        wait = FIRST_WAIT;
-                    }
-                    wait = pause(wait, after).await;
+                    link::say(&self.link, Link::Retrying);
+                    lost.wait(after).await;
                     continue;
                 }
             };
-            wait = FIRST_WAIT;
+            link::say(&self.link, Link::Up);
+            lost.reset();
+            turned.reset();
+            let Some(bot) = &bot else {
+                continue;
+            };
             for update in updates.as_array().into_iter().flatten() {
                 if let Some(id) = update.get("update_id").and_then(Value::as_i64) {
                     offset = offset.max(id + 1);
@@ -266,7 +291,7 @@ impl TelegramChannel {
                     self.pressed(query).await;
                     continue;
                 }
-                let Some(arrived) = read(update, self.owner, &bot, since) else {
+                let Some(arrived) = read(update, self.owner, bot, since) else {
                     continue;
                 };
                 let Ok(content) = Content::parse(arrived.text) else {
@@ -318,8 +343,9 @@ impl TelegramChannel {
                 .unwrap_or_else(|| self.owner.to_string());
             answer["text"] = json!(card::only_owner(&name));
         }
-        if let Err(Failed::Fatal(detail) | Failed::Passing(detail, _) | Failed::Conflict(detail)) =
-            self.call("answerCallbackQuery", answer, TIMEOUT).await
+        if let Err(
+            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail),
+        ) = self.call("answerCallbackQuery", answer, TIMEOUT).await
         {
             eprintln!("dotori: Telegram: {detail}");
         }
@@ -366,11 +392,6 @@ impl TelegramChannel {
             None => Audience::Anyone(String::from(UNCOUNTED)),
         }
     }
-}
-
-async fn pause(wait: Duration, after: Option<Duration>) -> Duration {
-    time::sleep(after.unwrap_or(wait).min(MAX_WAIT)).await;
-    (wait * 2).min(MAX_WAIT)
 }
 
 /// The owner's message in `update`, if it is one the assistant should hear: any text in the
@@ -668,12 +689,18 @@ impl Cards for TelegramChannel {
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new(OWNER_DIRECT))
     }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        self.link.subscribe()
+    }
 }
 
 fn failed(failed: Failed) -> ChannelError {
     ChannelError {
         detail: match failed {
-            Failed::Fatal(detail) | Failed::Passing(detail, _) | Failed::Conflict(detail) => detail,
+            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail) => {
+                detail
+            }
         },
     }
 }

@@ -1,6 +1,7 @@
 use std::future;
 use std::sync::atomic::AtomicU64;
 
+use dotori_connectors::channel::link::Link;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -18,6 +19,7 @@ use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::asked_from;
 use dotori_secret::Secret;
+use tokio::sync::watch;
 
 use super::*;
 use crate::language::Language;
@@ -88,6 +90,10 @@ impl Cards for Room {
 
     fn direct_place(&self) -> Option<Place> {
         self.direct.clone()
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        watch::channel(Link::Up).1
     }
 }
 

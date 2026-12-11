@@ -1469,3 +1469,68 @@ fn a_failure_is_told_to_the_owner_by_its_kind_and_a_refused_login_as_a_login() {
         "the log keeps the details"
     );
 }
+
+#[tokio::test]
+async fn a_server_that_was_down_is_connected_by_a_retry_and_one_that_needs_a_change_is_not() {
+    let Some(python) = python() else {
+        return;
+    };
+    let ready = std::env::temp_dir().join(format!("dotori-relay-up-{}", std::process::id()));
+    let _ = std::fs::remove_file(&ready);
+    let waiting = format!(
+        "import os, sys\nif not os.path.exists({:?}):\n    sys.exit(3)\n{WHO}",
+        ready.display().to_string()
+    );
+    let down = RelayConfig {
+        name: String::from("down"),
+        reach: Reach::Command {
+            program: python.clone(),
+            args: vec![String::from("-c"), waiting],
+            token: None,
+            hidden_env: Vec::new(),
+        },
+    };
+    let mut set = RelaySet::default();
+    set.connect(vec![down, who("up", &python, &[])]).await;
+    assert!(set.retrying());
+    assert!(!set.tools().iter().any(|tool| tool.name() == "down__who"));
+
+    std::fs::write(&ready, "").expect("written");
+    let failed = set.retry().await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert!(!set.retrying());
+    let mut states = set.states();
+    states.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(
+        matches!(
+            states.as_slice(),
+            [
+                (_, State::Connected { tools: 1, .. }),
+                (_, State::Connected { tools: 1, .. })
+            ]
+        ),
+        "{states:?}"
+    );
+    let _ = std::fs::remove_file(&ready);
+}
+
+#[test]
+fn only_troubles_that_may_pass_by_themselves_are_retried() {
+    for trouble in [
+        Trouble::Unreached,
+        Trouble::Late,
+        Trouble::Other,
+        Trouble::Refused(503),
+        Trouble::Refused(429),
+    ] {
+        assert!(trouble.may_pass(), "{trouble:?}");
+    }
+    for trouble in [
+        Trouble::Refused(403),
+        Trouble::Refused(404),
+        Trouble::Unspoken,
+    ] {
+        assert!(!trouble.may_pass(), "{trouble:?}");
+    }
+}

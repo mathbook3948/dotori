@@ -1,5 +1,7 @@
 use crate::window::identity;
 use crate::window::identity::Particle;
+use dotori_connectors::channel::link::Block;
+use dotori_connectors::channel::link::Link;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
 
@@ -228,6 +230,8 @@ pub(crate) struct Settings {
     pub(crate) connector_where_column: &'static str,
     /// The tooltip of the button that removes a connector.
     pub(crate) connector_remove: &'static str,
+    /// What a chat channel that is not connected says under its name, if anything.
+    pub(crate) channel_link: fn(Link) -> Option<&'static str>,
     /// What a connector that could not connect says under its address, with why.
     pub(crate) connector_failed: fn(Trouble) -> String,
     pub(crate) connector_login: &'static str,
@@ -492,6 +496,15 @@ pub(crate) const KOREAN: Settings = Settings {
     provider_remove: "실행기 삭제",
     connector_where_column: "연결",
     connector_remove: "커넥터 삭제",
+    channel_link: |link| match link {
+        Link::Starting | Link::Up => None,
+        Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요."),
+        Link::Blocked(Block::Token) => Some("토큰이 통하지 않아요. 토큰을 확인해 보세요."),
+        Link::Blocked(Block::Permission) => Some("토큰에 필요한 권한이 없어요. 앱의 권한을 확인해 보세요."),
+        Link::Blocked(Block::ContentIntent) => Some("Message Content Intent가 꺼져 있어요. 켜면 바로 다시 연결해요."),
+        Link::Blocked(Block::Elsewhere) => Some("다른 곳에서 이 봇의 메시지를 받고 있어요."),
+        Link::Blocked(Block::Refused) => Some("연결을 받아 주지 않아요. 봇 설정을 확인해 보세요."),
+    },
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
             String::from("서버에 닿지 못했어요. 주소나 프로그램을 확인해 보세요.")
@@ -738,6 +751,15 @@ pub(crate) const ENGLISH: Settings = Settings {
     provider_remove: "Remove runner",
     connector_where_column: "Runs at",
     connector_remove: "Remove connector",
+    channel_link: |link| match link {
+        Link::Starting | Link::Up => None,
+        Link::Retrying => Some("Lost the connection. Reconnecting."),
+        Link::Blocked(Block::Token) => Some("The token doesn't work. Check the token."),
+        Link::Blocked(Block::Permission) => Some("The token lacks a permission it needs. Check the app's permissions."),
+        Link::Blocked(Block::ContentIntent) => Some("Message Content Intent is off. Turn it on and it reconnects right away."),
+        Link::Blocked(Block::Elsewhere) => Some("Something else is reading this bot's messages."),
+        Link::Blocked(Block::Refused) => Some("The connection was turned away. Check the bot's settings."),
+    },
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
             String::from("Couldn't reach the server. Check its address or program.")
