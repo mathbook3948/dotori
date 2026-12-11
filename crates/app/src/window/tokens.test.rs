@@ -56,6 +56,8 @@ fn the_sizes_match_design_md() {
         ("picture", PICTURE),
         ("tile", TILE),
         ("avatar", AVATAR),
+        ("swatch", SWATCH),
+        ("dot", DOT),
         ("sidebar", SIDEBAR),
         ("tooltip", TOOLTIP),
         ("form", FORM),

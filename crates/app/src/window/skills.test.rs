@@ -532,3 +532,37 @@ fn a_save_that_comes_back_late_leaves_another_open_skill_alone(cx: &mut TestAppC
     assert_eq!(kept.body, "고친 경비");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_shelf_read_again_keeps_the_icons_already_known_while_they_are_looked_up_again() {
+    let earlier = Shelf {
+        listing: Listing::default(),
+        icons: HashMap::from([
+            (String::from("https://none.example"), Awaited::Known(None)),
+            (
+                String::from("https://given.example"),
+                Awaited::Known(Some(PathBuf::from("given.png"))),
+            ),
+        ]),
+    };
+    let again = Shelf {
+        listing: Listing::default(),
+        icons: HashMap::from([
+            (String::from("https://none.example"), Awaited::Reading),
+            (String::from("https://given.example"), Awaited::Reading),
+            (String::from("https://new.example"), Awaited::Reading),
+        ]),
+    }
+    .after(Some(&earlier));
+    assert_eq!(
+        again.icons,
+        HashMap::from([
+            (String::from("https://none.example"), Awaited::Known(None)),
+            (
+                String::from("https://given.example"),
+                Awaited::Known(Some(PathBuf::from("given.png"))),
+            ),
+            (String::from("https://new.example"), Awaited::Reading),
+        ])
+    );
+}

@@ -34,6 +34,7 @@ use gpui::px;
 use crate::accounts;
 use crate::home::Home;
 use crate::site_icons;
+use crate::site_icons::Kept;
 use crate::site_icons::Source;
 use crate::skill_secrets;
 use crate::skills::Skills;
@@ -60,6 +61,7 @@ use crate::window::parts::prose_in;
 use crate::window::pinned::pinned;
 use crate::window::rich::rich;
 use crate::window::select::Selection;
+use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -132,14 +134,27 @@ struct Detail {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Shelf {
     listing: Listing,
-    icons: HashMap<String, PathBuf>,
+    icons: HashMap<String, Awaited<Option<PathBuf>>>,
 }
 
 impl Shelf {
-    fn read(folder: &Path, icons: &Path) -> Self {
+    fn read(folder: &Path, icons: &Path, asked: bool) -> Self {
         let listing = skills::list(folder);
-        let icons = kept_icons(icons, &listing);
+        let icons = kept_icons(icons, &listing, asked);
         Self { listing, icons }
+    }
+
+    fn after(mut self, earlier: Option<&Self>) -> Self {
+        if let Some(earlier) = earlier {
+            for (origin, icon) in &mut self.icons {
+                if *icon == Awaited::Reading
+                    && let Some(known @ Awaited::Known(_)) = earlier.icons.get(origin)
+                {
+                    *icon = known.clone();
+                }
+            }
+        }
+        self
     }
 
     fn named(&self, name: &str) -> Option<&Skill> {
@@ -148,8 +163,11 @@ impl Shelf {
 
     fn mark(&self, skill: &Skill) -> Option<Mark> {
         let origin = skill.origin.as_deref()?;
-        Some(Mark::picture_or_letter(
-            self.icons.get(origin).cloned(),
+        Some(Mark::looked_up(
+            self.icons
+                .get(origin)
+                .cloned()
+                .unwrap_or(Awaited::Known(None)),
             &accounts::host(origin),
         ))
     }
@@ -166,12 +184,20 @@ fn origins(listing: &Listing) -> Vec<String> {
     origins
 }
 
-fn kept_icons(folder: &Path, listing: &Listing) -> HashMap<String, PathBuf> {
+fn kept_icons(
+    folder: &Path,
+    listing: &Listing,
+    asked: bool,
+) -> HashMap<String, Awaited<Option<PathBuf>>> {
     origins(listing)
         .into_iter()
-        .filter_map(|origin| {
-            let path = site_icons::shown(folder, &Source::Site(origin.clone()))?;
-            Some((origin, path))
+        .map(|origin| {
+            let icon = match site_icons::kept(folder, &Source::Site(origin.clone())) {
+                Kept::Icon(icon) => Awaited::Known(Some(icon)),
+                Kept::Due if !asked => Awaited::Reading,
+                Kept::Nothing | Kept::Due => Awaited::Known(None),
+            };
+            (origin, icon)
         })
         .collect()
 }
@@ -211,7 +237,9 @@ impl SkillsView {
             loop {
                 let (read_folder, read_icons_folder) = (folder.clone(), icons.clone());
                 let shelf = cx
-                    .background_spawn(async move { Shelf::read(&read_folder, &read_icons_folder) })
+                    .background_spawn(async move {
+                        Shelf::read(&read_folder, &read_icons_folder, false)
+                    })
                     .await;
                 let wanted: Vec<Source> = origins(&shelf.listing)
                     .into_iter()
@@ -223,13 +251,11 @@ impl SkillsView {
                 let (read_folder, read_icons_folder) = (folder.clone(), icons.clone());
                 let fetched = cx
                     .background_spawn(async move {
-                        read_icons(&read_icons_folder, &wanted)
-                            .then(|| Shelf::read(&read_folder, &read_icons_folder))
+                        read_icons(&read_icons_folder, &wanted);
+                        Shelf::read(&read_folder, &read_icons_folder, true)
                     })
                     .await;
-                if let Some(shelf) = fetched
-                    && view.update(cx, |view, cx| view.show(shelf, cx)).is_err()
-                {
+                if view.update(cx, |view, cx| view.show(fetched, cx)).is_err() {
                     return;
                 }
                 cx.background_executor().timer(REFRESH).await;
@@ -302,6 +328,7 @@ impl SkillsView {
     }
 
     fn show(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        let shelf = shelf.after(self.shelf.as_ref());
         if self.shelf.as_ref() != Some(&shelf) {
             self.shelf = Some(shelf);
             cx.notify();
@@ -459,7 +486,7 @@ impl SkillsView {
                 .background_spawn(async move {
                     let kept =
                         save_body(&store, &vault, &name, &base, &description, files, &typed)?;
-                    Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons)))
+                    Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons, true)))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| view.saved(saved, sent, cx));
@@ -527,7 +554,7 @@ impl SkillsView {
             let removed = cx
                 .background_spawn(async move {
                     store.drop_skill(&name, &base, now_ms())?;
-                    Ok::<_, Refusal>(Shelf::read(&folder, &icons))
+                    Ok::<_, Refusal>(Shelf::read(&folder, &icons, true))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| view.removed(removed, cx));
@@ -555,7 +582,7 @@ impl SkillsView {
         let name = skill.name.clone();
         let mark = shelf.mark(skill).unwrap_or(Mark::Icon(SKILL_ICON));
         let cells = vec![
-            table::named(theme, &mark, &skill.name, &skill.summary()),
+            table::named(theme, &mark, &skill.name, skill.summary().as_str()),
             table::said((said.files)(skill.files.len()), theme.muted),
         ];
         let remove = table::remove(
