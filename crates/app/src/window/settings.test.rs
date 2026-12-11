@@ -2393,6 +2393,88 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_summary_model_is_picked_from_the_claude_models_and_haiku_is_the_default(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("summary-claude", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-claude-opus-5-5");
+
+    assert_eq!(view.read_with(cx, |view, _| view.open_picker), None);
+    let ModelSettings::Anthropic {
+        model,
+        summary_model,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("a Claude model");
+    };
+    assert_eq!(model, None, "the chat model is left alone");
+    assert_eq!(summary_model.as_deref(), Some("claude-opus-5-5"));
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-default");
+    let ModelSettings::Anthropic { summary_model, .. } = saved_model(&home) else {
+        panic!("a Claude model");
+    };
+    assert_eq!(
+        summary_model, None,
+        "the default summary model leaves the setting unset"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "summary-served",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "gemma4"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-qwen3");
+    let ModelSettings::OpenaiCompatible {
+        model,
+        summary_model,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("an OpenAI compatible model");
+    };
+    assert_eq!(model, "gemma4");
+    assert_eq!(summary_model.as_deref(), Some("qwen3"));
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-default");
+    let ModelSettings::OpenaiCompatible { summary_model, .. } = saved_model(&home) else {
+        panic!("an OpenAI compatible model");
+    };
+    assert_eq!(
+        summary_model, None,
+        "following the chat model is no setting"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_click_outside_the_list_closes_it(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("picker-out", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -4258,6 +4340,7 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
             base_url: None,
             max_tokens: None,
             context_window: None,
+            summary_model: None,
         }
     );
     assert_eq!(

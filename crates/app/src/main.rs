@@ -58,6 +58,7 @@ mod skill_import;
 mod skill_secrets;
 mod skill_tools;
 mod skills;
+mod split_model;
 mod tools;
 mod tray;
 mod vault;
