@@ -37,6 +37,7 @@ mod sign_in_page;
 mod skeleton;
 mod skill_card;
 mod skills;
+mod spaced;
 mod surface;
 mod table;
 mod theme;

@@ -47,6 +47,8 @@ use crate::window::motion::breath;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
 use crate::window::settings::FIELD_RADIUS;
+use crate::window::spaced;
+use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -914,14 +916,11 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
         .children(text.split('\n').map(|paragraph| {
             let paragraph = paragraph.replace('\t', "    ");
             if paragraph.trim().is_empty() {
-                return div().h(px(10.));
+                return div().h(px(10.)).into_any_element();
             }
             let words = words_keeping_spaces(&paragraph);
             let last = words.len().saturating_sub(1);
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_x(px(SPACE))
+            spaced::words()
                 .children(words.into_iter().enumerate().map(|(n, word)| {
                     placed(match pen {
                         Some(pen) => {
@@ -931,6 +930,7 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
                         None => div().min_w_0().child(SharedString::from(word)),
                     })
                 }))
+                .into_any_element()
         }))
 }
 
@@ -961,27 +961,23 @@ pub(crate) fn link(
 /// [`prose`] for [`Linked`] words: each page they name is a [`link`], and a link stays on one
 /// line with the words it touches, such as a particle after it. Each link's id is `key`, then
 /// `-link-` and its place among the links.
-pub(crate) fn linked(theme: &Theme, key: &str, bits: Linked) -> Div {
+pub(crate) fn linked(theme: &Theme, key: &str, bits: Linked) -> Spaced {
     let mut links = 0;
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_x(px(SPACE))
-        .children(units(bits).into_iter().map(|unit| {
-            placed(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .children(unit.into_iter().map(|bit| match bit.page() {
-                        None => SharedString::new_static(shown(bit)).into_any_element(),
-                        Some(page) => {
-                            let id = format!("{key}-link-{links}");
-                            links += 1;
-                            link(theme, id, shown(bit), page).into_any_element()
-                        }
-                    })),
-            )
-        }))
+    spaced::words().children(units(bits).into_iter().map(|unit| {
+        placed(
+            div()
+                .min_w_0()
+                .flex()
+                .children(unit.into_iter().map(|bit| match bit.page() {
+                    None => SharedString::new_static(shown(bit)).into_any_element(),
+                    Some(page) => {
+                        let id = format!("{key}-link-{links}");
+                        links += 1;
+                        link(theme, id, shown(bit), page).into_any_element()
+                    }
+                })),
+        )
+    }))
 }
 
 fn shown(bit: Bit) -> &'static str {
@@ -1027,9 +1023,6 @@ pub(in crate::window) fn words_keeping_spaces(paragraph: &str) -> Vec<String> {
     }
     words
 }
-
-/// The gap drawn for a space between words.
-pub(crate) const SPACE: f32 = 4.;
 
 /// The font the windows write in. It has a regular and a bold weight, so semibold text draws
 /// bold and medium text draws regular.
