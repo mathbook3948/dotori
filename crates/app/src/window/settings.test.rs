@@ -1615,6 +1615,54 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_pages_a_channel_step_names_open_in_the_browser(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("step-links", model_here());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, cx| {
+        view.section = Section::Messengers;
+        view.discord_on = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    click(cx, "discord-step-0-link-0");
+    let discord = cx.opened_url();
+    view.update(cx, |view, cx| {
+        view.discord_on = false;
+        view.telegram_on = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "telegram-owner-link-0");
+    let telegram = cx.opened_url();
+
+    assert_eq!(
+        discord.as_deref(),
+        Some("https://discord.com/developers/applications")
+    );
+    assert_eq!(telegram.as_deref(), Some("https://t.me/userinfobot"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_onboarding_shows_how_to_set_up_a_channel(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("onboarding-step-links", model_here());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
+    cx.run_until_parked();
+    checked_as(&view, cx, |_, _, _| answered(Ok(())));
+    walk_to(&view, cx, Step::Elsewhere);
+    click(cx, "telegram-switch");
+
+    click(cx, "telegram-step-0-link-0");
+
+    assert_eq!(cx.opened_url().as_deref(), Some("https://t.me/BotFather"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn model_here() -> Value {
     json!({
         "model": {
