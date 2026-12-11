@@ -405,7 +405,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, dotori's character at the top of the chat window, a spinner while dotori checks something, and a skeleton's breath while a list waits.
+- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, dotori's character at the top of the chat window, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
 - dotori's character at the top of the chat window is alive. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
@@ -416,6 +416,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
 - Work that waits on a disk or the network never runs on the thread that draws the window.
+- A value still being read, such as the name a model goes by, shows a skeleton in its place, never a stand-in such as the raw value it will replace. The skeleton takes the height of the words that come after it, so nothing moves when they come.
 
 ## Voice & Content Strategy
 

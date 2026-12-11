@@ -98,6 +98,7 @@ use crate::settings::WindowSettings;
 use crate::settings::new_provider_id;
 use crate::settings::optional_key;
 use crate::site_icons;
+use crate::site_icons::Kept;
 use crate::site_icons::Source;
 use crate::vault;
 use crate::vault::Vault;
@@ -156,6 +157,7 @@ use crate::window::pcs::join_in_background;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
 use crate::window::sign_in;
+use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -199,8 +201,8 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
-    runner_models_reading: HashSet<ModelsOf>,
+    runner_models: RunnerModels,
+    read_runner_models: ReadModels,
     provider_form: Folding<ProviderForm>,
     ask: Option<Modal>,
     hidden: HashMap<Provider, Form>,
@@ -226,7 +228,7 @@ pub(crate) struct SettingsView {
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
     vault: Vault,
-    site_icons: HashMap<Source, PathBuf>,
+    site_icons: HashMap<Source, Option<PathBuf>>,
     site_icons_task: Option<Task<()>>,
     site_icons_stale: bool,
     read_site_icons: fn(&Path, &[Source]) -> bool,
@@ -704,6 +706,38 @@ struct ModelsOf {
     account: Option<PathBuf>,
 }
 
+type ReadModels =
+    fn(RunnerKind, Option<&Path>, Option<&Path>, &[String]) -> Vec<provider_status::Model>;
+
+#[derive(Default)]
+struct RunnerModels {
+    read: HashMap<ModelsOf, Vec<provider_status::Model>>,
+    reading: HashSet<ModelsOf>,
+}
+
+impl RunnerModels {
+    fn of(&self, of: &ModelsOf) -> Awaited<&[provider_status::Model]> {
+        match self.read.get(of) {
+            Some(models) => Awaited::Known(models.as_slice()),
+            None if self.reading.contains(of) => Awaited::Reading,
+            None => Awaited::Known(&[]),
+        }
+    }
+
+    fn begin(&mut self, of: &ModelsOf) -> bool {
+        self.reading.insert(of.clone())
+    }
+
+    fn end(&mut self, of: ModelsOf, models: Vec<provider_status::Model>) {
+        self.reading.remove(&of);
+        if models.is_empty() {
+            self.read.remove(&of);
+        } else {
+            self.read.insert(of, models);
+        }
+    }
+}
+
 struct Signing {
     previous: Option<String>,
     id: Option<String>,
@@ -957,8 +991,12 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            runner_models: HashMap::new(),
-            runner_models_reading: HashSet::new(),
+            runner_models: RunnerModels::default(),
+            read_runner_models: if cfg!(test) {
+                |_, _, _, _| Vec::new()
+            } else {
+                provider_status::models
+            },
             provider_form: Folding::default(),
             ask: None,
             hidden,
@@ -2286,7 +2324,12 @@ impl SettingsView {
         Row::new(
             format!("provider-{at}"),
             vec![
-                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, &model),
+                table::named(
+                    theme,
+                    &Mark::Icon(provider_icon(kind)),
+                    &label,
+                    model.as_ref().map(SharedString::as_str),
+                ),
                 account,
             ],
         )
@@ -3110,24 +3153,34 @@ impl SettingsView {
                         })
                         .await;
                     let _ = view.update(cx, |view, cx| {
-                        if view.provider_status_seq != seq {
-                            return;
-                        }
-                        let runs = matches!(
-                            status,
-                            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
-                        );
-                        if let Some(slot) = view.provider_status.get_mut(at) {
-                            *slot = status;
-                            cx.notify();
-                        }
-                        if named && runs && !view.runner_models.contains_key(&of) {
-                            view.read_models_of(of, cx);
+                        if view.provider_status_seq == seq {
+                            view.provider_checked(at, of, named, status, cx);
                         }
                     });
                 })
             })
             .collect();
+    }
+
+    fn provider_checked(
+        &mut self,
+        at: usize,
+        of: ModelsOf,
+        named: bool,
+        status: ProviderStatus,
+        cx: &mut Context<Self>,
+    ) {
+        let runs = matches!(
+            status,
+            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
+        );
+        if let Some(slot) = self.provider_status.get_mut(at) {
+            *slot = status;
+            cx.notify();
+        }
+        if named && runs && !self.runner_models.read.contains_key(&of) {
+            self.read_models_of(of, cx);
+        }
     }
 
     fn models_of(&self, kind: RunnerKind, command: &str, account: Option<&str>) -> ModelsOf {
@@ -3148,23 +3201,26 @@ impl SettingsView {
         ))
     }
 
-    fn form_models(&self, cx: &App) -> &[provider_status::Model] {
+    fn form_models(&self, cx: &App) -> Awaited<&[provider_status::Model]> {
         self.form_models_of(cx)
-            .and_then(|of| self.runner_models.get(&of))
-            .map_or(&[], Vec::as_slice)
+            .map_or(Awaited::Known(&[]), |of| self.runner_models.of(&of))
     }
 
-    fn runner_model_caption(&self, at: usize) -> SharedString {
+    fn runner_model_caption(&self, at: usize) -> Awaited<SharedString> {
         let Some(provider) = self.providers.get(at) else {
-            return SharedString::default();
+            return Awaited::Known(SharedString::default());
         };
         let of = self.models_of(
             provider.kind,
             &provider.command,
             provider.account.as_deref(),
         );
-        let models = self.runner_models.get(&of).map_or(&[][..], Vec::as_slice);
-        runner_model_name(models, &provider.model)
+        let checking = matches!(self.provider_status.get(at), Some(ProviderStatus::Checking));
+        let models = match self.runner_models.of(&of) {
+            Awaited::Known([]) if checking => Awaited::Reading,
+            models => models,
+        };
+        runner_model_shown(models, &provider.model)
     }
 
     fn read_models(&mut self, cx: &mut Context<Self>) {
@@ -3174,15 +3230,16 @@ impl SettingsView {
     }
 
     fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
-        if cfg!(test) || !self.runner_models_reading.insert(of.clone()) {
+        if !self.runner_models.begin(&of) {
             return;
         }
         let hidden = self.earlier.secret_names();
+        let read = self.read_runner_models;
         cx.spawn(async move |view, cx| {
             let asked = of.clone();
             let models = cx
                 .background_spawn(async move {
-                    provider_status::models(
+                    read(
                         asked.kind,
                         asked.program.as_deref(),
                         asked.account.as_deref(),
@@ -3191,12 +3248,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.runner_models_reading.remove(&of);
-                if models.is_empty() {
-                    view.runner_models.remove(&of);
-                } else {
-                    view.runner_models.insert(of, models);
-                }
+                view.runner_models.end(of, models);
                 cx.notify();
             });
         })
@@ -4016,7 +4068,7 @@ impl SettingsView {
                         theme,
                         &Mark::picture_or_letter(None, &name),
                         &name,
-                        &named.hosts.join(", "),
+                        named.hosts.join(", ").as_str(),
                     ),
                     table::stacked(theme, said.token, said.token_sent),
                 ],
@@ -4034,10 +4086,8 @@ impl SettingsView {
         let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
-            let mark = Mark::picture_or_letter(
-                self.site_icons
-                    .get(&Source::Site(site.origin.clone()))
-                    .cloned(),
+            let mark = Mark::looked_up(
+                self.site_icon(&Source::Site(site.origin.clone())),
                 &site.site,
             );
             let id = site.id.as_deref().unwrap_or(said.no_id);
@@ -4064,7 +4114,12 @@ impl SettingsView {
             Row::new(
                 name.clone(),
                 vec![
-                    table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                    table::named(
+                        theme,
+                        &mark,
+                        &site.site,
+                        accounts::host(&site.origin).as_str(),
+                    ),
                     table::stacked(theme, id, login),
                 ],
             )
@@ -4102,11 +4157,26 @@ impl SettingsView {
         if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
             return Mark::Icon(preset.icon);
         }
-        let shown = self
-            .connector_icon_sources(server)
-            .iter()
-            .find_map(|source| self.site_icons.get(source).cloned());
-        Mark::picture_or_letter(shown, &server.name)
+        let mut shown = Awaited::Known(None);
+        for source in self.connector_icon_sources(server) {
+            match self.site_icon(&source) {
+                Awaited::Known(Some(icon)) => {
+                    shown = Awaited::Known(Some(icon));
+                    break;
+                }
+                Awaited::Reading => shown = Awaited::Reading,
+                Awaited::Known(None) => {}
+            }
+        }
+        Mark::looked_up(shown, &server.name)
+    }
+
+    fn site_icon(&self, source: &Source) -> Awaited<Option<PathBuf>> {
+        match self.site_icons.get(source) {
+            Some(icon) => Awaited::Known(icon.clone()),
+            None if self.site_icons_task.is_some() => Awaited::Reading,
+            None => Awaited::Known(None),
+        }
     }
 
     fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
@@ -4136,29 +4206,53 @@ impl SettingsView {
         sources.sort();
         sources.dedup();
         self.site_icons_task = Some(cx.spawn(async move |view, cx| {
-            let shown = cx
+            let (at, asked) = (folder.clone(), sources.clone());
+            let kept = cx
+                .background_spawn(async move {
+                    asked
+                        .into_iter()
+                        .filter_map(|source| match site_icons::kept(&at, &source) {
+                            Kept::Icon(icon) => Some((source, Some(icon))),
+                            Kept::Nothing => Some((source, None)),
+                            Kept::Due => None,
+                        })
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| view.keep_site_icons(kept, cx));
+            let looked = cx
                 .background_spawn(async move {
                     read(&folder, &sources);
                     sources
                         .into_iter()
-                        .filter_map(|source| {
-                            let path = site_icons::shown(&folder, &source)?;
-                            Some((source, path))
+                        .map(|source| {
+                            let icon = site_icons::shown(&folder, &source);
+                            (source, icon)
                         })
-                        .collect::<HashMap<Source, PathBuf>>()
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.site_icons_task = None;
-                if view.site_icons != shown {
-                    view.site_icons = shown;
-                    cx.notify();
-                }
+                view.show_site_icons(looked, cx);
                 if view.site_icons_stale {
                     view.look_up_site_icons(cx);
                 }
             });
         }));
+    }
+
+    fn keep_site_icons(&mut self, kept: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        let mut icons = self.site_icons.clone();
+        icons.extend(kept);
+        self.show_site_icons(icons, cx);
+    }
+
+    fn show_site_icons(&mut self, icons: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        if self.site_icons != icons {
+            self.site_icons = icons;
+            cx.notify();
+        }
     }
 
     fn secret_field(
@@ -6601,7 +6695,7 @@ mod search;
 
 use picker::Served;
 use picker::Sits;
-use picker::runner_model_name;
+use picker::runner_model_shown;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]

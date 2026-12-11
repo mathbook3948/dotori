@@ -202,7 +202,7 @@ impl RoutinesView {
         Row::new(
             format!("routine-{key}"),
             vec![
-                table::named(theme, &Mark::Icon(mark), &routine.meta.name, &under),
+                table::named(theme, &Mark::Icon(mark), &routine.meta.name, under.as_str()),
                 next,
                 turn.into_any_element(),
             ],
