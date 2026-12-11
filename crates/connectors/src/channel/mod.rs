@@ -3,6 +3,7 @@ pub mod card;
 pub mod discord;
 pub mod form;
 pub mod link;
+pub mod naming;
 pub mod slack;
 pub mod telegram;
 

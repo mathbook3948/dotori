@@ -48,6 +48,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.also_sent", (chat.also_sent)("Telegram")),
         ("chat.sent_to", (chat.sent_to)("Slack")),
         ("chat.sent_from", (chat.sent_from)("Slack")),
+        ("chat.direct", (chat.direct)("Slack")),
+        ("chat.thread", (chat.thread)("Slack #general")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         (
             "chat.asking_to_write_skill",
@@ -108,7 +110,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
         ("chat.cut_note", (chat.cut_note)(700)),
-        ("chat.thread", (chat.thread)("general")),
         (
             "chat.decided_by",
             [true, false]

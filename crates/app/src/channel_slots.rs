@@ -13,6 +13,7 @@ use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::discord::DISCORD;
 use dotori_connectors::channel::link;
 use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::naming::RoomName;
 use dotori_connectors::channel::slack::SLACK;
 use dotori_connectors::channel::telegram::TELEGRAM;
 use dotori_core::BoxFuture;
@@ -192,6 +193,10 @@ impl Cards for Slot {
             .borrow()
             .as_ref()
             .and_then(|chat| chat.direct_place())
+    }
+
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>> {
+        Box::pin(async move { self.held().ok()?.room(place).await })
     }
 
     fn link(&self) -> watch::Receiver<Link> {

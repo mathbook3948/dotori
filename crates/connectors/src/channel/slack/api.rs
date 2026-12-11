@@ -51,11 +51,20 @@ pub(crate) struct Api {
     attempts: u32,
 }
 
-/// What a Slack conversation's info says about who can read it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a Slack conversation's info says about who can read it and what it is called.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Room {
     pub(crate) public: bool,
     pub(crate) members: Option<usize>,
+    pub(crate) kind: Conversation,
+}
+
+/// What sort of conversation a Slack room is, which decides how Slack names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Conversation {
+    Channel(Option<String>),
+    Direct,
+    Group,
 }
 
 #[derive(Deserialize)]
@@ -138,7 +147,7 @@ impl Api {
         .ok_or_else(|| ApiError::Passing(String::from("users.info gave no name")))
     }
 
-    /// Whether anyone in the workspace can read `channel`, and how many members it has.
+    /// Whether anyone in the workspace can read `channel`, how many members it has, and its name.
     pub(crate) async fn room(&self, channel: &str) -> Result<Room, ApiError> {
         let url = format!(
             "{}/conversations.info?channel={channel}&include_num_members=true",
@@ -155,7 +164,19 @@ impl Api {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
+        let name = reply
+            .pointer("/channel/name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty());
+        let kind = if flag("is_im") {
+            Conversation::Direct
+        } else if flag("is_mpim") {
+            Conversation::Group
+        } else {
+            Conversation::Channel(name.map(str::to_owned))
+        };
         Ok(Room {
+            kind,
             public: flag("is_channel") && !flag("is_private"),
             members: reply
                 .pointer("/channel/num_members")

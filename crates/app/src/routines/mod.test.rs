@@ -6,6 +6,7 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::naming::RoomName;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
@@ -581,6 +582,10 @@ impl Cards for Messenger {
 
     fn direct_place(&self) -> Option<Place> {
         Some(Place::new("dm"))
+    }
+
+    fn room(&self, _place: Place) -> BoxFuture<'_, Option<RoomName>> {
+        Box::pin(async { None })
     }
 
     fn link(&self) -> watch::Receiver<Link> {
