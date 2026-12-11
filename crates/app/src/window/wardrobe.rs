@@ -28,6 +28,10 @@ use crate::window::tokens::RING_RADIUS;
 use crate::window::tokens::SWATCH;
 use crate::words::words;
 
+const GAP: f32 = 4.;
+const TILE: f32 = SWATCH + 4. * RING;
+const PRESETS_IN_A_ROW: f32 = 5.;
+
 impl SettingsView {
     /// The wardrobe as rows of the settings' identity card.
     pub(super) fn wardrobe_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -61,7 +65,13 @@ impl SettingsView {
     fn wardrobe_lines(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<(&'static str, Div)> {
         let worn = identity::character();
         let said = &words().settings;
-        let line = |choices: Vec<Div>| div().flex().flex_wrap().gap_1().children(choices);
+        let line = |choices: Vec<Div>| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(GAP))
+                .children(choices.into_iter().map(|choice| choice.flex_none()))
+        };
         let presets: Vec<Div> = PRESETS
             .into_iter()
             .enumerate()
@@ -92,7 +102,7 @@ impl SettingsView {
         vec![
             (
                 said.presets,
-                div().grid().grid_cols(5).gap_1().w_auto().children(presets),
+                line(presets).max_w(px(PRESETS_IN_A_ROW * (TILE + GAP) - GAP)),
             ),
             (said.kind, line(kinds)),
             (said.texture, line(textures)),
