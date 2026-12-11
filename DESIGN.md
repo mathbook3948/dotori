@@ -197,6 +197,45 @@ colors:
       cap: "#8B5A2B"
       nut: "#D99A5B"
       tile: "#1B1714"
+  character:
+    light:
+      acorn: "#B67839"
+      chestnut: "#9A6440"
+      peanut: "#D8B27A"
+      honey: "#E0B04A"
+      maple: "#D0694A"
+      sprout: "#A9C66C"
+      sky: "#8DB0D6"
+      lavender: "#AB9BD3"
+      stone: "#A9A39B"
+      charcoal: "#4A4541"
+      bark: "#5B3A1E"
+      soot: "#3B3734"
+      moss: "#4E6B3A"
+      navy: "#2F4A6D"
+      plum: "#6B3A5A"
+      brick: "#9C4430"
+      mustard: "#B08A2E"
+      cream: "#C8A878"
+    dark:
+      acorn: "#D99A5B"
+      chestnut: "#B07A52"
+      peanut: "#DDBA86"
+      honey: "#E8BC5A"
+      maple: "#DC7C5E"
+      sprout: "#B4CF7A"
+      sky: "#9DBEE0"
+      lavender: "#BBAEDD"
+      stone: "#B8B2AA"
+      charcoal: "#77706A"
+      bark: "#8B5A2B"
+      soot: "#6E6863"
+      moss: "#6E8F55"
+      navy: "#5577A3"
+      plum: "#935478"
+      brick: "#BF6650"
+      mustard: "#C9A447"
+      cream: "#E8D2B0"
 typography:
   body:
     fontSize: 14px
@@ -269,6 +308,8 @@ size:
   picture: 56px
   tile: 72px
   avatar: 60px
+  swatch: 48px
+  dot: 22px
   field-tall: 96px
   attachment: 56px
   attachment-file: 200px
@@ -342,7 +383,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
-- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. In the Dock it sits on `logo.light.tile` in the rounded square of macOS's icon grid, whatever the theme, since the Dock icon does not follow it. `logo.dark.tile` is the ground of the logo for dark pages, such as the README's. dotori's character, the assistant's picture until the owner gives it another, wears the logo's colors, and its eyes are holes that show its tile.
+- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. In the Dock it sits on `logo.light.tile` in the rounded square of macOS's icon grid, whatever the theme, since the Dock icon does not follow it. `logo.dark.tile` is the ground of the logo for dark pages, such as the README's. The assistant is dotori's character, as the owner dressed it: one of a few kinds of nut, plain or with a pattern, each part in a paint of `character`, which has a light and a dark look like a theme. Its first preset wears colors close to the logo's. A pattern is the body's paint 20% toward black. Every kind leaves a gap between its top and its body, so the top shows apart however close the two paints are. Every paint stands apart from each theme's `canvas` and from the tile, 1.5:1 at least. The eyes are holes in the color of what the character stands on where that is 3:1 against the body, and `text` where it is not.
 - Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
 - A row that stands for a site, such as a linked account, opens with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
 
@@ -474,7 +515,8 @@ These parts are shared by every window. Build a screen from them before making a
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: always on its tile, the owner's picture or dotori's character on the `tile` fill, the same in every window. At the top of the chat window the picture has no tile: the character stands on the canvas, its eyes in the canvas's color, and the owner's picture is cut round.
+- **Assistant picture**: the character on the `tile` fill, standing still, the same in every window. At the top of the chat window it has no tile: it stands on the canvas and moves.
+- **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters on `size.swatch` tiles and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed.
 
 ## Do's and Don'ts
 

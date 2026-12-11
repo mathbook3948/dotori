@@ -51,6 +51,7 @@ use tokio::sync::oneshot;
 use crate::accounts;
 use crate::accounts::Site;
 use crate::accounts::Unchanged;
+use crate::character::Character;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
@@ -59,7 +60,6 @@ use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
 use crate::home::Home;
-use crate::icons;
 use crate::language;
 use crate::language::Language;
 use crate::pc_store::PcStore;
@@ -238,7 +238,7 @@ pub(crate) struct SettingsView {
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
-    picking: Option<Task<()>>,
+    dressing: bool,
     browsing: Option<Task<()>>,
     note: Option<Note>,
     gaps: Vec<Gap>,
@@ -1032,7 +1032,7 @@ impl SettingsView {
             _watch_vault: watch_vault,
             name,
             browser_path,
-            picking: None,
+            dressing: false,
             browsing: None,
             note: None,
             gaps: Vec::new(),
@@ -1479,7 +1479,7 @@ impl SettingsView {
             settings.save_parts(&self.home.settings(), parts)?;
             let used_after = settings.used_secrets();
             self.earlier = settings;
-            identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
+            identity::choose(Identity::read(&self.home.settings()));
             for name in used_before {
                 if !used_after.contains(&name) && !self.unused.contains(&name) {
                     self.unused.push(name);
@@ -4304,85 +4304,21 @@ impl SettingsView {
         cx.refresh_windows();
     }
 
-    fn pick_icon(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::new_static(words().settings.use_picture)),
+    /// Dresses the assistant as `character` and keeps it in the settings.
+    pub(super) fn dress(&mut self, character: Character, cx: &mut Context<Self>) {
+        let dressed = Settings::load(&self.home.settings()).and_then(|mut settings| {
+            let mut assistant = settings.assistant.take().unwrap_or_default();
+            assistant.character = (character != Character::default()).then_some(character);
+            settings.assistant = (assistant != AssistantSettings::default()).then_some(assistant);
+            settings.save_parts(&self.home.settings(), &["assistant"])?;
+            self.earlier.assistant = settings.assistant;
+            identity::choose(Identity::read(&self.home.settings()));
+            Ok(())
         });
-        let folder = self.home.icons();
-        self.picking = Some(cx.spawn(async move |view, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Ok(None)) | Err(_) => None,
-                Ok(Err(error)) => {
-                    eprintln!("dotori: no file picker: {error}");
-                    let _ = view.update(cx, |view, cx| {
-                        view.note = Some(Note::Failed(SharedString::new_static(
-                            words().settings.no_picker,
-                        )));
-                        cx.notify();
-                    });
-                    None
-                }
-            };
-            let Some(path) = path else {
-                return;
-            };
-            let kept = cx
-                .background_executor()
-                .spawn(async move {
-                    let fail = |error: std::io::Error| format!("{}: {error}", path.display());
-                    if std::fs::metadata(&path).map_err(fail)?.len() > icons::given_longest() {
-                        return Err(String::from(TOO_LARGE));
-                    }
-                    std::fs::read(&path)
-                        .map_err(fail)
-                        .and_then(|picture| icons::keep(&folder, &picture))
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| view.use_icon(kept, cx));
-        }));
-    }
-
-    fn use_icon(&mut self, kept: Result<String, String>, cx: &mut Context<Self>) {
-        let set = kept
-            .map_err(|error| {
-                eprintln!("dotori: the picture was not kept: {error}");
-                let words = &words().settings;
-                String::from(if error == TOO_LARGE {
-                    words.picture_too_large
-                } else if error.contains("does not read as an image") {
-                    words.picture_unreadable
-                } else {
-                    words.picture_not_saved
-                })
-            })
-            .and_then(|name| self.set_icon(Some(name)));
-        self.note = set
+        self.note = dressed
             .err()
             .map(|error| Note::Failed(SharedString::from(error)));
         cx.refresh_windows();
-    }
-
-    fn set_icon(&mut self, icon: Option<String>) -> Result<(), String> {
-        let mut settings = Settings::load(&self.home.settings())?;
-        let mut assistant = settings.assistant.take().unwrap_or_default();
-        assistant.icon = icon;
-        settings.assistant = (assistant != AssistantSettings::default()).then_some(assistant);
-        settings.save_parts(&self.home.settings(), &["assistant"])?;
-        let in_use = settings
-            .assistant
-            .as_ref()
-            .and_then(|assistant| assistant.icon.clone());
-        icons::prune(
-            &self.home.icons(),
-            &in_use.as_deref().into_iter().collect::<Vec<_>>(),
-        );
-        self.earlier.assistant = settings.assistant;
-        identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
-        Ok(())
     }
 
     fn identity_card(
@@ -4403,17 +4339,11 @@ impl SettingsView {
                     [form::about(words.identity_about)],
                     &self.name,
                 ),
-                form::row_beside(theme, words.picture, self.avatar(theme, window, cx), []),
-            ],
+                form::row_beside(theme, words.character, self.avatar(theme, cx), []),
+            ]
+            .into_iter()
+            .chain(self.dressing.then(|| self.wardrobe_rows(theme, cx))),
         )
-    }
-
-    fn drop_icon(&mut self, cx: &mut Context<Self>) {
-        let set = self.set_icon(None);
-        self.note = set
-            .err()
-            .map(|error| Note::Failed(SharedString::from(error)));
-        cx.refresh_windows();
     }
 
     fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -4869,7 +4799,6 @@ fn vault_failed(keeping: bool, error: &str) -> String {
 
 const VAULT_TRUSTED: &str = "vault-trusted";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
-const TOO_LARGE: &str = "the picture is larger than 20 MB";
 
 fn a_name(typed: &str, longest: usize) -> Result<(), String> {
     if typed.chars().count() > longest {
@@ -6689,6 +6618,9 @@ mod instructions;
 
 #[path = "picker.rs"]
 mod picker;
+
+#[path = "wardrobe.rs"]
+mod wardrobe;
 
 #[path = "search.rs"]
 mod search;
