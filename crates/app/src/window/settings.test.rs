@@ -1615,6 +1615,54 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_pages_a_channel_step_names_open_in_the_browser(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("step-links", model_here());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, cx| {
+        view.section = Section::Messengers;
+        view.discord_on = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    click(cx, "discord-step-0-link-0");
+    let discord = cx.opened_url();
+    view.update(cx, |view, cx| {
+        view.discord_on = false;
+        view.telegram_on = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "telegram-owner-link-0");
+    let telegram = cx.opened_url();
+
+    assert_eq!(
+        discord.as_deref(),
+        Some("https://discord.com/developers/applications")
+    );
+    assert_eq!(telegram.as_deref(), Some("https://t.me/userinfobot"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_onboarding_shows_how_to_set_up_a_channel(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("onboarding-step-links", model_here());
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
+    cx.run_until_parked();
+    checked_as(&view, cx, |_, _, _| answered(Ok(())));
+    walk_to(&view, cx, Step::Elsewhere);
+    click(cx, "telegram-switch");
+
+    click(cx, "telegram-step-0-link-0");
+
+    assert_eq!(cx.opened_url().as_deref(), Some("https://t.me/BotFather"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn model_here() -> Value {
     json!({
         "model": {
@@ -2114,6 +2162,39 @@ fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+#[gpui::test]
+fn a_channel_turned_away_says_why_under_its_name_and_one_off_says_nothing(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::link::Block;
+    use dotori_connectors::channel::link::Link as Connected;
+
+    let (home, root) = onboarding_home(
+        "channel-link",
+        json!({ "discord": { "owner": "123456789012345678" } }),
+    );
+    let store = PcStore::new(&home);
+    store
+        .keep_channel_state("discord", Connected::Blocked(Block::ContentIntent))
+        .expect("kept");
+    store
+        .keep_channel_state("slack", Connected::Retrying)
+        .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-messengers");
+
+    assert!(cx.debug_bounds("discord-link").is_some());
+    assert!(
+        cx.debug_bounds("slack-link").is_none(),
+        "Slack is off, so how it was last connected is not shown"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.channel_states.get("discord").copied()),
+        Some(Connected::Blocked(Block::ContentIntent))
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[gpui::test]
 fn closing_the_window_on_the_settings_saves_the_field_still_being_typed(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("close", json!({}));

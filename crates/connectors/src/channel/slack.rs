@@ -26,15 +26,20 @@ use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::time;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::link;
+use crate::channel::link::Link;
+use crate::channel::link::Pace;
 use crate::channel::naming;
 use crate::channel::naming::Kept;
 use crate::channel::naming::Thread;
@@ -48,8 +53,6 @@ use crate::channel::slack::envelope::Kind;
 pub const SLACK: &str = "slack";
 /// Where the Web API lives.
 pub const API_BASE: &str = "https://slack.com/api";
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-const MAX_WAIT: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(30);
 const CONNECT_WAIT: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_secs(75);
@@ -73,6 +76,7 @@ pub struct SlackConfig {
     pub bot_token: Secret<String>,
     pub owner: String,
     pub api_base: String,
+    pub pace: Pace,
 }
 
 impl SlackConfig {
@@ -86,11 +90,13 @@ impl SlackConfig {
             bot_token: bot_token.into(),
             owner: owner.into(),
             api_base: String::from(API_BASE),
+            pace: Pace::default(),
         }
     }
 }
 
-/// The Slack channel. It reconnects by itself and ends only when a token stops working.
+/// The Slack channel. It reconnects by itself, and tries again now and then while Slack turns it
+/// away.
 pub struct SlackChannel {
     id: ChannelId,
     owner: String,
@@ -101,6 +107,8 @@ pub struct SlackChannel {
     direct: tokio::sync::Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
     refusals: Refusals,
+    pace: Pace,
+    link: watch::Sender<Link>,
 }
 
 impl fmt::Debug for SlackChannel {
@@ -130,29 +138,51 @@ impl SlackChannel {
             direct: tokio::sync::Mutex::new(None),
             presses: Mutex::new(None),
             refusals: Refusals::default(),
+            pace: config.pace,
+            link: watch::Sender::new(Link::Starting),
         })
     }
 
     async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
-        let mut wait = FIRST_WAIT;
-        let bot = loop {
-            match self.api.bot_user().await {
-                Ok(bot) => break bot,
-                Err(ApiError::Fatal(detail)) => return Err(ChannelError { detail }),
-                Err(ApiError::Passing(_)) => wait = pause(wait).await,
-            }
-        };
-        wait = FIRST_WAIT;
+        let mut lost = Backoff::new(self.pace.first, self.pace.most);
+        let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
+        let mut bot: Option<String> = None;
         loop {
             let started = Instant::now();
-            match self.session(&bot, inbox.as_ref()).await {
-                Ok(Ended::InboxClosed) => return Ok(()),
-                Err(ApiError::Fatal(detail)) => return Err(ChannelError { detail }),
-                Ok(Ended::Again) | Err(ApiError::Passing(_)) => {
-                    if started.elapsed() >= STEADY {
-                        wait = FIRST_WAIT;
+            let ended = match &bot {
+                Some(bot) => self.session(bot, inbox.as_ref()).await,
+                None => match self.api.bot_user().await {
+                    Ok(found) => {
+                        bot = Some(found);
+                        continue;
                     }
-                    wait = pause(wait).await;
+                    Err(error) => Err(error),
+                },
+            };
+            if started.elapsed() >= STEADY {
+                lost.reset();
+            }
+            if *self.link.borrow() == Link::Up {
+                turned.reset();
+            }
+            match ended {
+                Ok(Ended::InboxClosed) => return Ok(()),
+                Err(ApiError::Blocked(block, detail)) => {
+                    eprintln!("dotori: Slack: {detail}");
+                    link::say(&self.link, Link::Blocked(block));
+                    bot = None;
+                    turned.wait(None).await;
+                }
+                Ok(Ended::Again) => {
+                    link::say(&self.link, Link::Retrying);
+                    lost.wait(None).await;
+                }
+                Err(ApiError::Passing(detail)) => {
+                    if *self.link.borrow() != Link::Retrying {
+                        eprintln!("dotori: Slack: {detail}");
+                    }
+                    link::say(&self.link, Link::Retrying);
+                    lost.wait(None).await;
                 }
             }
         }
@@ -183,7 +213,8 @@ impl SlackChannel {
                     .map_err(|error| ApiError::Passing(format!("socket failed: {error}")))?;
             }
             match frame.kind {
-                Kind::Hello | Kind::Nothing => {}
+                Kind::Hello => link::say(&self.link, Link::Up),
+                Kind::Nothing => {}
                 Kind::Pressed(clicked) => self.pressed(clicked),
                 Kind::Disconnect => return Ok(Ended::Again),
                 Kind::Message(arrived) => {
@@ -394,11 +425,6 @@ impl SlackChannel {
     }
 }
 
-async fn pause(wait: Duration) -> Duration {
-    time::sleep(wait).await;
-    (wait * 2).min(MAX_WAIT)
-}
-
 impl Channel for SlackChannel {
     fn id(&self) -> &ChannelId {
         &self.id
@@ -487,6 +513,10 @@ impl Cards for SlackChannel {
 
     fn room(&self, place: Place) -> BoxFuture<'_, Option<naming::RoomName>> {
         Box::pin(async move { self.room_of(place.as_str()).await })
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        self.link.subscribe()
     }
 }
 

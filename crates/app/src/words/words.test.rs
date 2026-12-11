@@ -1,3 +1,5 @@
+use dotori_connectors::channel::link::Block;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::oauth::Snag;
@@ -268,6 +270,24 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.vault_id_taken",
             (settings.vault_id_taken)("minji@mail.com"),
+        ),
+        (
+            "settings.channel_link",
+            [
+                Link::Starting,
+                Link::Up,
+                Link::Retrying,
+                Link::Blocked(Block::Token),
+                Link::Blocked(Block::Permission),
+                Link::Blocked(Block::ContentIntent),
+                Link::Blocked(Block::Elsewhere),
+                Link::Blocked(Block::Refused),
+            ]
+            .map(settings.channel_link)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" "),
         ),
         (
             "settings.connector_failed",

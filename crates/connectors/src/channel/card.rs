@@ -10,6 +10,9 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
+
+use crate::channel::link::Link;
 
 use crate::channel::naming::RoomName;
 
@@ -77,6 +80,9 @@ pub trait Cards: Channel {
     /// What the owner sees `place` called in the chat app now, or `None` when the app cannot
     /// tell. It may ask the app, so a caller bounds how long it waits.
     fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>>;
+
+    /// How the connection is doing, from now on.
+    fn link(&self) -> watch::Receiver<Link>;
 }
 
 /// Who was already told that a card's buttons are the owner's, so each person hears it once per

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use std::thread;
 
+use dotori_connectors::channel::link::Link;
 use dotori_core::llm::CheckError;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
@@ -51,6 +52,7 @@ use tokio::sync::oneshot;
 use crate::accounts;
 use crate::accounts::Site;
 use crate::accounts::Unchanged;
+use crate::channel_states;
 use crate::character::Character;
 use crate::connector_add;
 use crate::connector_add::Draft;
@@ -146,6 +148,8 @@ use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::icon_button;
+use crate::window::parts::link;
+use crate::window::parts::linked;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::short_url;
@@ -176,6 +180,7 @@ use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
+use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
@@ -224,6 +229,7 @@ pub(crate) struct SettingsView {
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
     connector_states: BTreeMap<String, State>,
+    channel_states: BTreeMap<String, Link>,
     connector_login: Option<ConnectorLogin>,
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
@@ -893,6 +899,7 @@ impl SettingsView {
         let sites = accounts::sites(&vault).unwrap_or_default();
         let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
+        let channel_states = channel_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
             let states_store = PcStore::new(&home);
@@ -906,13 +913,22 @@ impl SettingsView {
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
                     let states_at = states_store.clone();
-                    let states = cx
-                        .background_spawn(async move { connector_states::read(&states_at) })
+                    let (states, links) = cx
+                        .background_spawn(async move {
+                            (
+                                connector_states::read(&states_at),
+                                channel_states::read(&states_at),
+                            )
+                        })
                         .await;
                     let shown = view.update(cx, |view, cx| {
                         if view.connector_states != states {
                             view.connector_states = states;
                             view.look_up_site_icons(cx);
+                            cx.notify();
+                        }
+                        if view.channel_states != links {
+                            view.channel_states = links;
                             cx.notify();
                         }
                     });
@@ -1018,6 +1034,7 @@ impl SettingsView {
             connector_note: None,
             connector_bad: None,
             connector_states,
+            channel_states,
             connector_login: None,
             copied: Copied::default(),
             connector_said: None,
@@ -4662,6 +4679,7 @@ impl SettingsView {
             theme,
             "Slack",
             (words.slack_about)(),
+            self.link_line(theme, "slack", on),
             switch(theme, "slack-switch", on, self.flipped("slack-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -4678,7 +4696,7 @@ impl SettingsView {
             self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
         let bot_token =
             self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
-        card.child(guide(theme, &words.slack_steps))
+        card.child(guide(theme, "slack", words.slack_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -4705,6 +4723,7 @@ impl SettingsView {
             theme,
             "Telegram",
             (words.telegram_about)(),
+            self.link_line(theme, "telegram", on),
             switch(
                 theme,
                 "telegram-switch",
@@ -4723,13 +4742,17 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
-        card.child(guide(theme, &words.telegram_steps))
+        card.child(guide(theme, "telegram", words.telegram_steps))
             .child(field_ringed(
                 theme,
                 window,
                 cx,
                 words.telegram_owner,
-                [form::about(words.telegram_owner_hint)],
+                [form::about(linked(
+                    theme,
+                    "telegram-owner",
+                    words.telegram_owner_hint,
+                ))],
                 &self.telegram_owner,
                 self.alarmed(&self.telegram_owner),
             ))
@@ -4739,6 +4762,25 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    fn link_line(&self, theme: &Theme, kind: &str, on: bool) -> Option<gpui::Div> {
+        let link = self.channel_states.get(kind).filter(|_| on)?;
+        let said = (words().settings.channel_link)(*link)?;
+        let color = match link {
+            Link::Retrying => theme.warn,
+            _ => theme.danger,
+        };
+        Some(
+            div()
+                .debug_selector({
+                    let kind = kind.to_owned();
+                    move || format!("{kind}-link")
+                })
+                .text_xs()
+                .text_color(color)
+                .child(said),
+        )
+    }
+
     fn discord_card(
         &self,
         theme: &Theme,
@@ -4751,6 +4793,7 @@ impl SettingsView {
             theme,
             "Discord",
             (words.discord_about)(),
+            self.link_line(theme, "discord", on),
             switch(theme, "discord-switch", on, self.flipped("discord-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -4764,7 +4807,7 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
-        card.child(guide(theme, &words.discord_steps))
+        card.child(guide(theme, "discord", words.discord_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -5942,17 +5985,12 @@ impl SettingsView {
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
                 .trim_end_matches('/');
-            div()
-                .id("connector-token-page")
-                .debug_selector(|| String::from("connector-token-page"))
-                .text_xs()
-                .line_height(px(18.))
-                .text_color(theme.text)
-                .font_weight(FontWeight::SEMIBOLD)
-                .cursor_pointer()
-                .child(format!("{shown} \u{2197}"))
-                .in_tab_order(theme)
-                .on_click(move |_, _, cx| cx.open_url(page))
+            div().flex().text_xs().line_height(px(18.)).child(link(
+                theme,
+                "connector-token-page",
+                shown.to_owned(),
+                page,
+            ))
         });
         if fields.is_empty() && page.is_none() {
             return None;
@@ -6052,6 +6090,7 @@ fn channel_card(
     theme: &Theme,
     title: &'static str,
     about: impl Into<SharedString>,
+    link: Option<gpui::Div>,
     switch: impl IntoElement,
 ) -> gpui::Div {
     div().flex().flex_col().gap_4().child(
@@ -6077,7 +6116,8 @@ fn channel_card(
                             .text_xs()
                             .text_color(theme.muted)
                             .child(prose(&about.into())),
-                    ),
+                    )
+                    .children(link),
             )
             .child(switch),
     )
@@ -6159,7 +6199,7 @@ fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> 
     (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
 }
 
-fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
+fn guide(theme: &Theme, key: &str, steps: &[Linked]) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -6189,7 +6229,11 @@ fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(SharedString::from((n + 1).to_string())),
                 )
-                .child(div().flex_1().min_w_0().child(prose(words)))
+                .child(div().flex_1().min_w_0().child(linked(
+                    theme,
+                    &format!("{key}-step-{n}"),
+                    words,
+                )))
         }))
 }
 

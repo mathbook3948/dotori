@@ -1,7 +1,24 @@
 use crate::window::identity;
 use crate::window::identity::Particle;
+use dotori_connectors::channel::link::Block;
+use dotori_connectors::channel::link::Link;
 use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Trouble;
+
+use crate::words::Bit;
+use crate::words::Bit::Address;
+use crate::words::Bit::Said;
+use crate::words::Linked;
+
+const BOT_FATHER: Bit = Bit::Named {
+    shown: "@BotFather",
+    page: "https://t.me/BotFather",
+};
+
+const USER_INFO_BOT: Bit = Bit::Named {
+    shown: "@userinfobot",
+    page: "https://t.me/userinfobot",
+};
 
 /// Strings of the settings window and the checks it makes before saving.
 #[derive(Debug)]
@@ -135,19 +152,19 @@ pub(crate) struct Settings {
     pub(crate) elsewhere_about: fn() -> String,
     /// The caption of the Slack card, which calls the assistant by its name.
     pub(crate) slack_about: fn() -> String,
-    pub(crate) slack_steps: [&'static str; 3],
+    pub(crate) slack_steps: &'static [Linked],
     pub(crate) app_token: &'static str,
     pub(crate) bot_token: &'static str,
     pub(crate) slack_owner: &'static str,
     pub(crate) slack_owner_hint: &'static str,
     pub(crate) slack_owner_shape: &'static str,
     pub(crate) telegram_about: fn() -> String,
-    pub(crate) telegram_steps: [&'static str; 3],
+    pub(crate) telegram_steps: &'static [Linked],
     pub(crate) telegram_owner: &'static str,
-    pub(crate) telegram_owner_hint: &'static str,
+    pub(crate) telegram_owner_hint: Linked,
     pub(crate) telegram_owner_shape: &'static str,
     pub(crate) discord_about: fn() -> String,
-    pub(crate) discord_steps: [&'static str; 3],
+    pub(crate) discord_steps: &'static [Linked],
     pub(crate) discord_owner: &'static str,
     pub(crate) discord_owner_hint: &'static str,
     pub(crate) discord_owner_shape: &'static str,
@@ -229,6 +246,8 @@ pub(crate) struct Settings {
     pub(crate) connector_where_column: &'static str,
     /// The tooltip of the button that removes a connector.
     pub(crate) connector_remove: &'static str,
+    /// What a chat channel that is not connected says under its name, if anything.
+    pub(crate) channel_link: fn(Link) -> Option<&'static str>,
     /// What a connector that could not connect says under its address, with why.
     pub(crate) connector_failed: fn(Trouble) -> String,
     pub(crate) connector_login: &'static str,
@@ -372,7 +391,7 @@ pub(crate) const KOREAN: Settings = Settings {
     provider: "공급자",
     search_by: "실행 위치",
     character: "캐릭터",
-    presets: "고르기",
+    presets: "프리셋",
     kind: "종류",
     texture: "무늬",
     body_paint: "몸 색",
@@ -393,10 +412,17 @@ pub(crate) const KOREAN: Settings = Settings {
         )
     },
     slack_about: || channel_about_ko("채널"),
-    slack_steps: [
-        "api.slack.com/apps에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
-        "봇 권한 app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read, groups:read를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
-        "두 토큰을 아래에 붙여 넣어 주세요.",
+    slack_steps: &[
+        &[
+            Address("api.slack.com/apps"),
+            Said(
+                "에서 앱을 만들고 Socket Mode와 Interactivity를 켜 주세요. connections:write 권한으로 앱 토큰(xapp-)을 만들어 주세요.",
+            ),
+        ],
+        &[Said(
+            "봇 권한 app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read, groups:read를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
+        )],
+        &[Said("두 토큰을 아래에 붙여 넣어 주세요.")],
     ],
     app_token: "앱 토큰",
     bot_token: "봇 토큰",
@@ -404,19 +430,36 @@ pub(crate) const KOREAN: Settings = Settings {
     slack_owner_hint: "Slack에서 내 프로필을 열고 더보기 메뉴의 \"멤버 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
     slack_owner_shape: "Slack 멤버 ID는 U012AB3CD처럼 U나 W로 시작하는 대문자와 숫자예요",
     telegram_about: || channel_about_ko("그룹"),
-    telegram_steps: [
-        "Telegram에서 @BotFather에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요.",
-        "토큰을 아래에 붙여 넣어 주세요.",
-        "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 보세요.",
+    telegram_steps: &[
+        &[
+            Said("Telegram에서 "),
+            BOT_FATHER,
+            Said("에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요."),
+        ],
+        &[Said("토큰을 아래에 붙여 넣어 주세요.")],
+        &[Said(
+            "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 보세요.",
+        )],
     ],
     telegram_owner: "내 Telegram 사용자 ID",
-    telegram_owner_hint: "@userinfobot에게 아무 말이나 보내면 알려 줘요. 이 사람의 말만 들어요.",
+    telegram_owner_hint: &[
+        USER_INFO_BOT,
+        Said("에게 아무 말이나 보내면 알려 줘요. 이 사람의 말만 들어요."),
+    ],
     telegram_owner_shape: "Telegram 사용자 ID는 123456789처럼 숫자예요",
     discord_about: || channel_about_ko("서버"),
-    discord_steps: [
-        "discord.com/developers/applications에서 앱을 만들고 Bot 메뉴에서 토큰을 받아 주세요. 같은 화면에서 Message Content Intent를 켜 주세요.",
-        "OAuth2 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요.",
-        "토큰을 아래에 붙여 넣어 주세요.",
+    discord_steps: &[
+        &[
+            Address("discord.com/developers/applications"),
+            Said("에서 앱을 만들고 Bot 메뉴에서 토큰을 받아 주세요."),
+        ],
+        &[Said(
+            "같은 Bot 메뉴에서 Message Content Intent를 켜 주세요.",
+        )],
+        &[Said(
+            "같은 앱의 OAuth2 메뉴에 있는 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요.",
+        )],
+        &[Said("토큰을 아래에 붙여 넣어 주세요.")],
     ],
     discord_owner: "내 Discord 사용자 ID",
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 이 사람의 말만 들어요.",
@@ -492,6 +535,19 @@ pub(crate) const KOREAN: Settings = Settings {
     provider_remove: "실행기 삭제",
     connector_where_column: "연결",
     connector_remove: "커넥터 삭제",
+    channel_link: |link| match link {
+        Link::Starting | Link::Up => None,
+        Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요."),
+        Link::Blocked(Block::Token) => Some("토큰이 통하지 않아요. 토큰을 확인해 보세요."),
+        Link::Blocked(Block::Permission) => {
+            Some("토큰에 필요한 권한이 없어요. 앱의 권한을 확인해 보세요.")
+        }
+        Link::Blocked(Block::ContentIntent) => {
+            Some("Message Content Intent가 꺼져 있어요. 켜면 바로 다시 연결해요.")
+        }
+        Link::Blocked(Block::Elsewhere) => Some("다른 곳에서 이 봇의 메시지를 받고 있어요."),
+        Link::Blocked(Block::Refused) => Some("연결을 받아 주지 않아요. 봇 설정을 확인해 보세요."),
+    },
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
             String::from("서버에 닿지 못했어요. 주소나 프로그램을 확인해 보세요.")
@@ -618,7 +674,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     provider: "Provider",
     search_by: "Runs on",
     character: "Character",
-    presets: "Pick one",
+    presets: "Presets",
     kind: "Kind",
     texture: "Pattern",
     body_paint: "Body",
@@ -639,10 +695,18 @@ pub(crate) const ENGLISH: Settings = Settings {
         )
     },
     slack_about: || channel_about_en("channel"),
-    slack_steps: [
-        "Create an app at api.slack.com/apps and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
-        "Give the bot the app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read and groups:read scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
-        "Paste both tokens below.",
+    slack_steps: &[
+        &[
+            Said("Create an app at "),
+            Address("api.slack.com/apps"),
+            Said(
+                " and turn on Socket Mode and Interactivity. Make an app token (xapp-) with the connections:write scope.",
+            ),
+        ],
+        &[Said(
+            "Give the bot the app_mentions:read, chat:write, im:history, im:read, im:write, users:read, channels:read and groups:read scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
+        )],
+        &[Said("Paste both tokens below.")],
     ],
     app_token: "App token",
     bot_token: "Bot token",
@@ -650,19 +714,36 @@ pub(crate) const ENGLISH: Settings = Settings {
     slack_owner_hint: "Open your profile in Slack and choose \"Copy member ID\" from the more menu. I only listen to this person.",
     slack_owner_shape: "A Slack member ID starts with U or W and has only capital letters and digits, like U012AB3CD.",
     telegram_about: || channel_about_en("group"),
-    telegram_steps: [
-        "Send /newbot to @BotFather in Telegram to make a bot and get its token.",
-        "Paste the token below.",
-        "To use it in a group, add the bot to the group and mention it by its @name.",
+    telegram_steps: &[
+        &[
+            Said("Send /newbot to "),
+            BOT_FATHER,
+            Said(" in Telegram to make a bot and get its token."),
+        ],
+        &[Said("Paste the token below.")],
+        &[Said(
+            "To use it in a group, add the bot to the group and mention it by its @name.",
+        )],
     ],
     telegram_owner: "Your Telegram user ID",
-    telegram_owner_hint: "Send anything to @userinfobot and it replies with your ID. I only listen to this person.",
+    telegram_owner_hint: &[
+        Said("Send anything to "),
+        USER_INFO_BOT,
+        Said(" and it replies with your ID. I only listen to this person."),
+    ],
     telegram_owner_shape: "A Telegram user ID is a number, like 123456789.",
     discord_about: || channel_about_en("server"),
-    discord_steps: [
-        "Create an app at discord.com/developers/applications and get a token from the Bot menu. Turn on Message Content Intent on the same page.",
-        "In OAuth2 URL Generator, pick the bot scope and the View Channels, Send Messages and Read Message History permissions, then invite the bot to your server.",
-        "Paste the token below.",
+    discord_steps: &[
+        &[
+            Said("Create an app at "),
+            Address("discord.com/developers/applications"),
+            Said(" and get a token from the Bot menu."),
+        ],
+        &[Said("Turn on Message Content Intent in the same Bot menu.")],
+        &[Said(
+            "In URL Generator under the same app's OAuth2 menu, pick the bot scope and the View Channels, Send Messages and Read Message History permissions, then invite the bot to your server.",
+        )],
+        &[Said("Paste the token below.")],
     ],
     discord_owner: "Your Discord user ID",
     discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". I only listen to this person.",
@@ -737,6 +818,21 @@ pub(crate) const ENGLISH: Settings = Settings {
     provider_remove: "Remove runner",
     connector_where_column: "Runs at",
     connector_remove: "Remove connector",
+    channel_link: |link| match link {
+        Link::Starting | Link::Up => None,
+        Link::Retrying => Some("Lost the connection. Reconnecting."),
+        Link::Blocked(Block::Token) => Some("The token doesn't work. Check the token."),
+        Link::Blocked(Block::Permission) => {
+            Some("The token lacks a permission it needs. Check the app's permissions.")
+        }
+        Link::Blocked(Block::ContentIntent) => {
+            Some("Message Content Intent is off. Turn it on and it reconnects right away.")
+        }
+        Link::Blocked(Block::Elsewhere) => Some("Something else is reading this bot's messages."),
+        Link::Blocked(Block::Refused) => {
+            Some("The connection was turned away. Check the bot's settings.")
+        }
+    },
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
             String::from("Couldn't reach the server. Check its address or program.")

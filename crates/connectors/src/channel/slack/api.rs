@@ -10,32 +10,33 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::channel::link::Block;
+
 const TIMEOUT: Duration = Duration::from_secs(30);
 const ATTEMPTS: u32 = 3;
 const MEMBERS_PAGE: usize = 200;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(60);
-const FATAL: [&str; 7] = [
+const REFUSED_TOKENS: [&str; 5] = [
     "invalid_auth",
     "not_authed",
     "account_inactive",
     "token_revoked",
     "token_expired",
-    "missing_scope",
-    "not_allowed_token_type",
 ];
+const MISSING_PERMISSIONS: [&str; 2] = ["missing_scope", "not_allowed_token_type"];
 
-/// Why a Slack call failed. A fatal failure will not pass by trying again.
+/// Why a Slack call failed. A blocked call will not pass until the owner changes something.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ApiError {
-    Fatal(String),
+    Blocked(Block, String),
     Passing(String),
 }
 
 impl ApiError {
     pub(crate) fn detail(self) -> String {
         match self {
-            Self::Fatal(detail) | Self::Passing(detail) => detail,
+            Self::Blocked(_, detail) | Self::Passing(detail) => detail,
         }
     }
 }
@@ -349,8 +350,10 @@ fn read_reply(
     }
     let error = reply.error.unwrap_or_else(|| String::from("unknown_error"));
     let detail = format!("{method} failed: {error}");
-    if FATAL.contains(&error.as_str()) {
-        Err(ApiError::Fatal(detail))
+    if REFUSED_TOKENS.contains(&error.as_str()) {
+        Err(ApiError::Blocked(Block::Token, detail))
+    } else if MISSING_PERMISSIONS.contains(&error.as_str()) {
+        Err(ApiError::Blocked(Block::Permission, detail))
     } else {
         Err(ApiError::Passing(detail))
     }

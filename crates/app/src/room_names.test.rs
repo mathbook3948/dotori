@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_connectors::channel::link::Link;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -15,6 +16,7 @@ use dotori_core::message::Address;
 use dotori_secret::Secret;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use super::*;
 
@@ -88,6 +90,10 @@ impl Cards for Chat {
 
     fn direct_place(&self) -> Option<Place> {
         None
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        watch::channel(Link::Up).1
     }
 
     fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>> {
