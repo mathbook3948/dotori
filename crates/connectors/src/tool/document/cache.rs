@@ -11,7 +11,6 @@ use rusqlite::params;
 use crate::versioned;
 
 const VERSION: i64 = 1;
-const PRAGMAS: &str = "PRAGMA journal_mode = WAL";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS documents (\
     hash TEXT PRIMARY KEY, format TEXT NOT NULL, pages INTEGER NOT NULL, \
     size INTEGER NOT NULL, read_ms INTEGER NOT NULL); \
@@ -30,7 +29,7 @@ pub(crate) struct Cache {
 impl Cache {
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         Ok(Self {
-            connection: versioned::open(path, PRAGMAS, SCHEMA, VERSION)?,
+            connection: versioned::open(path, "", SCHEMA, VERSION)?,
         })
     }
 

@@ -39,7 +39,7 @@ use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 5;
 
-const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);
@@ -185,7 +185,7 @@ pub(crate) struct PcStore {
     path: PathBuf,
 }
 
-type Held = Arc<Mutex<Option<Connection>>>;
+type Held = Arc<Mutex<Option<versioned::Scrubbing>>>;
 
 static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
 
@@ -209,12 +209,14 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::upgrading(
+            *connection = Some(versioned::Scrubbing::new(versioned::upgrading(
                 &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
-            )?);
+            )?));
         }
-        let opened = connection.as_ref().expect("opened");
-        work(opened).map_err(|error| format!("{}: {error}", self.path.display()))
+        let opened = connection.as_mut().expect("opened");
+        opened
+            .run(work)
+            .map_err(|error| format!("{}: {error}", self.path.display()))
     }
 
     fn kept(&self, key: &str) -> Result<Option<String>, String> {

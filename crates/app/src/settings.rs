@@ -54,7 +54,6 @@ use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 4;
-const PRAGMAS: &str = "PRAGMA journal_mode = WAL;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -1399,7 +1398,7 @@ fn with<T>(
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    versioned::upgrading(path, PRAGMAS, SCHEMA, VERSION, upgrade)
+    versioned::upgrading(path, "", SCHEMA, VERSION, upgrade)
 }
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
