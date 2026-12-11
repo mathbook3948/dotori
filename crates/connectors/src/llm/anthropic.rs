@@ -39,6 +39,9 @@ const BETAS: &str = "server-side-fallback-2026-07-01,thinking-binding-controls-2
 
 /// The model a Claude API key thinks with when the settings name none.
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+/// The model background work, such as summaries, thinks with when the settings name none. It is
+/// quick and cheap, and its answers are read by dotori, not by the owner.
+pub const DEFAULT_SUMMARY_MODEL: &str = "claude-haiku-5-5";
 /// How many tokens a reply may have when the config names none.
 pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
@@ -80,7 +83,8 @@ impl AnthropicConfig {
 }
 
 /// The main session's model on the Claude API.
-/// A refused request is re-run server-side on Anthropic's recommended fallback model.
+/// A request a model declines is re-run server-side on Anthropic's recommended fallback model,
+/// except for a model that has none, such as Claude Haiku.
 #[derive(Debug)]
 pub struct Anthropic {
     config: AnthropicConfig,
@@ -224,7 +228,7 @@ fn body_of(
     }
     let mut messages: Vec<Value> = turns.into_iter().map(message).collect();
     mark_for_cache(&mut messages);
-    let mut body = json!({
+    let body = json!({
         "model": config.model,
         "max_tokens": config.max_tokens,
         "system": [{
@@ -239,8 +243,8 @@ fn body_of(
             "type": "adaptive",
             "block_binding": { "prefix_mismatch_behavior": "drop_block" },
         },
-        "fallbacks": "default",
     });
+    let mut body = with_fallbacks(body, &config.model);
     if let Some(effort) = &config.effort {
         body["output_config"] = json!({ "effort": effort });
     }
@@ -268,14 +272,13 @@ fn summary_body(
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
     );
-    Ok(json!({
+    let body = json!({
         "model": config.model,
         "max_tokens": config.max_tokens,
         "system": [{ "type": "text", "text": SUMMARY_SYSTEM }],
         "messages": [{ "role": "user", "content": input }],
-        "fallbacks": "default",
-    })
-    .to_string())
+    });
+    Ok(with_fallbacks(body, &config.model).to_string())
 }
 
 fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, ModelError> {
@@ -286,7 +289,7 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
             tool.name
         ))
     })?;
-    Ok(json!({
+    let body = json!({
         "model": config.model,
         "max_tokens": config.max_tokens,
         "system": [{ "type": "text", "text": request.instructions }],
@@ -297,9 +300,17 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
             "input_schema": schema,
         }],
         "tool_choice": { "type": "auto" },
-        "fallbacks": "default",
-    })
-    .to_string())
+    });
+    Ok(with_fallbacks(body, &config.model).to_string())
+}
+
+// ast-grep-ignore
+// The API refuses a request to a model without a server-side fallback that carries the field.
+fn with_fallbacks(mut body: Value, model: &str) -> Value {
+    if !model.starts_with("claude-haiku-") {
+        body["fallbacks"] = json!("default");
+    }
+    body
 }
 
 fn mark_for_cache(messages: &mut [Value]) {
