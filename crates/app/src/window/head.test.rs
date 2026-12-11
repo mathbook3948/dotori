@@ -1,4 +1,5 @@
 use super::*;
+use crate::character::Kind;
 
 fn apart(a: Pose, b: Pose) -> f32 {
     [
@@ -117,22 +118,10 @@ fn starting_or_stopping_work_moves_on_from_where_it_is() {
 }
 
 #[test]
-fn the_pieces_make_up_the_character() {
-    let cap = piece(CAP_PIECE).unwrap();
-    let nut = piece(NUT_PIECE).unwrap();
-    let eyes = piece(EYES_PIECE).unwrap();
-
-    assert!(cap.contains("<rect") && cap.matches("<path").count() == 1);
-    assert_eq!(nut.matches('M').count(), 1, "the nut is one shape");
-    assert_eq!(eyes.matches('M').count(), 2, "two eyes");
-    assert_eq!(piece("character/piece/tail.svg"), None);
-}
-
-#[test]
 fn a_pieces_movement_lands_where_its_pose_puts_it() {
     let mut pose = rock(0.4);
     pose.sy = 0.9;
-    let moved = pose.body().then(pose.eyes());
+    let moved = pose.body().then(pose.eyes(figure::shape(Kind::Acorn)));
     let turn = moved.b.atan2(moved.a);
     let sx = moved.a.hypot(moved.b);
     let sy = (moved.a * moved.d - moved.b * moved.c) / sx;

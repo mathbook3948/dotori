@@ -38,6 +38,10 @@ pub(crate) const PICTURE: f32 = 56.;
 pub(crate) const TILE: f32 = 72.;
 /// `size.avatar`: the picture tile of the name and theme step.
 pub(crate) const AVATAR: f32 = 60.;
+/// `size.swatch`: a character the owner can pick, on its tile.
+pub(crate) const SWATCH: f32 = 48.;
+/// `size.dot`: a paint the owner can pick.
+pub(crate) const DOT: f32 = 22.;
 /// `size.field-tall`: the least height of the field that holds the instructions.
 pub(crate) const FIELD_TALL: f32 = 96.;
 /// `size.attachment`: the side of a picture the owner sends, and the height of a file beside it.

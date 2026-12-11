@@ -88,7 +88,6 @@ use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
 use crate::home::Home;
-use crate::icons;
 use crate::idle::NoTools;
 use crate::instructions::Attach;
 use crate::language;
@@ -136,7 +135,6 @@ use crate::tools;
 use crate::vault;
 use crate::vault::Vault;
 use crate::window::identity;
-use crate::window::identity::Identity;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
@@ -151,7 +149,6 @@ const RELEASE_SENT: Duration = Duration::from_millis(300);
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
-const PICTURE_EVERY: u32 = 4;
 const ADDRESS_EVERY: u32 = 6;
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 const REBIND_TRIES: u32 = 20;
@@ -674,8 +671,6 @@ pub(crate) async fn serve(
             let linked = linked.clone();
             tokio::spawn(vault::share(vault, linked));
         }
-        tokio::spawn(icons::share(home.icons(), home.settings(), linked.clone()));
-        let (icon_folder, settings_path) = (home.icons(), home.settings());
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
         let skills = Arc::clone(&skills);
@@ -708,9 +703,6 @@ pub(crate) async fn serve(
                 }
                 settings_copies.hear(&linked, &heard);
                 vault::hear(&vault, &linked, &heard);
-                if icons::hear(&icon_folder, &settings_path, &linked, &heard) {
-                    continue;
-                }
                 if replication
                     .as_ref()
                     .is_some_and(|replication| replication.hear(&heard))
@@ -933,8 +925,6 @@ fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -
     let changed = changes != seen;
     if changed {
         live::take_settings(home);
-    } else if ticks.is_multiple_of(PICTURE_EVERY) {
-        identity::choose(Identity::read(&home.settings(), &home.icons()));
     }
     let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
     Looked {

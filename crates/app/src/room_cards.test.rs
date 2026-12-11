@@ -232,7 +232,7 @@ async fn a_card_names_the_assistant_as_the_settings_call_it_now() {
     let mut desk = Desk::new();
     identity::choose(identity::Identity {
         name: Some(String::from("별")),
-        icon: None,
+        character: Default::default(),
     });
 
     desk.cards.ask(

@@ -237,9 +237,6 @@ impl Action {
     }
 }
 
-/// The id an open menu of actions keeps in `open_picker`, as the menu under the picture.
-pub(super) const AVATAR_MENU: &str = "avatar-menu";
-
 pub(super) struct Pick {
     pub(super) value: String,
     pub(super) label: SharedString,

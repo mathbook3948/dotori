@@ -671,59 +671,63 @@ fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_owner_names_the_assistant_and_gives_it_a_picture(cx: &mut TestAppContext) {
+fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppContext) {
+    use crate::character::Character;
+    use crate::character::Kind;
+    use crate::character::PRESETS;
+    use crate::character::Paint;
+    use crate::character::Texture;
+
     let root = std::env::temp_dir().join(format!("dotori-identity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let icons = home.icons();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
-    let mut png = Vec::new();
-    image::DynamicImage::new_rgba8(40, 30)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .expect("a picture");
+    let kept = || {
+        Settings::load(&Home { root: root.clone() }.settings())
+            .expect("loaded")
+            .assistant
+            .expect("an assistant section")
+    };
 
-    view.update(cx, |view, cx| view.use_icon(icons::keep(&icons, &png), cx));
     type_and_leave(&view, cx, |view, _| view.name.clone(), "도토리");
-
-    let kept = Settings::load(
-        &Home {
-            root: root.to_path_buf(),
-        }
-        .settings(),
-    )
-    .expect("loaded")
-    .assistant
-    .expect("an assistant section");
-    assert_eq!(kept.name.as_deref(), Some("도토리"));
-    let icon = kept.icon.expect("a picture");
-    assert!(icons::path(&icons, &icon).is_some());
-
     click(cx, "avatar");
     assert!(
-        cx.debug_bounds("avatar-other").is_some(),
-        "a picture of the owner's opens the menu"
+        view.read_with(cx, |view, _| view.dressing),
+        "the wardrobe opens"
     );
-    click(cx, "avatar-default");
+    click(cx, "preset-3");
+    click(cx, "kind-bean");
+    click(cx, "body-sky");
+
+    let dressed = kept();
+    assert_eq!(dressed.name.as_deref(), Some("도토리"));
     assert_eq!(
-        view.read_with(cx, |view, _| view.open_picker),
-        None,
-        "the menu closes"
+        dressed.character,
+        Some(Character {
+            kind: Kind::Bean,
+            body: Paint::Sky,
+            ..PRESETS[3]
+        })
+    );
+    assert_eq!(PRESETS[3].texture, Texture::Scale, "the pattern stays");
+    assert_eq!(
+        crate::window::identity::character(),
+        dressed.character.expect("dressed"),
+        "every window wears it"
     );
 
-    let back = Settings::load(
-        &Home {
-            root: root.to_path_buf(),
-        }
-        .settings(),
-    )
-    .expect("loaded")
-    .assistant
-    .expect("still named");
-    assert_eq!(back.icon, None);
+    click(cx, "preset-0");
+    let back = kept();
+    assert_eq!(back.character, None, "dotori's own needs no setting");
     assert_eq!(back.name.as_deref(), Some("도토리"));
+    click(cx, "avatar");
+    assert!(
+        !view.read_with(cx, |view, _| view.dressing),
+        "the wardrobe closes"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

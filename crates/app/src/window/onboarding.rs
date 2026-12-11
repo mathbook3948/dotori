@@ -31,8 +31,6 @@ use super::Note;
 use super::SettingsView;
 use super::Step;
 use super::VaultEdit;
-use super::picker::AVATAR_MENU;
-use super::picker::Action;
 use super::switch;
 use super::typed_hosts;
 use crate::first_run;
@@ -1020,41 +1018,9 @@ impl SettingsView {
         }
     }
 
-    /// The assistant's picture with a pencil, which picks another when pressed. The settings
-    /// window and the onboarding window show the same one.
-    /// The picture with its pencil. Without a picture of the owner's it opens the file picker;
-    /// with one it opens a menu to choose another or go back to the default.
-    pub(super) fn avatar(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> Div {
-        let custom = self
-            .earlier
-            .assistant
-            .as_ref()
-            .is_some_and(|assistant| assistant.icon.is_some());
-        let open = custom && self.open_picker == Some(AVATAR_MENU);
-        let said = &words().settings;
-        let menu = if open {
-            self.actions_menu(
-                theme,
-                window,
-                cx,
-                AVATAR_MENU,
-                vec![
-                    Action::new("avatar-other", said.other_picture, |view, cx| {
-                        view.pick_icon(cx);
-                    }),
-                    Action::new("avatar-default", said.default_picture, |view, cx| {
-                        view.drop_icon(cx);
-                    }),
-                ],
-            )
-        } else {
-            None
-        };
+    /// The assistant's character with a pencil, which opens and closes the wardrobe below it.
+    /// The settings window and the onboarding window show the same one.
+    pub(super) fn avatar(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
         let tile = div()
             .id("avatar")
             .debug_selector(|| "avatar".to_owned())
@@ -1084,29 +1050,16 @@ impl SettingsView {
                     ),
             )
             .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if custom {
-                    view.open_picker = if view.open_picker == Some(AVATAR_MENU) {
-                        None
-                    } else {
-                        Some(AVATAR_MENU)
-                    };
-                    cx.notify();
-                } else {
-                    view.pick_icon(cx);
-                }
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.dressing = !view.dressing;
+                cx.notify();
             }));
-        div()
-            .relative()
-            .flex_none()
-            .child(tile)
-            .child(self.drawn.note(AVATAR_MENU))
-            .children(menu)
+        div().relative().flex_none().child(tile)
     }
 
     fn look_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
         let words = &words().onboarding;
-        let avatar = self.avatar(theme, window, cx);
+        let avatar = self.avatar(theme, cx);
         div()
             .flex()
             .flex_col()
@@ -1142,6 +1095,9 @@ impl SettingsView {
                             )),
                     ),
             )
+            .when(self.dressing, |step| {
+                step.child(div().mt_4().child(self.wardrobe(theme, cx)))
+            })
             .child(div().mt_4().child(label(theme, words.theme_label)))
             .child(
                 div()

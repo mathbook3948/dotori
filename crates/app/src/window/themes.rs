@@ -1,6 +1,8 @@
 //! The colors of DESIGN.md as code. `mise run design` writes this file from DESIGN.md and
 //! `mise run check` fails when it falls behind, so change the colors there.
 
+use gpui::Rgba;
+
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::theme::hex;
@@ -227,3 +229,26 @@ pub(crate) const LOGO: (Logo, Logo) = (
         tile: hex(0x1B1714FF),
     },
 );
+
+/// The paints the owner dresses the character in: each one's name, its light look and its
+/// dark look.
+pub(crate) const PAINTS: [(&str, Rgba, Rgba); 18] = [
+    ("acorn", hex(0xC98A4BFF), hex(0xD99A5BFF)),
+    ("chestnut", hex(0x9A6440FF), hex(0xB07A52FF)),
+    ("peanut", hex(0xD8B27AFF), hex(0xDDBA86FF)),
+    ("honey", hex(0xE0B04AFF), hex(0xE8BC5AFF)),
+    ("maple", hex(0xD0694AFF), hex(0xDC7C5EFF)),
+    ("sprout", hex(0xA9C66CFF), hex(0xB4CF7AFF)),
+    ("sky", hex(0x8DB0D6FF), hex(0x9DBEE0FF)),
+    ("lavender", hex(0xAB9BD3FF), hex(0xBBAEDDFF)),
+    ("stone", hex(0xA9A39BFF), hex(0xB8B2AAFF)),
+    ("charcoal", hex(0x4A4541FF), hex(0x77706AFF)),
+    ("bark", hex(0x5B3A1EFF), hex(0x8B5A2BFF)),
+    ("soot", hex(0x3B3734FF), hex(0x6E6863FF)),
+    ("moss", hex(0x4E6B3AFF), hex(0x6E8F55FF)),
+    ("navy", hex(0x2F4A6DFF), hex(0x5577A3FF)),
+    ("plum", hex(0x6B3A5AFF), hex(0x935478FF)),
+    ("brick", hex(0x9C4430FF), hex(0xBF6650FF)),
+    ("mustard", hex(0xB08A2EFF), hex(0xC9A447FF)),
+    ("cream", hex(0xE8D2B0FF), hex(0xE8D2B0FF)),
+];
