@@ -1,6 +1,4 @@
 use std::borrow::Cow;
-use std::io::Cursor;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,15 +27,15 @@ use gpui::Task;
 use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
-use gpui::img;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
-use image::ImageFormat;
-use image::imageops::FilterType;
 
+use crate::character::Character;
+use crate::window::figure;
+use crate::window::figure::Moves;
+use crate::window::figure::figure;
 use crate::window::focus::TabStopExt;
-use crate::window::head;
 use crate::window::hug::placed;
 use crate::window::identity;
 use crate::window::input::TextInput;
@@ -56,38 +54,25 @@ use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
 use crate::window::tokens::TOOLTIP;
+use crate::words::Bit;
+use crate::words::Linked;
 use crate::words::words;
 
-/// The assistant's picture on its tile: the owner's picture filling it, or dotori's character in
-/// the logo's colors for `theme` on the `tile` fill, with the soft shadow of a card. Every window
-/// shows the assistant this way.
+/// The assistant's character on its tile, standing still on the `tile` fill with the soft shadow
+/// of a card. Every window but the chat's top, where it moves, shows the assistant this way.
 pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
-    face(theme, size, radius).lifted(theme)
+    character_tile(theme, identity::character(), size, radius).lifted(theme)
 }
 
-fn face(theme: &Theme, size: f32, radius: f32) -> Div {
-    let shown = match identity::icon() {
-        Some(icon) => img(picture(&icon, size)).size_full().rounded(px(radius)),
-        None => img(format!(
-            "{}/{}.svg",
-            if theme.is_dark() {
-                DARK_CHARACTER
-            } else {
-                LIGHT_CHARACTER
-            },
-            side(size)
-        ))
-        .size_full(),
-    };
+/// `character` standing still on the `tile` fill, as the owner picks among characters.
+pub(crate) fn character_tile(theme: &Theme, character: Character, size: f32, radius: f32) -> Div {
     div()
-        .flex()
+        .relative()
         .flex_none()
-        .items_center()
-        .justify_center()
         .size(px(size))
         .rounded(px(radius))
         .bg(theme.tile())
-        .child(shown)
+        .child(figure(character, theme, size, theme.tile(), Moves::still()))
 }
 
 /// A part with nothing in it yet: the part's own icon and a quiet title, and under the title
@@ -405,21 +390,6 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
         .text_color(theme.muted)
 }
 
-/// The owner's picture at `path` as an image named for the size it is drawn at, `size` points a
-/// side. GPUI shrinks an image to its box in one step and leaves jagged edges when it shrinks by
-/// much, so the windows ask for each picture at twice the size it is drawn at.
-pub(crate) fn picture(path: &Path, size: f32) -> SharedString {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    format!("{PICTURE}/{}/{name}", side(size)).into()
-}
-
-fn side(size: f32) -> u32 {
-    (size * 2.).ceil().max(1.) as u32
-}
-
 /// The windows' own images: the logo in a light and a dark look. GPUI loads an image named this
 /// way with its colors in the order it draws, which an image made from bytes does not get.
 pub(crate) struct Assets;
@@ -432,18 +402,7 @@ impl AssetSource for Assets {
         if let Some((_, svg)) = ICONS.iter().find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(svg.as_bytes())));
         }
-        if let Some((side, name)) = sized(path, PICTURE) {
-            return Ok(shrunk(side, name).map(Cow::Owned));
-        }
-        if let Some(piece) = head::piece(path) {
-            return Ok(Some(Cow::Owned(piece.into_bytes())));
-        }
-        let (colors, side) = match (sized(path, LIGHT_CHARACTER), sized(path, DARK_CHARACTER)) {
-            (Some((side, "")), _) => (LOGO.0, side),
-            (_, Some((side, ""))) => (LOGO.1, side),
-            _ => return Ok(None),
-        };
-        Ok(Some(Cow::Owned(character_in(colors, side).into_bytes())))
+        Ok(figure::piece(path).map(|piece| Cow::Owned(piece.into_bytes())))
     }
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -487,41 +446,6 @@ impl AssetSource for Assets {
     }
 }
 
-const LIGHT_CHARACTER: &str = "character/light";
-const PICTURE: &str = "picture";
-
-fn sized<'a>(path: &'a str, folder: &str) -> Option<(u32, &'a str)> {
-    let rest = path.strip_prefix(folder)?.strip_prefix('/')?;
-    match rest.split_once('/') {
-        Some((side, name)) => Some((side.parse().ok()?, name)),
-        None => Some((rest.strip_suffix(".svg")?.parse().ok()?, "")),
-    }
-}
-
-fn shrunk(side: u32, name: &str) -> Option<Vec<u8>> {
-    let bytes = owner_picture(name)?;
-    let image = image::load_from_memory(&bytes).ok()?;
-    if image.width() <= side {
-        return Some(bytes);
-    }
-    png(image.resize_exact(side, side, FilterType::Lanczos3))
-}
-
-fn owner_picture(name: &str) -> Option<Vec<u8>> {
-    let path = identity::icon()?;
-    if path.file_name()?.to_str()? != name {
-        return None;
-    }
-    std::fs::read(&path).ok()
-}
-
-fn png(image: image::DynamicImage) -> Option<Vec<u8>> {
-    let mut png = Vec::new();
-    image
-        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-        .ok()?;
-    Some(png)
-}
 /// The gear the chat window opens the settings with, drawn in the color of its text.
 pub(crate) const SETTINGS_ICON: &str = "icons/settings.svg";
 /// The cross that closes a window that draws its own top, in the color of its text.
@@ -884,7 +808,6 @@ const ICONS: [(&str, &str); 58] = [
     ),
 ];
 const GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>"#;
-const DARK_CHARACTER: &str = "character/dark";
 
 /// The acorn in its light colors, `height` pixels tall, as an SVG.
 pub(crate) fn acorn_svg(height: f32) -> String {
@@ -915,16 +838,6 @@ pub(crate) fn css(color: Rgba) -> String {
 const ACORN_WIDTH: f32 = 176.;
 const ACORN_HEIGHT: f32 = 196.;
 const ACORN: &str = include_str!("acorn.svg");
-
-fn character_in(colors: Logo, side: u32) -> String {
-    CHARACTER
-        .replace("{side}", &side.to_string())
-        .replace("{cap}", &css(colors.cap))
-        .replace("{nut}", &css(colors.nut))
-}
-
-/// dotori's character, with `{side}`, `{cap}` and `{nut}` to fill in.
-pub(crate) const CHARACTER: &str = include_str!("character.svg");
 
 /// Text that wraps only between words. GPUI breaks Korean between any two syllables, so each
 /// word is laid out on its own and lines break at the spaces. Runs of spaces and indentation keep
@@ -1019,6 +932,86 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
                     })
                 }))
         }))
+}
+
+/// A link to a page outside the windows, which opens in the system's browser. It reads in `text`
+/// with a line under it, so it stands out of `muted` words around it.
+pub(crate) fn link(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    shown: impl Into<SharedString>,
+    page: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let id = id.into();
+    let selector = id.clone();
+    let page = page.into();
+    div()
+        .id(id)
+        .debug_selector(move || selector.to_string())
+        .rounded_sm()
+        .text_color(theme.text)
+        .underline()
+        .cursor_pointer()
+        .hover(|link| link.bg(theme.bubble))
+        .child(shown.into())
+        .in_tab_order(theme)
+        .on_click(move |_, _, cx| cx.open_url(&page))
+}
+
+/// [`prose`] for [`Linked`] words: each page they name is a [`link`], and a link stays on one
+/// line with the words it touches, such as a particle after it. Each link's id is `key`, then
+/// `-link-` and its place among the links.
+pub(crate) fn linked(theme: &Theme, key: &str, bits: Linked) -> Div {
+    let mut links = 0;
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(SPACE))
+        .children(units(bits).into_iter().map(|unit| {
+            placed(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .children(unit.into_iter().map(|bit| match bit.page() {
+                        None => SharedString::new_static(shown(bit)).into_any_element(),
+                        Some(page) => {
+                            let id = format!("{key}-link-{links}");
+                            links += 1;
+                            link(theme, id, shown(bit), page).into_any_element()
+                        }
+                    })),
+            )
+        }))
+}
+
+fn shown(bit: Bit) -> &'static str {
+    match bit {
+        Bit::Said(words) | Bit::Address(words) => words,
+        Bit::Named { shown, .. } => shown,
+    }
+}
+
+fn units(bits: &[Bit]) -> Vec<Vec<Bit>> {
+    let mut units = Vec::new();
+    let mut unit = Vec::new();
+    for &bit in bits {
+        let Bit::Said(words) = bit else {
+            unit.push(bit);
+            continue;
+        };
+        for (n, word) in words.split(' ').enumerate() {
+            if n > 0 && !unit.is_empty() {
+                units.push(std::mem::take(&mut unit));
+            }
+            if !word.is_empty() {
+                unit.push(Bit::Said(word));
+            }
+        }
+    }
+    if !unit.is_empty() {
+        units.push(unit);
+    }
+    units
 }
 
 pub(in crate::window) fn words_keeping_spaces(paragraph: &str) -> Vec<String> {

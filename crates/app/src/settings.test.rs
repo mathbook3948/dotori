@@ -126,7 +126,7 @@ fn writers_saving_different_parts_at_once_lose_neither() {
                         }),
                         assistant: Some(AssistantSettings {
                             name: Some(format!("assistant {round}")),
-                            icon: None,
+                            character: None,
                         }),
                         ..Settings::default()
                     };
@@ -1006,7 +1006,7 @@ fn the_assistant_is_told_the_name_the_owner_gave_it() {
     let settings = Settings {
         assistant: Some(AssistantSettings {
             name: Some(String::from("별")),
-            icon: None,
+            character: None,
         }),
         ..Settings::default()
     };

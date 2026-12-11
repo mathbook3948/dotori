@@ -31,8 +31,7 @@ use super::Note;
 use super::SettingsView;
 use super::Step;
 use super::VaultEdit;
-use super::picker::AVATAR_MENU;
-use super::picker::Action;
+use super::guide;
 use super::switch;
 use super::typed_hosts;
 use crate::first_run;
@@ -62,6 +61,7 @@ use crate::window::parts::GLOBE_ICON;
 use crate::window::parts::LOCK_ICON;
 use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::Value;
+use crate::window::parts::link;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
@@ -82,6 +82,7 @@ use crate::window::tokens::GREET_TEXT;
 use crate::window::tokens::SIDEBAR;
 use crate::window::tokens::TILE;
 use crate::window::tokens::WALK;
+use crate::words::Linked;
 use crate::words::words;
 
 pub(super) const FIELD: f32 = 12.;
@@ -923,16 +924,7 @@ impl SettingsView {
                         .map(|word| div().child(word.to_owned()))
                         .collect::<Vec<_>>(),
                 )
-                .child(
-                    div()
-                        .id("make-key")
-                        .text_color(theme.text)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .child(words.make_key)
-                        .in_tab_order(theme)
-                        .on_click(move |_, _, cx| cx.open_url(page)),
-                )
+                .child(link(theme, "make-key", words.make_key, page))
         };
         let intro = match chosen {
             Provider::Anthropic => key_intro((words.key_use)(), KEYS_PAGE),
@@ -1020,41 +1012,9 @@ impl SettingsView {
         }
     }
 
-    /// The assistant's picture with a pencil, which picks another when pressed. The settings
-    /// window and the onboarding window show the same one.
-    /// The picture with its pencil. Without a picture of the owner's it opens the file picker;
-    /// with one it opens a menu to choose another or go back to the default.
-    pub(super) fn avatar(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> Div {
-        let custom = self
-            .earlier
-            .assistant
-            .as_ref()
-            .is_some_and(|assistant| assistant.icon.is_some());
-        let open = custom && self.open_picker == Some(AVATAR_MENU);
-        let said = &words().settings;
-        let menu = if open {
-            self.actions_menu(
-                theme,
-                window,
-                cx,
-                AVATAR_MENU,
-                vec![
-                    Action::new("avatar-other", said.other_picture, |view, cx| {
-                        view.pick_icon(cx);
-                    }),
-                    Action::new("avatar-default", said.default_picture, |view, cx| {
-                        view.drop_icon(cx);
-                    }),
-                ],
-            )
-        } else {
-            None
-        };
+    /// The assistant's character with a pencil, which opens and closes the wardrobe below it.
+    /// The settings window and the onboarding window show the same one.
+    pub(super) fn avatar(&self, theme: &Theme, cx: &mut gpui::Context<Self>) -> Div {
         let tile = div()
             .id("avatar")
             .debug_selector(|| "avatar".to_owned())
@@ -1084,29 +1044,16 @@ impl SettingsView {
                     ),
             )
             .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if custom {
-                    view.open_picker = if view.open_picker == Some(AVATAR_MENU) {
-                        None
-                    } else {
-                        Some(AVATAR_MENU)
-                    };
-                    cx.notify();
-                } else {
-                    view.pick_icon(cx);
-                }
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.dressing = !view.dressing;
+                cx.notify();
             }));
-        div()
-            .relative()
-            .flex_none()
-            .child(tile)
-            .child(self.drawn.note(AVATAR_MENU))
-            .children(menu)
+        div().relative().flex_none().child(tile)
     }
 
     fn look_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
         let words = &words().onboarding;
-        let avatar = self.avatar(theme, window, cx);
+        let avatar = self.avatar(theme, cx);
         div()
             .flex()
             .flex_col()
@@ -1142,6 +1089,9 @@ impl SettingsView {
                             )),
                     ),
             )
+            .when(self.dressing, |step| {
+                step.child(div().mt_4().child(self.wardrobe(theme, cx)))
+            })
             .child(div().mt_4().child(label(theme, words.theme_label)))
             .child(
                 div()
@@ -1154,11 +1104,13 @@ impl SettingsView {
     }
 
     fn elsewhere_step(&self, theme: &Theme, window: &Window, cx: &mut gpui::Context<Self>) -> Div {
+        let settings_words = &words().settings;
         let words = &words().onboarding;
         let channel = |id: &'static str,
                        part: &'static str,
                        name: &'static str,
                        on: bool,
+                       steps: &[Linked],
                        inputs: Vec<(&'static str, &Entity<TextInput>)>,
                        flip: fn(&mut SettingsView),
                        cx: &mut gpui::Context<Self>| {
@@ -1189,6 +1141,7 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap_2()
+                        .child(guide(theme, part, steps))
                         .children(inputs.into_iter().map(|(id, input)| {
                             field(
                                 theme,
@@ -1219,6 +1172,7 @@ impl SettingsView {
                 "slack",
                 "Slack",
                 self.slack_on,
+                settings_words.slack_steps,
                 vec![
                     ("slack-app-token", &self.slack_app_token),
                     ("slack-bot-token", &self.slack_bot_token),
@@ -1232,6 +1186,7 @@ impl SettingsView {
                 "telegram",
                 "Telegram",
                 self.telegram_on,
+                settings_words.telegram_steps,
                 vec![
                     ("telegram-token", &self.telegram_token),
                     ("telegram-owner", &self.telegram_owner),
@@ -1244,6 +1199,7 @@ impl SettingsView {
                 "discord",
                 "Discord",
                 self.discord_on,
+                settings_words.discord_steps,
                 vec![
                     ("discord-token", &self.discord_token),
                     ("discord-owner", &self.discord_owner),

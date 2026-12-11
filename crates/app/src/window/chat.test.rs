@@ -613,7 +613,7 @@ fn the_assistant_shows_at_the_top_once_the_welcome_has_gone(cx: &mut TestAppCont
 fn a_long_name_keeps_to_one_line_above_the_conversation(cx: &mut TestAppContext) {
     crate::window::identity::choose(crate::window::identity::Identity {
         name: Some("아주 긴 이름을 가진 비서 ".repeat(12)),
-        icon: None,
+        character: Default::default(),
     });
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

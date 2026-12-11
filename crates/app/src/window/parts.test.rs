@@ -1,31 +1,22 @@
 use super::*;
 
 #[test]
-fn the_character_comes_at_twice_the_size_it_is_drawn_at() {
-    let asked = character_named(56.);
-
-    let svg = Assets.load(&asked).unwrap().unwrap();
-    let svg = std::str::from_utf8(&svg).unwrap();
-
-    assert_eq!(asked, "character/light/112.svg");
-    assert!(svg.contains(r#"width="112" height="112""#));
-    assert!(svg.contains(&css(LOGO.0.cap)));
-    assert!(svg.contains(&css(LOGO.0.nut)));
-    assert!(!svg.contains('{'));
-}
-
-#[test]
 fn the_characters_pieces_are_served_in_one_color() {
-    for piece in [head::CAP_PIECE, head::NUT_PIECE, head::EYES_PIECE] {
+    for piece in [
+        "character/acorn/top.svg",
+        "character/bean/body.svg",
+        "character/peanut/eyes.svg",
+        "character/pine-cone/scale.svg",
+    ] {
         let svg = Assets.load(piece).unwrap().unwrap();
         let svg = std::str::from_utf8(&svg).unwrap();
         assert!(
             svg.starts_with("<svg") && svg.ends_with("</svg>"),
             "{piece}"
         );
-        assert!(!svg.contains('{'), "{piece}");
-        assert!(!svg.contains("evenodd"), "{piece}");
+        assert!(!svg.contains("fill=\"#"), "{piece}");
     }
+    assert!(Assets.load("character/acorn/hat.svg").unwrap().is_none());
 }
 
 #[test]
@@ -35,24 +26,6 @@ fn every_coding_agent_has_its_own_mark() {
         let svg = std::str::from_utf8(&svg).unwrap();
         assert!(svg.contains("<svg"), "{name}");
     }
-}
-
-#[test]
-fn a_picture_is_named_for_its_size_and_only_the_chosen_one_is_served() {
-    assert_eq!(
-        picture(Path::new("pictures/acorn.png"), 20.),
-        SharedString::from("picture/40/acorn.png")
-    );
-    assert_eq!(
-        sized("picture/40/acorn.png", PICTURE),
-        Some((40, "acorn.png"))
-    );
-    assert_eq!(sized("character/light.svg", LIGHT_CHARACTER), None);
-    assert!(Assets.load("picture/40/not-chosen.png").unwrap().is_none());
-}
-
-fn character_named(size: f32) -> String {
-    format!("{LIGHT_CHARACTER}/{}.svg", side(size))
 }
 
 #[test]
@@ -139,4 +112,38 @@ fn a_tooltip_shows_nothing_while_a_modal_waits_in_its_own_window(cx: &mut gpui::
         1,
         "an answered modal lets them back"
     );
+}
+
+#[test]
+fn a_link_wraps_with_the_words_it_touches() {
+    let bits = [
+        Bit::Said("Telegram에서 "),
+        Bit::Named {
+            shown: "@BotFather",
+            page: "https://t.me/BotFather",
+        },
+        Bit::Said("에게 /newbot을 보내요."),
+        Bit::Address("api.slack.com/apps"),
+    ];
+
+    let units = units(&bits);
+
+    assert_eq!(
+        units,
+        vec![
+            vec![Bit::Said("Telegram에서")],
+            vec![bits[1], Bit::Said("에게")],
+            vec![Bit::Said("/newbot을")],
+            vec![Bit::Said("보내요."), bits[3]],
+        ]
+    );
+}
+
+#[test]
+fn an_address_opens_over_https() {
+    assert_eq!(
+        Bit::Address("discord.com/developers/applications").page(),
+        Some(String::from("https://discord.com/developers/applications"))
+    );
+    assert_eq!(Bit::Said("discord.com").page(), None);
 }

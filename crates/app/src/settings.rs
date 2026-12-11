@@ -46,6 +46,7 @@ use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::character::Character;
 use crate::instructions;
 use crate::language::Language;
 use crate::words::words;
@@ -178,16 +179,15 @@ pub(crate) struct Settings {
     pub(crate) instructions: String,
 }
 
-/// What the owner calls the assistant and the picture it shows as. `icon` names an image the
-/// settings window kept in the `icons` folder; without one the windows show dotori's character
-/// and the tray shows the acorn.
+/// What the owner calls the assistant and how its character is dressed. Without a character the
+/// windows show dotori's own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssistantSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) icon: Option<String>,
+    pub(crate) character: Option<Character>,
 }
 
 /// The name the assistant goes by when the owner gives none.
