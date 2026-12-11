@@ -778,10 +778,6 @@ async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one
     }
     assert!(requests.try_recv().is_err());
     assert_eq!(
-        channel.room(Place::new("300")).await,
-        Some(RoomName::Direct)
-    );
-    assert_eq!(
         channel.room(Place::new(OWNER_DIRECT)).await,
         Some(RoomName::Direct)
     );

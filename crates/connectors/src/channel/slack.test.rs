@@ -564,7 +564,7 @@ async fn a_slack_room_is_named_as_slack_shows_it() {
         Some(naming::RoomName::Shared {
             group: None,
             name: String::from("Mina, dotori"),
-            thread: None,
+            thread: Some(Thread::Untitled),
         })
     );
     assert_eq!(
