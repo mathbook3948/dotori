@@ -1,0 +1,158 @@
+//! The wardrobe under the assistant's character, where the owner first picks a finished character
+//! and then changes its kind, its pattern and its paints one at a time. Every choice is drawn as
+//! what it makes, so no row needs words beyond its name, and each one takes effect as it is
+//! pressed.
+
+use gpui::Context;
+use gpui::Div;
+use gpui::SharedString;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+
+use super::SettingsView;
+use super::form;
+use crate::character::Character;
+use crate::character::Kind;
+use crate::character::PRESETS;
+use crate::character::Paint;
+use crate::character::Texture;
+use crate::window::figure::paint;
+use crate::window::focus::TabStopExt;
+use crate::window::identity;
+use crate::window::parts::character_tile;
+use crate::window::theme::Theme;
+use crate::window::tokens::DOT;
+use crate::window::tokens::RING;
+use crate::window::tokens::RING_RADIUS;
+use crate::window::tokens::SWATCH;
+use crate::words::words;
+
+impl SettingsView {
+    /// The wardrobe as rows of the settings' identity card.
+    pub(super) fn wardrobe_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        div().flex().flex_col().gap_4().children(
+            self.wardrobe_lines(theme, cx)
+                .into_iter()
+                .map(|(label, choices)| form::row(theme, label, choices, [])),
+        )
+    }
+
+    /// The wardrobe as the onboarding window shows it, each row's name above its choices.
+    pub(super) fn wardrobe(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(
+                self.wardrobe_lines(theme, cx)
+                    .into_iter()
+                    .map(|(label, choices)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(div().text_xs().text_color(theme.muted).child(label))
+                            .child(choices)
+                    }),
+            )
+    }
+
+    fn wardrobe_lines(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<(&'static str, Div)> {
+        let worn = identity::character();
+        let said = &words().settings;
+        let line = |choices: Vec<Div>| div().flex().flex_wrap().gap_1().children(choices);
+        let presets: Vec<Div> = PRESETS
+            .into_iter()
+            .enumerate()
+            .map(|(at, preset)| self.choice(theme, format!("preset-{at}"), preset, cx))
+            .collect();
+        let kinds = Kind::ALL
+            .into_iter()
+            .map(|kind| {
+                let id = format!("kind-{}", kind.name());
+                self.choice(theme, id, Character { kind, ..worn }, cx)
+            })
+            .collect();
+        let textures = Texture::ALL
+            .into_iter()
+            .map(|texture| {
+                let id = format!("texture-{}", texture.name());
+                self.choice(theme, id, Character { texture, ..worn }, cx)
+            })
+            .collect();
+        let bodies = Paint::BODIES
+            .into_iter()
+            .map(|body| self.dot(theme, "body", body, Character { body, ..worn }, cx))
+            .collect();
+        let tops = Paint::TOPS
+            .into_iter()
+            .map(|top| self.dot(theme, "top", top, Character { top, ..worn }, cx))
+            .collect();
+        vec![
+            (
+                said.presets,
+                div().grid().grid_cols(5).gap_1().w_auto().children(presets),
+            ),
+            (said.kind, line(kinds)),
+            (said.texture, line(textures)),
+            (said.body_paint, line(bodies)),
+            (said.top_paint, line(tops)),
+        ]
+    }
+
+    fn choice(
+        &self,
+        theme: &Theme,
+        id: String,
+        character: Character,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let tile = character_tile(theme, character, SWATCH, RING_RADIUS);
+        self.chooser(theme, id, RING_RADIUS + 2. * RING, tile, character, cx)
+    }
+
+    fn dot(
+        &self,
+        theme: &Theme,
+        part: &str,
+        shown: Paint,
+        character: Character,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let dot = div().size(px(DOT)).rounded_full().bg(paint(shown, theme));
+        let id = format!("{part}-{}", shown.name());
+        self.chooser(theme, id, DOT, dot, character, cx)
+    }
+
+    fn chooser(
+        &self,
+        theme: &Theme,
+        id: String,
+        radius: f32,
+        shown: Div,
+        character: Character,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let chosen = character == identity::character();
+        let selector = id.clone();
+        div().child(
+            div()
+                .id(SharedString::from(id))
+                .debug_selector(move || selector.clone())
+                .p(px(RING))
+                .rounded(px(radius))
+                .when(chosen, |ring| ring.bg(theme.primary))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .p(px(RING))
+                        .rounded(px(radius - RING))
+                        .when(chosen, |gap| gap.bg(theme.raised))
+                        .child(shown),
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.dress(character, cx))),
+        )
+    }
+}

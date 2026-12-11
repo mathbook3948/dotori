@@ -177,7 +177,7 @@ pub(crate) async fn follow(followed: Followed) {
 /// cards and the tray of this process.
 pub(crate) fn take_settings(home: &Home) {
     language::choose(language::saved(&home.settings()));
-    identity::choose(Identity::read(&home.settings(), &home.icons()));
+    identity::choose(Identity::read(&home.settings()));
 }
 
 fn apply(followed: &Followed, settings: &Settings, reload: bool) {

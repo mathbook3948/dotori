@@ -242,29 +242,13 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
     click(cx, "provider-preset-claude");
     settle(cx);
-
-    view.update(cx, |view, cx| {
-        let of = view.form_models_of(cx).expect("a provider form");
-        view.runner_models.insert(
-            of,
-            vec![
-                provider_status::Model {
-                    value: String::from("opus"),
-                    label: String::from("Opus 5.5"),
-                },
-                provider_status::Model {
-                    value: String::from("fable"),
-                    label: String::from("Fable 5.2"),
-                },
-            ],
-        );
-    });
 
     click(cx, "runner-model-picker-toggle");
     click(cx, "runner-model-picker-opus");
@@ -297,22 +281,13 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
     click(cx, "provider-preset-claude");
     settle(cx);
-    view.update(cx, |view, cx| {
-        let of = view.form_models_of(cx).expect("a provider form");
-        view.runner_models.insert(
-            of,
-            vec![provider_status::Model {
-                value: String::from("opus"),
-                label: String::from("Opus 5.5"),
-            }],
-        );
-    });
     click(cx, "runner-model-picker-toggle");
     click(cx, "runner-model-picker-opus");
     click(cx, "provider-save");
@@ -323,7 +298,8 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
     assert_eq!(section.providers[0].model.as_deref(), Some("opus"));
     let row = view.read_with(cx, |view, _| view.runner_model_caption(0));
     assert_eq!(
-        row, "Opus 5.5",
+        row,
+        Awaited::Known(SharedString::from("Opus 5.5")),
         "the row shows the agent's name, not its value"
     );
 
@@ -339,8 +315,154 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
             .expect("listed")
             .label
     });
-    assert_eq!(row, picked, "the row and the picker name the model alike");
+    assert_eq!(
+        row,
+        Awaited::Known(picked),
+        "the row and the picker name the model alike"
+    );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-model-waits", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-claude");
+    settle(cx);
+    fill_provider(&view, cx, "Work", "claude", "opus");
+    click(cx, "provider-save");
+    settle(cx);
+    let of = view.read_with(cx, |view, _| {
+        let provider = &view.providers[0];
+        view.models_of(
+            provider.kind,
+            &provider.command,
+            provider.account.as_deref(),
+        )
+    });
+
+    let checking = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        checking,
+        Awaited::Reading,
+        "while the agent is checked, its models may still be read"
+    );
+
+    view.update(cx, |view, cx| {
+        view.read_runner_models = |_, _, _, _| {
+            vec![provider_status::Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            }]
+        };
+        view.provider_checked(
+            0,
+            of.clone(),
+            true,
+            ProviderStatus::Present {
+                version: String::from("1.0"),
+            },
+            cx,
+        );
+    });
+    let reading = view.read_with(cx, |view, _| {
+        (
+            view.runner_models.reading.contains(&of),
+            view.runner_model_caption(0),
+        )
+    });
+    assert_eq!(
+        reading,
+        (true, Awaited::Reading),
+        "the read begins as the check ends, so the value never shows between them"
+    );
+
+    cx.run_until_parked();
+    let read = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(read, Awaited::Known(SharedString::from("Opus 5.5")));
+
+    view.update(cx, |view, _| {
+        assert!(view.runner_models.begin(&of));
+    });
+    let again = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        again,
+        Awaited::Known(SharedString::from("Opus 5.5")),
+        "reading the models again keeps the name already known"
+    );
+
+    view.update(cx, |view, _| {
+        view.runner_models.end(of.clone(), Vec::new());
+        view.provider_status[0] = ProviderStatus::Missing;
+    });
+    let unread = view.read_with(cx, |view, _| view.runner_model_caption(0));
+    assert_eq!(
+        unread,
+        Awaited::Known(SharedString::from("opus")),
+        "with no names to read, the model shows as it was typed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_a_named_runner_model_waits_for_its_agents_names() {
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Reading, "opus"),
+        Awaited::Reading
+    );
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Reading, " "),
+        Awaited::Known(SharedString::new_static(
+            words().settings.provider_default_model
+        )),
+        "the default needs no names"
+    );
+    assert_eq!(
+        picker::runner_model_shown(Awaited::Known(&[]), "opus"),
+        Awaited::Known(SharedString::from("opus"))
+    );
+}
+
+fn opus_and_fable(
+    _: RunnerKind,
+    _: Option<&Path>,
+    _: Option<&Path>,
+    _: &[String],
+) -> Vec<provider_status::Model> {
+    vec![
+        provider_status::Model {
+            value: String::from("opus"),
+            label: String::from("Opus 5.5"),
+        },
+        provider_status::Model {
+            value: String::from("fable"),
+            label: String::from("Fable 5.2"),
+        },
+    ]
+}
+
+fn thirteen_models(
+    _: RunnerKind,
+    _: Option<&Path>,
+    _: Option<&Path>,
+    _: &[String],
+) -> Vec<provider_status::Model> {
+    (0..12)
+        .map(|n| provider_status::Model {
+            value: format!("opencode-go/model-{n}"),
+            label: format!("Model {n}"),
+        })
+        .chain([provider_status::Model {
+            value: String::from("other/deepseek-v4.1-flash"),
+            label: String::from("DeepSeek V4.1 Flash"),
+        }])
+        .collect()
 }
 
 #[test]
@@ -349,16 +471,16 @@ fn a_runner_model_goes_by_its_agents_name_the_default_or_as_typed() {
         value: String::from("opus"),
         label: String::from("Opus 5.5"),
     }];
-    assert_eq!(runner_model_name(&models, "opus"), "Opus 5.5");
+    assert_eq!(picker::runner_model_name(&models, "opus"), "Opus 5.5");
     assert_eq!(
-        runner_model_name(&models, " "),
+        picker::runner_model_name(&models, " "),
         words().settings.provider_default_model
     );
     assert_eq!(
-        runner_model_name(&models, "claude-sonnet-5-5-20260101"),
+        picker::runner_model_name(&models, "claude-sonnet-5-5-20260101"),
         "claude-sonnet-5-5-20260101"
     );
-    assert_eq!(runner_model_name(&[], "opus"), "opus");
+    assert_eq!(picker::runner_model_name(&[], "opus"), "opus");
 }
 
 #[gpui::test]
@@ -367,27 +489,13 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.read_runner_models = thirteen_models);
     cx.run_until_parked();
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
     click(cx, "provider-preset-opencode");
     settle(cx);
-
-    view.update(cx, |view, cx| {
-        let of = view.form_models_of(cx).expect("a provider form");
-        let models = (0..12)
-            .map(|n| provider_status::Model {
-                value: format!("opencode-go/model-{n}"),
-                label: format!("Model {n}"),
-            })
-            .chain([provider_status::Model {
-                value: String::from("other/deepseek-v4.1-flash"),
-                label: String::from("DeepSeek V4.1 Flash"),
-            }])
-            .collect();
-        view.runner_models.insert(of, models);
-    });
 
     click(cx, "runner-model-picker-toggle");
     assert!(
@@ -671,59 +779,63 @@ fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_owner_names_the_assistant_and_gives_it_a_picture(cx: &mut TestAppContext) {
+fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppContext) {
+    use crate::character::Character;
+    use crate::character::Kind;
+    use crate::character::PRESETS;
+    use crate::character::Paint;
+    use crate::character::Texture;
+
     let root = std::env::temp_dir().join(format!("dotori-identity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let icons = home.icons();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
-    let mut png = Vec::new();
-    image::DynamicImage::new_rgba8(40, 30)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .expect("a picture");
+    let kept = || {
+        Settings::load(&Home { root: root.clone() }.settings())
+            .expect("loaded")
+            .assistant
+            .expect("an assistant section")
+    };
 
-    view.update(cx, |view, cx| view.use_icon(icons::keep(&icons, &png), cx));
     type_and_leave(&view, cx, |view, _| view.name.clone(), "도토리");
-
-    let kept = Settings::load(
-        &Home {
-            root: root.to_path_buf(),
-        }
-        .settings(),
-    )
-    .expect("loaded")
-    .assistant
-    .expect("an assistant section");
-    assert_eq!(kept.name.as_deref(), Some("도토리"));
-    let icon = kept.icon.expect("a picture");
-    assert!(icons::path(&icons, &icon).is_some());
-
     click(cx, "avatar");
     assert!(
-        cx.debug_bounds("avatar-other").is_some(),
-        "a picture of the owner's opens the menu"
+        view.read_with(cx, |view, _| view.dressing),
+        "the wardrobe opens"
     );
-    click(cx, "avatar-default");
+    click(cx, "preset-3");
+    click(cx, "kind-bean");
+    click(cx, "body-sky");
+
+    let dressed = kept();
+    assert_eq!(dressed.name.as_deref(), Some("도토리"));
     assert_eq!(
-        view.read_with(cx, |view, _| view.open_picker),
-        None,
-        "the menu closes"
+        dressed.character,
+        Some(Character {
+            kind: Kind::Bean,
+            body: Paint::Sky,
+            ..PRESETS[3]
+        })
+    );
+    assert_eq!(PRESETS[3].texture, Texture::Scale, "the pattern stays");
+    assert_eq!(
+        crate::window::identity::character(),
+        dressed.character.expect("dressed"),
+        "every window wears it"
     );
 
-    let back = Settings::load(
-        &Home {
-            root: root.to_path_buf(),
-        }
-        .settings(),
-    )
-    .expect("loaded")
-    .assistant
-    .expect("still named");
-    assert_eq!(back.icon, None);
+    click(cx, "preset-0");
+    let back = kept();
+    assert_eq!(back.character, None, "dotori's own needs no setting");
     assert_eq!(back.name.as_deref(), Some("도토리"));
+    click(cx, "avatar");
+    assert!(
+        !view.read_with(cx, |view, _| view.dressing),
+        "the wardrobe closes"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -790,7 +902,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         view.read_with(cx, |view, _| view.site_icons.clone()),
         HashMap::from([(
             Source::Site(String::from("https://www.coupang.com")),
-            root.join("cache/sites/www.coupang.com.png")
+            Some(root.join("cache/sites/www.coupang.com.png"))
         )]),
         "the site's icon shows once it is read"
     );
@@ -2110,6 +2222,12 @@ fn unlisted(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>,
     told
 }
 
+fn unanswered(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
+    let (tell, told) = oneshot::channel();
+    std::mem::forget(tell);
+    told
+}
+
 fn saved_model(home: &Home) -> ModelSettings {
     Settings::load(&home.settings()).expect("loaded").model
 }
@@ -2271,6 +2389,57 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
         panic!("an OpenAI compatible model");
     };
     assert_eq!(model, "qwen3");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_model_waits_for_its_name_while_the_server_is_asked(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "served-waits",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "gemma4"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| view.list = unanswered);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.served.clone()),
+        Served::Asking
+    );
+    assert!(
+        cx.debug_bounds("model-picker-skeleton").is_some(),
+        "the model waits for the server's name for it"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_model_the_server_named_shows_without_waiting(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "served-named",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "gemma4"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    assert!(cx.debug_bounds("model-picker-skeleton").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -5099,6 +5268,55 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
     assert!(
         view.read_with(cx, |view, _| view.connector_login.is_none()),
         "the next answer for the row replaces the ask"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_connectors_tile_waits_while_its_icon_is_looked_up_and_a_letter_shows_only_after(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home(
+        "connector-icon-waits",
+        json!({"mcp": [{"name": "plain", "url": "https://plain.example/mcp"}]}),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    fn none(_: &Path, _: &[Source]) -> bool {
+        false
+    }
+    view.update(cx, |view, _| view.read_site_icons = none);
+    click(cx, "section-connectors");
+
+    let mark = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.connector_mark(&view.connectors[0]))
+    };
+    assert_eq!(
+        mark(cx),
+        Mark::Letter(String::from("P")),
+        "the look found nothing"
+    );
+
+    view.update(cx, |view, _| {
+        view.site_icons.clear();
+        view.site_icons_task = Some(Task::ready(()));
+    });
+    assert_eq!(
+        mark(cx),
+        Mark::Reading,
+        "while the icon is looked up, no letter stands in for it"
+    );
+
+    view.update(cx, |view, cx| {
+        let source = view.connector_icon_sources(&view.connectors[0])[0].clone();
+        view.show_site_icons(HashMap::from([(source, None)]), cx);
+        view.keep_site_icons(HashMap::new(), cx);
+    });
+    assert_eq!(
+        mark(cx),
+        Mark::Letter(String::from("P")),
+        "a look that cannot keep what it finds leaves the letter it showed, never the skeleton again"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

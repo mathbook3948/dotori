@@ -6,6 +6,7 @@ mod chrome;
 mod cut;
 mod event_loop;
 mod feed;
+mod figure;
 mod focus;
 mod fold;
 mod form;
@@ -99,7 +100,6 @@ actions!(dotori, [Quit]);
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 const UNSEEN_VARIABLE: &str = "DOTORI_WINDOW_UNSEEN";
 const UNSEEN_AT: f32 = -20_000.;
-const ICON_EVERY: u32 = 4;
 const WINDOW_LOCK_WAIT: Duration = Duration::from_millis(200);
 const PLACE_SETTLES: Duration = Duration::from_millis(500);
 
@@ -144,11 +144,10 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         })
         .ok();
     let settings_path = home.settings();
-    let icon_folder = home.icons();
     let seen = crate::settings::changes(&settings_path);
     apply_look(&settings_path);
     language::choose(language::saved(&settings_path));
-    identity::choose(Identity::read(&settings_path, &icon_folder));
+    identity::choose(Identity::read(&settings_path));
     let failed = Rc::new(RefCell::new(None));
     let failure = Rc::clone(&failed);
     Application::new()
@@ -186,7 +185,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
                 async {}
             })
             .detach();
-            follow_look(settings_path.clone(), icon_folder.clone(), seen, cx);
+            follow_look(settings_path.clone(), seen, cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx| {
                 if closed(cx) {
@@ -523,17 +522,12 @@ impl Title {
     }
 }
 
-fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Option<i64>, cx: &mut App) {
-    let mut shown_icon = identity::icon();
+fn follow_look(settings: PathBuf, mut seen: Option<i64>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let mut ticks = 0_u32;
         loop {
             cx.background_executor().timer(LOOK_EVERY).await;
-            ticks = ticks.wrapping_add(1);
             let path = settings.clone();
-            let folder = icon_folder.clone();
             let last = seen;
-            let look_again = ticks.is_multiple_of(ICON_EVERY);
             let (now, look, identity) = cx
                 .background_executor()
                 .spawn(async move {
@@ -544,31 +538,20 @@ fn follow_look(settings: PathBuf, icon_folder: PathBuf, mut seen: Option<i64>, c
                     } else {
                         None
                     };
-                    let identity = (changed || look_again).then(|| Identity::read(&path, &folder));
+                    let identity = changed.then(|| Identity::read(&path));
                     (now, look, identity)
                 })
                 .await;
             let renamed = identity.is_some_and(identity::choose);
-            let icon = identity::icon();
-            let new_icon = icon != shown_icon;
-            if now == seen && !renamed && !new_icon {
+            if now == seen && !renamed {
                 continue;
             }
-            shown_icon = icon;
             seen = now;
             if let Some(((name, look), speaking)) = look {
                 theme::choose(&name, look);
                 language::choose(speaking);
             }
-            let refreshed = cx.update(|cx| {
-                if new_icon {
-                    app_icon::show_in_dock();
-                    for window in cx.windows() {
-                        let _ = window.update(cx, |_, window, _| app_icon::show_on(window));
-                    }
-                }
-                cx.refresh_windows();
-            });
+            let refreshed = cx.update(|cx| cx.refresh_windows());
             if refreshed.is_err() {
                 return;
             }

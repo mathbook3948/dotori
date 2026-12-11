@@ -114,14 +114,15 @@ pub(crate) struct Settings {
     pub(crate) look: &'static str,
     pub(crate) provider: &'static str,
     pub(crate) search_by: &'static str,
-    pub(crate) picture: &'static str,
-    pub(crate) use_picture: &'static str,
-    pub(crate) other_picture: &'static str,
-    pub(crate) default_picture: &'static str,
+    pub(crate) character: &'static str,
+    /// The rows of the wardrobe: the finished characters, then the kind, the texture, the body's
+    /// paint and the top's paint.
+    pub(crate) presets: &'static str,
+    pub(crate) kind: &'static str,
+    pub(crate) texture: &'static str,
+    pub(crate) body_paint: &'static str,
+    pub(crate) top_paint: &'static str,
     pub(crate) no_picker: &'static str,
-    pub(crate) picture_too_large: &'static str,
-    pub(crate) picture_unreadable: &'static str,
-    pub(crate) picture_not_saved: &'static str,
     pub(crate) name: &'static str,
     /// The refusal of a name longer than the given number of characters.
     pub(crate) name_too_long: fn(usize) -> String,
@@ -369,19 +370,18 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_failed_keep: "키를 금고에 넣지 못했어요. 잠시 뒤에 다시 해 보세요",
     vault_mismatch_remove: "이 PC의 금고 키가 금고와 맞지 않아서 키를 지우지 못했어요",
     vault_failed_remove: "키를 금고에서 지우지 못했어요. 잠시 뒤에 다시 해 보세요",
-    identity_about: "채팅창과 답에서 이 이름과 그림으로 보여요.",
+    identity_about: "채팅창과 답에서 이 이름과 캐릭터로 보여요.",
     back: "뒤로",
     look: "화면 모드",
     provider: "공급자",
     search_by: "실행 위치",
-    picture: "그림",
-    use_picture: "이 그림 쓰기",
-    other_picture: "다른 그림 고르기",
-    default_picture: "기본 그림으로 되돌리기",
-    no_picker: "그림을 고르는 창을 열지 못했어요",
-    picture_too_large: "20MB보다 작은 그림을 골라 주세요",
-    picture_unreadable: "그림으로 읽지 못했어요. PNG, JPEG, GIF, WebP 그림을 골라 주세요",
-    picture_not_saved: "그림을 저장하지 못했어요. 잠시 뒤에 다시 해 보세요",
+    character: "캐릭터",
+    presets: "고르기",
+    kind: "종류",
+    texture: "무늬",
+    body_paint: "몸 색",
+    top_paint: "머리 색",
+    no_picker: "고르는 창을 열지 못했어요",
     name: "이름",
     name_too_long: |longest| format!("이름은 {longest}자까지 쓸 수 있어요"),
     name_control: "이름에는 글자만 써 주세요",
@@ -500,8 +500,12 @@ pub(crate) const KOREAN: Settings = Settings {
         Link::Starting | Link::Up => None,
         Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요."),
         Link::Blocked(Block::Token) => Some("토큰이 통하지 않아요. 토큰을 확인해 보세요."),
-        Link::Blocked(Block::Permission) => Some("토큰에 필요한 권한이 없어요. 앱의 권한을 확인해 보세요."),
-        Link::Blocked(Block::ContentIntent) => Some("Message Content Intent가 꺼져 있어요. 켜면 바로 다시 연결해요."),
+        Link::Blocked(Block::Permission) => {
+            Some("토큰에 필요한 권한이 없어요. 앱의 권한을 확인해 보세요.")
+        }
+        Link::Blocked(Block::ContentIntent) => {
+            Some("Message Content Intent가 꺼져 있어요. 켜면 바로 다시 연결해요.")
+        }
         Link::Blocked(Block::Elsewhere) => Some("다른 곳에서 이 봇의 메시지를 받고 있어요."),
         Link::Blocked(Block::Refused) => Some("연결을 받아 주지 않아요. 봇 설정을 확인해 보세요."),
     },
@@ -625,19 +629,18 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_failed_keep: "I couldn't put the key in the vault. Try again in a moment.",
     vault_mismatch_remove: "This PC's vault key doesn't match the vault, so I couldn't remove the key.",
     vault_failed_remove: "I couldn't remove the key from the vault. Try again in a moment.",
-    identity_about: "The chat and my replies show this name and picture.",
+    identity_about: "The chat and my replies show this name and character.",
     back: "Back",
     look: "Appearance",
     provider: "Provider",
     search_by: "Runs on",
-    picture: "Picture",
-    use_picture: "Use this picture",
-    other_picture: "Choose another picture",
-    default_picture: "Use the default picture",
+    character: "Character",
+    presets: "Pick one",
+    kind: "Kind",
+    texture: "Pattern",
+    body_paint: "Body",
+    top_paint: "Top",
     no_picker: "I couldn't open the file picker.",
-    picture_too_large: "Pick a picture smaller than 20 MB.",
-    picture_unreadable: "I couldn't read that as a picture. Pick a PNG, JPEG, GIF or WebP file.",
-    picture_not_saved: "I couldn't save the picture. Try again in a moment.",
     name: "Name",
     name_too_long: |longest| format!("A name can be up to {longest} characters."),
     name_control: "Remove line breaks and tabs from the name.",
@@ -755,10 +758,16 @@ pub(crate) const ENGLISH: Settings = Settings {
         Link::Starting | Link::Up => None,
         Link::Retrying => Some("Lost the connection. Reconnecting."),
         Link::Blocked(Block::Token) => Some("The token doesn't work. Check the token."),
-        Link::Blocked(Block::Permission) => Some("The token lacks a permission it needs. Check the app's permissions."),
-        Link::Blocked(Block::ContentIntent) => Some("Message Content Intent is off. Turn it on and it reconnects right away."),
+        Link::Blocked(Block::Permission) => {
+            Some("The token lacks a permission it needs. Check the app's permissions.")
+        }
+        Link::Blocked(Block::ContentIntent) => {
+            Some("Message Content Intent is off. Turn it on and it reconnects right away.")
+        }
         Link::Blocked(Block::Elsewhere) => Some("Something else is reading this bot's messages."),
-        Link::Blocked(Block::Refused) => Some("The connection was turned away. Check the bot's settings."),
+        Link::Blocked(Block::Refused) => {
+            Some("The connection was turned away. Check the bot's settings.")
+        }
     },
     connector_failed: |trouble| match trouble {
         Trouble::Unreached => {
