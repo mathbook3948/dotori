@@ -226,7 +226,7 @@ impl Tool for WebFetch {
         "Fetches a public web page that needs no login and returns it as Markdown (or as raw \
          text with `raw`). Try it before the browser for any page: it is quicker and needs nothing \
          from the owner. Long pages come in parts: call again with the `start_index` the reply \
-         names. A PDF or Word (DOCX) document is saved to a file instead, for read_document."
+         names. A PDF or Word (DOCX or DOC) document is saved to a file instead, for read_document."
     }
 
     fn input_schema(&self) -> Value {
