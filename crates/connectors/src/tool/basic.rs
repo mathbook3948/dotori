@@ -178,12 +178,12 @@ impl Files {
             Kind::Document(format) => format,
             Kind::Other(what) => {
                 return Err(format!(
-                    "{shown} is {what}; {READ_DOCUMENT} reads PDF and DOCX documents"
+                    "{shown} is {what}; {READ_DOCUMENT} reads PDF, DOCX, and DOC documents"
                 ));
             }
             Kind::Unknown => {
                 return Err(format!(
-                    "{shown} is not a PDF or DOCX document; read a text file with {READ_FILE}"
+                    "{shown} is not a PDF, DOCX, or DOC document; read a text file with {READ_FILE}"
                 ));
             }
         };

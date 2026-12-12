@@ -1,5 +1,5 @@
 //! What dotori knows about document files: telling what a file is from its content, and the
-//! parser process that turns a PDF or DOCX document into Markdown page by page.
+//! parser process that turns a PDF, DOCX, or DOC document into Markdown page by page.
 //!
 //! The parser runs in a process of its own that the reader starts for each read, so a file that
 //! makes a parser spin or grow is ended with that process. The reader sends the file and then
@@ -23,7 +23,7 @@ pub use sniff::sniff;
 
 /// The parsers and their versions, which name what a page parsed before was parsed with, so a
 /// newer parser reads a file again instead of reusing the old result.
-pub const PARSERS: &str = "pdfleaf 0.1.1, docxleaf 0.1.4";
+pub const PARSERS: &str = "pdfleaf 0.1.4, docxleaf 0.2.0";
 
 /// The most memory the parser process takes, in bytes, past which it ends.
 pub const MEMORY: u64 = 1024 * 1024 * 1024;
@@ -33,6 +33,7 @@ pub const MEMORY: u64 = 1024 * 1024 * 1024;
 pub enum Format {
     Pdf,
     Docx,
+    Doc,
 }
 
 impl Format {
@@ -42,6 +43,7 @@ impl Format {
         match self {
             Self::Pdf => "PDF",
             Self::Docx => "DOCX",
+            Self::Doc => "DOC",
         }
     }
 
@@ -51,6 +53,7 @@ impl Format {
         match self {
             Self::Pdf => "pdf",
             Self::Docx => "docx",
+            Self::Doc => "doc",
         }
     }
 
@@ -58,13 +61,14 @@ impl Format {
     /// one, rather than parsing each page on its own.
     #[must_use]
     pub fn whole(self) -> bool {
-        matches!(self, Self::Docx)
+        matches!(self, Self::Docx | Self::Doc)
     }
 
     fn code(self) -> u8 {
         match self {
             Self::Pdf => b'p',
             Self::Docx => b'd',
+            Self::Doc => b'w',
         }
     }
 
@@ -72,6 +76,7 @@ impl Format {
         match code {
             b'p' => Some(Self::Pdf),
             b'd' => Some(Self::Docx),
+            b'w' => Some(Self::Doc),
             _ => None,
         }
     }

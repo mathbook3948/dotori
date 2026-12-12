@@ -207,6 +207,28 @@ async fn a_docx_is_read_whole_and_every_page_is_kept() {
 }
 
 #[tokio::test]
+async fn a_doc_is_read_whole_like_a_docx() {
+    let place = Place::new();
+    place.with("pages.doc", &fixture("pages.doc"));
+    let tools = place.reader(dotori());
+    let read = ask(&tools, json!({ "path": "pages.doc", "limit": 1 }))
+        .await
+        .expect("read");
+    assert_eq!(
+        read,
+        "--- 1쪽 ---\n# Notice\n(2 pages in all; read on with page 1, offset 2)\n"
+    );
+    assert_eq!(place.kept(), [1, 2]);
+    let second = ask(&tools, json!({ "path": "pages.doc", "page": 2 }))
+        .await
+        .expect("read");
+    assert_eq!(
+        second,
+        "--- 2쪽 ---\nThe second page.\n\nAnother line.\n(the end; 2 pages in all)\n"
+    );
+}
+
+#[tokio::test]
 async fn a_document_without_text_says_so() {
     let place = Place::new();
     place.with("blank.pdf", &fixture("blank.pdf"));
@@ -220,14 +242,14 @@ async fn a_document_without_text_says_so() {
 async fn files_that_are_not_documents_are_named_and_not_parsed() {
     let place = Place::new();
     place
-        .with("old.doc", &fixture("old.doc"))
+        .with("sheet.xls", &fixture("sheet.xls"))
         .with("notes.txt", b"plain text")
         .with("named.pdf", b"plain text in a file called a PDF");
     let tools = place.reader(dotori());
-    let old = ask(&tools, json!({ "path": "old.doc" }))
+    let sheet = ask(&tools, json!({ "path": "sheet.xls" }))
         .await
         .expect_err("refused");
-    assert!(old.contains("an old Word document (DOC)"), "{old}");
+    assert!(sheet.contains("an old Excel workbook (XLS)"), "{sheet}");
     for text in ["notes.txt", "named.pdf"] {
         let refused = ask(&tools, json!({ "path": text }))
             .await

@@ -81,16 +81,20 @@ fn a_zip_whose_directory_is_cut_off_is_only_a_zip() {
 }
 
 #[test]
-fn an_old_word_file_is_named_from_its_streams() {
+fn an_ole_file_is_told_from_its_streams() {
     assert_eq!(
-        kind(include_bytes!("../fixtures/old.doc")),
-        Kind::Other("an old Word document (DOC)")
+        kind(include_bytes!("../fixtures/pages.doc")),
+        Kind::Document(Format::Doc)
+    );
+    assert_eq!(
+        kind(include_bytes!("../fixtures/sheet.xls")),
+        Kind::Other("an old Excel workbook (XLS)")
     );
 }
 
 #[test]
 fn a_damaged_ole_header_is_only_an_ole_file() {
-    let mut bytes = include_bytes!("../fixtures/old.doc").to_vec();
+    let mut bytes = include_bytes!("../fixtures/pages.doc").to_vec();
     bytes[0x30..0x34].copy_from_slice(&0x00FF_FFFFu32.to_le_bytes());
     assert_eq!(
         kind(&bytes),
