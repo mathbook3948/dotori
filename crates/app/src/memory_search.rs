@@ -39,6 +39,7 @@ pub(crate) async fn start(
         follows,
         read_only: false,
     });
+    memory.fetch_dictionary();
     let channel = answer(Arc::clone(&memory), browse).await?;
     Ok((memory, channel))
 }
