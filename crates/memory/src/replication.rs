@@ -205,7 +205,8 @@ impl Memory {
     }
 
     /// Applies changes another PC gave in [`Answer::Changes`]. Says whether they held any. A
-    /// graph that took in an erasure is compacted, so what was erased leaves the file.
+    /// graph that took in an erasure is compacted, so what was erased leaves the file, and so is
+    /// one that took in the upgrade it waited for, whose erasures before it went unread.
     pub fn apply(&self, changes: &[u8]) -> Result<bool, String> {
         let changes = Changes::from_bytes(changes).map_err(fail)?;
         if changes.is_empty() {
@@ -217,9 +218,9 @@ impl Memory {
         }
         self.open(&mut state)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
-        let erased = graph.meta()?.erased;
+        let erased = graph.meta_once_upgraded()?.map(|meta| meta.erased);
         let applied = graph.db().apply(&changes).map_err(fail);
-        if graph.meta()?.erased != erased {
+        if graph.meta_once_upgraded()?.map(|meta| meta.erased) != erased {
             self.compacted(&mut state)?;
         }
         applied?;
