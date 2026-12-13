@@ -44,6 +44,7 @@ pub(crate) async fn run(home: Home, file: Option<String>) -> Result<(), String> 
         follows: false,
         read_only: true,
     });
+    memory.fetch_dictionary();
     let report = memory.evaluate(cases).await?;
     print!("{}", shown(&report));
     Ok(())

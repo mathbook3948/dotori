@@ -152,20 +152,14 @@ impl std::fmt::Debug for Memory {
 }
 
 impl Memory {
-    /// Starts fetching the Korean dictionary in the background. Until it arrives, words are
-    /// split by a simpler rule. Unless it only reads, a background job copies new records into
-    /// the graph, and with an embedding gives them vectors, after a model on this PC is
-    /// downloaded.
+    /// Unless it only reads, a background job copies new records into the graph, and with an
+    /// embedding gives them vectors, after a model on this PC is downloaded. Words are split by
+    /// a simpler rule until the Korean dictionary is in its folder, which
+    /// [`Memory::fetch_dictionary`] downloads.
     pub fn new(config: MemoryConfig) -> Arc<Self> {
         let embedding = config.embedding.clone();
         let memory = Self::make(config, embedding);
-        let folder = memory.config.dictionaries.clone();
         if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::spawn(async move {
-                if let Err(error) = dictionary::fetch(&folder).await {
-                    eprintln!("dotori: memory search uses a simpler word split: {error}");
-                }
-            });
             if let Some(embedder) = memory.embedder() {
                 prepare_later(embedder);
             }
@@ -174,6 +168,17 @@ impl Memory {
             }
         }
         memory
+    }
+
+    /// Starts downloading the Korean dictionary into its folder in the background, unless it is
+    /// there. The next search or write after it arrives splits words by it.
+    pub fn fetch_dictionary(&self) {
+        let folder = self.config.dictionaries.clone();
+        tokio::spawn(async move {
+            if let Err(error) = dictionary::fetch(&folder).await {
+                eprintln!("dotori: memory search uses a simpler word split: {error}");
+            }
+        });
     }
 
     /// Opens memory only to read it, with no background work. A graph that was never made is

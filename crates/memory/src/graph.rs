@@ -168,56 +168,39 @@ impl Graph {
 
     pub(crate) fn settle(&self) -> Result<(), String> {
         let mut tx = self.db.begin_write().map_err(fail)?;
-        let found = tx
-            .execute("MATCH (m:Meta) RETURN m.format", &Parameters::new())
+        let found = tx.execute(META, &Parameters::new()).map_err(fail)?;
+        let dimension = if found.rows().is_empty() {
+            tx.execute(
+                "INSERT (:Meta {format: $format, graph: $graph, seq: 0, words_done: 0, \
+                 vector_done: 0, vector_n: 0, chunking: $chunking, arrived: [], forgotten: [], \
+                 erased: 0})",
+                &Parameters::from([
+                    ("format", Value::from(FORMAT)),
+                    ("chunking", Value::from(CHUNKING)),
+                    ("graph", Value::from(uuid::Uuid::now_v7().to_string())),
+                ]),
+            )
             .map_err(fail)?;
-        match found.rows().first().and_then(|row| int(&row[0])) {
-            Some(format) if format > FORMAT => return Err(newer(format)),
-            Some(_) => {}
-            None => {
-                tx.execute(
-                    "INSERT (:Meta {format: $format, graph: $graph, seq: 0, words_done: 0, \
-                     vector_done: 0, vector_n: 0, chunking: $chunking, arrived: [], forgotten: [], \
-                     erased: 0})",
-                    &Parameters::from([
-                        ("format", Value::from(FORMAT)),
-                        ("chunking", Value::from(CHUNKING)),
-                        ("graph", Value::from(uuid::Uuid::now_v7().to_string())),
-                    ]),
-                )
-                .map_err(fail)?;
+            None
+        } else {
+            let meta = meta_in(&found)?;
+            if meta.format > FORMAT {
+                return Err(newer(meta.format));
             }
-        }
-        tx.commit().map_err(fail)?;
+            meta.dimension
+        };
         for (name, label) in KEYWORD_INDEXES {
-            self.db
-                .create_keyword_index(name, IndexTarget::Label(label), &["words"])
+            tx.create_keyword_index(name, IndexTarget::Label(label), &["words"])
                 .map_err(fail)?;
         }
         for (name, label, property) in PROPERTY_INDEXES {
-            self.db
-                .create_property_index(name, IndexTarget::Label(label), property)
+            tx.create_property_index(name, IndexTarget::Label(label), property)
                 .map_err(fail)?;
         }
-        if let Some(dimension) = self.meta()?.dimension {
-            self.vector_indexes(dimension)?;
+        if let Some(dimension) = dimension {
+            vector_indexes(&mut tx, dimension)?;
         }
-        Ok(())
-    }
-
-    fn vector_indexes(&self, dimension: usize) -> Result<(), String> {
-        for (name, label) in VECTOR_INDEXES {
-            self.db
-                .create_vector_index(
-                    name,
-                    IndexTarget::Label(label),
-                    "vector",
-                    dimension,
-                    VectorMetric::Cosine,
-                )
-                .map_err(fail)?;
-        }
-        Ok(())
+        tx.commit().map_err(fail)
     }
 
     pub(crate) fn db(&self) -> &Database {
@@ -502,24 +485,21 @@ impl Graph {
     /// Checks that vectors of `model` with `dimension` numbers go in the graph now, and makes
     /// the vector indexes for the first of them.
     pub(crate) fn ready_for_vectors(&self, model: &str, dimension: usize) -> Result<(), String> {
-        let meta = self.meta()?;
-        if meta.model.as_deref() != Some(model) {
-            return Err(String::from("the graph keeps vectors of another model now"));
+        if !first_vectors(&self.meta()?, model, dimension)? {
+            return Ok(());
         }
-        match meta.dimension {
-            Some(kept) if kept == dimension => Ok(()),
-            Some(_) => Err(String::from(
-                "the embedding made vectors of another length than before",
-            )),
-            None => {
-                self.vector_indexes(dimension)?;
-                self.execute(
-                    "MATCH (m:Meta) SET m.dimension = $dimension",
-                    &Parameters::from([("dimension", count_value(dimension))]),
-                )?;
-                Ok(())
-            }
+        let mut tx = self.begin_write()?;
+        let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
+        if !first_vectors(&meta, model, dimension)? {
+            return Ok(());
         }
+        vector_indexes(&mut tx, dimension)?;
+        tx.execute(
+            "MATCH (m:Meta) SET m.dimension = $dimension",
+            &Parameters::from([("dimension", count_value(dimension))]),
+        )
+        .map_err(fail)?;
+        tx.commit().map_err(fail)
     }
 
     /// Texts of the next records waiting for a vector of `model`, and the last record looked
@@ -785,6 +765,33 @@ impl Graph {
 pub(crate) const META: &str = "MATCH (m:Meta) RETURN m.format, m.graph, m.model, m.dimension, m.analyzer, \
                     m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared, \
                     m.erased, m.chunking";
+
+fn first_vectors(meta: &Meta, model: &str, dimension: usize) -> Result<bool, String> {
+    if meta.model.as_deref() != Some(model) {
+        return Err(String::from("the graph keeps vectors of another model now"));
+    }
+    match meta.dimension {
+        Some(kept) if kept == dimension => Ok(false),
+        Some(_) => Err(String::from(
+            "the embedding made vectors of another length than before",
+        )),
+        None => Ok(true),
+    }
+}
+
+fn vector_indexes(tx: &mut WriteTransaction<'_>, dimension: usize) -> Result<(), String> {
+    for (name, label) in VECTOR_INDEXES {
+        tx.create_vector_index(
+            name,
+            IndexTarget::Label(label),
+            "vector",
+            dimension,
+            VectorMetric::Cosine,
+        )
+        .map_err(fail)?;
+    }
+    Ok(())
+}
 
 /// What the `Meta` node says, or what a graph that has none yet holds: nothing, as a copy that
 /// waits for its first changes.
