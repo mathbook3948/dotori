@@ -485,3 +485,61 @@ async fn a_writer_that_lost_the_right_to_write_writes_nothing_until_it_holds_it_
         .expect("written once it holds the right again");
     assert_eq!(ids(&writer, "MATCH (r:Record) RETURN r.id"), ["r1", "r2"]);
 }
+
+fn stepped_down_in_format_17(config: &MemoryConfig) {
+    said_as(config, "r1", "같이 들은 말");
+    std::fs::write(
+        &config.graph,
+        include_bytes!("../fixtures/stepped-down-in-format-17.rhizodb"),
+    )
+    .expect("written");
+}
+
+#[tokio::test]
+async fn a_pc_that_stepped_down_in_an_older_graph_format_upgrades_it_once_it_leads() {
+    let config = following(config());
+    stepped_down_in_format_17(&config);
+    let memory = memory(config);
+
+    memory.follow(&[]).expect("follows");
+    memory.lead("a").expect("leads");
+
+    assert_eq!(ids(&memory, "MATCH (f:Fact) RETURN f.text"), ["옛 사실"]);
+    memory.add_fact(fact("새 사실", "r1")).await.expect("added");
+}
+
+#[tokio::test]
+async fn a_pc_that_runs_alone_writes_a_graph_it_stepped_down_from_in_an_older_format() {
+    let config = config();
+    stepped_down_in_format_17(&config);
+    let memory = memory(config);
+
+    assert!(memory.leads());
+    assert!(
+        memory
+            .found("같이", 10, None)
+            .expect("searched")
+            .contains("같이 들은 말")
+    );
+    assert_eq!(ids(&memory, "MATCH (f:Fact) RETURN f.text"), ["옛 사실"]);
+}
+
+#[tokio::test]
+async fn a_pc_that_follows_in_an_older_graph_format_takes_the_writers_upgrade() {
+    let a_config = following(config());
+    stepped_down_in_format_17(&a_config);
+    let a = memory(a_config);
+    a.lead("a").expect("leads");
+    let b_config = following(config());
+    stepped_down_in_format_17(&b_config);
+    let b = memory(b_config.clone());
+
+    sync(&a, &b, &b_config, "b");
+    a.add_fact(fact("새 사실", "r1")).await.expect("added");
+    sync(&a, &b, &b_config, "b");
+
+    assert_eq!(
+        ids(&b, "MATCH (f:Fact) RETURN f.text"),
+        ["새 사실", "옛 사실"]
+    );
+}

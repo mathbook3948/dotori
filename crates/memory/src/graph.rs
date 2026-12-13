@@ -150,9 +150,10 @@ impl Graph {
     }
 
     fn check_format(&self) -> Result<(), String> {
-        let format = self.meta()?.format;
-        if format > FORMAT {
-            return Err(newer(format));
+        if let Some(meta) = self.meta_once_upgraded()?
+            && meta.format > FORMAT
+        {
+            return Err(newer(meta.format));
         }
         Ok(())
     }
@@ -227,6 +228,17 @@ impl Graph {
 
     pub(crate) fn meta(&self) -> Result<Meta, String> {
         meta_in(&self.execute(META, &Parameters::new())?)
+    }
+
+    /// The graph's meta, or none while the graph waits for its writer to upgrade the storage
+    /// format it was written in. Only a write ends that wait: this PC's promotion, or the
+    /// writer's upgrade applied here.
+    pub(crate) fn meta_once_upgraded(&self) -> Result<Option<Meta>, String> {
+        match self.db.execute(META, &Parameters::new()) {
+            Ok(found) => meta_in(&found).map(Some),
+            Err(error) if error.kind() == ErrorKind::FormatUpgradePending => Ok(None),
+            Err(error) => Err(fail(error)),
+        }
     }
 
     /// Whether the graph holds no record yet.
