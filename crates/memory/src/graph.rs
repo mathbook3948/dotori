@@ -485,26 +485,21 @@ impl Graph {
     /// Checks that vectors of `model` with `dimension` numbers go in the graph now, and makes
     /// the vector indexes for the first of them.
     pub(crate) fn ready_for_vectors(&self, model: &str, dimension: usize) -> Result<(), String> {
-        let meta = self.meta()?;
-        if meta.model.as_deref() != Some(model) {
-            return Err(String::from("the graph keeps vectors of another model now"));
+        if !first_vectors(&self.meta()?, model, dimension)? {
+            return Ok(());
         }
-        match meta.dimension {
-            Some(kept) if kept == dimension => Ok(()),
-            Some(_) => Err(String::from(
-                "the embedding made vectors of another length than before",
-            )),
-            None => {
-                let mut tx = self.begin_write()?;
-                vector_indexes(&mut tx, dimension)?;
-                tx.execute(
-                    "MATCH (m:Meta) SET m.dimension = $dimension",
-                    &Parameters::from([("dimension", count_value(dimension))]),
-                )
-                .map_err(fail)?;
-                tx.commit().map_err(fail)
-            }
+        let mut tx = self.begin_write()?;
+        let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
+        if !first_vectors(&meta, model, dimension)? {
+            return Ok(());
         }
+        vector_indexes(&mut tx, dimension)?;
+        tx.execute(
+            "MATCH (m:Meta) SET m.dimension = $dimension",
+            &Parameters::from([("dimension", count_value(dimension))]),
+        )
+        .map_err(fail)?;
+        tx.commit().map_err(fail)
     }
 
     /// Texts of the next records waiting for a vector of `model`, and the last record looked
@@ -770,6 +765,19 @@ impl Graph {
 pub(crate) const META: &str = "MATCH (m:Meta) RETURN m.format, m.graph, m.model, m.dimension, m.analyzer, \
                     m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared, \
                     m.erased, m.chunking";
+
+fn first_vectors(meta: &Meta, model: &str, dimension: usize) -> Result<bool, String> {
+    if meta.model.as_deref() != Some(model) {
+        return Err(String::from("the graph keeps vectors of another model now"));
+    }
+    match meta.dimension {
+        Some(kept) if kept == dimension => Ok(false),
+        Some(_) => Err(String::from(
+            "the embedding made vectors of another length than before",
+        )),
+        None => Ok(true),
+    }
+}
 
 fn vector_indexes(tx: &mut WriteTransaction<'_>, dimension: usize) -> Result<(), String> {
     for (name, label) in VECTOR_INDEXES {
