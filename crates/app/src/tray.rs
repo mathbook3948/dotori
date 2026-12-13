@@ -2,7 +2,6 @@
 //! quitting from the tray stops the daemon.
 
 use std::env;
-use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -82,23 +81,10 @@ struct Items {
     settings: MenuItem,
     quit: MenuItem,
     shown: (String, Language),
-    pictured: Option<PathBuf>,
 }
 
 impl Items {
     fn follow(&mut self, tray: &TrayIcon) {
-        let picture = identity::icon();
-        if picture != self.pictured {
-            match tray_picture() {
-                Ok(shown) => {
-                    if let Err(error) = tray.set_icon(Some(shown)) {
-                        eprintln!("dotori: the tray keeps its old picture: {error}");
-                    }
-                }
-                Err(error) => eprintln!("dotori: the tray keeps its old picture: {error}"),
-            }
-            self.pictured = picture;
-        }
         let now = (identity::name(), language::current());
         if now == self.shown {
             return;
@@ -176,7 +162,6 @@ fn tray() -> Result<(TrayIcon, Items), String> {
         settings,
         quit,
         shown: (name, language::current()),
-        pictured: identity::icon(),
     };
     Ok((tray, items))
 }
@@ -204,8 +189,7 @@ fn launch(arguments: &[&str]) {
     }
 }
 
-/// The assistant's picture as the tray shows it: the owner's picture cut to a rounded square, or
-/// the acorn.
+/// The acorn as the tray shows it.
 pub(crate) fn tray_picture() -> Result<Icon, String> {
     Icon::from_rgba(app_icon::rgba(ICON_SIZE), ICON_SIZE, ICON_SIZE)
         .map_err(|error| error.to_string())

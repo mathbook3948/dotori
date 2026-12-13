@@ -1,6 +1,8 @@
 use std::future;
 use std::sync::atomic::AtomicU64;
 
+use dotori_connectors::channel::link::Link;
+use dotori_connectors::channel::room::Rooms;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -18,6 +20,7 @@ use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::asked_from;
 use dotori_secret::Secret;
+use tokio::sync::watch;
 
 use super::*;
 use crate::language::Language;
@@ -58,6 +61,8 @@ impl Channel for Room {
     }
 }
 
+impl Rooms for Room {}
+
 impl Cards for Room {
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>> {
         let message = self.next.fetch_add(1, Ordering::SeqCst).to_string();
@@ -86,8 +91,19 @@ impl Cards for Room {
         heard
     }
 
+    fn room(
+        &self,
+        _place: Place,
+    ) -> BoxFuture<'_, Option<dotori_connectors::channel::naming::RoomName>> {
+        Box::pin(async { None })
+    }
+
     fn direct_place(&self) -> Option<Place> {
         self.direct.clone()
+    }
+
+    fn link(&self) -> watch::Receiver<Link> {
+        watch::channel(Link::Up).1
     }
 }
 
@@ -232,7 +248,7 @@ async fn a_card_names_the_assistant_as_the_settings_call_it_now() {
     let mut desk = Desk::new();
     identity::choose(identity::Identity {
         name: Some(String::from("별")),
-        icon: None,
+        character: Default::default(),
     });
 
     desk.cards.ask(

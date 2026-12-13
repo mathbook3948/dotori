@@ -22,6 +22,8 @@ use dotori_connectors::llm::FALLBACK_LANGUAGE;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
+use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
+use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
@@ -46,15 +48,16 @@ use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::character::Character;
 use crate::instructions;
 use crate::language::Language;
+use crate::split_model::Split;
 use crate::words::words;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 4;
-const PRAGMAS: &str = "PRAGMA journal_mode = WAL;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -179,16 +182,15 @@ pub(crate) struct Settings {
     pub(crate) instructions: String,
 }
 
-/// What the owner calls the assistant and the picture it shows as. `icon` names an image the
-/// settings window kept in the `icons` folder; without one the windows show dotori's character
-/// and the tray shows the acorn.
+/// What the owner calls the assistant and how its character is dressed. Without a character the
+/// windows show dotori's own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssistantSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) icon: Option<String>,
+    pub(crate) character: Option<Character>,
 }
 
 /// The name the assistant goes by when the owner gives none.
@@ -472,6 +474,9 @@ pub(crate) struct SlackSettings {
     pub(crate) owner: Option<String>,
 }
 
+/// The models dotori talks to. `model` replies in the conversation. `summary_model` does the
+/// work behind it, such as summaries, memory and site skills: Claude Haiku on Anthropic, and the
+/// same model as the chat on the others, while it names none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) enum ModelSettings {
@@ -486,6 +491,8 @@ pub(crate) enum ModelSettings {
         context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_model: Option<String>,
     },
     Openai {
         model: String,
@@ -495,6 +502,8 @@ pub(crate) enum ModelSettings {
         max_tokens: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_model: Option<String>,
     },
     OpenaiCompatible {
         base_url: String,
@@ -503,6 +512,8 @@ pub(crate) enum ModelSettings {
         max_tokens: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_model: Option<String>,
     },
 }
 
@@ -512,6 +523,26 @@ impl ModelSettings {
             Self::Anthropic { .. } => Provider::Anthropic,
             Self::Openai { .. } => Provider::Openai,
             Self::OpenaiCompatible { .. } => Provider::OpenaiCompatible,
+        }
+    }
+
+    /// The id of the model that replies in the conversation.
+    pub(crate) fn chat_model(&self) -> &str {
+        match self {
+            Self::Anthropic { model, .. } => model.as_deref().unwrap_or(DEFAULT_MODEL),
+            Self::Openai { model, .. } | Self::OpenaiCompatible { model, .. } => model,
+        }
+    }
+
+    /// The id of the model that does the work behind the conversation.
+    pub(crate) fn summary_model(&self) -> &str {
+        match self {
+            Self::Anthropic { summary_model, .. } => {
+                summary_model.as_deref().unwrap_or(DEFAULT_SUMMARY_MODEL)
+            }
+            Self::Openai { summary_model, .. } | Self::OpenaiCompatible { summary_model, .. } => {
+                summary_model.as_deref().unwrap_or(self.chat_model())
+            }
         }
     }
 }
@@ -575,6 +606,7 @@ impl Default for ModelSettings {
             max_tokens: None,
             context_window: None,
             effort: None,
+            summary_model: None,
         }
     }
 }
@@ -705,6 +737,7 @@ fn discord_id(id: &str) -> bool {
 pub(crate) struct Form {
     pub(crate) provider: Provider,
     pub(crate) model: Option<String>,
+    pub(crate) summary_model: Option<String>,
     pub(crate) base_url: Option<String>,
     pub(crate) max_tokens: Option<u32>,
     pub(crate) context_window: Option<u32>,
@@ -720,9 +753,11 @@ impl Form {
                 max_tokens,
                 context_window,
                 effort,
+                summary_model,
             } => Self {
                 provider: Provider::Anthropic,
                 model,
+                summary_model,
                 base_url,
                 max_tokens,
                 context_window,
@@ -733,9 +768,11 @@ impl Form {
                 base_url,
                 max_tokens,
                 context_window,
+                summary_model,
             } => Self {
                 provider: Provider::Openai,
                 model: Some(model),
+                summary_model,
                 base_url,
                 max_tokens,
                 context_window,
@@ -746,9 +783,11 @@ impl Form {
                 model,
                 max_tokens,
                 context_window,
+                summary_model,
             } => Self {
                 provider: Provider::OpenaiCompatible,
                 model: Some(model),
+                summary_model,
                 base_url: Some(base_url),
                 max_tokens,
                 context_window,
@@ -778,6 +817,7 @@ impl Form {
                     .filter(|tokens| *tokens != DEFAULT_MAX_TOKENS),
                 context_window: self.context_window,
                 effort: self.effort,
+                summary_model: self.summary_model,
             }),
             Provider::Openai => match self.model {
                 Some(model) => Ok(ModelSettings::Openai {
@@ -785,6 +825,7 @@ impl Form {
                     base_url: self.base_url,
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
+                    summary_model: self.summary_model,
                 }),
                 None => Err(String::from(words().settings.openai_needs_model)),
             },
@@ -794,6 +835,7 @@ impl Form {
                     model,
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
+                    summary_model: self.summary_model,
                 }),
                 _ => Err(String::from(words().settings.openai_needs_address)),
             },
@@ -923,12 +965,19 @@ impl Settings {
         }
     }
 
-    /// Builds the main session's model, reading keys through `key`.
+    /// Builds the main session's model, reading keys through `key`. While the summary model is
+    /// not the chat model, the work behind the conversation goes to a second model.
     pub(crate) fn model(
         &self,
         key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
-        self.model_told(Some(self.named(DEFAULT_SYSTEM)), key)
+        let system = self.named(DEFAULT_SYSTEM);
+        let chat = self.model_named(self.model.chat_model(), &system, &key)?;
+        if self.model.summary_model() == self.model.chat_model() {
+            return Ok(chat);
+        }
+        let summary = self.model_named(self.model.summary_model(), &system, &key)?;
+        Ok(Arc::new(Split::new(chat, summary)))
     }
 
     fn named(&self, system: &str) -> String {
@@ -943,27 +992,26 @@ impl Settings {
             )
     }
 
-    fn model_told(
+    fn model_named(
         &self,
-        system: Option<String>,
-        key: impl Fn(&str) -> Option<Secret<String>>,
+        id: &str,
+        system: &str,
+        key: &impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
             ModelSettings::Anthropic {
-                model,
                 base_url,
                 max_tokens,
                 context_window,
                 effort,
+                ..
             } => {
                 let api_key = key(ANTHROPIC_KEY).ok_or_else(|| ModelError::MissingKey {
                     name: ANTHROPIC_KEY.to_owned(),
                     what: "Anthropic API key",
                 })?;
                 let mut config = AnthropicConfig::new(api_key);
-                if let Some(model) = model {
-                    config.model.clone_from(model);
-                }
+                id.clone_into(&mut config.model);
                 if let Some(base_url) = base_url {
                     config.base_url.clone_from(base_url);
                 }
@@ -972,49 +1020,43 @@ impl Settings {
                 }
                 config.context_window = *context_window;
                 config.effort.clone_from(effort);
-                if let Some(system) = system {
-                    config.system = system;
-                }
+                config.system = system.to_owned();
                 Ok(Arc::new(
                     Anthropic::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
             }
             ModelSettings::Openai {
-                model,
                 base_url,
                 max_tokens,
                 context_window,
+                ..
             } => {
                 let api_key = key(OPENAI_KEY).ok_or_else(|| ModelError::MissingKey {
                     name: OPENAI_KEY.to_owned(),
                     what: "OpenAI API key",
                 })?;
-                let mut config = OpenAiConfig::new(api_key, model.clone());
+                let mut config = OpenAiConfig::new(api_key, id.to_owned());
                 if let Some(base_url) = base_url {
                     config.base_url.clone_from(base_url);
                 }
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
-                if let Some(system) = system {
-                    config.system = system;
-                }
+                config.system = system.to_owned();
                 Ok(Arc::new(
                     OpenAi::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
             }
             ModelSettings::OpenaiCompatible {
                 base_url,
-                model,
                 max_tokens,
                 context_window,
+                ..
             } => {
-                let mut config = OpenAiCompatibleConfig::new(base_url.clone(), model.clone());
+                let mut config = OpenAiCompatibleConfig::new(base_url.clone(), id.to_owned());
                 config.api_key = key(MODEL_KEY);
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
-                if let Some(system) = system {
-                    config.system = system;
-                }
+                config.system = system.to_owned();
                 Ok(Arc::new(
                     OpenAiCompatible::new(config)
                         .map_err(|error| ModelError::Other(error.to_string()))?,
@@ -1399,7 +1441,7 @@ fn with<T>(
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    versioned::upgrading(path, PRAGMAS, SCHEMA, VERSION, upgrade)
+    versioned::upgrading(path, "", SCHEMA, VERSION, upgrade)
 }
 
 fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {

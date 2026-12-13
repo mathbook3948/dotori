@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use std::thread;
 
+use dotori_connectors::channel::link::Link;
 use dotori_core::llm::CheckError;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
@@ -51,6 +52,8 @@ use tokio::sync::oneshot;
 use crate::accounts;
 use crate::accounts::Site;
 use crate::accounts::Unchanged;
+use crate::channel_states;
+use crate::character::Character;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
@@ -59,7 +62,6 @@ use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
 use crate::home::Home;
-use crate::icons;
 use crate::language;
 use crate::language::Language;
 use crate::pc_store::PcStore;
@@ -98,6 +100,7 @@ use crate::settings::WindowSettings;
 use crate::settings::new_provider_id;
 use crate::settings::optional_key;
 use crate::site_icons;
+use crate::site_icons::Kept;
 use crate::site_icons::Source;
 use crate::vault;
 use crate::vault::Vault;
@@ -145,6 +148,8 @@ use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::icon_button;
+use crate::window::parts::link;
+use crate::window::parts::linked;
 use crate::window::parts::prose;
 use crate::window::parts::search_field;
 use crate::window::parts::short_url;
@@ -156,6 +161,7 @@ use crate::window::pcs::join_in_background;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
 use crate::window::sign_in;
+use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -174,6 +180,7 @@ use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
+use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
@@ -186,6 +193,7 @@ pub(crate) struct SettingsView {
     earlier: Settings,
     provider: Provider,
     model: Entity<TextInput>,
+    summary_model: Entity<TextInput>,
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
     context_window: Entity<TextInput>,
@@ -199,8 +207,8 @@ pub(crate) struct SettingsView {
     provider_card_tasks: Vec<Task<()>>,
     provider_card_seq: usize,
     provider_status_seq: usize,
-    runner_models: HashMap<ModelsOf, Vec<provider_status::Model>>,
-    runner_models_reading: HashSet<ModelsOf>,
+    runner_models: RunnerModels,
+    read_runner_models: ReadModels,
     provider_form: Folding<ProviderForm>,
     ask: Option<Modal>,
     hidden: HashMap<Provider, Form>,
@@ -222,11 +230,12 @@ pub(crate) struct SettingsView {
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
     connector_states: BTreeMap<String, State>,
+    channel_states: BTreeMap<String, Link>,
     connector_login: Option<ConnectorLogin>,
     connector_said: Option<ConnectorSaid>,
     copied: Copied,
     vault: Vault,
-    site_icons: HashMap<Source, PathBuf>,
+    site_icons: HashMap<Source, Option<PathBuf>>,
     site_icons_task: Option<Task<()>>,
     site_icons_stale: bool,
     read_site_icons: fn(&Path, &[Source]) -> bool,
@@ -236,7 +245,7 @@ pub(crate) struct SettingsView {
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
-    picking: Option<Task<()>>,
+    dressing: bool,
     browsing: Option<Task<()>>,
     note: Option<Note>,
     gaps: Vec<Gap>,
@@ -704,6 +713,38 @@ struct ModelsOf {
     account: Option<PathBuf>,
 }
 
+type ReadModels =
+    fn(RunnerKind, Option<&Path>, Option<&Path>, &[String]) -> Vec<provider_status::Model>;
+
+#[derive(Default)]
+struct RunnerModels {
+    read: HashMap<ModelsOf, Vec<provider_status::Model>>,
+    reading: HashSet<ModelsOf>,
+}
+
+impl RunnerModels {
+    fn of(&self, of: &ModelsOf) -> Awaited<&[provider_status::Model]> {
+        match self.read.get(of) {
+            Some(models) => Awaited::Known(models.as_slice()),
+            None if self.reading.contains(of) => Awaited::Reading,
+            None => Awaited::Known(&[]),
+        }
+    }
+
+    fn begin(&mut self, of: &ModelsOf) -> bool {
+        self.reading.insert(of.clone())
+    }
+
+    fn end(&mut self, of: ModelsOf, models: Vec<provider_status::Model>) {
+        self.reading.remove(&of);
+        if models.is_empty() {
+            self.read.remove(&of);
+        } else {
+            self.read.insert(of, models);
+        }
+    }
+}
+
 struct Signing {
     previous: Option<String>,
     id: Option<String>,
@@ -859,6 +900,7 @@ impl SettingsView {
         let sites = accounts::sites(&vault).unwrap_or_default();
         let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
+        let channel_states = channel_states::read(&PcStore::new(&home));
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
             let states_store = PcStore::new(&home);
@@ -872,13 +914,22 @@ impl SettingsView {
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
                     let states_at = states_store.clone();
-                    let states = cx
-                        .background_spawn(async move { connector_states::read(&states_at) })
+                    let (states, links) = cx
+                        .background_spawn(async move {
+                            (
+                                connector_states::read(&states_at),
+                                channel_states::read(&states_at),
+                            )
+                        })
                         .await;
                     let shown = view.update(cx, |view, cx| {
                         if view.connector_states != states {
                             view.connector_states = states;
                             view.look_up_site_icons(cx);
+                            cx.notify();
+                        }
+                        if view.channel_states != links {
+                            view.channel_states = links;
                             cx.notify();
                         }
                     });
@@ -944,6 +995,7 @@ impl SettingsView {
             earlier: settings,
             provider: form.provider,
             model: field("", form.model, cx),
+            summary_model: field("", form.summary_model, cx),
             base_url: field("", form.base_url, cx),
             api_key,
             context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
@@ -957,8 +1009,12 @@ impl SettingsView {
             provider_card_tasks: Vec::new(),
             provider_card_seq: 0,
             provider_status_seq: 0,
-            runner_models: HashMap::new(),
-            runner_models_reading: HashSet::new(),
+            runner_models: RunnerModels::default(),
+            read_runner_models: if cfg!(test) {
+                |_, _, _, _| Vec::new()
+            } else {
+                provider_status::models
+            },
             provider_form: Folding::default(),
             ask: None,
             hidden,
@@ -980,6 +1036,7 @@ impl SettingsView {
             connector_note: None,
             connector_bad: None,
             connector_states,
+            channel_states,
             connector_login: None,
             copied: Copied::default(),
             connector_said: None,
@@ -994,7 +1051,7 @@ impl SettingsView {
             _watch_vault: watch_vault,
             name,
             browser_path,
-            picking: None,
+            dressing: false,
             browsing: None,
             note: None,
             gaps: Vec::new(),
@@ -1067,6 +1124,7 @@ impl SettingsView {
             });
         };
         fill(&self.model, next.model, cx);
+        fill(&self.summary_model, next.summary_model, cx);
         fill(&self.base_url, next.base_url, cx);
         self.api_key.update(cx, |input, cx| input.set_text("", cx));
         fill(&self.effort, next.effort, cx);
@@ -1098,6 +1156,7 @@ impl SettingsView {
         Form {
             provider: self.provider,
             model: read(&self.model),
+            summary_model: read(&self.summary_model),
             base_url: read(&self.base_url),
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
                 .ok()
@@ -1175,9 +1234,10 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 self.provider,
                 text(&self.model),
+                text(&self.summary_model),
                 text(&self.base_url),
                 text(&self.api_key),
                 text(&self.effort),
@@ -1292,6 +1352,7 @@ impl SettingsView {
         }
         let fields = [
             (&self.model, "model"),
+            (&self.summary_model, "model"),
             (&self.base_url, "model"),
             (&self.api_key, "model"),
             (&self.context_window, "model"),
@@ -1441,7 +1502,7 @@ impl SettingsView {
             settings.save_parts(&self.home.settings(), parts)?;
             let used_after = settings.used_secrets();
             self.earlier = settings;
-            identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
+            identity::choose(Identity::read(&self.home.settings()));
             for name in used_before {
                 if !used_after.contains(&name) && !self.unused.contains(&name) {
                     self.unused.push(name);
@@ -1567,7 +1628,13 @@ impl SettingsView {
     }
 
     fn lock_model_fields(&self, locked: bool, cx: &mut Context<Self>) {
-        for input in [&self.api_key, &self.base_url, &self.model, &self.effort] {
+        for input in [
+            &self.api_key,
+            &self.base_url,
+            &self.model,
+            &self.summary_model,
+            &self.effort,
+        ] {
             input.update(cx, |input, cx| input.set_locked(locked, cx));
         }
     }
@@ -2091,9 +2158,15 @@ impl SettingsView {
         });
         let model = form::row(
             theme,
-            words.model,
+            words.chat_model,
             self.model_picker(theme, window, cx, Sits::Settings),
             served,
+        );
+        let summary = form::row(
+            theme,
+            words.summary_model,
+            self.summary_model_picker(theme, window, cx),
+            [],
         );
         let address = field(
             theme,
@@ -2133,6 +2206,7 @@ impl SettingsView {
             fields
                 .child(address)
                 .child(model)
+                .child(summary)
                 .child(key)
                 .child(capacity)
         } else {
@@ -2145,6 +2219,7 @@ impl SettingsView {
             fields
                 .child(address)
                 .child(model)
+                .child(summary)
                 .child(key)
                 .child(effort)
                 .child(capacity)
@@ -2179,7 +2254,7 @@ impl SettingsView {
         form::titled(
             theme,
             words.model_title,
-            Some((words.model_about)()),
+            None::<Div>,
             None::<Div>,
             form::filled(theme, body),
         )
@@ -2286,7 +2361,12 @@ impl SettingsView {
         Row::new(
             format!("provider-{at}"),
             vec![
-                table::named(theme, &Mark::Icon(provider_icon(kind)), &label, &model),
+                table::named(
+                    theme,
+                    &Mark::Icon(provider_icon(kind)),
+                    &label,
+                    model.as_ref().map(SharedString::as_str),
+                ),
                 account,
             ],
         )
@@ -3110,24 +3190,34 @@ impl SettingsView {
                         })
                         .await;
                     let _ = view.update(cx, |view, cx| {
-                        if view.provider_status_seq != seq {
-                            return;
-                        }
-                        let runs = matches!(
-                            status,
-                            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
-                        );
-                        if let Some(slot) = view.provider_status.get_mut(at) {
-                            *slot = status;
-                            cx.notify();
-                        }
-                        if named && runs && !view.runner_models.contains_key(&of) {
-                            view.read_models_of(of, cx);
+                        if view.provider_status_seq == seq {
+                            view.provider_checked(at, of, named, status, cx);
                         }
                     });
                 })
             })
             .collect();
+    }
+
+    fn provider_checked(
+        &mut self,
+        at: usize,
+        of: ModelsOf,
+        named: bool,
+        status: ProviderStatus,
+        cx: &mut Context<Self>,
+    ) {
+        let runs = matches!(
+            status,
+            ProviderStatus::Ready { .. } | ProviderStatus::Present { .. }
+        );
+        if let Some(slot) = self.provider_status.get_mut(at) {
+            *slot = status;
+            cx.notify();
+        }
+        if named && runs && !self.runner_models.read.contains_key(&of) {
+            self.read_models_of(of, cx);
+        }
     }
 
     fn models_of(&self, kind: RunnerKind, command: &str, account: Option<&str>) -> ModelsOf {
@@ -3148,23 +3238,26 @@ impl SettingsView {
         ))
     }
 
-    fn form_models(&self, cx: &App) -> &[provider_status::Model] {
+    fn form_models(&self, cx: &App) -> Awaited<&[provider_status::Model]> {
         self.form_models_of(cx)
-            .and_then(|of| self.runner_models.get(&of))
-            .map_or(&[], Vec::as_slice)
+            .map_or(Awaited::Known(&[]), |of| self.runner_models.of(&of))
     }
 
-    fn runner_model_caption(&self, at: usize) -> SharedString {
+    fn runner_model_caption(&self, at: usize) -> Awaited<SharedString> {
         let Some(provider) = self.providers.get(at) else {
-            return SharedString::default();
+            return Awaited::Known(SharedString::default());
         };
         let of = self.models_of(
             provider.kind,
             &provider.command,
             provider.account.as_deref(),
         );
-        let models = self.runner_models.get(&of).map_or(&[][..], Vec::as_slice);
-        runner_model_name(models, &provider.model)
+        let checking = matches!(self.provider_status.get(at), Some(ProviderStatus::Checking));
+        let models = match self.runner_models.of(&of) {
+            Awaited::Known([]) if checking => Awaited::Reading,
+            models => models,
+        };
+        runner_model_shown(models, &provider.model)
     }
 
     fn read_models(&mut self, cx: &mut Context<Self>) {
@@ -3174,15 +3267,16 @@ impl SettingsView {
     }
 
     fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
-        if cfg!(test) || !self.runner_models_reading.insert(of.clone()) {
+        if !self.runner_models.begin(&of) {
             return;
         }
         let hidden = self.earlier.secret_names();
+        let read = self.read_runner_models;
         cx.spawn(async move |view, cx| {
             let asked = of.clone();
             let models = cx
                 .background_spawn(async move {
-                    provider_status::models(
+                    read(
                         asked.kind,
                         asked.program.as_deref(),
                         asked.account.as_deref(),
@@ -3191,12 +3285,7 @@ impl SettingsView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.runner_models_reading.remove(&of);
-                if models.is_empty() {
-                    view.runner_models.remove(&of);
-                } else {
-                    view.runner_models.insert(of, models);
-                }
+                view.runner_models.end(of, models);
                 cx.notify();
             });
         })
@@ -4016,7 +4105,7 @@ impl SettingsView {
                         theme,
                         &Mark::picture_or_letter(None, &name),
                         &name,
-                        &named.hosts.join(", "),
+                        named.hosts.join(", ").as_str(),
                     ),
                     table::stacked(theme, said.token, said.token_sent),
                 ],
@@ -4034,10 +4123,8 @@ impl SettingsView {
         let mut rows: Vec<Row> = secrets.collect();
         let sites = self.sites.iter().map(|site| {
             let name = site.name.clone();
-            let mark = Mark::picture_or_letter(
-                self.site_icons
-                    .get(&Source::Site(site.origin.clone()))
-                    .cloned(),
+            let mark = Mark::looked_up(
+                self.site_icon(&Source::Site(site.origin.clone())),
                 &site.site,
             );
             let id = site.id.as_deref().unwrap_or(said.no_id);
@@ -4064,7 +4151,12 @@ impl SettingsView {
             Row::new(
                 name.clone(),
                 vec![
-                    table::named(theme, &mark, &site.site, &accounts::host(&site.origin)),
+                    table::named(
+                        theme,
+                        &mark,
+                        &site.site,
+                        accounts::host(&site.origin).as_str(),
+                    ),
                     table::stacked(theme, id, login),
                 ],
             )
@@ -4102,11 +4194,26 @@ impl SettingsView {
         if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
             return Mark::Icon(preset.icon);
         }
-        let shown = self
-            .connector_icon_sources(server)
-            .iter()
-            .find_map(|source| self.site_icons.get(source).cloned());
-        Mark::picture_or_letter(shown, &server.name)
+        let mut shown = Awaited::Known(None);
+        for source in self.connector_icon_sources(server) {
+            match self.site_icon(&source) {
+                Awaited::Known(Some(icon)) => {
+                    shown = Awaited::Known(Some(icon));
+                    break;
+                }
+                Awaited::Reading => shown = Awaited::Reading,
+                Awaited::Known(None) => {}
+            }
+        }
+        Mark::looked_up(shown, &server.name)
+    }
+
+    fn site_icon(&self, source: &Source) -> Awaited<Option<PathBuf>> {
+        match self.site_icons.get(source) {
+            Some(icon) => Awaited::Known(icon.clone()),
+            None if self.site_icons_task.is_some() => Awaited::Reading,
+            None => Awaited::Known(None),
+        }
     }
 
     fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
@@ -4136,29 +4243,53 @@ impl SettingsView {
         sources.sort();
         sources.dedup();
         self.site_icons_task = Some(cx.spawn(async move |view, cx| {
-            let shown = cx
+            let (at, asked) = (folder.clone(), sources.clone());
+            let kept = cx
+                .background_spawn(async move {
+                    asked
+                        .into_iter()
+                        .filter_map(|source| match site_icons::kept(&at, &source) {
+                            Kept::Icon(icon) => Some((source, Some(icon))),
+                            Kept::Nothing => Some((source, None)),
+                            Kept::Due => None,
+                        })
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| view.keep_site_icons(kept, cx));
+            let looked = cx
                 .background_spawn(async move {
                     read(&folder, &sources);
                     sources
                         .into_iter()
-                        .filter_map(|source| {
-                            let path = site_icons::shown(&folder, &source)?;
-                            Some((source, path))
+                        .map(|source| {
+                            let icon = site_icons::shown(&folder, &source);
+                            (source, icon)
                         })
-                        .collect::<HashMap<Source, PathBuf>>()
+                        .collect::<HashMap<Source, Option<PathBuf>>>()
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.site_icons_task = None;
-                if view.site_icons != shown {
-                    view.site_icons = shown;
-                    cx.notify();
-                }
+                view.show_site_icons(looked, cx);
                 if view.site_icons_stale {
                     view.look_up_site_icons(cx);
                 }
             });
         }));
+    }
+
+    fn keep_site_icons(&mut self, kept: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        let mut icons = self.site_icons.clone();
+        icons.extend(kept);
+        self.show_site_icons(icons, cx);
+    }
+
+    fn show_site_icons(&mut self, icons: HashMap<Source, Option<PathBuf>>, cx: &mut Context<Self>) {
+        if self.site_icons != icons {
+            self.site_icons = icons;
+            cx.notify();
+        }
     }
 
     fn secret_field(
@@ -4210,85 +4341,21 @@ impl SettingsView {
         cx.refresh_windows();
     }
 
-    fn pick_icon(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::new_static(words().settings.use_picture)),
+    /// Dresses the assistant as `character` and keeps it in the settings.
+    pub(super) fn dress(&mut self, character: Character, cx: &mut Context<Self>) {
+        let dressed = Settings::load(&self.home.settings()).and_then(|mut settings| {
+            let mut assistant = settings.assistant.take().unwrap_or_default();
+            assistant.character = (character != Character::default()).then_some(character);
+            settings.assistant = (assistant != AssistantSettings::default()).then_some(assistant);
+            settings.save_parts(&self.home.settings(), &["assistant"])?;
+            self.earlier.assistant = settings.assistant;
+            identity::choose(Identity::read(&self.home.settings()));
+            Ok(())
         });
-        let folder = self.home.icons();
-        self.picking = Some(cx.spawn(async move |view, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Ok(None)) | Err(_) => None,
-                Ok(Err(error)) => {
-                    eprintln!("dotori: no file picker: {error}");
-                    let _ = view.update(cx, |view, cx| {
-                        view.note = Some(Note::Failed(SharedString::new_static(
-                            words().settings.no_picker,
-                        )));
-                        cx.notify();
-                    });
-                    None
-                }
-            };
-            let Some(path) = path else {
-                return;
-            };
-            let kept = cx
-                .background_executor()
-                .spawn(async move {
-                    let fail = |error: std::io::Error| format!("{}: {error}", path.display());
-                    if std::fs::metadata(&path).map_err(fail)?.len() > icons::given_longest() {
-                        return Err(String::from(TOO_LARGE));
-                    }
-                    std::fs::read(&path)
-                        .map_err(fail)
-                        .and_then(|picture| icons::keep(&folder, &picture))
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| view.use_icon(kept, cx));
-        }));
-    }
-
-    fn use_icon(&mut self, kept: Result<String, String>, cx: &mut Context<Self>) {
-        let set = kept
-            .map_err(|error| {
-                eprintln!("dotori: the picture was not kept: {error}");
-                let words = &words().settings;
-                String::from(if error == TOO_LARGE {
-                    words.picture_too_large
-                } else if error.contains("does not read as an image") {
-                    words.picture_unreadable
-                } else {
-                    words.picture_not_saved
-                })
-            })
-            .and_then(|name| self.set_icon(Some(name)));
-        self.note = set
+        self.note = dressed
             .err()
             .map(|error| Note::Failed(SharedString::from(error)));
         cx.refresh_windows();
-    }
-
-    fn set_icon(&mut self, icon: Option<String>) -> Result<(), String> {
-        let mut settings = Settings::load(&self.home.settings())?;
-        let mut assistant = settings.assistant.take().unwrap_or_default();
-        assistant.icon = icon;
-        settings.assistant = (assistant != AssistantSettings::default()).then_some(assistant);
-        settings.save_parts(&self.home.settings(), &["assistant"])?;
-        let in_use = settings
-            .assistant
-            .as_ref()
-            .and_then(|assistant| assistant.icon.clone());
-        icons::prune(
-            &self.home.icons(),
-            &in_use.as_deref().into_iter().collect::<Vec<_>>(),
-        );
-        self.earlier.assistant = settings.assistant;
-        identity::choose(Identity::read(&self.home.settings(), &self.home.icons()));
-        Ok(())
     }
 
     fn identity_card(
@@ -4309,17 +4376,11 @@ impl SettingsView {
                     [form::about(words.identity_about)],
                     &self.name,
                 ),
-                form::row_beside(theme, words.picture, self.avatar(theme, window, cx), []),
-            ],
+                form::row_beside(theme, words.character, self.avatar(theme, cx), []),
+            ]
+            .into_iter()
+            .chain(self.dressing.then(|| self.wardrobe_rows(theme, cx))),
         )
-    }
-
-    fn drop_icon(&mut self, cx: &mut Context<Self>) {
-        let set = self.set_icon(None);
-        self.note = set
-            .err()
-            .map(|error| Note::Failed(SharedString::from(error)));
-        cx.refresh_windows();
     }
 
     fn look_card(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -4638,6 +4699,7 @@ impl SettingsView {
             theme,
             "Slack",
             (words.slack_about)(),
+            self.link_line(theme, "slack", on),
             switch(theme, "slack-switch", on, self.flipped("slack-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -4654,7 +4716,7 @@ impl SettingsView {
             self.secret_field(theme, window, cx, words.app_token, &self.slack_app_token);
         let bot_token =
             self.secret_field(theme, window, cx, words.bot_token, &self.slack_bot_token);
-        card.child(guide(theme, &words.slack_steps))
+        card.child(guide(theme, "slack", words.slack_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -4681,6 +4743,7 @@ impl SettingsView {
             theme,
             "Telegram",
             (words.telegram_about)(),
+            self.link_line(theme, "telegram", on),
             switch(
                 theme,
                 "telegram-switch",
@@ -4699,13 +4762,17 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.telegram_token);
-        card.child(guide(theme, &words.telegram_steps))
+        card.child(guide(theme, "telegram", words.telegram_steps))
             .child(field_ringed(
                 theme,
                 window,
                 cx,
                 words.telegram_owner,
-                [form::about(words.telegram_owner_hint)],
+                [form::about(linked(
+                    theme,
+                    "telegram-owner",
+                    words.telegram_owner_hint,
+                ))],
                 &self.telegram_owner,
                 self.alarmed(&self.telegram_owner),
             ))
@@ -4715,6 +4782,25 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    fn link_line(&self, theme: &Theme, kind: &str, on: bool) -> Option<gpui::Div> {
+        let link = self.channel_states.get(kind).filter(|_| on)?;
+        let said = (words().settings.channel_link)(*link)?;
+        let color = match link {
+            Link::Retrying => theme.warn,
+            _ => theme.danger,
+        };
+        Some(
+            div()
+                .debug_selector({
+                    let kind = kind.to_owned();
+                    move || format!("{kind}-link")
+                })
+                .text_xs()
+                .text_color(color)
+                .child(said),
+        )
+    }
+
     fn discord_card(
         &self,
         theme: &Theme,
@@ -4727,6 +4813,7 @@ impl SettingsView {
             theme,
             "Discord",
             (words.discord_about)(),
+            self.link_line(theme, "discord", on),
             switch(theme, "discord-switch", on, self.flipped("discord-switch"))
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -4740,7 +4827,7 @@ impl SettingsView {
             return card;
         }
         let token = self.secret_field(theme, window, cx, words.bot_token, &self.discord_token);
-        card.child(guide(theme, &words.discord_steps))
+        card.child(guide(theme, "discord", words.discord_steps))
             .child(field_ringed(
                 theme,
                 window,
@@ -4775,7 +4862,6 @@ fn vault_failed(keeping: bool, error: &str) -> String {
 
 const VAULT_TRUSTED: &str = "vault-trusted";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
-const TOO_LARGE: &str = "the picture is larger than 20 MB";
 
 fn a_name(typed: &str, longest: usize) -> Result<(), String> {
     if typed.chars().count() > longest {
@@ -5919,17 +6005,12 @@ impl SettingsView {
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
                 .trim_end_matches('/');
-            div()
-                .id("connector-token-page")
-                .debug_selector(|| String::from("connector-token-page"))
-                .text_xs()
-                .line_height(px(18.))
-                .text_color(theme.text)
-                .font_weight(FontWeight::SEMIBOLD)
-                .cursor_pointer()
-                .child(format!("{shown} \u{2197}"))
-                .in_tab_order(theme)
-                .on_click(move |_, _, cx| cx.open_url(page))
+            div().flex().text_xs().line_height(px(18.)).child(link(
+                theme,
+                "connector-token-page",
+                shown.to_owned(),
+                page,
+            ))
         });
         if fields.is_empty() && page.is_none() {
             return None;
@@ -6029,6 +6110,7 @@ fn channel_card(
     theme: &Theme,
     title: &'static str,
     about: impl Into<SharedString>,
+    link: Option<gpui::Div>,
     switch: impl IntoElement,
 ) -> gpui::Div {
     div().flex().flex_col().gap_4().child(
@@ -6054,7 +6136,8 @@ fn channel_card(
                             .text_xs()
                             .text_color(theme.muted)
                             .child(prose(&about.into())),
-                    ),
+                    )
+                    .children(link),
             )
             .child(switch),
     )
@@ -6136,7 +6219,7 @@ fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> 
     (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
 }
 
-fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
+fn guide(theme: &Theme, key: &str, steps: &[Linked]) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -6166,7 +6249,11 @@ fn guide(theme: &Theme, steps: &[&'static str]) -> gpui::Div {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(SharedString::from((n + 1).to_string())),
                 )
-                .child(div().flex_1().min_w_0().child(prose(words)))
+                .child(div().flex_1().min_w_0().child(linked(
+                    theme,
+                    &format!("{key}-step-{n}"),
+                    words,
+                )))
         }))
 }
 
@@ -6596,12 +6683,15 @@ mod instructions;
 #[path = "picker.rs"]
 mod picker;
 
+#[path = "wardrobe.rs"]
+mod wardrobe;
+
 #[path = "search.rs"]
 mod search;
 
 use picker::Served;
 use picker::Sits;
-use picker::runner_model_name;
+use picker::runner_model_shown;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]

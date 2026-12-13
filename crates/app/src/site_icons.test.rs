@@ -357,3 +357,24 @@ fn an_icon_goes_only_after_a_week_that_no_source_named_it() {
     );
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn what_is_kept_for_a_source_says_whether_a_look_still_has_to_ask() {
+    let folder = std::env::temp_dir().join(format!("dotori-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let given = Source::Site(String::from("https://given.example"));
+    let none = Source::Site(String::from("https://none.example"));
+    let unasked = Source::Site(String::from("https://unasked.example"));
+    let given_at = path(&folder, &given).expect("a file");
+    std::fs::write(&given_at, [1]).expect("written");
+    std::fs::write(path(&folder, &none).expect("a file"), []).expect("written");
+
+    assert_eq!(kept(&folder, &given), Kept::Icon(given_at));
+    assert_eq!(
+        kept(&folder, &none),
+        Kept::Nothing,
+        "it gave none a moment ago"
+    );
+    assert_eq!(kept(&folder, &unasked), Kept::Due);
+    let _ = std::fs::remove_dir_all(&folder);
+}

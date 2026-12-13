@@ -24,7 +24,7 @@ fn the_parser_versions_kept_with_cached_pages_are_the_ones_built_in() {
 
 #[test]
 fn each_format_has_its_own_code() {
-    for format in [Format::Pdf, Format::Docx] {
+    for format in [Format::Pdf, Format::Docx, Format::Doc] {
         assert_eq!(Format::from_code(format.code()), Some(format));
     }
     assert_eq!(Format::from_code(b'x'), None);

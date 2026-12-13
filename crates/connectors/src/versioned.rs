@@ -12,7 +12,11 @@ const BUSY: Duration = Duration::from_secs(5);
 /// Opens the SQLite file at `path`, sets the connection up with `pragmas`, makes its tables with
 /// `schema`, and marks the file with `version` in `PRAGMA user_version`. A file a newer dotori
 /// wrote is refused. A file from before formats were marked holds the first format. While another
-/// process writes, the connection waits a few seconds rather than failing.
+/// process writes, the connection waits a few seconds rather than failing. Every file is kept in
+/// WAL mode, so a write appends to one log instead of making and removing a journal file, and a
+/// read never waits on it. A commit is flushed to the disk at the next checkpoint rather than at
+/// once, unless `pragmas` say otherwise: a crash of dotori loses nothing, and a power cut can lose
+/// only the last writes.
 pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Connection, String> {
     upgrading(path, pragmas, schema, version, |_, _| Ok(()))
 }
@@ -40,6 +44,12 @@ pub fn upgrading(
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
+    connection
+        .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+        .map_err(fail)?;
+    connection
+        .execute_batch("PRAGMA synchronous = NORMAL")
+        .map_err(fail)?;
     connection.execute_batch(pragmas).map_err(fail)?;
     let mut found = kept_version(&connection).map_err(fail)?;
     if found < version {
@@ -63,6 +73,50 @@ pub fn upgrading(
         ));
     }
     Ok(connection)
+}
+
+/// A connection to a file that overwrites what it removes, with `secure_delete`. After any
+/// work that changed the file it moves the WAL into the file and cuts it to nothing, so a value
+/// a write removed or replaced is left in neither. When another process holds the WAL open, it
+/// tries again after the next work.
+#[derive(Debug)]
+pub struct Scrubbing {
+    connection: Connection,
+    pending: bool,
+}
+
+impl Scrubbing {
+    pub fn new(connection: Connection) -> Self {
+        Self {
+            connection,
+            pending: true,
+        }
+    }
+
+    /// Runs `work` on the connection, then scrubs the WAL if `work` changed the file or an
+    /// earlier scrub could not finish. The first work also scrubs what an earlier process may
+    /// have left. A scrub that fails stays pending and never turns committed work into an error.
+    pub fn run<T>(
+        &mut self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let before = self.connection.total_changes();
+        let done = work(&self.connection)?;
+        if self.pending || self.connection.total_changes() != before {
+            let busy = self
+                .connection
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    row.get::<_, i64>(0)
+                });
+            self.pending = !matches!(busy, Ok(0));
+        }
+        Ok(done)
+    }
+
+    /// Whether the last scrub could not finish and waits for the next work.
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
 }
 
 /// An error that stops an upgrade with `message`, which the caller sees after the file's path.

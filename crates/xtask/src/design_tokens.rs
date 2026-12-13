@@ -7,6 +7,7 @@ use std::process::Stdio;
 const DESIGN: &str = "DESIGN.md";
 const THEMES: &str = "crates/app/src/window/themes.rs";
 const LOGO: &str = "logo";
+const CHARACTER: &str = "character";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -17,6 +18,7 @@ pub struct Palette {
 pub struct Colors {
     pub themes: Vec<(String, Palette, Palette)>,
     pub logo: (Palette, Palette),
+    pub character: (Palette, Palette),
 }
 
 pub fn leaves(design: &str) -> Result<Vec<(Vec<String>, String)>, String> {
@@ -71,6 +73,7 @@ fn empty() -> Palette {
 pub fn colors(design: &str) -> Result<Colors, String> {
     let mut themes: Vec<(String, Palette, Palette)> = Vec::new();
     let mut logo = (empty(), empty());
+    let mut character = (empty(), empty());
     for (path, value) in leaves(design)? {
         if path.first().map(String::as_str) != Some("colors") {
             continue;
@@ -93,6 +96,12 @@ pub fn colors(design: &str) -> Result<Colors, String> {
         }
         let palette = if name == LOGO {
             if light { &mut logo.0 } else { &mut logo.1 }
+        } else if name == CHARACTER {
+            if light {
+                &mut character.0
+            } else {
+                &mut character.1
+            }
         } else {
             let at = match themes.iter().position(|(known, _, _)| known == name) {
                 Some(at) => at,
@@ -133,7 +142,16 @@ pub fn colors(design: &str) -> Result<Colors, String> {
             "colors.{LOGO}: needs the same tokens in its light and dark looks"
         ));
     }
-    Ok(Colors { themes, logo })
+    if keys(&character.0) != keys(&character.1) || character.0.entries.is_empty() {
+        return Err(format!(
+            "colors.{CHARACTER}: needs the same tokens in its light and dark looks"
+        ));
+    }
+    Ok(Colors {
+        themes,
+        logo,
+        character,
+    })
 }
 
 pub fn hex(value: &str) -> Option<u32> {
@@ -166,9 +184,25 @@ pub fn render(colors: &Colors) -> String {
             )
         })
         .collect();
+    let paints: String = colors
+        .character
+        .0
+        .entries
+        .iter()
+        .zip(&colors.character.1.entries)
+        .map(|((token, light), (_, dark))| {
+            format!(
+                "(\"{token}\", hex(0x{:08X}), hex(0x{:08X})),",
+                hex(light).unwrap_or(0),
+                hex(dark).unwrap_or(0)
+            )
+        })
+        .collect();
     format!(
         "//! The colors of DESIGN.md as code. `mise run design` writes this file from DESIGN.md and\n\
          //! `mise run check` fails when it falls behind, so change the colors there.\n\
+         \n\
+         use gpui::Rgba;\n\
          \n\
          use crate::window::theme::Logo;\n\
          use crate::window::theme::Theme;\n\
@@ -178,10 +212,15 @@ pub fn render(colors: &Colors) -> String {
          pub(crate) const THEMES: [(&str, Theme, Theme); {}] = [{themes}];\n\
          \n\
          /// The logo's colors on a light theme and on a dark one.\n\
-         pub(crate) const LOGO: (Logo, Logo) = ({}, {});\n",
+         pub(crate) const LOGO: (Logo, Logo) = ({}, {});\n\
+         \n\
+         /// The paints the owner dresses the character in: each one's name, its light look and its\n\
+         /// dark look.\n\
+         pub(crate) const PAINTS: [(&str, Rgba, Rgba); {}] = [{paints}];\n",
         colors.themes.len(),
         palette("Logo", &colors.logo.0),
         palette("Logo", &colors.logo.1),
+        colors.character.0.entries.len(),
     )
 }
 

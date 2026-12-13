@@ -29,11 +29,15 @@ use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
+use crate::window::skeleton::Awaited;
+use crate::window::skeleton::Skeleton;
+use crate::window::skeleton::breathing;
 use crate::window::theme::Theme;
 
 const MARK: f32 = 32.;
 const BUTTON: f32 = 30.;
 const BUTTON_ICON: f32 = 16.;
+const UNDER_SKELETON: f32 = 64.;
 
 /// How wide a column is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,12 +58,13 @@ pub(crate) struct Column {
 }
 
 /// What opens a row: the thing's own picture, an icon for its kind, or the first letter of its
-/// name.
+/// name. While the picture is still being looked up, the tile waits empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Mark {
     Picture(PathBuf),
     Icon(&'static str),
     Letter(String),
+    Reading,
 }
 
 impl Mark {
@@ -70,12 +75,23 @@ impl Mark {
             None => Self::Letter(name.graphemes(true).next().unwrap_or("?").to_uppercase()),
         }
     }
+
+    /// Like `picture_or_letter`, for a picture still being looked up: the letter shows only
+    /// once the look found none.
+    pub(crate) fn looked_up(picture: Awaited<Option<PathBuf>>, name: &str) -> Self {
+        match picture {
+            Awaited::Reading => Self::Reading,
+            Awaited::Known(picture) => Self::picture_or_letter(picture, name),
+        }
+    }
 }
 
 type Opens = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 
 /// A row: one cell for each column, the button that removes the thing, which shows when the
-/// pointer rests on the row, what a click on the row does, and what shows under its cells.
+/// pointer rests on the row, what a click on the row does, and what shows under its cells. Its
+/// key names it among the table's rows and scopes what its cells keep from frame to frame,
+/// such as a skeleton's breath, so two rows never share it.
 pub(crate) struct Row {
     key: SharedString,
     cells: Vec<AnyElement>,
@@ -210,7 +226,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                     .on_click(open)
                     .into_any_element()
             }
-            None => cells.into_any_element(),
+            None => cells.id(row.key).into_any_element(),
         };
         div()
             .group(group)
@@ -260,9 +276,21 @@ fn line_up(
 }
 
 /// The cell that opens a row: the mark, the name on one line, and under it one `muted` line,
-/// such as the address the thing lives at, unless `under` is empty. Both lines take the cell's
-/// whole width.
-pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyElement {
+/// such as the address the thing lives at, unless `under` is empty. While `under` is still
+/// being read, a skeleton takes its line. Both lines take the cell's whole width.
+pub(crate) fn named<'a>(
+    theme: &Theme,
+    mark: &Mark,
+    name: &str,
+    under: impl Into<Awaited<&'a str>>,
+) -> AnyElement {
+    let under = match under.into() {
+        Awaited::Known("") => None,
+        Awaited::Known(under) => Some(line(under.to_owned()).into_any_element()),
+        Awaited::Reading => {
+            Some(Skeleton::words(theme, "under-skeleton", UNDER_SKELETON).into_any_element())
+        }
+    };
     div()
         .flex()
         .flex_1()
@@ -282,13 +310,8 @@ pub(crate) fn named(theme: &Theme, mark: &Mark, name: &str, under: &str) -> AnyE
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(line(name.to_owned())),
                 )
-                .when(!under.is_empty(), |lines| {
-                    lines.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .child(line(under.to_owned())),
-                    )
+                .when_some(under, |lines, under| {
+                    lines.child(div().text_xs().text_color(theme.muted).child(under))
                 }),
         )
         .into_any_element()
@@ -345,6 +368,10 @@ pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
                 .text_color(theme.muted)
                 .child(letter.clone()),
         ),
+        Mark::Reading => div()
+            .flex_none()
+            .debug_selector(|| String::from("mark-skeleton"))
+            .child(breathing("mark-skeleton", tile)),
     }
 }
 

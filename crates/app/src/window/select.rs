@@ -22,10 +22,9 @@ use gpui::TextLayout;
 use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::relative;
 
-use crate::window::parts::SPACE;
+use crate::window::spaced;
 
 /// What goes between a piece and the one before it when the selection is copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,12 +477,11 @@ impl Pen {
             state.marked.filter(|_| through),
             |word, color| {
                 word.relative().bg(color).child(
-                    div()
+                    spaced::space()
                         .absolute()
                         .top_0()
                         .bottom_0()
                         .left(relative(1.))
-                        .w(px(SPACE))
                         .bg(color),
                 )
             },

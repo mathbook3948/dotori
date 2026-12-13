@@ -1,6 +1,6 @@
 use super::*;
 
-const DESIGN_MD: &str = "---\nversion: alpha\nname: demo\ncolors:\n  plain:\n    light:\n      canvas: \"#F4F5F7\"\n      selection: \"#2F6FEB40\"\n    dark:\n      canvas: \"#0F1114\"\n      selection: \"#5B8DEF55\"\n  logo:\n    light:\n      cap: \"#5B3A1E\"\n    dark:\n      cap: \"#8B5A2B\"\ntypography:\n  body:\n    fontSize: 14px\n---\n\n# demo\n";
+const DESIGN_MD: &str = "---\nversion: alpha\nname: demo\ncolors:\n  plain:\n    light:\n      canvas: \"#F4F5F7\"\n      selection: \"#2F6FEB40\"\n    dark:\n      canvas: \"#0F1114\"\n      selection: \"#5B8DEF55\"\n  logo:\n    light:\n      cap: \"#5B3A1E\"\n    dark:\n      cap: \"#8B5A2B\"\n  character:\n    light:\n      acorn: \"#C98A4B\"\n    dark:\n      acorn: \"#D99A5B\"\ntypography:\n  body:\n    fontSize: 14px\n---\n\n# demo\n";
 
 #[test]
 fn the_themes_and_the_logo_are_read_from_the_front_matter() {

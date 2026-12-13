@@ -6,10 +6,15 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use dotori_core::BoxFuture;
-use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
+
+use crate::channel::link::Link;
+
+use crate::channel::naming::RoomName;
+use crate::channel::room::Rooms;
 
 /// What a shortened card says at its end, since only the window shows a value whole.
 pub const WHOLE_ON_PC: &str = "전체 보기는 PC의 dotori 창에서 해요";
@@ -52,7 +57,7 @@ pub struct Press {
 }
 
 /// A chat channel that posts cards and passes on the owner's presses.
-pub trait Cards: Channel {
+pub trait Cards: Rooms {
     /// Posts `card` in `place` and says where it went.
     fn post(&self, place: Place, card: Card) -> BoxFuture<'_, Result<Posted, ChannelError>>;
 
@@ -71,6 +76,13 @@ pub trait Cards: Channel {
 
     /// The place in this channel that only the owner reads, if it has one.
     fn direct_place(&self) -> Option<Place>;
+
+    /// What the owner sees `place` called in the chat app now, or `None` when the app cannot
+    /// tell. It may ask the app, so a caller bounds how long it waits.
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<RoomName>>;
+
+    /// How the connection is doing, from now on.
+    fn link(&self) -> watch::Receiver<Link>;
 }
 
 /// Who was already told that a card's buttons are the owner's, so each person hears it once per

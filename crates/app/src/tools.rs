@@ -7,6 +7,7 @@ use std::fmt;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 
 use dotori_connectors::sub_session::cli::McpAddress;
 use dotori_connectors::sub_session::cli::McpServer;
@@ -55,6 +56,7 @@ use crate::live;
 use crate::live::Looked;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
+use crate::relay_retries::Retries;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
@@ -236,10 +238,23 @@ struct Relays {
 }
 
 async fn watch_relays(mut relays: Relays) {
+    let mut retries = Retries::default();
     loop {
         time::sleep(RELAY_LOOK).await;
         let now = live::looked(&relays.home.settings(), &relays.vault);
         if relays.seen.as_ref() == Some(&now) {
+            if retries.due(relays.connected.retrying(), Instant::now()) {
+                relays.connected.retry().await;
+                connector_states::write(
+                    &PcStore::new(&relays.home),
+                    Relayer::McpServer,
+                    &relays.connected.states(),
+                );
+                relays
+                    .shared
+                    .replace(together(&relays.base, &relays.connected))
+                    .await;
+            }
             continue;
         }
         let Ok(settings) = Settings::load(&relays.home.settings()) else {

@@ -180,3 +180,87 @@ fn an_upgrade_runs_with_the_pragmas_already_set() {
 
     assert_eq!(secure, Some(1));
 }
+
+#[test]
+fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
+    let path = folder("wal").join("notes.sqlite3");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    Connection::open(&path)
+        .expect("opened")
+        .execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);")
+        .expect("made");
+
+    let opened = open(&path, "", SCHEMA, 1).expect("opened");
+    opened
+        .execute("INSERT INTO notes (text) VALUES ('a')", [])
+        .expect("inserted");
+
+    let mode: String = opened
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(mode, "wal");
+    assert!(!path.with_extension("sqlite3-journal").exists());
+    let synchronous: i64 = opened
+        .query_row("PRAGMA synchronous", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(synchronous, 1, "flushed at checkpoints");
+}
+
+#[test]
+fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
+    let path = folder("scrub").join("notes.sqlite3");
+    let opened = open(&path, "PRAGMA secure_delete = ON;", SCHEMA, 1).expect("opened");
+    opened.busy_timeout(Duration::from_millis(50)).expect("set");
+    let mut scrubbing = Scrubbing::new(opened);
+    let log = path.with_extension("sqlite3-wal");
+    let reader = Connection::open(&path).expect("opened");
+    reader.execute_batch("BEGIN").expect("began");
+    let _: i64 = reader
+        .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+        .expect("read");
+
+    scrubbing
+        .run(|connection| connection.execute("INSERT INTO notes (text) VALUES ('secret')", []))
+        .expect("written");
+    assert!(scrubbing.pending(), "a reader holds the log");
+
+    reader.execute_batch("COMMIT").expect("ended");
+    scrubbing
+        .run(|connection| {
+            connection.query_row("SELECT COUNT(*) FROM notes", [], |row| row.get::<_, i64>(0))
+        })
+        .expect("read");
+
+    assert!(!scrubbing.pending());
+    assert_eq!(
+        std::fs::metadata(&log).map(|meta| meta.len()).unwrap_or(0),
+        0
+    );
+}
+
+#[test]
+fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
+    let path = folder("left").join("notes.sqlite3");
+    let earlier = open(&path, "", SCHEMA, 1).expect("opened");
+    let holder = Connection::open(&path).expect("opened");
+    let _: i64 = holder
+        .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+        .expect("read");
+    earlier
+        .execute("INSERT INTO notes (text) VALUES ('secret')", [])
+        .expect("written");
+    drop(earlier);
+    let log = path.with_extension("sqlite3-wal");
+    assert!(std::fs::metadata(&log).expect("kept").len() > 0);
+
+    let mut scrubbing = Scrubbing::new(open(&path, "", SCHEMA, 1).expect("opened"));
+    scrubbing
+        .run(|connection| {
+            connection.query_row("SELECT COUNT(*) FROM notes", [], |row| row.get::<_, i64>(0))
+        })
+        .expect("read");
+
+    assert!(!scrubbing.pending());
+    assert_eq!(std::fs::metadata(&log).expect("kept").len(), 0);
+    drop(holder);
+}

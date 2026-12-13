@@ -10,6 +10,7 @@ use std::thread;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
+use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 use dotori_connectors::llm::openai::DEFAULT_BASE_URL as OPENAI_ADDRESS;
 use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
@@ -17,6 +18,7 @@ use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
 use dotori_connectors::llm::openai_compatible::OpenAiCompatibleConfig;
 use dotori_core::llm::CheckError;
 use dotori_secret::Secret;
+use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
 use gpui::Corner;
@@ -54,6 +56,8 @@ use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::tip;
+use crate::window::skeleton::Awaited;
+use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -64,7 +68,7 @@ const CLAUDE_MODELS: [(&str, &str); 4] = [
     ("claude-fable-5-2", "Claude Fable 5.2"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     (DEFAULT_MODEL, "Claude Sonnet 5.5"),
-    ("claude-haiku-5-5", "Claude Haiku 5.5"),
+    (DEFAULT_SUMMARY_MODEL, "Claude Haiku 5.5"),
 ];
 
 /// The name a runner's model goes by: the agent's own name for it, the words for the agent's
@@ -83,6 +87,18 @@ pub(super) fn runner_model_name(models: &[provider_status::Model], value: &str) 
         )
 }
 
+/// The name a runner's model goes by once its agent's names are read. The default needs no
+/// names; any other model waits for them, so the value never shows in place of its name.
+pub(super) fn runner_model_shown(
+    models: Awaited<&[provider_status::Model]>,
+    value: &str,
+) -> Awaited<SharedString> {
+    match models {
+        Awaited::Reading if !value.trim().is_empty() => Awaited::Reading,
+        models => Awaited::Known(runner_model_name(models.known().unwrap_or_default(), value)),
+    }
+}
+
 const CLAUDE_ADDRESS: &str = "https://api.anthropic.com";
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -95,6 +111,8 @@ fn default_effort(model: &str) -> &'static str {
 }
 
 const ROW: f32 = 38.;
+
+const SHOWN_SKELETON: f32 = 96.;
 const DETAILED_ROW: f32 = 56.;
 const DETAILED_WIDTH: f32 = 320.;
 const ROWS_SHOWN: usize = 8;
@@ -103,7 +121,12 @@ const GAP: f32 = 4.;
 const WINDOW_EDGE: f32 = 8.;
 
 pub(super) const MODEL_PICKER: &str = "model-picker";
+pub(super) const SUMMARY_PICKER: &str = "summary-model-picker";
 pub(super) const EFFORT_PICKER: &str = "effort-picker";
+
+fn names_models(id: &str) -> bool {
+    matches!(id, MODEL_PICKER | SUMMARY_PICKER | RUNNER_MODEL_PICKER)
+}
 
 /// What the provider answered when asked for its models, as ids and the names to show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -237,9 +260,6 @@ impl Action {
     }
 }
 
-/// The id an open menu of actions keeps in `open_picker`, as the menu under the picture.
-pub(super) const AVATAR_MENU: &str = "avatar-menu";
-
 pub(super) struct Pick {
     pub(super) value: String,
     pub(super) label: SharedString,
@@ -256,12 +276,29 @@ pub(super) enum Sits {
 struct Picker {
     id: &'static str,
     sits: Sits,
-    shown: SharedString,
+    shown: Awaited<SharedString>,
     chosen: String,
     picks: Vec<Pick>,
     searchable: bool,
     prefix: Option<&'static str>,
     input: Option<Entity<TextInput>>,
+}
+
+fn shown_line(theme: &Theme, picker: &Picker) -> AnyElement {
+    match &picker.shown {
+        Awaited::Known(shown) => line(shown.clone()).into_any_element(),
+        Awaited::Reading => {
+            let id = picker.id;
+            div()
+                .debug_selector(move || format!("{id}-skeleton"))
+                .child(Skeleton::words(
+                    theme,
+                    SharedString::from(format!("{id}-skeleton")),
+                    SHOWN_SKELETON,
+                ))
+                .into_any_element()
+        }
+    }
 }
 
 fn tip_lines(label: &SharedString, value: &str) -> Vec<SharedString> {
@@ -348,40 +385,74 @@ fn matches(query: &str, value: &str, label: &str) -> bool {
 }
 
 impl SettingsView {
-    fn model_picks(&self, cx: &App) -> Picker {
-        let typed = self.model.read(cx).text().trim().to_owned();
+    fn model_part_input(&self, id: &str) -> Option<&Entity<TextInput>> {
+        match id {
+            MODEL_PICKER => Some(&self.model),
+            SUMMARY_PICKER => Some(&self.summary_model),
+            EFFORT_PICKER => Some(&self.effort),
+            _ => None,
+        }
+    }
+
+    fn model_picks(&self, id: &'static str, cx: &App) -> Picker {
+        let summary = id == SUMMARY_PICKER;
+        let typed = self
+            .model_part_input(id)
+            .map(|input| input.read(cx).text().trim().to_owned())
+            .unwrap_or_default();
         let said = &words().settings;
         let claude = self.provider.knows_models();
-        let pick = |id: &str, name: &str| {
-            let default = claude && id == DEFAULT_MODEL;
+        let usual = if summary {
+            DEFAULT_SUMMARY_MODEL
+        } else {
+            DEFAULT_MODEL
+        };
+        let pick = |model: &str, name: &str| {
+            let default = claude && model == usual;
             Pick {
                 value: if default {
                     String::new()
                 } else {
-                    id.to_owned()
+                    model.to_owned()
                 },
                 label: SharedString::from(name.to_owned()),
                 default,
             }
         };
-        let mut picks: Vec<Pick> = match &self.served {
-            Served::Found(names) if !names.is_empty() || !claude => {
-                names.iter().map(|(id, name)| pick(id, name)).collect()
-            }
-            _ if claude => CLAUDE_MODELS
-                .iter()
-                .map(|(id, name)| pick(id, name))
-                .collect(),
-            _ => Vec::new(),
-        };
-        let chosen = if claude && typed == DEFAULT_MODEL {
+        let same_as_chat = (summary && !claude).then(|| Pick {
+            value: String::new(),
+            label: SharedString::new_static(said.same_as_chat),
+            default: true,
+        });
+        let mut picks: Vec<Pick> = same_as_chat
+            .into_iter()
+            .chain(match &self.served {
+                Served::Found(names) if !names.is_empty() || !claude => names
+                    .iter()
+                    .map(|(model, name)| pick(model, name))
+                    .collect(),
+                _ if claude => CLAUDE_MODELS
+                    .iter()
+                    .map(|(model, name)| pick(model, name))
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let chosen = if claude && typed == usual {
             String::new()
         } else {
             typed.clone()
         };
-        if !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen) {
+        let unnamed = !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen);
+        let naming = match self.served {
+            Served::Asking => true,
+            Served::Unasked => self.can_ask_served(cx),
+            Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
+        };
+        let at = usize::from(summary && !claude);
+        if unnamed {
             picks.insert(
-                0,
+                at,
                 Pick {
                     value: chosen.clone(),
                     label: SharedString::from(chosen.clone()),
@@ -389,13 +460,17 @@ impl SettingsView {
                 },
             );
         }
-        let shown = picks.iter().find(|pick| pick.value == chosen).map_or_else(
-            || SharedString::new_static(said.choose_model),
-            |pick| pick.label.clone(),
-        );
+        let shown = if unnamed && naming {
+            Awaited::Reading
+        } else {
+            Awaited::Known(picks.iter().find(|pick| pick.value == chosen).map_or_else(
+                || SharedString::new_static(said.choose_model),
+                |pick| pick.label.clone(),
+            ))
+        };
         let searchable = picks.len() > ROWS_SHOWN;
         Picker {
-            id: MODEL_PICKER,
+            id,
             sits: Sits::Settings,
             shown,
             chosen,
@@ -447,7 +522,7 @@ impl SettingsView {
         Picker {
             id: EFFORT_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: false,
@@ -460,7 +535,7 @@ impl SettingsView {
         let idle = Picker {
             id: RUNNER_MODEL_PICKER,
             sits: Sits::Settings,
-            shown: SharedString::default(),
+            shown: Awaited::Known(SharedString::default()),
             chosen: String::new(),
             picks: Vec::new(),
             searchable: false,
@@ -471,7 +546,8 @@ impl SettingsView {
             return idle;
         };
         let typed = form.model.read(cx).text().trim().to_owned();
-        let models = self.form_models(cx);
+        let awaited = self.form_models(cx);
+        let models = awaited.known().unwrap_or_default();
         let mut picks: Vec<Pick> = vec![Pick {
             value: String::new(),
             label: SharedString::new_static(words().settings.provider_default_model),
@@ -489,7 +565,7 @@ impl SettingsView {
             label: SharedString::from(model.label.clone()),
             default: false,
         }));
-        let shown = runner_model_name(models, &typed);
+        let shown = runner_model_shown(awaited, &typed);
         let searchable = picks.len() > ROWS_SHOWN;
         Picker {
             id: RUNNER_MODEL_PICKER,
@@ -520,7 +596,7 @@ impl SettingsView {
         Picker {
             id: LANGUAGE_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: false,
@@ -553,7 +629,7 @@ impl SettingsView {
         Picker {
             id: ZONE_PICKER,
             sits: Sits::Settings,
-            shown,
+            shown: shown.into(),
             chosen,
             picks,
             searchable: true,
@@ -589,8 +665,19 @@ impl SettingsView {
         cx: &mut Context<Self>,
         sits: Sits,
     ) -> Div {
-        let picker = self.model_picks(cx);
+        let picker = self.model_picks(MODEL_PICKER, cx);
         self.picker(theme, window, cx, picker, sits)
+    }
+
+    /// The model that does the work behind the conversation.
+    pub(super) fn summary_model_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let picker = self.model_picks(SUMMARY_PICKER, cx);
+        self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
     /// The model of the runner whose form is open: its agent's names, with the words the owner
@@ -688,7 +775,7 @@ impl SettingsView {
                     .when(picker.chosen.is_empty(), |text| {
                         text.text_color(theme.muted)
                     })
-                    .child(line(picker.shown.clone()))
+                    .child(shown_line(theme, &picker))
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         window.focus(&focus);
                         cx.stop_propagation();
@@ -699,7 +786,7 @@ impl SettingsView {
                 .flex_1()
                 .min_w_0()
                 .when(unchosen, |text| text.text_color(theme.muted))
-                .child(line(picker.shown.clone()))
+                .child(shown_line(theme, &picker))
                 .into_any_element(),
         };
         let chevron = div()
@@ -729,8 +816,10 @@ impl SettingsView {
             .rounded(px(radius - width))
             .bg(theme.canvas)
             .when_some(
-                (id == MODEL_PICKER || id == RUNNER_MODEL_PICKER)
-                    .then(|| tip_lines(&picker.shown, &picker.chosen)),
+                names_models(id)
+                    .then_some(&picker.shown)
+                    .and_then(|shown| shown.as_ref().known())
+                    .map(|shown| tip_lines(shown, &picker.chosen)),
                 |trigger, lines| trigger.tooltip(tip(lines)),
             )
             .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())
@@ -817,8 +906,7 @@ impl SettingsView {
                 } else {
                     pick.value.clone()
                 };
-                let tip_text = (id == MODEL_PICKER || id == RUNNER_MODEL_PICKER)
-                    .then(|| tip_lines(&pick.label, &pick.value));
+                let tip_text = names_models(id).then(|| tip_lines(&pick.label, &pick.value));
                 let value = pick.value.clone();
                 div()
                     .id(SharedString::from(format!("{id}-{name}")))
@@ -1089,7 +1177,7 @@ impl SettingsView {
 
     fn picks_of(&self, id: &'static str, cx: &App) -> Option<Picker> {
         match id {
-            MODEL_PICKER => Some(self.model_picks(cx)),
+            MODEL_PICKER | SUMMARY_PICKER => Some(self.model_picks(id, cx)),
             EFFORT_PICKER => Some(self.effort_picks(cx)),
             RUNNER_MODEL_PICKER => Some(self.runner_model_picks(cx)),
             LANGUAGE_PICKER => Some(self.language_picks()),
@@ -1191,14 +1279,11 @@ impl SettingsView {
                 }
             }
             _ => {
-                let input: &Entity<TextInput> = if id == MODEL_PICKER {
-                    &self.model
-                } else {
-                    &self.effort
-                };
-                input.update(cx, |input, cx| input.set_text(&value, cx));
-                if self.walk.is_none() {
-                    self.save_part("model", false, cx);
+                if let Some(input) = self.model_part_input(id) {
+                    input.update(cx, |input, cx| input.set_text(&value, cx));
+                    if self.walk.is_none() {
+                        self.save_part("model", false, cx);
+                    }
                 }
             }
         }
@@ -1262,9 +1347,12 @@ impl SettingsView {
 
     /// Asks for the server's models once the model fields are shown and nothing was asked yet.
     pub(super) fn ask_served_once(&mut self, cx: &mut Context<Self>) {
-        let no_address = self.base_url.read(cx).text().trim().is_empty();
-        if self.served == Served::Unasked && !(self.provider.needs_address() && no_address) {
+        if self.served == Served::Unasked && self.can_ask_served(cx) {
             self.ask_served(cx);
         }
+    }
+
+    fn can_ask_served(&self, cx: &App) -> bool {
+        !(self.provider.needs_address() && self.base_url.read(cx).text().trim().is_empty())
     }
 }

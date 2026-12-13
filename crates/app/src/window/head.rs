@@ -1,36 +1,34 @@
 //! dotori's character at the top of the chat window, alive: at rest it blinks and now and then
 //! tilts its head and looks aside, and while dotori works it hops, sways and rocks in turn. The
-//! character is drawn as three pieces, its cap, its nut and its eyes, so each can move on its own.
-//! The owner's own picture has no eyes to move, so it only rises and sways with the work.
+//! character is drawn in pieces, its top, its body and its eyes, so each can move on its own, and
+//! however the owner dressed it every kind moves the same way.
 
 use std::time::Duration;
 use std::time::Instant;
 
 use gpui::Context;
 use gpui::Div;
-use gpui::Hsla;
 use gpui::Render;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
-use gpui::img;
 use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::radians;
 use gpui::size;
-use gpui::svg;
 
+use crate::window::figure;
+use crate::window::figure::FEET;
+use crate::window::figure::Moves;
+use crate::window::figure::Shape;
 use crate::window::identity;
 use crate::window::motion::BUSY;
 use crate::window::motion::IDLE;
 use crate::window::motion::SETTLE;
-use crate::window::parts::CHARACTER;
-use crate::window::parts::picture;
 use crate::window::theme::Theme;
-use crate::window::themes::LOGO;
 use crate::window::tokens::PICTURE;
 
 /// The character's picture at the top of the chat window, which knows whether dotori works and
@@ -136,52 +134,26 @@ impl Render for Head {
                 }));
             }
         }
-        let shown = match identity::icon() {
-            Some(icon) => owner(&icon, pose),
-            None => character(&theme, pose),
+        let character = identity::character();
+        let shape = figure::shape(character.kind);
+        let moves = Moves {
+            body: pose.body().transformation(),
+            top: pose.body().then(pose.top(shape)).transformation(),
+            eyes: pose.body().then(pose.eyes(shape)).transformation(),
         };
         div()
             .flex_none()
             .relative()
             .size(px(PICTURE))
             .child(ground(&theme, pose))
-            .child(shown)
+            .child(figure::figure(
+                character,
+                &theme,
+                PICTURE,
+                theme.canvas,
+                moves,
+            ))
     }
-}
-
-fn character(theme: &Theme, pose: Pose) -> Div {
-    let colors = if theme.is_dark() { LOGO.1 } else { LOGO.0 };
-    let body = pose.body();
-    let pieces = [
-        (CAP_PIECE, Hsla::from(colors.cap), body.then(pose.cap())),
-        (NUT_PIECE, Hsla::from(colors.nut), body),
-        (EYES_PIECE, Hsla::from(theme.canvas), body.then(pose.eyes())),
-    ];
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size(px(PICTURE))
-        .children(pieces.into_iter().map(|(path, color, moved)| {
-            svg()
-                .path(path)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size(px(PICTURE))
-                .text_color(color)
-                .with_transformation(moved.transformation())
-        }))
-}
-
-fn owner(icon: &std::path::Path, pose: Pose) -> Div {
-    let (x, y) = pose.body().apply(256., 256.);
-    div()
-        .absolute()
-        .left(px((x - 256.) * UNIT))
-        .top(px((y - 256.) * UNIT))
-        .size(px(PICTURE))
-        .child(img(picture(icon, PICTURE)).size_full().rounded_full())
 }
 
 fn ground(theme: &Theme, pose: Pose) -> Div {
@@ -196,33 +168,7 @@ fn ground(theme: &Theme, pose: Pose) -> Div {
         .w(px(width))
         .h(px(height))
         .rounded_full()
-        .bg(Hsla::from(theme.text).opacity(0.1 * kept * pose.ground))
-}
-
-/// The character's pieces, each an SVG of the character's square that GPUI draws in one color.
-pub(crate) const CAP_PIECE: &str = "character/piece/cap.svg";
-/// The nut without its eyes.
-pub(crate) const NUT_PIECE: &str = "character/piece/nut.svg";
-/// The two eyes, drawn in the canvas's color over the nut.
-pub(crate) const EYES_PIECE: &str = "character/piece/eyes.svg";
-
-/// The SVG of the piece at `path`, cut from the character so the pieces always match it.
-pub(crate) fn piece(path: &str) -> Option<String> {
-    let whole = CHARACTER
-        .replace("{side}", "512")
-        .replace("{cap}", "black")
-        .replace("{nut}", "black");
-    let opened = whole.find('>')? + 1;
-    let nut = whole.find(r#"<path fill="black" fill-rule"#)?;
-    let shapes = whole[nut..].split_once(r#" d=""#)?.1.split_once('"')?.0;
-    let (outline, eyes) = shapes.split_once("Z M")?;
-    let inner = match path {
-        CAP_PIECE => whole[opened..nut].to_string(),
-        NUT_PIECE => format!(r#"<path d="{outline}Z"/>"#),
-        EYES_PIECE => format!(r#"<path d="M{eyes}"/>"#),
-        _ => return None,
-    };
-    Some(format!("{}{inner}</svg>", &whole[..opened]))
+        .bg(gpui::Hsla::from(theme.text).opacity(0.1 * kept * pose.ground))
 }
 
 const UNIT: f32 = PICTURE / 512.;
@@ -260,10 +206,6 @@ pub(crate) const REST: Pose = Pose {
     ground: 0.,
 };
 
-const FEET: f32 = 450.;
-const CAP_FOOT: f32 = 212.;
-const EYE_MIDDLE: f32 = 318.;
-
 impl Pose {
     /// The pose `along` of the way from this one to `to`.
     pub(crate) fn toward(self, to: Pose, along: f32) -> Pose {
@@ -290,16 +232,16 @@ impl Pose {
             .then(Affine::stretched(self.sx, self.sy, 256., FEET))
     }
 
-    fn cap(self) -> Affine {
-        Affine::moved(0., -self.cap_lift).then(Affine::turned(self.cap_tilt, 256., CAP_FOOT))
+    fn top(self, shape: &Shape) -> Affine {
+        Affine::moved(0., -self.cap_lift).then(Affine::turned(self.cap_tilt, 256., shape.top_foot))
     }
 
-    fn eyes(self) -> Affine {
+    fn eyes(self, shape: &Shape) -> Affine {
         Affine::moved(self.look, self.look_down).then(Affine::stretched(
             1.,
             self.open.max(0.08),
             256.,
-            EYE_MIDDLE,
+            shape.eye_middle,
         ))
     }
 }

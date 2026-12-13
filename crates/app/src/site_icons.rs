@@ -66,6 +66,26 @@ pub(crate) fn shown(folder: &Path, source: &Source) -> Option<PathBuf> {
     (kept.is_file() && kept.len() > 0).then_some(path)
 }
 
+/// What is kept for a source before it is asked again: its icon, word that it gave none, or
+/// nothing yet, so a look still has to ask.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Kept {
+    Icon(PathBuf),
+    Nothing,
+    Due,
+}
+
+/// What is kept for `source` now, without asking anything.
+pub(crate) fn kept(folder: &Path, source: &Source) -> Kept {
+    if let Some(icon) = shown(folder, source) {
+        Kept::Icon(icon)
+    } else if is_due(folder, source, SystemTime::now()) {
+        Kept::Due
+    } else {
+        Kept::Nothing
+    }
+}
+
 /// Reads the icon of each of `sources` that has none kept yet, or gave none over a week ago,
 /// all at once and each for at most `SITE_LONGEST`, and keeps what it finds. Says whether any
 /// icon was newly kept. Blocks while it reads.

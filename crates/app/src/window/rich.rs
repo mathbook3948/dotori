@@ -19,6 +19,7 @@ use gpui::LayoutId;
 use gpui::Pixels;
 use gpui::SharedString;
 use gpui::TextRun;
+use gpui::TextStyleRefinement;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
@@ -27,10 +28,10 @@ use gpui::relative;
 
 use crate::window::hug::placed;
 use crate::window::parts::MONO;
-use crate::window::parts::SPACE;
 use crate::window::parts::prose_in;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
+use crate::window::spaced;
 use crate::window::theme::Theme;
 
 /// A stretch of a word drawn one way.
@@ -581,10 +582,11 @@ impl Columns {
     fn measure(content: u64, rows: &[Vec<Cell>], count: usize, window: &Window) -> Self {
         let mut wide = vec![0_f32; count];
         let mut least = vec![0_f32; count];
+        let space = f32::from(spaced::width(window, &TextStyleRefinement::default()));
         for row in rows {
             for (column, cell) in row.iter().enumerate() {
                 let sizes: Vec<f32> = cell.iter().map(|word| word_width(word, window)).collect();
-                let spaces = SPACE * sizes.len().saturating_sub(1) as f32;
+                let spaces = space * sizes.len().saturating_sub(1) as f32;
                 wide[column] = wide[column].max(sizes.iter().sum::<f32>() + spaces);
                 least[column] = least[column].max(sizes.iter().copied().fold(0., f32::max));
             }
@@ -646,11 +648,8 @@ fn word_width(word: &Word, window: &Window) -> f32 {
 
 fn line(words: &[Word], first: Joint, theme: &Theme, pen: &Pen) -> Div {
     let last = words.len().saturating_sub(1);
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_x(px(SPACE))
-        .children(words.iter().enumerate().map(|(n, word)| {
+    div().child(
+        spaced::words().children(words.iter().enumerate().map(|(n, word)| {
             let first = if n == 0 { first } else { Joint::Space };
             let spaced = n < last;
             placed(match word.as_slice() {
@@ -665,7 +664,8 @@ fn line(words: &[Word], first: Joint, theme: &Theme, pen: &Pen) -> Div {
                         drawn(run, theme, pen, joint, spaced && k + 1 == runs.len()).flex_none()
                     })),
             })
-        }))
+        })),
+    )
 }
 
 fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div {

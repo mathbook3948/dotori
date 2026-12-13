@@ -56,6 +56,7 @@ use crate::browser_route::BrowserRoute;
 use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
+use crate::channel_states;
 use crate::confirm;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
@@ -88,7 +89,6 @@ use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
 use crate::home::Home;
-use crate::icons;
 use crate::idle::NoTools;
 use crate::instructions::Attach;
 use crate::language;
@@ -114,9 +114,13 @@ use crate::pc_store::Relayer;
 use crate::peers;
 use crate::recall;
 use crate::recall::Recall;
+use crate::relay_retries;
+use crate::relay_retries::Retries;
 use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
+use crate::room_names;
+use crate::room_reading::RoomReading;
 use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
@@ -136,7 +140,6 @@ use crate::tools;
 use crate::vault;
 use crate::vault::Vault;
 use crate::window::identity;
-use crate::window::identity::Identity;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
@@ -151,7 +154,6 @@ const RELEASE_SENT: Duration = Duration::from_millis(300);
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
-const PICTURE_EVERY: u32 = 4;
 const ADDRESS_EVERY: u32 = 6;
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 const REBIND_TRIES: u32 = 20;
@@ -313,6 +315,7 @@ pub(crate) async fn serve(
     ));
     let slots = Arc::new(ChannelSlots::new()?);
     rooms.connect(&slots.all());
+    channel_states::follow(&store, slots.links());
     let relayed_at = live::looked(&home.settings(), &vault);
     let (relay_settings, relayed_at) = match Settings::load(&home.settings()) {
         Ok(fresh) => (fresh, Some(relayed_at)),
@@ -411,12 +414,42 @@ pub(crate) async fn serve(
             }
         });
     }
+    let connected = Arc::new(tokio::sync::Mutex::new(connected));
+    {
+        let connected = Arc::clone(&connected);
+        let guarded = Arc::clone(&guarded);
+        let own = Arc::clone(&own);
+        let store = store.clone();
+        tokio::spawn(async move {
+            let mut retries = Retries::default();
+            loop {
+                time::sleep(relay_retries::LOOK).await;
+                let planned = {
+                    let connected = connected.lock().await;
+                    if !retries.due(connected.retrying(), Instant::now()) {
+                        continue;
+                    }
+                    connected.plan_retry()
+                };
+                let Some(planned) = planned else {
+                    continue;
+                };
+                let retried = planned.run().await;
+                let mut connected = connected.lock().await;
+                connected.take_retry(retried);
+                connector_states::write(&store, Relayer::Daemon, &connected.states());
+                let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
+                all.extend(connected.tools());
+                guarded.swap(all);
+            }
+        });
+    }
     let reload: Arc<dyn Fn(Settings) + Send + Sync> = {
         let vault = Arc::clone(&vault);
         let guarded = Arc::clone(&guarded);
         let asking = Arc::clone(&asking);
         let own = Arc::clone(&own);
-        let connected = Arc::new(tokio::sync::Mutex::new(connected));
+        let connected = Arc::clone(&connected);
         let store = store.clone();
         Arc::new(move |settings: Settings| {
             let store = store.clone();
@@ -485,6 +518,10 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         web: Arc::clone(&web),
         sites: Some(Arc::new(VaultListing::new(Arc::clone(&vault)))),
+        rooms: Some(Arc::new(RoomReading {
+            chats: slots.all(),
+            routines: Arc::clone(&routines),
+        })),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
             forms: Arc::clone(&forms),
@@ -510,6 +547,11 @@ pub(crate) async fn serve(
         Ok(earlier) => app.show_earlier(&history::lines(&earlier)),
         Err(error) => eprintln!("dotori: the earlier conversation cannot be shown: {error}"),
     }
+    tokio::spawn(room_names::follow(
+        Arc::clone(&app),
+        slots.all(),
+        room_names::Timing::DEFAULT,
+    ));
     let door = Door {
         port: address.port(),
         token,
@@ -674,8 +716,6 @@ pub(crate) async fn serve(
             let linked = linked.clone();
             tokio::spawn(vault::share(vault, linked));
         }
-        tokio::spawn(icons::share(home.icons(), home.settings(), linked.clone()));
-        let (icon_folder, settings_path) = (home.icons(), home.settings());
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
         let skills = Arc::clone(&skills);
@@ -708,9 +748,6 @@ pub(crate) async fn serve(
                 }
                 settings_copies.hear(&linked, &heard);
                 vault::hear(&vault, &linked, &heard);
-                if icons::hear(&icon_folder, &settings_path, &linked, &heard) {
-                    continue;
-                }
                 if replication
                     .as_ref()
                     .is_some_and(|replication| replication.hear(&heard))
@@ -933,8 +970,6 @@ fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -
     let changed = changes != seen;
     if changed {
         live::take_settings(home);
-    } else if ticks.is_multiple_of(PICTURE_EVERY) {
-        identity::choose(Identity::read(&home.settings(), &home.icons()));
     }
     let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
     Looked {

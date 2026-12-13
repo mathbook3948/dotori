@@ -1,3 +1,5 @@
+use dotori_connectors::channel::link::Block;
+use dotori_connectors::channel::link::Link;
 use dotori_connectors::sandbox::Blocked;
 use dotori_core::llm::Failure;
 use dotori_mcp::oauth::Snag;
@@ -46,6 +48,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.also_sent", (chat.also_sent)("Telegram")),
         ("chat.sent_to", (chat.sent_to)("Slack")),
         ("chat.sent_from", (chat.sent_from)("Slack")),
+        ("chat.direct", (chat.direct)("Slack")),
+        ("chat.thread", (chat.thread)("Slack #general")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         (
             "chat.asking_to_write_skill",
@@ -106,7 +110,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
         ("chat.cut_note", (chat.cut_note)(700)),
-        ("chat.thread", (chat.thread)("general")),
         (
             "chat.decided_by",
             [true, false]
@@ -228,7 +231,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("screen.asks", (screen.asks)("a code")),
         ("memory.about", (memory.about)()),
         ("memory.overview", (memory.overview)(87, 4)),
-        ("settings.model_about", (settings.model_about)()),
         (
             "settings.account_signed_in_with",
             (settings.account_signed_in_with)("ChatGPT"),
@@ -267,6 +269,24 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "settings.vault_id_taken",
             (settings.vault_id_taken)("minji@mail.com"),
+        ),
+        (
+            "settings.channel_link",
+            [
+                Link::Starting,
+                Link::Up,
+                Link::Retrying,
+                Link::Blocked(Block::Token),
+                Link::Blocked(Block::Permission),
+                Link::Blocked(Block::ContentIntent),
+                Link::Blocked(Block::Elsewhere),
+                Link::Blocked(Block::Refused),
+            ]
+            .map(settings.channel_link)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" "),
         ),
         (
             "settings.connector_failed",

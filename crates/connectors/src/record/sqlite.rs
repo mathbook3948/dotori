@@ -27,8 +27,7 @@ use crate::record::form::Line;
 use crate::versioned;
 
 const VERSION: i64 = 6;
-const PRAGMAS: &str =
-    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const BEFORE_ARRIVALS: i64 = 2;
 const SETTLE_TRIES: usize = 20;
 const SETTLE_WAIT: std::time::Duration = std::time::Duration::from_millis(100);

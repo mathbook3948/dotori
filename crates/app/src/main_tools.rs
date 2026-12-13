@@ -47,6 +47,8 @@ use crate::grants::Opening;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::recall::Recall;
+use crate::room_reading;
+use crate::room_reading::RoomReading;
 use crate::routines;
 use crate::routines::Routines;
 use crate::skills::Skills;
@@ -269,6 +271,8 @@ pub(crate) struct MainTools {
     pub(crate) web: Arc<dyn Web>,
     pub(crate) sites: Option<Arc<VaultListing>>,
     pub(crate) leave: Option<Arc<Leave>>,
+    /// The chat rooms the model can read back, where chat channels run.
+    pub(crate) rooms: Option<Arc<RoomReading>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -495,17 +499,20 @@ impl Toolbox for MainTools {
             },
         ];
         specs.extend(routine_specs());
-        specs.extend(
-            self.shared
-                .specs()
-                .into_iter()
-                .filter(|spec| !OWN_TOOLS.contains(&spec.name.as_str())),
-        );
+        if self.rooms.is_some() {
+            specs.extend(RoomReading::specs());
+        }
+        specs.extend(self.shared.specs().into_iter().filter(|spec| {
+            !OWN_TOOLS.contains(&spec.name.as_str())
+                && !room_reading::TOOLS.contains(&spec.name.as_str())
+        }));
         specs
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        !OWN_TOOLS.contains(&call.name.as_str()) && self.shared.waits_for_owner(call)
+        !OWN_TOOLS.contains(&call.name.as_str())
+            && !room_reading::TOOLS.contains(&call.name.as_str())
+            && self.shared.waits_for_owner(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
@@ -514,6 +521,21 @@ impl Toolbox for MainTools {
                 return Box::pin(async { Err(ToolError { detail }) });
             }
             return self.shared.run(call);
+        }
+        if room_reading::TOOLS.contains(&call.name.as_str())
+            && let Some(rooms) = self.rooms.clone()
+        {
+            return Box::pin(async move {
+                let input: Value =
+                    serde_json::from_str(&call.input).map_err(|error| ToolError {
+                        detail: format!("the input is not JSON: {error}"),
+                    })?;
+                rooms
+                    .run(&call.name, &input)
+                    .await
+                    .map(ToolOutput::from)
+                    .map_err(|detail| ToolError { detail })
+            });
         }
         if !OWN_TOOLS.contains(&call.name.as_str()) {
             return self.shared.run(call);

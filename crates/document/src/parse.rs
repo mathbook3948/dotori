@@ -46,7 +46,7 @@ fn open(format: Format, bytes: Vec<u8>) -> Result<Opened, String> {
         Format::Pdf => pdfleaf::Document::from_bytes(bytes)
             .map(|document| Opened::Pdf(Box::new(document)))
             .map_err(|error| error.to_string()),
-        Format::Docx => {
+        Format::Docx | Format::Doc => {
             let mut limits = docxleaf::Limits::default();
             limits.max_part_bytes = DOCX_PART;
             limits.max_total_bytes = DOCX_TOTAL;

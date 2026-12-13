@@ -771,8 +771,6 @@ pub(crate) const META: &str = "MATCH (m:Meta) RETURN m.format, m.graph, m.model,
                     m.seq, m.words_done, m.vector_done, m.vector_n, m.arrived, m.forgotten, m.cleared, \
                     m.erased, m.chunking";
 
-/// What the `Meta` node says, or what a graph that has none yet holds: nothing, as a copy that
-/// waits for its first changes.
 fn vector_indexes(tx: &mut WriteTransaction<'_>, dimension: usize) -> Result<(), String> {
     for (name, label) in VECTOR_INDEXES {
         tx.create_vector_index(
@@ -787,6 +785,8 @@ fn vector_indexes(tx: &mut WriteTransaction<'_>, dimension: usize) -> Result<(),
     Ok(())
 }
 
+/// What the `Meta` node says, or what a graph that has none yet holds: nothing, as a copy that
+/// waits for its first changes.
 pub(crate) fn meta_in(found: &QueryResult) -> Result<Meta, String> {
     let Some(row) = found.rows().first() else {
         return Ok(Meta::default());

@@ -61,6 +61,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         web: Arc::new(crate::routines::NoWeb),
         sites: None,
         leave: None,
+        rooms: None,
         shared,
     }
 }

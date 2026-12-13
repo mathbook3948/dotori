@@ -46,7 +46,7 @@ use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 
 const VERSION: i64 = 1;
-const PRAGMAS: &str = "PRAGMA secure_delete = ON;";
+const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
     name TEXT PRIMARY KEY, \
     sealed BLOB, \
@@ -112,7 +112,7 @@ pub(crate) struct Vault {
     keychain: bool,
     key_file: PathBuf,
     lock_file: PathBuf,
-    held: Mutex<Option<Connection>>,
+    held: Mutex<Option<versioned::Scrubbing>>,
     key: Mutex<Option<Secret<Key>>>,
 }
 
@@ -149,10 +149,14 @@ impl Vault {
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
-            *held = Some(versioned::open(&self.path, PRAGMAS, SCHEMA, VERSION)?);
+            *held = Some(versioned::Scrubbing::new(versioned::open(
+                &self.path, PRAGMAS, SCHEMA, VERSION,
+            )?));
         }
-        let connection = held.as_ref().expect("opened");
-        work(connection).map_err(|error| format!("{}: {error}", self.path.display()))
+        let connection = held.as_mut().expect("opened");
+        connection
+            .run(work)
+            .map_err(|error| format!("{}: {error}", self.path.display()))
     }
 
     /// The value kept under `name`, if there is one.

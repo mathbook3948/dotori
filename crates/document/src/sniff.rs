@@ -185,7 +185,7 @@ fn ole<R: Read + Seek>(from: &mut R, head: &[u8]) -> io::Result<Kind> {
     } else if has("EncryptedPackage") {
         Kind::Other("a password-protected Office document")
     } else if has("WordDocument") {
-        Kind::Other("an old Word document (DOC)")
+        Kind::Document(Format::Doc)
     } else if has("Workbook") || has("Book") {
         Kind::Other("an old Excel workbook (XLS)")
     } else if has("PowerPoint Document") {

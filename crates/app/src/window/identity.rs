@@ -1,13 +1,12 @@
-//! What the windows call the assistant and the picture they show it as, from the settings. Every
+//! What the windows call the assistant and how its character is dressed, from the settings. Every
 //! window of this process reads the same choice, and the windows, the tray and the daemon follow
 //! the settings when they change.
 
 use std::path::Path;
-use std::path::PathBuf;
 #[cfg(not(test))]
 use std::sync::RwLock;
 
-use crate::icons;
+use crate::character::Character;
 use crate::settings::AssistantSettings;
 use crate::settings::Settings;
 
@@ -15,7 +14,7 @@ use crate::settings::Settings;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Identity {
     pub(crate) name: Option<String>,
-    pub(crate) icon: Option<PathBuf>,
+    pub(crate) character: Character,
 }
 
 /// A Korean particle after the assistant's name, which changes with the sound the name ends on.
@@ -38,16 +37,16 @@ thread_local! {
 }
 
 impl Identity {
-    /// The assistant as the settings at `settings` name it, with its picture from `icons`.
-    pub(crate) fn read(settings: &Path, icon_folder: &Path) -> Self {
+    /// The assistant as the settings at `settings` name and dress it.
+    pub(crate) fn read(settings: &Path) -> Self {
         let assistant = Settings::load(settings)
             .ok()
             .and_then(|settings| settings.assistant);
         Self {
             name: Some(AssistantSettings::name_of(assistant.as_ref())),
-            icon: assistant
-                .and_then(|assistant| assistant.icon)
-                .and_then(|name| icons::path(icon_folder, &name)),
+            character: assistant
+                .and_then(|assistant| assistant.character)
+                .unwrap_or_default(),
         }
     }
 }
@@ -87,9 +86,9 @@ pub(crate) fn name() -> String {
         .unwrap_or_else(|| AssistantSettings::name_of(None))
 }
 
-/// The picture the owner gave the assistant, if any.
-pub(crate) fn icon() -> Option<PathBuf> {
-    chosen(|chosen| chosen.and_then(|chosen| chosen.icon.clone()))
+/// The assistant's character as the owner dressed it.
+pub(crate) fn character() -> Character {
+    chosen(|chosen| chosen.map(|chosen| chosen.character)).unwrap_or_default()
 }
 
 /// The assistant's name followed by `particle`, such as "Dotori가", "별을" or "Dotori예요".

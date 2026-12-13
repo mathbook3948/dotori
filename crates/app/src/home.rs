@@ -97,11 +97,6 @@ impl Home {
         self.data().join("skills")
     }
 
-    /// The pictures the owner gave the assistant, each named by random letters.
-    pub(crate) fn icons(&self) -> PathBuf {
-        self.data().join("icons")
-    }
-
     /// What belongs to this PC alone and is never copied to the others: its name and key, the
     /// PCs it links with, and how its running processes reach and tell each other.
     pub(crate) fn pc(&self) -> PathBuf {
