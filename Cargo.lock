@@ -1872,9 +1872,9 @@ dependencies = [
 
 [[package]]
 name = "docxleaf"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c3ebf8907075119ab77c9484e57245dc21792216b298fce1e31cadc3c29b466"
+checksum = "1131f5a48d1a227e28ba99dff3e528c549afbb4ad5b948e549bd194a9d6c5cc3"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -1982,6 +1982,7 @@ dependencies = [
  "base64 0.22.1",
  "dotori-core",
  "dotori-document",
+ "dotori-native",
  "dotori-secret",
  "futures-util",
  "getrandom 0.4.3",
@@ -5233,9 +5234,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00316a32013bc4f34197a69165c97ca49eb8018c981fcbf05c03e2de214c619b"
+checksum = "13c3b7c123545bb0b75aa789ee5fde238cdcc56bf77a542af64aa0f2da4ca1d8"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]

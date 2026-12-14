@@ -60,21 +60,21 @@ use crate::words::Bit;
 use crate::words::Linked;
 use crate::words::words;
 
-/// The assistant's character on its tile, standing still on the `tile` fill with the soft shadow
-/// of a card. Every window but the chat's top, where it moves, shows the assistant this way.
-pub(crate) fn picture_tile(theme: &Theme, size: f32, radius: f32) -> Div {
-    character_tile(theme, identity::character(), size, radius).lifted(theme)
+/// The assistant's character standing still on `ground`, the fill of what holds it. Every window
+/// but the chat's top, where it moves, shows the assistant this way.
+pub(crate) fn picture(theme: &Theme, ground: Rgba, size: f32) -> Div {
+    standing(theme, identity::character(), ground, size)
 }
 
-/// `character` standing still on the `tile` fill, as the owner picks among characters.
-pub(crate) fn character_tile(theme: &Theme, character: Character, size: f32, radius: f32) -> Div {
-    div()
-        .relative()
-        .flex_none()
-        .size(px(size))
-        .rounded(px(radius))
-        .bg(theme.tile())
-        .child(figure(character, theme, size, theme.tile(), Moves::still()))
+/// `character` standing still on `ground`, as the owner picks among characters.
+pub(crate) fn standing(theme: &Theme, character: Character, ground: Rgba, size: f32) -> Div {
+    div().relative().flex_none().size(px(size)).child(figure(
+        character,
+        theme,
+        size,
+        ground,
+        Moves::still(),
+    ))
 }
 
 /// A part with nothing in it yet: the part's own icon and a quiet title, and under the title

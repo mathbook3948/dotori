@@ -12,6 +12,7 @@ LICENSE-MIT
 README.ko.md
 README.md
 crates
+clippy.toml
 deny.toml
 docs
 guard-tests

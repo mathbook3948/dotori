@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the checks run cargo and git in a terminal, where no window opens"
+)]
 
 mod core_deps;
 mod design_tokens;

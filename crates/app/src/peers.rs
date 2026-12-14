@@ -4,7 +4,6 @@
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
-use std::process::Command;
 use std::sync::Arc;
 
 use dotori_connectors::peer::PORT;
@@ -167,7 +166,7 @@ fn computer_name() -> Option<String> {
     from("COMPUTERNAME")
         .or_else(|| from("HOSTNAME"))
         .or_else(|| {
-            Command::new("hostname")
+            dotori_native::command("hostname")
                 .output()
                 .ok()
                 .filter(|output| output.status.success())

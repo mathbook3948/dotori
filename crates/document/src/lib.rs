@@ -25,7 +25,7 @@ pub use sniff::sniff;
 
 /// The parsers and their versions, which name what a page parsed before was parsed with, so a
 /// newer parser reads a file again instead of reusing the old result.
-pub const PARSERS: &str = "pdfleaf 0.1.5, docxleaf 0.2.1";
+pub const PARSERS: &str = "pdfleaf 0.1.6, docxleaf 0.2.2";
 
 /// The most memory the parser process takes, in bytes, past which it ends.
 pub const MEMORY: u64 = 1024 * 1024 * 1024;

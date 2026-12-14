@@ -107,7 +107,7 @@ impl Sandbox {
                     .skip(1)
                     .filter(|folder| folder.parent().is_some())
                     .collect();
-                let mut command = Command::new(SEATBELT);
+                let mut command = Command::from(dotori_native::command(SEATBELT));
                 command
                     .arg("-D")
                     .arg(param("HIDDEN", &hidden))
@@ -120,7 +120,7 @@ impl Sandbox {
                 command
             }
             Confinement::Bubblewrap(program) => {
-                let mut command = Command::new(program);
+                let mut command = Command::from(dotori_native::command(program));
                 command
                     .args(["--die-with-parent", "--new-session", "--unshare-pid"])
                     .args(["--dev-bind", "/", "/", "--proc", "/proc", "--tmpfs"])

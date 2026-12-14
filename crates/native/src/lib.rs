@@ -128,6 +128,38 @@ pub fn run_tray_loop(every: Duration, tick: impl FnMut() -> bool) -> Result<(), 
     }
 }
 
+/// A command that runs `program` the way dotori starts every other program: on Windows without
+/// a console window of its own, since dotori is a windowed program with no console for it to
+/// share. A program that writes nothing to a console, such as a browser, shows no difference.
+#[must_use]
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that makes a command, and it keeps the console window closed"
+    )]
+    let mut command = std::process::Command::new(program);
+    without_console(&mut command);
+    command
+}
+
+#[cfg(target_os = "windows")]
+fn without_console(command: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn without_console(_: &mut std::process::Command) {}
+
+/// Sends what this process prints to the console of the terminal that started it, on Windows,
+/// where a windowed program has none of its own. Output already sent to a file or a pipe stays
+/// there. Elsewhere, or when no terminal started it, it does nothing.
+pub fn print_to_terminal() {
+    #[cfg(target_os = "windows")]
+    windows_console::attach();
+}
+
 /// Reads `bytes` that a console program wrote, such as `cmd`, in the code page Windows gives
 /// console programs, when they are not UTF-8. Elsewhere than on Windows, or when Windows cannot
 /// read them, it gives nothing.
@@ -277,6 +309,29 @@ mod windows_text {
             .ok()
             .filter(|written| *written > 0)?;
         Some(String::from_utf16_lossy(&text[..written.min(wide)]))
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_console {
+    use windows::Win32::System::Console::ATTACH_PARENT_PROCESS;
+    use windows::Win32::System::Console::AttachConsole;
+    use windows::Win32::System::Console::GetStdHandle;
+    use windows::Win32::System::Console::STD_ERROR_HANDLE;
+    use windows::Win32::System::Console::STD_OUTPUT_HANDLE;
+
+    pub(super) fn attach() {
+        for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // ast-grep-ignore
+            // SAFETY: GetStdHandle takes only the number of a standard handle of this process.
+            let handle = unsafe { GetStdHandle(which) };
+            if handle.is_ok_and(|handle| !handle.is_invalid()) {
+                return;
+            }
+        }
+        // ast-grep-ignore
+        // SAFETY: AttachConsole takes a process id, here the constant for the parent, and no pointer.
+        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
 }
 
