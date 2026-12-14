@@ -26,6 +26,19 @@ pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Co
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
+    let found = kept_version(&connection).map_err(fail)?;
+    if found == NEW && has_tables(&connection).map_err(fail)? {
+        return Err(format!(
+            "{} holds tables but no format, so this dotori does not read it",
+            path.display()
+        ));
+    }
+    if found != NEW && found != version {
+        return Err(format!(
+            "{} is in format {found}, and this dotori reads only format {version}",
+            path.display()
+        ));
+    }
     connection
         .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
         .map_err(fail)?;
@@ -33,25 +46,33 @@ pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Co
         .execute_batch("PRAGMA synchronous = NORMAL")
         .map_err(fail)?;
     connection.execute_batch(pragmas).map_err(fail)?;
-    let mut found = kept_version(&connection).map_err(fail)?;
     if found == NEW {
-        found = immediate(&connection, |connection| {
-            if kept_version(connection)? != NEW {
-                return kept_version(connection);
+        let made = immediate(&connection, |connection| {
+            let found = kept_version(connection)?;
+            if found == NEW && !has_tables(connection)? {
+                connection.execute_batch(schema)?;
+                connection.pragma_update(None, "user_version", version)?;
+                return Ok(version);
             }
-            connection.execute_batch(schema)?;
-            connection.pragma_update(None, "user_version", version)?;
-            Ok(version)
+            Ok(found)
         })
         .map_err(fail)?;
-    }
-    if found != version {
-        return Err(format!(
-            "{} is in format {found}, and this dotori reads only format {version}",
-            path.display()
-        ));
+        if made != version {
+            return Err(format!(
+                "{} was changed by another program as it was opened (format {made})",
+                path.display()
+            ));
+        }
     }
     Ok(connection)
+}
+
+fn has_tables(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table')",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// A connection to a file that overwrites what it removes, with `secure_delete`. After any

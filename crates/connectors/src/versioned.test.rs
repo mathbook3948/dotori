@@ -55,6 +55,26 @@ fn a_file_in_an_older_format_is_refused_and_left_as_it_was() {
 }
 
 #[test]
+fn a_file_with_tables_but_no_format_is_refused_and_left_as_it_was() {
+    let path = folder("unmarked").join("notes.sqlite3");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    Connection::open(&path)
+        .expect("opened")
+        .execute_batch("CREATE TABLE notes (id INTEGER PRIMARY KEY, body BLOB);")
+        .expect("made");
+
+    let refused = open(&path, "", SCHEMA, 1).expect_err("refused");
+
+    assert!(refused.contains("no format"), "{refused}");
+    assert_eq!(version(&path), 0, "left unmarked");
+    let mode: String = Connection::open(&path)
+        .expect("opened")
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(mode, "delete", "left in its journal mode");
+}
+
+#[test]
 fn a_file_opened_again_keeps_what_it_holds() {
     let path = folder("again").join("notes.sqlite3");
     open(&path, "", SCHEMA, 1)
@@ -76,7 +96,7 @@ fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
     Connection::open(&path)
         .expect("opened")
-        .execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);")
+        .execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL); PRAGMA user_version = 1;")
         .expect("made");
 
     let opened = open(&path, "", SCHEMA, 1).expect("opened");

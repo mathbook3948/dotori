@@ -279,7 +279,7 @@ async fn a_year_file_without_records_still_counts_as_empty() {
     std::fs::create_dir_all(&folder).expect("made");
     Connection::open(folder.join("2026.sqlite3"))
         .expect("made")
-        .execute_batch(SCHEMA)
+        .execute_batch(&format!("{SCHEMA} PRAGMA user_version = {VERSION};"))
         .expect("schema");
     let store = SqliteStore::new(folder, "pc-1");
 
