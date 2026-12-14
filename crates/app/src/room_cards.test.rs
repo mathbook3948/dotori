@@ -860,7 +860,7 @@ async fn a_failure_goes_to_the_room_the_owner_spoke_in_with_a_button_to_try_agai
         card.notes,
         ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요."]
     );
-    assert_eq!(labels(&card), ["다시 시도"]);
+    assert_eq!(labels(&card), ["다시 해 보기"]);
     assert!(card.buttons[0].primary);
 }
 
@@ -989,7 +989,7 @@ async fn only_the_newest_failure_card_keeps_its_button() {
         ("1", Some(first), String::new())
     );
     let (_, second) = desk.posted().await;
-    assert_eq!(labels(&second), ["다시 시도"]);
+    assert_eq!(labels(&second), ["다시 해 보기"]);
 }
 
 #[tokio::test]

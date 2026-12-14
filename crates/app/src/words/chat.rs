@@ -367,7 +367,7 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     sent_by_dm: "확인할 일을 DM으로 보냈어요",
     no_answer: "답하지 못했어요",
-    retry: "다시 시도",
+    retry: "다시 해 보기",
     open_settings: "설정 열기",
     details: "자세히",
     retried_by: |owner| format!("{owner} 님이 다시 시도했어요"),

@@ -534,9 +534,9 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_column: "커넥터",
     provider_column: "실행기",
     provider_account_column: "계정",
-    provider_remove: "실행기 삭제",
+    provider_remove: "실행기 지우기",
     connector_where_column: "연결",
-    connector_remove: "커넥터 삭제",
+    connector_remove: "커넥터 지우기",
     channel_link: |link| match link {
         Link::Starting | Link::Up => None,
         Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요"),
