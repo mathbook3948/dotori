@@ -1980,6 +1980,7 @@ name = "dotori-mcp"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dotori-core",
  "dotori-document",
  "dotori-secret",
  "futures-util",

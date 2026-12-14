@@ -167,7 +167,7 @@ impl Stack {
 
     async fn ask(&mut self, tool: &str, input: Value) -> (u64, String) {
         let waited = self.drafted.run(call(tool, input)).await.expect("waits");
-        assert_eq!(waited, ToolOutput::from(confirm::WAITING));
+        assert_eq!(waited, ToolOutput::from(confirm::waiting()));
         let mut asked = self.asks();
         let (id, shown, input) = asked.pop().expect("a card");
         assert_eq!(shown, tool);
@@ -214,7 +214,10 @@ async fn each_tool_waits_for_a_card_and_saves_only_when_the_owner_allows_it() {
 
     let (id, _) = stack.ask(WRITE, write_input()).await;
     let said = stack.allow(id).await;
-    assert!(said.contains("Saved the skill `expense-report`"), "{said}");
+    assert!(
+        said.contains("Saved the skill expense-report.\n<next>"),
+        "{said}"
+    );
     assert!(stack.folder.join("expense-report/SKILL.md").exists());
 
     let (id, _) = stack

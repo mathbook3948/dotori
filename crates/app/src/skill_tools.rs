@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
@@ -329,7 +330,7 @@ impl Shelf {
                 .as_deref()
                 .ok_or("a removal names the skill it removes")?;
             self.skills.drop_skill(&draft.name, base, now)?;
-            return Ok(format!("Removed the skill `{}`.", draft.name));
+            return Ok(format!("Removed the skill {}.", draft.name));
         }
         let skill = self.ready(&draft.name, draft.files.clone())?;
         if tool != EDIT && skill.origin.is_some() {
@@ -339,10 +340,9 @@ impl Shelf {
             return Err(String::from("a new skill replaces nothing"));
         }
         self.skills.keep(&skill, draft.base.as_deref(), now)?;
-        Ok(format!(
-            "Saved the skill `{}`. Load it with read_skill when it fits.",
-            draft.name
-        ))
+        Ok(Told::happened(format!("Saved the skill {}.", draft.name))
+            .next("Load it with read_skill when it fits.")
+            .text())
     }
 }
 

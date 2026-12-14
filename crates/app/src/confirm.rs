@@ -27,6 +27,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -50,12 +51,19 @@ use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 
 pub(crate) use dotori_connectors::channel::DECISION;
-pub(crate) const WAITING: &str = "This call waits for the owner, as the owner set it or as every \
-                                  call of this tool does: the chat window shows it with 허락 and 거절, \
-                                  and so does Slack, Telegram or Discord when the owner asked there. \
-                                  The card shows the owner all of the call, so do not describe it or \
-                                  guess its result. What the owner decides, and the result if it ran, \
-                                  arrive on the `decision` channel. Do not call it again.";
+/// What the model is told of a call that waits for the owner's OK.
+pub(crate) fn waiting() -> String {
+    Told::happened(
+        "This waits for the owner's OK, as the owner set it or as it always does: the chat window \
+         asks with 허락 and 거절, and so does Slack, Telegram or Discord when the owner asked there.",
+    )
+    .next(
+        "The card shows the owner all of the call, so do not describe it or guess its result. \
+         What the owner decides, and the result if it ran, arrive on the `decision` channel. Do \
+         not call it again.",
+    )
+    .text()
+}
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);
 /// The tools that always wait for the owner, whatever the settings name.
@@ -69,16 +77,28 @@ pub(crate) const ALWAYS: [&str; 8] = [
     dotori_connectors::tool::basic::WRITE_FILE,
     dotori_connectors::tool::basic::EDIT_FILE,
 ];
-const CARD_SHOWN: &str = "dotori is showing the owner a card in the chat window for this call, and \
-                          may show it in the Slack, Telegram or Discord room the owner asked in too. The \
-                          card shows the owner all they need, so do not describe it. Do not call it again: \
-                          what the owner does with the card, or why it could not be shown, arrives on the \
-                          `decision` channel.";
+fn card_shown() -> String {
+    Told::happened(
+        "dotori is showing the owner a card in the chat window, and may show it in the Slack, \
+         Telegram or Discord room the owner asked in too.",
+    )
+    .next(
+        "The card shows the owner all they need, so do not describe it. Do not call it again: \
+         what the owner does with the card, or why it could not be shown, arrives on the \
+         `decision` channel.",
+    )
+    .text()
+}
 
-const FORM_SHOWN: &str = "dotori is showing the owner a card in the chat window for this call. \
-                          What the owner types there goes to the vault and never to you, so do not \
-                          ask them to say it in the chat. Do not call it again: what came of the card \
-                          arrives on the `decision` channel.";
+fn form_shown() -> String {
+    Told::happened("dotori is showing the owner a card in the chat window.")
+        .next(
+            "What the owner types there goes to the vault and never to you, so do not ask them \
+             to say it in the chat. Do not call it again: what came of the card arrives on the \
+             `decision` channel.",
+        )
+        .text()
+}
 
 /// Where a call that waited for the owner stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,7 +374,7 @@ impl Asking {
         Box::pin(async move {
             self.rooms.ask(origin, id, &tool, &input);
             self.app.ask(id, tool, input);
-            Ok(ToolOutput::from(WAITING))
+            Ok(ToolOutput::from(waiting()))
         })
     }
 }
@@ -419,7 +439,7 @@ impl Toolbox for Waits {
                 text,
             });
         });
-        Box::pin(async { Ok(ToolOutput::from(CARD_SHOWN)) })
+        Box::pin(async { Ok(ToolOutput::from(card_shown())) })
     }
 }
 
@@ -444,7 +464,7 @@ impl Waits {
                 text,
             });
         });
-        Box::pin(async { Ok(ToolOutput::from(FORM_SHOWN)) })
+        Box::pin(async { Ok(ToolOutput::from(form_shown())) })
     }
 }
 

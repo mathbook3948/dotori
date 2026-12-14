@@ -543,7 +543,7 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
         .await
         .expect("in time")
         .expect("asked");
-    assert_eq!(said, HANDED_BACK);
+    assert_eq!(said, handed_back_told());
 }
 
 #[tokio::test]
@@ -581,7 +581,7 @@ async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
         .await
         .expect("in time")
         .expect("asked");
-    assert_eq!(said, PUT_OFF);
+    assert_eq!(said, put_off_told());
     assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
 }
 
@@ -606,7 +606,7 @@ async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so
         .await
         .expect("in time")
         .expect("asked");
-    assert_eq!(said, WINDOWS_CLOSED);
+    assert_eq!(said, windows_closed_told());
 }
 
 #[tokio::test(start_paused = true)]

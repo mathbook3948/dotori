@@ -19,3 +19,21 @@ fn a_tool_is_named_as_a_verb_and_what_it_acts_on() {
         "relayed tools keep their names"
     );
 }
+
+#[test]
+fn how_the_model_goes_on_is_set_apart_from_what_happened() {
+    let told = Told::happened("The owner gave the secret todoist.")
+        .next("A routine's check opens it with vault('todoist').");
+    let text = told.text();
+    let (happened, next) = text.split_once("\n<next>").expect("set apart");
+    assert_eq!(happened, "The owner gave the secret todoist.");
+    assert_eq!(
+        next,
+        "A routine's check opens it with vault('todoist').</next>"
+    );
+    assert_eq!(
+        Told::happened("Removed the routine.").text(),
+        "Removed the routine.",
+        "nothing to go on with adds no tag"
+    );
+}

@@ -120,6 +120,47 @@ impl From<&str> for ToolOutput {
     }
 }
 
+/// What a call or a card says came of it: what happened, in words the owner knows, and how the
+/// model goes on from it, which is the model's alone. Tool names, input keys and code belong in
+/// `next`, so nothing in `happened` reads as something to pass on to the owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    happened: String,
+    next: Option<String>,
+}
+
+impl Told {
+    pub fn happened(text: impl Into<String>) -> Self {
+        Self {
+            happened: text.into(),
+            next: None,
+        }
+    }
+
+    /// This, with `text` as how the model goes on.
+    #[must_use]
+    pub fn next(self, text: impl Into<String>) -> Self {
+        Self {
+            next: Some(text.into()),
+            ..self
+        }
+    }
+
+    /// The text the model reads, with how it goes on set apart in a `<next>` tag.
+    pub fn text(&self) -> String {
+        match &self.next {
+            Some(next) => format!("{}\n<next>{next}</next>", self.happened),
+            None => self.happened.clone(),
+        }
+    }
+}
+
+impl From<Told> for ToolOutput {
+    fn from(told: Told) -> Self {
+        Self::from(told.text())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolError {
     pub detail: String,

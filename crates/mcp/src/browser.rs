@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::tool::Told;
 use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
@@ -136,16 +137,8 @@ const CARD_WAITING: &str = "a card waits for the owner in the chat window, so no
                             browser until they answer or it closes; read_page still works. What \
                             comes of the card arrives on the `decision` channel: run this again then \
                             if it is still needed";
-const HANDED_BACK: &str = "The owner handed the browser back. Read the page to see what they did, \
-                           then go on with what you were doing.";
-const WINDOWS_CLOSED: &str = "The owner closed every dotori window while they held the browser, so it \
-                              came back to you; they may not be done. Read the page, and ask them \
-                              in the chat if it is unclear.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
-const PUT_OFF: &str = "The owner put this off without taking the browser, so nothing was done \
-                       there. Do not ask them again until they ask you to; go on with what they \
-                       say in the chat.";
 const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
                            ask_owner_in_browser, their handing it back arrives on the `decision` \
                            channel: go on then";
@@ -153,6 +146,27 @@ const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the 
                          owner cannot see a card. Ask the owner to open the dotori window on their PC and to ask \
                          you again; while it is closed no card shows on Telegram, Slack or Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
+
+fn handed_back_told() -> String {
+    Told::happened("The owner handed the browser back.")
+        .next("Read the page to see what they did, then go on with what you were doing.")
+        .text()
+}
+
+fn windows_closed_told() -> String {
+    Told::happened(
+        "The owner closed every dotori window while they held the browser, so it came back; \
+         they may not be done.",
+    )
+    .next("Read the page, and ask them in the chat if it is unclear.")
+    .text()
+}
+
+fn put_off_told() -> String {
+    Told::happened("The owner put this off without taking the browser, so nothing was done there.")
+        .next("Do not ask them again until they ask you to; go on with what they say in the chat.")
+        .text()
+}
 
 /// The browser dotori drives when no path is set: a Chrome or Edge on this computer, and then the
 /// Chrome for Testing already in `downloads`.
@@ -818,24 +832,28 @@ impl Browser {
         self.screen.update(json!({ "asked": reason, "ask": ask }));
         tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
-                Ok(back) => String::from(if back.is_ok_and(|back| back.1 == Back::Closed) {
-                    WINDOWS_CLOSED
+                Ok(back) => if back.is_ok_and(|back| back.1 == Back::Closed) {
+                    windows_closed_told()
                 } else {
-                    HANDED_BACK
-                }),
+                    handed_back_told()
+                },
                 Err(_) => {
                     self.screen.update(json!({ "asked": null }));
-                    format!(
-                    "The owner did not hand the browser back within {} minutes, so you will not \
-                     hear when they do. Ask them whether they are done before you use the browser.",
-                    ASK_WAIT.as_secs() / 60
+                    Told::happened(format!(
+                        "The owner did not hand the browser back within {} minutes.",
+                        ASK_WAIT.as_secs() / 60
+                    ))
+                    .next(
+                        "You will not hear when they do, so ask them whether they are done \
+                         before you use the browser.",
                     )
+                    .text()
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
             _ = put_off.wait_for(|off| *off == ask) => {
                 self.screen.update(json!({ "asked": null }));
-                String::from(PUT_OFF)
+                put_off_told()
             }
         }
     }

@@ -195,7 +195,7 @@ fn called(seconds: u64, call: &str, tool: &str) -> [Record; 2] {
             at: at(seconds),
             entry: Entry::ToolReturned {
                 call: ToolCallId::new(call),
-                result: Ok(ToolOutput::from(WAITING)),
+                result: Ok(ToolOutput::from(waiting())),
             },
         },
     ]

@@ -7,6 +7,7 @@ use std::fmt;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::tool::Told;
 use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
@@ -26,6 +27,7 @@ const HIDDEN_KEPT: usize = 64;
 const SHORTEST_ALONE: usize = 4;
 const SHOWN_ID: usize = 16;
 const CARRIED: Duration = Duration::from_secs(5 * 60);
+const LOG_IN_NEXT_TIME: &str = "Log in to that site with fill_login from now on.";
 
 /// What a field of a card takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -573,28 +575,26 @@ pub(crate) fn pressed(
     if !set.is_empty() {
         said.push_str(&format!(" 체크: {}.", set.join(", ")));
     }
-    match keeping {
-        Keeping::Unoffered => {}
-        Keeping::Left => said.push_str(" 주인이 계정을 금고에 넣지 않기로 했어요."),
-        Keeping::Waiting => said.push_str(" 로그인이 끝나면 계정을 금고에 넣어요."),
-        Keeping::Refused(site) => {
-            said.push(' ');
-            said.push_str(&kept_never(site));
-        }
+    let told = match keeping {
+        Keeping::Unoffered => Told::happened(said),
+        Keeping::Left => Told::happened(format!("{said} 주인이 계정을 금고에 넣지 않기로 했어요.")),
+        Keeping::Waiting => Told::happened(format!("{said} 로그인이 끝나면 계정을 금고에 넣어요.")),
+        Keeping::Refused(site) => Told::happened(format!("{said} {}", kept_never(site))),
         Keeping::Kept(site) => {
-            said.push(' ');
-            said.push_str(&kept_now(site));
+            Told::happened(format!("{said} 금고에 {site} 계정을 넣었어요.")).next(LOG_IN_NEXT_TIME)
         }
         Keeping::Failed(error) => {
-            said.push_str(&format!(" 계정은 금고에 넣지 못했어요: {error}"));
+            Told::happened(format!("{said} 계정은 금고에 넣지 못했어요: {error}"))
         }
-    }
-    format!("{}\n{said}", shown.head())
+    };
+    format!("{}\n{}", shown.head(), told.text())
 }
 
 /// What the model is told once an account went into the vault under the site name `site`.
 pub(crate) fn kept_now(site: &str) -> String {
-    format!("금고에 {site} 계정을 넣었어요. 다음부터는 fill_login으로 로그인해요.")
+    Told::happened(format!("금고에 {site} 계정을 넣었어요."))
+        .next(LOG_IN_NEXT_TIME)
+        .text()
 }
 
 /// What the model is told once a waiting account was let go because the page asked for the
@@ -615,12 +615,13 @@ pub(crate) fn closed(title: &str, lapsed: bool) -> String {
         title: title.to_owned(),
         lapsed,
     };
-    let said = if lapsed {
-        "주인이 카드에 답하지 않아서 카드를 닫았어요. 아무것도 채우지 않았어요."
+    let told = if lapsed {
+        Told::happened("주인이 카드에 답하지 않아서 카드를 닫았어요. 아무것도 채우지 않았어요.")
     } else {
-        "주인이 '나중에'를 눌렀어요. 아무것도 채우지 않았어요. 다시 묻지 말고 주인이 부탁할 때 해요."
+        Told::happened("주인이 '나중에'를 눌렀어요. 아무것도 채우지 않았어요.")
+            .next("Do not ask again; do it when the owner asks.")
     };
-    format!("{}\n{said}", shown.head())
+    format!("{}\n{}", shown.head(), told.text())
 }
 
 /// What the model is told after dotori logged in with the account the vault keeps for `site`.
@@ -647,12 +648,15 @@ pub(crate) fn logged_in(site: &str, id: Option<&str>, asked: bool) -> String {
 /// What the model is told after dotori typed the id of the account the vault keeps for `site`
 /// on a page that asks for the id alone, and pressed its button.
 pub(crate) fn typed_id(site: &str, id: &str) -> String {
-    format!(
-        "금고의 {site} 계정({id}) 아이디를 넣고 버튼을 눌렀어요. 비밀번호는 넣지 않았어요. \
-         비밀번호를 묻는 화면이 나오면 fill_login에 `account`로 \"{id}\"를 주어 다시 불러요. \
-         비밀번호 대신 패스키를 묻는 화면이 나오면, 이 브라우저는 패스키 요청을 바로 거절하니 \
-         그 화면에서 비밀번호 같은 다른 로그인 방법을 골라요."
-    )
+    Told::happened(format!(
+        "금고의 {site} 계정({id}) 아이디를 넣고 버튼을 눌렀어요. 비밀번호는 넣지 않았어요."
+    ))
+    .next(format!(
+        "When the page asks for the password, call fill_login again with `account` \"{id}\". \
+         When it asks for a passkey instead, this browser turns passkey requests down, so pick \
+         another way to log in on that page, such as a password."
+    ))
+    .text()
 }
 
 /// What the model is told when the owner did not let dotori log in with the account for `site`.
