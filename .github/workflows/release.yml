@@ -40,16 +40,8 @@ jobs:
               exit 1
             fi
             publish=true
-          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            if tagged="$(git rev-parse --quiet --verify "refs/tags/$name^{commit}")"; then
-              if [ "$tagged" != "$GITHUB_SHA" ]; then
-                echo "tag $name already names another commit" >&2
-                exit 1
-              fi
-            fi
-            publish=true
           else
-            echo "a run from $GITHUB_REF_NAME builds everything and publishes nothing"
+            echo "a run from $GITHUB_REF_NAME builds everything and publishes nothing; run the tag workflow on main, then this one on its tag"
             publish=false
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
