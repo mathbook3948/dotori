@@ -703,7 +703,7 @@ async fn after_an_approval_the_index_the_store_and_the_senders_know_at_once() {
 }
 
 #[tokio::test]
-async fn add_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes_after() {
+async fn fetch_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes_after() {
     let mut stack = stack();
     stack
         .web
@@ -735,7 +735,7 @@ async fn add_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes
 }
 
 #[tokio::test]
-async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decide() {
+async fn fetch_skill_shows_where_from_and_refuses_what_the_internet_must_not_decide() {
     let mut stack = stack();
     stack.web.put(RAW, &text("pay", "Pays bills.", "", "Body."));
     let (_, shown) = stack.ask(FETCH, json!({ "url": RAW })).await;
@@ -800,7 +800,7 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
 }
 
 #[tokio::test]
-async fn add_skill_over_an_existing_skill_shows_only_the_changed_files_and_replaces_it() {
+async fn fetch_skill_over_an_existing_skill_shows_only_the_changed_files_and_replaces_it() {
     let mut stack = stack();
     let same = text(
         "pay",
