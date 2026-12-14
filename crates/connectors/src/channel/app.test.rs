@@ -357,6 +357,7 @@ fn the_token_never_shows_in_debug_output() {
 #[tokio::test]
 async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
     let (channel, address, _inbox) = start().await;
+    follow_main(&channel);
     let before = now_ms();
     channel
         .deliver(Place::new(MAIN), Content::parse("now").expect("words"))
@@ -365,11 +366,13 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
     channel.show_line(
         r#"{"kind":"reply","text":"elsewhere","at":1700000000000}"#,
         "main",
+        "r1",
         1,
     );
     channel.show_line(
         r#"{"kind":"owner","text":"from an older dotori"}"#,
         "main",
+        "r1",
         2,
     );
     let mut window = Window::open(address, "secret").await;
@@ -603,12 +606,14 @@ async fn a_try_from_somewhere_other_than_a_window_is_heard_like_a_windows() {
 #[tokio::test]
 async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
     let (channel, address, _inbox) = start().await;
+    follow_main(&channel);
     channel.show_line(
         r#"{"kind":"model_failed","failure":"key","detail":"no","at":1}"#,
         "main",
+        "r1",
         1,
     );
-    channel.show_line(r#"{"kind":"retried"}"#, "main", 2);
+    channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
     let mut window = Window::open(address, "secret").await;
 
     assert_eq!(
@@ -683,9 +688,10 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
 #[tokio::test]
 async fn a_name_from_another_pc_is_passed_over() {
     let (channel, address, _inbox) = start().await;
+    follow_main(&channel);
     let line = serde_json::to_string(&general("30/40", "#general")).expect("json");
-    channel.show_line(&line, "main", 1);
-    channel.show_line(r#"{"kind":"retried"}"#, "main", 2);
+    channel.show_line(&line, "main", "r1", 1);
+    channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
     let mut window = Window::open(address, "secret").await;
 
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
@@ -738,19 +744,41 @@ fn reply(text: &str) -> Option<ToWindow> {
     })
 }
 
+fn follow_main(channel: &AppChannel) {
+    channel.take_backlog("main", backlog("r1", &[], 0));
+}
+
+fn backlog(run: &str, lines: &[&str], seq: u64) -> Backlog {
+    Backlog {
+        run: run.to_owned(),
+        lines: lines.iter().map(|line| said(line)).collect(),
+        seq,
+    }
+}
+
 #[tokio::test]
 async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
     let (channel, address, _inbox) = start().await;
-    channel.show_line(&said("only here"), "main", 1);
+    channel
+        .deliver(
+            Place::new(MAIN),
+            Content::parse("only here").expect("words"),
+        )
+        .await
+        .expect("delivered");
     let mut window = Window::open(address, "secret").await;
-    assert_eq!(window.next().await, reply("only here"));
+    assert_eq!(
+        window.next().await.map(untimed),
+        Some(ToWindow::Reply {
+            text: String::from("only here"),
+            files: Vec::new(),
+            at: 0,
+        })
+    );
 
     channel.take_backlog(
         "main",
-        Backlog {
-            lines: vec![said("hello"), said("what should I call you?")],
-            seq: 2,
-        },
+        backlog("r1", &["hello", "what should I call you?"], 2),
     );
 
     assert_eq!(window.next().await, Some(ToWindow::Again));
@@ -763,24 +791,51 @@ async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
 }
 
 #[tokio::test]
-async fn after_a_backlog_only_that_pcs_later_lines_follow() {
+async fn only_later_lines_of_the_run_whose_backlog_was_taken_are_shown() {
     let (channel, address, _inbox) = start().await;
-    channel.take_backlog(
-        "main",
-        Backlog {
-            lines: vec![said("hello")],
-            seq: 5,
-        },
-    );
+    channel.take_backlog("main", backlog("r1", &["hello"], 5));
 
-    channel.show_line(&said("hello"), "main", 5);
-    channel.show_line(&said("from a PC that no longer answers"), "old", 9);
-    channel.show_line(&said("nice to meet you"), "main", 6);
+    let followed = [
+        channel.show_line(&said("hello"), "main", "r1", 5),
+        channel.show_line(&said("nice to meet you"), "main", "r1", 6),
+        channel.show_line(&said("nice to meet you"), "main", "r1", 6),
+    ];
     let mut window = Window::open(address, "secret").await;
 
+    assert_eq!(
+        followed,
+        [Followed::Passed, Followed::Shown, Followed::Passed]
+    );
     assert_eq!(window.next().await, reply("hello"));
     assert_eq!(window.next().await, reply("nice to meet you"));
-    assert_eq!(channel.backlog().lines.len(), 2);
+}
+
+#[tokio::test]
+async fn a_line_from_a_restarted_or_another_pc_asks_for_its_backlog_once() {
+    let (channel, _address, _inbox) = start().await;
+    channel.take_backlog("main", backlog("r1", &["hello"], 500));
+
+    let restarted = [
+        channel.show_line(&said("after a restart"), "main", "r2", 1),
+        channel.show_line(&said("and more"), "main", "r2", 2),
+    ];
+    channel.ask_failed();
+    let again = channel.show_line(&said("and more"), "main", "r2", 3);
+    channel.take_backlog(
+        "main",
+        backlog("r2", &["after a restart", "and more", "x"], 3),
+    );
+    let moved = channel.show_line(&said("from the next PC"), "next", "r9", 1);
+    let never_taken = {
+        let (fresh, _, _) = start().await;
+        fresh.show_line(&said("hello"), "main", "r1", 1)
+    };
+
+    assert_eq!(restarted, [Followed::Behind, Followed::Passed]);
+    assert_eq!(again, Followed::Behind);
+    assert_eq!(moved, Followed::Behind);
+    assert_eq!(never_taken, Followed::Behind);
+    assert_eq!(channel.backlog().lines.len(), 3);
 }
 
 #[tokio::test]

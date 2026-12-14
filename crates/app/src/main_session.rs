@@ -13,6 +13,7 @@ use std::time::UNIX_EPOCH;
 use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Backlog;
+use dotori_connectors::channel::app::Followed;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
@@ -396,23 +397,26 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
         Some("window") => {
             let from_here =
                 heard.message.get("origin").and_then(Value::as_str) == Some(linked.own.as_str());
+            let run = heard.message.get("run").and_then(Value::as_str);
             let seq = heard.message.get("seq").and_then(Value::as_u64);
             if !from_here
                 && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
-                && let Some(seq) = seq
+                && let (Some(run), Some(seq)) = (run, seq)
+                && app.show_line(line, &heard.public_key, run, seq) == Followed::Behind
+                && !linked
+                    .hub
+                    .send(&heard.public_key, json!({ "kind": BACKLOG_ASK }))
             {
-                app.show_line(line, &heard.public_key, seq);
+                app.ask_failed();
             }
             true
         }
         Some(BACKLOG_ASK) => {
-            if linked.runs_main() {
-                linked.hub.send(
-                    &heard.public_key,
-                    json!({ "kind": BACKLOG, "backlog": app.backlog() }),
-                );
-            }
+            linked.hub.send(
+                &heard.public_key,
+                json!({ "kind": BACKLOG, "backlog": app.backlog() }),
+            );
             true
         }
         Some(BACKLOG) => {
@@ -421,11 +425,14 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .get("backlog")
                 .cloned()
                 .and_then(|backlog| serde_json::from_value::<Backlog>(backlog).ok());
-            if let Some(backlog) = backlog
-                && linked.main_pc().as_deref() == Some(heard.public_key.as_str())
-                && !linked.runs_main()
-            {
-                app.take_backlog(&heard.public_key, backlog);
+            match backlog {
+                Some(backlog)
+                    if linked.main_pc().as_deref() == Some(heard.public_key.as_str())
+                        && !linked.runs_main() =>
+                {
+                    app.take_backlog(&heard.public_key, backlog);
+                }
+                _ => app.ask_failed(),
             }
             true
         }
@@ -467,6 +474,7 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                             "kind": "window",
                             "line": published.line,
                             "origin": published.origin,
+                            "run": app.run_id(),
                             "seq": published.seq,
                         }));
                     }

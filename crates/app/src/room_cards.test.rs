@@ -969,8 +969,20 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
         desk.cards.failed(from("slack"), Failure::Busy);
         let (_, card) = desk.posted().await;
 
-        desk.app
-            .show_line(&serde_json::to_string(&line).expect("json"), "main", 1);
+        desk.app.take_backlog(
+            "main",
+            dotori_connectors::channel::app::Backlog {
+                run: String::from("r1"),
+                lines: Vec::new(),
+                seq: 0,
+            },
+        );
+        desk.app.show_line(
+            &serde_json::to_string(&line).expect("json"),
+            "main",
+            "r1",
+            1,
+        );
 
         let (_, kept, said) = desk.settled().await;
         assert_eq!((kept, said), (Some(card), String::new()), "{line:?}");

@@ -227,6 +227,7 @@ pub enum ToWindow {
 #[derive(Debug)]
 pub struct AppChannel {
     id: ChannelId,
+    run: String,
     token: Secret<String>,
     build: String,
     still: Duration,
@@ -254,15 +255,35 @@ struct Shown {
     rooms: HashMap<(String, String), String>,
     lines: VecDeque<String>,
     seq: u64,
-    taken: Option<(String, u64)>,
+    taken: Option<Taken>,
+    behind: bool,
 }
 
-/// The lines every window shows, and the number of the last one, for another PC to show
-/// instead of its own.
+#[derive(Debug)]
+struct Taken {
+    pc: String,
+    run: String,
+    seq: u64,
+}
+
+/// The lines every window shows, the run of the daemon that showed them, and the number of the
+/// last one, for another PC to show instead of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backlog {
+    pub run: String,
     pub lines: Vec<String>,
     pub seq: u64,
+}
+
+/// What came of a line from another PC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Followed {
+    Shown,
+    /// Not a line of the conversation, one the windows already show, or one from a PC whose
+    /// backlog was already asked for.
+    Passed,
+    /// The windows here do not show that PC's backlog, so ask it for the backlog.
+    Behind,
 }
 
 /// What the owner typed on a form card, by its id: the values by field, or `None` when they put
@@ -287,6 +308,7 @@ impl AppChannel {
         let (live, _) = broadcast::channel(LIVE);
         let channel = Self {
             id: ChannelId::parse(APP).map_err(|error| io::Error::other(error.to_string()))?,
+            run: uuid::Uuid::now_v7().to_string(),
             token,
             build: build().to_owned(),
             still: STILL,
@@ -334,10 +356,14 @@ impl AppChannel {
         }
     }
 
-    /// Shows a line the windows of the PC `pc` were shown as its line `seq`. Anything that is
-    /// not such a line is passed over, and so is a line the backlog taken from a PC already
-    /// holds or a line from another PC than that one.
-    pub fn show_line(&self, line: &str, pc: &str, seq: u64) {
+    /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
+    pub fn run_id(&self) -> &str {
+        &self.run
+    }
+
+    /// Shows a line the windows of the PC `pc` were shown as line `seq` of its run `run`, once
+    /// the windows here show that run's backlog.
+    pub fn show_line(&self, line: &str, pc: &str, run: &str, seq: u64) -> Followed {
         let shown = serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
             !matches!(
                 shown,
@@ -349,23 +375,38 @@ impl AppChannel {
             )
         });
         if !shown {
-            return;
+            return Followed::Passed;
         }
         let mut held = self.hub.held();
-        if held
-            .taken
-            .as_ref()
-            .is_some_and(|(from, last)| from != pc || seq <= *last)
-        {
-            return;
+        let behind = held.behind;
+        match held.taken.as_mut() {
+            Some(taken) if taken.pc == pc && taken.run == run => {
+                if seq <= taken.seq {
+                    return Followed::Passed;
+                }
+                taken.seq = seq;
+            }
+            _ if behind => return Followed::Passed,
+            _ => {
+                held.behind = true;
+                return Followed::Behind;
+            }
         }
         self.hub.publish_held(&mut held, line.to_owned(), None);
+        Followed::Shown
     }
 
-    /// The lines every window here shows now, for a PC that has just linked.
+    /// Says that the backlog asked for after [`Followed::Behind`] will not come, so the next
+    /// line asks again.
+    pub fn ask_failed(&self) {
+        self.hub.held().behind = false;
+    }
+
+    /// The lines every window here shows now, for another PC.
     pub fn backlog(&self) -> Backlog {
         let held = self.hub.held();
         Backlog {
+            run: self.run.clone(),
             lines: held.lines.iter().cloned().collect(),
             seq: held.seq,
         }
@@ -377,7 +418,12 @@ impl AppChannel {
         let mut held = self.hub.held();
         let skip = backlog.lines.len().saturating_sub(BACKLOG);
         held.lines = backlog.lines.into_iter().skip(skip).collect();
-        held.taken = Some((pc.to_owned(), backlog.seq));
+        held.taken = Some(Taken {
+            pc: pc.to_owned(),
+            run: backlog.run,
+            seq: backlog.seq,
+        });
+        held.behind = false;
         drop(held);
         self.hub.again.send_modify(|again| *again += 1);
     }
