@@ -72,8 +72,7 @@ const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
 const BUTTONS: usize = 25;
 // ast-grep-ignore
-// The official Bot API's limits for bot files; a local Bot API server removes the download
-// limit and allows uploads up to 2000 MB.
+// Official Bot API limits; a local Bot API server drops the fetch limit and sends up to 2000 MB.
 const FETCHED_MOST: u64 = 20 << 20;
 const SENT_MOST: u64 = 50 << 20;
 const PHOTO_MOST: u64 = 10 << 20;
