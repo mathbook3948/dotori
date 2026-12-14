@@ -13,15 +13,19 @@ use tokio::sync::oneshot;
 use tray_icon::Icon;
 use tray_icon::TrayIcon;
 use tray_icon::TrayIconBuilder;
+use tray_icon::menu::CheckMenuItem;
 use tray_icon::menu::Menu;
 use tray_icon::menu::MenuEvent;
 use tray_icon::menu::MenuItem;
+use tray_icon::menu::PredefinedMenuItem;
 
+use crate::autostart;
 use crate::daemon;
 use crate::door;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
+use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 use crate::window::app_icon;
 use crate::window::identity;
@@ -31,21 +35,28 @@ const POLL: Duration = Duration::from_millis(100);
 const ICON_SIZE: u32 = 32;
 
 /// Runs the tray on this thread and the daemon on the workers of `runtime`. Either one ending ends
-/// both. The tray needs no GPUI, so this process never becomes a windowed app. Without a display
-/// it does not start.
+/// both. When dotori already runs for this home, it opens the chat window there and ends, as
+/// clicking the app in a launcher means to. The tray needs no GPUI, so this process never becomes a
+/// windowed app. Without a display it does not start.
 pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Headless" {
         return Err(String::from("dotori needs a desktop, and none was found"));
     }
+    let Some(lock) = Exclusive::try_take(&home.lock())? else {
+        open("window");
+        return Ok(());
+    };
     let (quit, quitting) = oneshot::channel::<()>();
     let ready = Arc::new(AtomicBool::new(false));
     let daemon_ready = Arc::clone(&ready);
     let onboarding = Arc::new(AtomicBool::new(false));
     let daemon_onboarding = Arc::clone(&onboarding);
     let store = PcStore::new(&home);
+    autostart::settle(&store);
     let daemon = runtime.spawn(daemon::serve(
         home,
+        lock,
         Some(move || daemon_onboarding.store(true, Ordering::SeqCst)),
         move || daemon_ready.store(true, Ordering::SeqCst),
         async {
@@ -53,6 +64,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
         },
     ));
     let mut watch = Watch {
+        store: store.clone(),
         ready,
         onboarding,
         quit: Some(quit),
@@ -78,6 +90,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
 struct Items {
     chat: MenuItem,
     settings: MenuItem,
+    login: Option<CheckMenuItem>,
     quit: MenuItem,
     shown: (String, Language),
 }
@@ -94,12 +107,16 @@ impl Items {
         }
         self.chat.set_text(words.open_chat);
         self.settings.set_text(words.settings);
+        if let Some(login) = &self.login {
+            login.set_text(words.start_at_login);
+        }
         self.quit.set_text(words.quit);
         self.shown = now;
     }
 }
 
 struct Watch {
+    store: PcStore,
     ready: Arc<AtomicBool>,
     onboarding: Arc<AtomicBool>,
     quit: Option<oneshot::Sender<()>>,
@@ -115,7 +132,7 @@ impl Watch {
             if walking {
                 open("onboarding");
             }
-            match tray() {
+            match tray(&self.store) {
                 Ok(made) => self.shown = Some(made),
                 Err(error) => eprintln!("dotori: no tray icon: {error}"),
             }
@@ -129,6 +146,10 @@ impl Watch {
                 open("window");
             } else if event.id == *items.settings.id() {
                 open("settings");
+            } else if let Some(login) = &items.login
+                && event.id == *login.id()
+            {
+                flip_login(&self.store, login);
             } else if event.id == *items.quit.id()
                 && let Some(quit) = self.quit.take()
             {
@@ -140,14 +161,45 @@ impl Watch {
     }
 }
 
-fn tray() -> Result<(TrayIcon, Items), String> {
+fn flip_login(store: &PcStore, login: &CheckMenuItem) {
+    let on = !store.starts_at_login().unwrap_or(true);
+    let shown = match autostart::choose(store, on) {
+        Ok(()) => on,
+        Err(error) => {
+            eprintln!("dotori: the start at login stays as it was: {error}");
+            !on
+        }
+    };
+    login.set_checked(shown);
+}
+
+/// What the tray names this build by, such as `dotori 0.1.0`.
+pub(crate) fn version() -> String {
+    format!("dotori {}", env!("CARGO_PKG_VERSION"))
+}
+
+fn tray(store: &PcStore) -> Result<(TrayIcon, Items), String> {
     let words = &words().common;
+    let version = MenuItem::new(version(), false, None);
     let chat = MenuItem::new(words.open_chat, true, None);
     let settings = MenuItem::new(words.settings, true, None);
+    let login = autostart::REGISTERS.then(|| {
+        CheckMenuItem::new(
+            words.start_at_login,
+            true,
+            store.starts_at_login().unwrap_or(true),
+            None,
+        )
+    });
     let quit = MenuItem::new(words.quit, true, None);
     let menu = Menu::new();
-    menu.append_items(&[&chat, &settings, &quit])
+    let separator = PredefinedMenuItem::separator();
+    menu.append_items(&[&version, &separator, &chat, &settings])
         .map_err(|error| error.to_string())?;
+    if let Some(login) = &login {
+        menu.append(login).map_err(|error| error.to_string())?;
+    }
+    menu.append(&quit).map_err(|error| error.to_string())?;
     let icon = tray_picture()?;
     let name = identity::name();
     let tray = TrayIconBuilder::new()
@@ -159,6 +211,7 @@ fn tray() -> Result<(TrayIcon, Items), String> {
     let items = Items {
         chat,
         settings,
+        login,
         quit,
         shown: (name, language::current()),
     };
