@@ -683,3 +683,32 @@ fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAp
     assert!(modal_open(cx), "the memory's erase modal silences them too");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_memory_search_stays_in_the_head_while_the_facts_scroll(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("kept-search");
+    let (view, cx, _said) = opened(cx, home, Kept::Memory);
+
+    let head = cx.debug_bounds("section-title").expect("the head is drawn");
+    let search = cx.debug_bounds("page-search").expect("the search is drawn");
+    let list = cx.debug_bounds("page-memory").expect("the list is drawn");
+    assert!(
+        head.top() <= search.top() && search.bottom() <= head.bottom(),
+        "the search is part of the head: {search:?} in {head:?}"
+    );
+    assert!(
+        search.bottom() <= list.top(),
+        "the scrolling part starts under the search: {search:?} over {list:?}"
+    );
+    view.update(cx, |view, cx| {
+        view.scroll.set_offset(gpui::point(px(0.), px(-200.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("page-search").map(|moved| moved.top()),
+        Some(search.top()),
+        "scrolling the list leaves the search where it is"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

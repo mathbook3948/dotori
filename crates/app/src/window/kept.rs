@@ -32,6 +32,7 @@ use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::page_head;
+use crate::window::pages::searched;
 use crate::window::pages::tucked;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -279,7 +280,22 @@ impl KeptView {
         cx.notify();
     }
 
-    fn head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let head = self.named_head(theme, cx);
+        let search = self
+            .memory
+            .as_ref()
+            .filter(|_| self.page == Kept::Memory)
+            .and_then(|memory| {
+                memory.update(cx, |memory, cx| memory.search_box(theme, window, cx))
+            });
+        match search {
+            Some(search) => searched(head, search),
+            None => head,
+        }
+    }
+
+    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let close = div()
             .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
             .child(
@@ -402,7 +418,7 @@ impl Render for KeptView {
                 MouseButton::Left,
                 cx.listener(|view, _, window, _| window.focus(&view.focus)),
             )
-            .child(self.head(&theme, cx))
+            .child(self.head(&theme, window, cx))
             .child(
                 div()
                     .id("kept")

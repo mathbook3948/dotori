@@ -126,6 +126,8 @@ use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
+use crate::window::pages::search_field;
+use crate::window::pages::searched;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHIP_ICON;
@@ -151,7 +153,6 @@ use crate::window::parts::icon_button;
 use crate::window::parts::link;
 use crate::window::parts::linked;
 use crate::window::parts::prose;
-use crate::window::parts::search_field;
 use crate::window::parts::short_url;
 use crate::window::parts::typeface;
 use crate::window::parts::value_field;
@@ -1878,7 +1879,7 @@ impl Render for SettingsView {
                             .bg(theme.surface)
                             .child(
                                 div().flex().justify_center().child(
-                                    self.section_head(&theme, cx)
+                                    self.section_head(&theme, window, cx)
                                         .w_full()
                                         .max_w(px(PAGE + 2. * PANE_EDGE)),
                                 ),
@@ -1907,7 +1908,18 @@ impl Render for SettingsView {
 }
 
 impl SettingsView {
-    fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn section_head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let head = self.named_head(theme, cx);
+        if self.section == Section::Connectors && self.picks_connector() {
+            return searched(
+                head,
+                search_field(theme, window, cx, &self.connector_search),
+            );
+        }
+        head
+    }
+
+    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         if self.section == Section::Connectors {
             let adding = self
@@ -5779,7 +5791,7 @@ impl SettingsView {
             return form::filled(theme, self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
-            return self.connector_picker(theme, window, cx);
+            return self.connector_picker(theme, cx);
         }
         div().flex().flex_col().gap_2().children(mine).children(
             self.connector_note
@@ -6034,7 +6046,7 @@ impl SettingsView {
         )
     }
 
-    fn connector_picker(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn connector_picker(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         let query = self.connector_search.read(cx).text().to_owned();
         let mut rows: Vec<Row> = presets_left(&self.connectors, &query)
@@ -6065,19 +6077,14 @@ impl SettingsView {
             )
             .leads(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
         );
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(search_field(theme, window, cx, &self.connector_search))
-            .child(table(
-                theme,
-                &[Column {
-                    name: said.connectors_known,
-                    width: Width::Rest,
-                }],
-                rows,
-            ))
+        table(
+            theme,
+            &[Column {
+                name: said.connectors_known,
+                width: Width::Rest,
+            }],
+            rows,
+        )
     }
 }
 
