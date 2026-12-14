@@ -12,6 +12,7 @@ use dotori_connectors::channel::room::Speaker;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::origin;
 use jiff::Timestamp;
@@ -39,7 +40,7 @@ impl RoomReading {
     pub(crate) fn specs() -> [ToolSpec; 2] {
         [
             ToolSpec {
-                name: String::from(READ_ROOM),
+                name: ToolName::own(READ_ROOM),
                 description: String::from(
                     "Reads what was said in a chat room, such as a Discord or Slack channel, \
                      including messages that were not sent to you: earlier talk, other people's \
@@ -74,7 +75,7 @@ impl RoomReading {
                 .to_string(),
             },
             ToolSpec {
-                name: String::from(LIST_ROOMS),
+                name: ToolName::own(LIST_ROOMS),
                 description: String::from(
                     "Lists the rooms of a chat channel, such as discord or slack, that you can \
                      read with read_room, with the place of each.",

@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_core::tool::ToolName;
 use dotori_document::Kind;
 use dotori_secret::Secret;
 use reqwest::Client;
@@ -218,8 +219,8 @@ pub struct WebAnswer {
 }
 
 impl Tool for WebFetch {
-    fn name(&self) -> &str {
-        "fetch_url"
+    fn name(&self) -> ToolName {
+        ToolName::own("fetch_url")
     }
 
     fn description(&self) -> &str {

@@ -4,6 +4,7 @@ use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use jiff::tz::TimeZone;
 use serde::Deserialize;
@@ -142,7 +143,7 @@ pub(crate) fn zone(name: Option<&str>) -> TimeZone {
 pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
-            name: String::from(SAY),
+            name: ToolName::own(SAY),
             description: String::from(
                 "Send a message to a thread. This is the only way anyone sees what you write. \
                  When others can read the thread, keep the owner's private matters out of it and \
@@ -154,7 +155,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
-            name: String::from(DELEGATE),
+            name: ToolName::own(DELEGATE),
             description: String::from(
                 "Hand a job to a sub-session that works on its own, with the same browser and its \
                  own shell and files. The brief is all it knows, nobody answers its questions, and \

@@ -259,12 +259,14 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     to_owner(ROUTINE_SAVED)
                 }
                 Some("add_routine") => to_owner(REMINDED),
-                Some("add_memory") if result.contains("Kept as fact ") => to_owner(KEPT),
-                Some("add_memory") => to_owner(&result),
-                Some("edit_instruction") if result.contains("Kept as the owner's instructions") => {
+                Some("add_fact") if result.contains("Kept as fact ") => to_owner(KEPT),
+                Some("add_fact") => to_owner(&result),
+                Some("edit_instructions")
+                    if result.contains("Kept as the owner's instructions") =>
+                {
                     to_owner(INSTRUCTED)
                 }
-                Some("edit_instruction") => to_owner(&result),
+                Some("edit_instructions") => to_owner(&result),
                 Some("search_memory") if result.contains("[fact ") && result.contains(FACT) => {
                     to_owner(RECALLED)
                 }
@@ -312,7 +314,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("기억해") {
                 return call(
-                    "add_memory",
+                    "add_fact",
                     json!({ "text": FACT, "about": [{ "kind": "thing", "name": "커피" }] }),
                 );
             }
@@ -346,7 +348,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("불러") {
-                return call("edit_instruction", json!({ "from": "", "to": INSTRUCTION }));
+                return call(
+                    "edit_instructions",
+                    json!({ "from": "", "to": INSTRUCTION }),
+                );
             }
             if said.text.contains("안녕") {
                 let instructed = messages.iter().any(|message| {
@@ -364,7 +369,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return call("search_memory", json!({ "query": "이번 주 일정" }));
             }
             if said.text.contains("스킬 만들") {
-                return call("write_skill", skill());
+                return call("add_skill", skill());
             }
             if said.text.contains("스킬 고쳐") {
                 return call(
@@ -381,7 +386,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("스킬 가져") {
                 return call(
-                    "add_skill",
+                    "fetch_skill",
                     json!({ "url": "https://github.com/acme/skills/tree/main/pay" }),
                 );
             }

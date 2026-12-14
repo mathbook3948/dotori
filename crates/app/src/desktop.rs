@@ -24,6 +24,7 @@ use dotori_core::BoxFuture;
 use dotori_core::message::Attachment;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -799,7 +800,7 @@ impl Toolbox for WithDesktop {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.rest.specs();
         specs.push(ToolSpec {
-            name: String::from(READ_DESKTOP),
+            name: ToolName::own(READ_DESKTOP),
             description: String::from(
                 "Reads the windows open on the owner's PC, or on a linked PC named in `pc`. \
                  Without `window`, lists the windows (app, title, id, which is focused) and the \
@@ -821,7 +822,7 @@ impl Toolbox for WithDesktop {
             .to_string(),
         });
         specs.push(ToolSpec {
-                name: String::from(SCREENSHOT_DESKTOP),
+                name: ToolName::own(SCREENSHOT_DESKTOP),
                 description: String::from(
                     "Takes a picture of one window on the owner's PC, or on a linked PC named in \
                      `pc`, and shows it to you. A picture costs far more than reading the window \
@@ -843,7 +844,7 @@ impl Toolbox for WithDesktop {
                 .to_string(),
             });
         specs.push(ToolSpec {
-            name: String::from(ACT_ON_DESKTOP),
+            name: ToolName::own(ACT_ON_DESKTOP),
             description: String::from(
                 "Acts on one element of a window on the owner's PC, or on a linked PC named in \
                  `pc`: presses it, puts text in it, or moves the keyboard to it, through the app's \

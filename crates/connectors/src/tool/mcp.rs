@@ -7,6 +7,7 @@ use std::time::Duration;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -230,7 +231,7 @@ fn specs(listed: &Value) -> Result<Vec<ToolSpec>, String> {
         .iter()
         .filter_map(|tool| {
             Some(ToolSpec {
-                name: tool.get("name")?.as_str()?.to_owned(),
+                name: ToolName::listed(tool.get("name")?.as_str()?)?,
                 description: tool
                     .get("description")
                     .and_then(Value::as_str)

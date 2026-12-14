@@ -1008,7 +1008,7 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
     })
     .to_string();
 
-    desk.cards.ask(from("slack"), 7, "write_skill", &input);
+    desk.cards.ask(from("slack"), 7, "add_skill", &input);
 
     let (_, card) = desk.posted().await;
     assert_eq!(card.title, "Dotori가 이 스킬을 만들어도 될지 물어요");

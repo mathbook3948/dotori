@@ -56,7 +56,11 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
     assert!(listing.specs().is_empty());
 
     fleet.set_own(vec![listed("work-id", "Work")]);
-    let names: Vec<String> = listing.specs().into_iter().map(|spec| spec.name).collect();
+    let names: Vec<String> = listing
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
     let listed: Value = serde_json::from_str(
         &listing
             .run(call(LIST_PROVIDERS))

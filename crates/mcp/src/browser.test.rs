@@ -115,7 +115,7 @@ fn every_tool_has_a_distinct_name_and_an_object_schema() {
     let browser = browser();
     let mut tools = browser.tools();
     tools.extend(browser.owner_tools());
-    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
     assert_eq!(
         names,
         [
@@ -1571,12 +1571,12 @@ fn the_tools_that_reach_the_owner_are_kept_apart_from_the_shared_ones() {
     let shared: Vec<String> = browser
         .tools()
         .iter()
-        .map(|tool| tool.name().to_owned())
+        .map(|tool| tool.name().to_string())
         .collect();
     let owner: Vec<String> = browser
         .owner_tools()
         .iter()
-        .map(|tool| tool.name().to_owned())
+        .map(|tool| tool.name().to_string())
         .collect();
 
     assert_eq!(shared, ["run_in_browser", "read_page"]);
