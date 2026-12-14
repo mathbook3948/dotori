@@ -54,7 +54,7 @@ fn the_sizes_match_design_md() {
     assert!(DESIGN.contains(&format!("  greet-text: {}px\n", GREET_TEXT as u32)));
     for (key, size) in [
         ("picture", PICTURE),
-        ("tile", TILE),
+        ("greeting", GREETING),
         ("avatar", AVATAR),
         ("swatch", SWATCH),
         ("dot", DOT),
@@ -78,9 +78,7 @@ fn the_sizes_match_design_md() {
 }
 
 #[test]
-fn the_tile_and_feature_colors_match_design_md() {
-    assert_eq!(token("tile", "light"), shown(TILE_FILL.0));
-    assert_eq!(token("tile", "dark"), shown(TILE_FILL.1));
+fn the_feature_colors_match_design_md() {
     for (key, color) in [
         ("time", FEATURE.time),
         ("web", FEATURE.web),

@@ -62,7 +62,7 @@ use crate::window::parts::LOCK_ICON;
 use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::link;
-use crate::window::parts::picture_tile;
+use crate::window::parts::picture;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
@@ -80,8 +80,8 @@ use crate::window::theme::Theme;
 use crate::window::tokens::AVATAR;
 use crate::window::tokens::FEATURE;
 use crate::window::tokens::GREET_TEXT;
+use crate::window::tokens::GREETING;
 use crate::window::tokens::SIDEBAR;
-use crate::window::tokens::TILE;
 use crate::window::tokens::WALK;
 use crate::words::Linked;
 use crate::words::words;
@@ -543,7 +543,7 @@ impl SettingsView {
                     .justify_center()
                     .pl(px(64.))
                     .pr(px(24.))
-                    .child(picture_tile(theme, TILE, 20.).with_animation(
+                    .child(picture(theme, theme.canvas, GREETING).with_animation(
                         "greet-picture",
                         GREET.animation(),
                         |tile, shown| tile.opacity(shown).relative().top(px(-14. * (1. - shown))),
@@ -1022,7 +1022,7 @@ impl SettingsView {
             .pr(px(BADGE_OUT))
             .pb(px(BADGE_OUT))
             .cursor_pointer()
-            .child(picture_tile(theme, AVATAR, 17.))
+            .child(picture(theme, theme.surface, AVATAR))
             .child(
                 div()
                     .absolute()

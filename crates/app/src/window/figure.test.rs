@@ -119,7 +119,7 @@ fn looks() -> impl Iterator<Item = Theme> {
 }
 
 #[test]
-fn every_paint_shows_on_each_canvas_and_tile() {
+fn every_paint_shows_on_each_canvas_and_surface() {
     for theme in looks() {
         for (name, _, _) in PAINTS {
             let shown = paint(
@@ -130,7 +130,7 @@ fn every_paint_shows_on_each_canvas_and_tile() {
                     .expect("a paint"),
                 &theme,
             );
-            for ground in [theme.canvas, theme.tile()] {
+            for ground in [theme.canvas, theme.surface] {
                 assert!(
                     contrast(shown, ground) >= 1.5,
                     "{name} on {ground:?}: {}",
@@ -146,7 +146,7 @@ fn the_eyes_stand_out_from_every_body_on_every_ground() {
     for theme in looks() {
         for body in Paint::BODIES {
             let body = paint(body, &theme);
-            for ground in [theme.canvas, theme.tile()] {
+            for ground in [theme.canvas, theme.surface] {
                 let eyes = eyes(body, ground, &theme);
                 assert!(
                     contrast(eyes, body) >= 3.,
@@ -163,7 +163,7 @@ fn dotoris_own_eyes_are_holes_on_every_ground() {
     let own = crate::character::Character::default();
     for theme in looks() {
         let body = paint(own.body, &theme);
-        for ground in [theme.canvas, theme.tile()] {
+        for ground in [theme.canvas, theme.surface] {
             assert_eq!(eyes(body, ground, &theme), ground);
         }
     }
