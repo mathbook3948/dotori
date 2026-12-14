@@ -85,20 +85,20 @@ impl SettingsView {
                 self.choice(theme, id, Character { kind, ..worn }, cx)
             })
             .collect();
+        let tops = Paint::TOPS
+            .into_iter()
+            .map(|top| self.dot(theme, "top", top, Character { top, ..worn }, cx))
+            .collect();
+        let bodies = Paint::BODIES
+            .into_iter()
+            .map(|body| self.dot(theme, "body", body, Character { body, ..worn }, cx))
+            .collect();
         let textures = Texture::ALL
             .into_iter()
             .map(|texture| {
                 let id = format!("texture-{}", texture.name());
                 self.choice(theme, id, Character { texture, ..worn }, cx)
             })
-            .collect();
-        let bodies = Paint::BODIES
-            .into_iter()
-            .map(|body| self.dot(theme, "body", body, Character { body, ..worn }, cx))
-            .collect();
-        let tops = Paint::TOPS
-            .into_iter()
-            .map(|top| self.dot(theme, "top", top, Character { top, ..worn }, cx))
             .collect();
         vec![
             (
