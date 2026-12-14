@@ -14,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::runtime::Forgets;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -26,7 +27,7 @@ use serde_json::Value;
 use serde_json::json;
 
 /// The name of the tool that erases memory.
-pub(crate) const FORGET: &str = "erase_memory";
+pub(crate) const FORGET: &str = "remove_memory";
 /// The fields a card shows, as the keys the card turns into the owner's words.
 pub(crate) const FACTS_SHOWN: &str = "facts_shown";
 pub(crate) const RECORDS_SHOWN: &str = "records_shown";
@@ -44,8 +45,8 @@ pub(crate) struct Forget {
 }
 
 impl Tool for Forget {
-    fn name(&self) -> &str {
-        FORGET
+    fn name(&self) -> ToolName {
+        ToolName::own(FORGET)
     }
 
     fn description(&self) -> &str {

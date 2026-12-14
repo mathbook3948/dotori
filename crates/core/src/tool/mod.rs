@@ -28,39 +28,140 @@ pub struct ToolCall {
     pub input: String,
 }
 
-/// The verbs a tool of dotori's own starts with. A tool is named as a verb, followed by what it
-/// acts on when the verb alone is unclear, such as `add_routine`, `read_page` or `say`.
+/// The verbs a tool of dotori's own starts with, each with one meaning. A tool is named as a
+/// verb, followed by what it acts on when the verb alone is unclear, such as `add_routine`,
+/// `read_page` or `say`. The meanings are in docs/architecture/agents.md.
 pub const TOOL_VERBS: [&str; 17] = [
     "add",
     "remove",
     "read",
     "write",
     "edit",
-    "run",
+    "list",
     "search",
-    "erase",
     "fetch",
+    "run",
     "ask",
+    "answer",
     "say",
     "fill",
     "delegate",
-    "list",
     "upload",
     "screenshot",
     "act",
 ];
 
-/// Whether `name` follows that rule: lowercase words joined by `_`, the first a verb of
-/// [`TOOL_VERBS`]. A relayed MCP server's tool keeps its own name after `<server>__`.
-pub fn well_named(name: &str) -> bool {
-    if name.contains("__") {
-        return true;
+const NAME_LONGEST: usize = 64;
+
+/// A tool's name as the model sees it. A tool of dotori's own follows [`TOOL_VERBS`]. A relayed
+/// MCP server's tool keeps its own name after `<server>__`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ToolName(Name);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Name {
+    Own(&'static str),
+    Other(String),
+}
+
+impl ToolName {
+    /// A tool of dotori's own. Panics when `name` does not follow [`TOOL_VERBS`], at compile
+    /// time in a `const`.
+    pub const fn own(name: &'static str) -> Self {
+        assert!(
+            well_named(name),
+            "a tool of dotori's own is named as a verb of TOOL_VERBS and what it acts on"
+        );
+        Self(Name::Own(name))
     }
-    let first = name.split('_').next().unwrap_or_default();
-    TOOL_VERBS.contains(&first)
-        && name
-            .split('_')
-            .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()))
+
+    /// `tool` of the MCP server `server`, under the name the server gave it, in the characters
+    /// model APIs allow and no longer than 64. A `.`, which MCP allows in a tool's name, becomes
+    /// `_`.
+    pub fn relayed(server: &str, tool: &str) -> Option<Self> {
+        let name = format!("{server}__{}", tool.replace('.', "_"));
+        let fits = !server.is_empty()
+            && !tool.is_empty()
+            && name.len() <= NAME_LONGEST
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        fits.then_some(Self(Name::Other(name)))
+    }
+
+    /// A name dotori's own MCP server listed: one of [`ToolName::own`] or [`ToolName::relayed`].
+    pub fn listed(name: &str) -> Option<Self> {
+        if let Some((server, tool)) = name.split_once("__") {
+            return Self::relayed(server, tool).filter(|relayed| relayed.as_str() == name);
+        }
+        well_named(name).then(|| Self(Name::Other(name.to_owned())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            Name::Own(name) => name,
+            Name::Other(name) => name,
+        }
+    }
+}
+
+impl fmt::Display for ToolName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl PartialEq<str> for ToolName {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<String> for ToolName {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for ToolName {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+const fn well_named(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        let joins = byte == b'_' && at > 0 && at + 1 < bytes.len() && bytes[at - 1] != b'_';
+        if !byte.is_ascii_lowercase() && !joins {
+            return false;
+        }
+        at += 1;
+    }
+    let mut verb = 0;
+    while verb < TOOL_VERBS.len() {
+        if starts_with_word(bytes, TOOL_VERBS[verb].as_bytes()) {
+            return true;
+        }
+        verb += 1;
+    }
+    false
+}
+
+const fn starts_with_word(name: &[u8], word: &[u8]) -> bool {
+    if name.len() < word.len() || (name.len() > word.len() && name[word.len()] != b'_') {
+        return false;
+    }
+    let mut at = 0;
+    while at < word.len() {
+        if name[at] != word[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// The owner's message a tool call follows: where the agent last heard the owner before the
@@ -90,7 +191,7 @@ pub async fn asked_from<T>(origin: Option<Origin>, run: impl Future<Output = T>)
 
 #[derive(Clone, Debug)]
 pub struct ToolSpec {
-    pub name: String,
+    pub name: ToolName,
     pub description: String,
     /// JSON Schema of the input object, as JSON text.
     pub input_schema: String,

@@ -334,7 +334,7 @@ impl Routines {
             .into_iter()
             .find(|routine| routine.meta.name == name || routine.stem == name)
             .ok_or(format!(
-                "there is no routine named \"{name}\"; read_routines lists them"
+                "there is no routine named \"{name}\"; list_routines lists them"
             ))
     }
 

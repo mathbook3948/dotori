@@ -52,8 +52,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.thread", (chat.thread)("Slack #general")),
         ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
         (
-            "chat.asking_to_write_skill",
-            (chat.asking_to_write_skill)("Dotori"),
+            "chat.asking_to_add_skill",
+            (chat.asking_to_add_skill)("Dotori"),
         ),
         (
             "chat.asking_to_edit_skill",
@@ -64,8 +64,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.asking_to_remove_skill)("Dotori"),
         ),
         (
-            "chat.asking_to_add_skill",
-            (chat.asking_to_add_skill)("Dotori"),
+            "chat.asking_to_fetch_skill",
+            (chat.asking_to_fetch_skill)("Dotori"),
         ),
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),

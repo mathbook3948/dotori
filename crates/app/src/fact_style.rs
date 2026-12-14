@@ -1,8 +1,9 @@
-//! How facts are written: the way both `add_memory` and extraction write them now, and what
+//! How facts are written: the way both `add_fact` and extraction write them now, and what
 //! extraction asks the model to write facts of an older way again before it reads records.
 
 use std::collections::HashMap;
 
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::OldFact;
 use dotori_memory::Reworded;
@@ -27,7 +28,7 @@ macro_rules! owner_unnamed {
 }
 pub(crate) use owner_unnamed;
 
-pub(crate) const TOOL: &str = "reword_facts";
+pub(crate) const TOOL: &str = "edit_facts";
 pub(crate) const AT_ONCE: u64 = 20;
 const SAID_LENGTH: usize = 300;
 const MOST_SAID: usize = 3;
@@ -35,7 +36,7 @@ const MOST_SAID: usize = 3;
 pub(crate) const INSTRUCTIONS: &str = concat!(
     "You keep the long-term memory of dotori, the owner's personal assistant. Facts in memory \
      were written in an older way. Write again each fact that does not follow the way below, \
-     by calling `reword_facts` once.
+     by calling `edit_facts` once.
 
 Input
 - <facts> are the facts, each with its id, what it is about and mentions, and the owner's \
@@ -79,7 +80,7 @@ pub(crate) fn input(old: &[OldFact]) -> String {
 
 pub(crate) fn spec() -> ToolSpec {
     ToolSpec {
-        name: String::from(TOOL),
+        name: ToolName::own(TOOL),
         description: String::from("Writes again the facts that do not follow the way, or none."),
         input_schema: json!({
             "type": "object",

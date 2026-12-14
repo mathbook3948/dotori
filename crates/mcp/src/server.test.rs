@@ -3,14 +3,16 @@ use serde_json::json;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
+use dotori_core::tool::ToolName;
+
 use super::*;
 use crate::ToolFuture;
 
 struct Echo;
 
 impl Tool for Echo {
-    fn name(&self) -> &str {
-        "echo"
+    fn name(&self) -> ToolName {
+        ToolName::own("run_echo")
     }
 
     fn description(&self) -> &str {
@@ -67,10 +69,10 @@ async fn tools_are_listed_and_called() {
     let list = answer(json!({"jsonrpc":"2.0","id":"a","method":"tools/list"}))
         .await
         .expect("a reply");
-    assert_eq!(list["result"]["tools"][0]["name"], "echo");
+    assert_eq!(list["result"]["tools"][0]["name"], "run_echo");
     assert_eq!(list["result"]["tools"][0]["inputSchema"]["type"], "object");
 
-    let called = answer(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"안녕"}}}))
+    let called = answer(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_echo","arguments":{"text":"안녕"}}}))
         .await
         .expect("a reply");
     assert_eq!(
@@ -78,7 +80,7 @@ async fn tools_are_listed_and_called() {
         json!({ "content": [{ "type": "text", "text": "안녕" }], "isError": false })
     );
 
-    let failed = answer(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{}}}))
+    let failed = answer(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_echo","arguments":{}}}))
         .await
         .expect("a reply");
     assert_eq!(failed["result"]["isError"], true);
@@ -220,13 +222,13 @@ async fn the_stateless_version_is_discovered_and_every_result_says_it_is_complet
         .await
         .expect("a reply");
     assert_eq!(listed["result"]["resultType"], "complete");
-    assert_eq!(listed["result"]["tools"][0]["name"], "echo");
+    assert_eq!(listed["result"]["tools"][0]["name"], "run_echo");
     assert!(listed["result"]["ttlMs"].as_u64().is_some());
 
     let called = answer(modern(
         3,
         "tools/call",
-        json!({ "name": "echo", "arguments": { "text": "안녕" } }),
+        json!({ "name": "run_echo", "arguments": { "text": "안녕" } }),
     ))
     .await
     .expect("a reply");
@@ -280,7 +282,7 @@ async fn the_headers_of_a_stateless_request_must_match_its_body() {
     let call = modern(
         1,
         "tools/call",
-        json!({ "name": "echo", "arguments": { "text": "hi" } }),
+        json!({ "name": "run_echo", "arguments": { "text": "hi" } }),
     );
     let sent = |request: reqwest::RequestBuilder| async move {
         let response = request.send().await.expect("sent");
@@ -294,7 +296,7 @@ async fn the_headers_of_a_stateless_request_must_match_its_body() {
         post(&url, &call)
             .header("mcp-protocol-version", MODERN)
             .header("mcp-method", "tools/call")
-            .header("mcp-name", "echo"),
+            .header("mcp-name", "run_echo"),
     )
     .await;
     assert_eq!(status, 200);
@@ -304,18 +306,18 @@ async fn the_headers_of_a_stateless_request_must_match_its_body() {
         post(&url, &call)
             .header("mcp-protocol-version", MODERN)
             .header("mcp-method", "tools/call")
-            .header("mcp-name", "=?base64?ZWNobw==?="),
+            .header("mcp-name", "=?base64?cnVuX2VjaG8=?="),
     )
     .await;
     assert_eq!(status, 200, "a wrapped name is read for what it carries");
     assert_eq!(body["result"]["content"][0]["text"], "hi");
 
     for (version, method, name) in [
-        (None, Some("tools/call"), Some("echo")),
-        (Some(MODERN), None, Some("echo")),
-        (Some(MODERN), Some("tools/list"), Some("echo")),
+        (None, Some("tools/call"), Some("run_echo")),
+        (Some(MODERN), None, Some("run_echo")),
+        (Some(MODERN), Some("tools/list"), Some("run_echo")),
         (Some(MODERN), Some("tools/call"), None),
-        (Some(MODERN), Some("tools/call"), Some("other")),
+        (Some(MODERN), Some("tools/call"), Some("run_other")),
     ] {
         let mut request = post(&url, &call);
         for (header, value) in [
@@ -348,8 +350,8 @@ async fn the_headers_of_a_stateless_request_must_match_its_body() {
 struct Other;
 
 impl Tool for Other {
-    fn name(&self) -> &str {
-        "other"
+    fn name(&self) -> ToolName {
+        ToolName::own("run_other")
     }
 
     fn description(&self) -> &str {
@@ -479,7 +481,7 @@ async fn dotori_relays_its_own_server_in_the_stateless_version() {
 
     assert!(failed.is_empty(), "{failed:?}");
     let tools = set.tools();
-    assert_eq!(tools[0].name(), "self__echo");
+    assert_eq!(tools[0].name(), "self__run_echo");
     assert_eq!(
         tools[0].call(json!({ "text": "다시" })).await.as_deref(),
         Ok("다시")

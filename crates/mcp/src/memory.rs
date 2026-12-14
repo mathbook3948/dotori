@@ -1,6 +1,7 @@
 //! `search_memory`, which every session and coding agent shares. The daemon keeps memory and
 //! answers on its channel, and this server forwards.
 
+use dotori_core::tool::ToolName;
 use serde_json::Value;
 use serde_json::json;
 
@@ -34,8 +35,8 @@ impl MemorySearch {
 }
 
 impl Tool for MemorySearch {
-    fn name(&self) -> &str {
-        "search_memory"
+    fn name(&self) -> ToolName {
+        ToolName::own("search_memory")
     }
 
     fn description(&self) -> &str {

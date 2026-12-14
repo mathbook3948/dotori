@@ -28,6 +28,7 @@ mod upload;
 use std::future::Future;
 use std::pin::Pin;
 
+use dotori_core::tool::ToolName;
 use serde_json::Value;
 
 /// A future a tool returns.
@@ -36,7 +37,7 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + 
 /// One tool the server offers. An `Err` is shown to the model as a failed call, not as a
 /// protocol error.
 pub trait Tool: Send + Sync + 'static {
-    fn name(&self) -> &str;
+    fn name(&self) -> ToolName;
 
     fn description(&self) -> &str;
 

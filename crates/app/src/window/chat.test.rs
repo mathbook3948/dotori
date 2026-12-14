@@ -1272,7 +1272,7 @@ fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: String::from(
                 r#"{"facts_shown":"민수는 부산에 살아요","records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
@@ -1305,7 +1305,7 @@ fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppCo
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: String::from(
                 r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
@@ -1344,7 +1344,7 @@ fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestApp
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: input.to_string(),
             at: 0,
         }))
@@ -2915,7 +2915,7 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 4,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: skill_input(
                 &body.join("\n"),
                 &[("references/login.md", "x"), ("scripts/run.js", &script)],
@@ -3015,7 +3015,7 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 8,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: String::from(r#"{"name":"pay","description":"d","body":"b"}"#),
             at: 0,
         }))
@@ -3034,7 +3034,7 @@ fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppC
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 7,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
             at: 0,
         }))

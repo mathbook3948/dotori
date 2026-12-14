@@ -6,13 +6,15 @@ use dotori_mcp::server::Server;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
+use dotori_core::tool::ToolName;
+
 use super::*;
 
 struct Echo;
 
 impl Tool for Echo {
-    fn name(&self) -> &str {
-        "echo"
+    fn name(&self) -> ToolName {
+        ToolName::own("run_echo")
     }
 
     fn description(&self) -> &str {
@@ -45,7 +47,7 @@ async fn start() -> String {
 fn call(input: &str) -> ToolCall {
     ToolCall {
         id: ToolCallId::new("t1"),
-        name: String::from("echo"),
+        name: String::from("run_echo"),
         input: input.to_owned(),
     }
 }
@@ -57,7 +59,7 @@ async fn the_servers_tools_become_specs_and_run() {
         .expect("connected");
     let specs = tools.specs();
     assert_eq!(specs.len(), 1);
-    assert_eq!(specs[0].name, "echo");
+    assert_eq!(specs[0].name, "run_echo");
     assert_eq!(specs[0].description, "Says the text back.");
     let schema: Value = serde_json::from_str(&specs[0].input_schema).expect("json");
     assert_eq!(schema["type"], "object");

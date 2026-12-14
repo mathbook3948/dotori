@@ -13,6 +13,7 @@ use dotori_core::BoxFuture;
 use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -222,7 +223,7 @@ impl Toolbox for Listing {
         let mut specs = self.rest.specs();
         if self.fleet.any() {
             specs.push(ToolSpec {
-                name: String::from(LIST_PROVIDERS),
+                name: ToolName::own(LIST_PROVIDERS),
                 description: String::from(
                     "Lists the sub-session providers you may hand a job to with `delegate`, on \
                      the PC you run on (`here`) and on the linked PCs, with each one's id, name, \
