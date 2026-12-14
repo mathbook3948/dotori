@@ -3804,7 +3804,7 @@ pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
 
 fn devtools_command(executable: &Path) -> Command {
     if cfg!(windows) {
-        let mut command = Command::new(executable);
+        let mut command = Command::from(dotori_native::command(executable));
         command
             .arg("--remote-debugging-port=0")
             .stdin(Stdio::null())
@@ -3812,7 +3812,7 @@ fn devtools_command(executable: &Path) -> Command {
             .stderr(Stdio::piped());
         return command;
     }
-    let mut command = Command::new("/bin/sh");
+    let mut command = Command::from(dotori_native::command("/bin/sh"));
     command
         .arg("-c")
         .arg(PIPED)

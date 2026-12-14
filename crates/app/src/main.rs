@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod accounts;
 mod asked;
@@ -82,6 +83,14 @@ const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval
 fn main() -> ExitCode {
     dotori_connectors::channel::app::build();
     let command = env::args().nth(1);
+    if !matches!(
+        command.as_deref(),
+        None | Some(
+            "mcp" | "window" | "settings" | "onboarding" | desktop::COMMAND | document::COMMAND
+        )
+    ) {
+        dotori_native::print_to_terminal();
+    }
     if command.as_deref() == Some("sandbox") {
         return sandbox::run(env::args().nth(2).as_deref());
     }

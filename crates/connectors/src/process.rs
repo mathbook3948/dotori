@@ -14,11 +14,11 @@ impl Drop for Tree {
             return;
         };
         let mut kill = if cfg!(windows) {
-            let mut kill = std::process::Command::new("taskkill");
+            let mut kill = dotori_native::command("taskkill");
             kill.args(["/T", "/F", "/PID", &id.to_string()]);
             kill
         } else {
-            let mut kill = std::process::Command::new("kill");
+            let mut kill = dotori_native::command("kill");
             kill.args(["-KILL", "--", &format!("-{id}")]);
             kill
         };
@@ -34,7 +34,7 @@ impl Drop for Tree {
 /// but the memory cap of `memory` bytes and what `kept` names, piped input and output, a process
 /// group of its own so [`Tree`] ends what it starts, and no console window.
 pub(crate) fn capped(program: &Path, args: &[String], memory: u64, kept: &[&str]) -> Command {
-    let mut command = Command::new(program);
+    let mut command = dotori_native::command(program);
     command
         .args(args)
         .env_clear()
@@ -51,11 +51,6 @@ pub(crate) fn capped(program: &Path, args: &[String], memory: u64, kept: &[&str]
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
     }
     command
 }

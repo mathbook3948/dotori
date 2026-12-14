@@ -1180,7 +1180,7 @@ impl Remote {
                 token,
                 hidden_env,
             } => {
-                let mut command = Command::new(program);
+                let mut command = Command::from(dotori_native::command(program));
                 for hidden in hidden_env {
                     command.env_remove(hidden);
                 }

@@ -2,7 +2,6 @@
 //! quitting from the tray stops the daemon.
 
 use std::env;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -180,7 +179,8 @@ fn launch(arguments: &[&str]) {
     if cfg!(test) {
         return;
     }
-    let started = env::current_exe().and_then(|exe| Command::new(exe).args(arguments).spawn());
+    let started =
+        env::current_exe().and_then(|exe| dotori_native::command(exe).args(arguments).spawn());
     match started {
         Ok(mut child) => {
             thread::spawn(move || child.wait());
