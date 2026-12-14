@@ -96,8 +96,8 @@ fn the_request_starts_with_the_system_prompt_and_lists_function_tools() {
 fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
     let reply = parse(TOOL_REPLY).expect("parsed");
     match reply.actions.as_slice() {
-        [Action::Say { text, .. }, Action::UseTool(call)] => {
-            assert_eq!(text, "hello");
+        [Action::Say { content, .. }, Action::UseTool(call)] => {
+            assert_eq!(content.as_str(), "hello");
             assert_eq!(call.id, ToolCallId::new("call_2"));
             assert_eq!(call.input, r#"{"path":"a.txt"}"#);
         }
@@ -142,7 +142,7 @@ fn a_reply_from_another_provider_is_written_as_tool_calls() {
         Entry::Acted {
             actions: vec![Action::Say {
                 thread: ThreadRef::new(0),
-                text: String::from("hello"),
+                content: Content::parse(String::from("hello")).expect("words"),
                 privately: false,
             }],
             answered: 1,
@@ -673,7 +673,7 @@ fn said_back(answered: usize) -> Entry {
     Entry::Acted {
         actions: vec![Action::Say {
             thread: ThreadRef::new(0),
-            text: String::from("noted"),
+            content: Content::parse(String::from("noted")).expect("words"),
             privately: false,
         }],
         answered,

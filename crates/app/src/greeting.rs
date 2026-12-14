@@ -87,7 +87,7 @@ impl Channel for Greeting {
         })
     }
 
-    fn deliver(&self, _place: Place, _text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, _place: Place, _content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -106,7 +106,11 @@ pub(crate) fn shown(event: ToWindow) -> Option<ToWindow> {
             text,
             at,
             ..
-        } if channel == GREETING => (who == "dotori").then_some(ToWindow::Reply { text, at }),
+        } if channel == GREETING => (who == "dotori").then_some(ToWindow::Reply {
+            text,
+            files: Vec::new(),
+            at,
+        }),
         event => Some(event),
     }
 }

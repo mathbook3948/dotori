@@ -26,6 +26,7 @@ use super::*;
 use crate::language::Language;
 use crate::window::identity;
 use crate::words::speak;
+use dotori_core::message::Content;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -52,7 +53,7 @@ impl Channel for Room {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, _place: Place, _text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, _place: Place, _content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -944,6 +945,7 @@ async fn a_try_from_the_window_settles_the_rooms_card_too() {
 async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_nothing() {
     let lines = [
         ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("hi"),
             at: 1,
         },

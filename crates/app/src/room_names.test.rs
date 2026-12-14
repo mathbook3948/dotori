@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use super::*;
+use dotori_core::message::Content;
 
 const WAIT: Duration = Duration::from_secs(5);
 const FAST: Timing = Timing {
@@ -58,7 +59,7 @@ impl Channel for Chat {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, _: Place, _: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, _: Place, _: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async { Ok(()) })
     }
 

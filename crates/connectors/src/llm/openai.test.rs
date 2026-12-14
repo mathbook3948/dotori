@@ -114,8 +114,8 @@ fn a_reply_limit_is_sent_as_max_output_tokens() {
 fn a_reply_is_replayed_as_it_came_and_answered_by_call_outputs() {
     let reply = parse(TOOL_REPLY).expect("parsed");
     match reply.actions.as_slice() {
-        [Action::Say { text, .. }, Action::UseTool(call)] => {
-            assert_eq!(text, "hello");
+        [Action::Say { content, .. }, Action::UseTool(call)] => {
+            assert_eq!(content.as_str(), "hello");
             assert_eq!(call.id, ToolCallId::new("call_2"));
             assert_eq!(call.input, r#"{"path":"a.txt"}"#);
         }
@@ -158,7 +158,7 @@ fn a_reply_from_another_provider_is_written_as_function_calls() {
         Entry::Acted {
             actions: vec![Action::Say {
                 thread: ThreadRef::new(0),
-                text: String::from("hello"),
+                content: Content::parse(String::from("hello")).expect("words"),
                 privately: false,
             }],
             answered: 1,
@@ -417,7 +417,7 @@ fn said_back(answered: usize) -> Entry {
     Entry::Acted {
         actions: vec![Action::Say {
             thread: ThreadRef::new(0),
-            text: String::from("noted"),
+            content: Content::parse(String::from("noted")).expect("words"),
             privately: false,
         }],
         answered,

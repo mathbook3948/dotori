@@ -167,7 +167,7 @@ impl Setup {
         self.keep(Entry::Acted {
             actions: vec![Action::Say {
                 thread: ThreadRef::new(0),
-                text: String::from(text),
+                content: Content::parse(String::from(text)).expect("words"),
                 privately: false,
             }],
             answered: 0,

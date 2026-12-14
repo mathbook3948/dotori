@@ -113,7 +113,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 for action in actions {
                     let Action::Say {
                         thread,
-                        text,
+                        content,
                         privately,
                     } = action
                     else {
@@ -125,13 +125,22 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     let Some(address) = threads.get(thread) else {
                         continue;
                     };
-                    said.push((*thread, text.as_str(), lines.len()));
+                    let text = content.as_str();
                     if address.channel.as_str() == APP {
-                        lines.push(Some(ToWindow::Reply {
-                            text: text.clone(),
-                            at,
-                        }));
-                    } else {
+                        if !text.trim().is_empty() || !content.attachments().is_empty() {
+                            said.push((*thread, text, lines.len()));
+                            lines.push(Some(ToWindow::Reply {
+                                text: text.to_owned(),
+                                files: content
+                                    .attachments()
+                                    .iter()
+                                    .map(|attachment| attachment.path.clone())
+                                    .collect(),
+                                at,
+                            }));
+                        }
+                    } else if !text.trim().is_empty() {
+                        said.push((*thread, text, lines.len()));
                         lines.push(Some(ToWindow::Traffic {
                             channel: address.channel.as_str().to_owned(),
                             place: if *privately {
@@ -140,7 +149,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                                 address.place.as_str().to_owned()
                             },
                             who: String::from("dotori"),
-                            text: text.clone(),
+                            text: text.to_owned(),
                             at,
                         }));
                     }

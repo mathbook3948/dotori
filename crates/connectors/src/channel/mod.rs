@@ -1,6 +1,7 @@
 pub mod app;
 pub mod card;
 pub mod discord;
+pub(crate) mod files;
 pub mod form;
 pub mod link;
 pub mod naming;

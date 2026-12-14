@@ -51,6 +51,15 @@ pub(crate) struct Arrived {
     pub(crate) direct: bool,
     pub(crate) user: String,
     pub(crate) text: String,
+    pub(crate) files: Vec<Sent>,
+}
+
+/// A file shared with a message, and where the bot fetches it, or why it cannot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Sent {
+    pub(crate) name: String,
+    pub(crate) size: Option<u64>,
+    pub(crate) url: Result<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +118,20 @@ struct Event {
     text: Option<String>,
     ts: Option<String>,
     thread_ts: Option<String>,
+    #[serde(default)]
+    files: Vec<File>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    name: Option<String>,
+    title: Option<String>,
+    size: Option<u64>,
+    url_private_download: Option<String>,
+    url_private: Option<String>,
+    mode: Option<String>,
+    #[serde(default)]
+    is_external: bool,
 }
 
 /// Reads one text frame. `bot` is the assistant's own Slack user id and `owner` is the owner's.
@@ -159,8 +182,13 @@ fn arrived(event: Event, bot: &str, owner: &str) -> Option<Arrived> {
     }
     let channel = event.channel?;
     let ts = event.ts?;
-    let text = plain(&event.text?, bot);
-    if text.is_empty() {
+    let text = event
+        .text
+        .as_deref()
+        .map(|text| plain(text, bot))
+        .unwrap_or_default();
+    let files: Vec<Sent> = event.files.into_iter().map(sent).collect();
+    if text.is_empty() && files.is_empty() {
         return None;
     }
     let place = match (direct, event.thread_ts) {
@@ -174,7 +202,47 @@ fn arrived(event: Event, bot: &str, owner: &str) -> Option<Arrived> {
         direct,
         user,
         text,
+        files,
     })
+}
+
+const FILES_HOST: &str = "files.slack.com";
+const OUTSIDE: &str = "it is kept outside Slack, so dotori does not fetch it with Slack's sign-in";
+
+fn kept_by_slack(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .is_ok_and(|url| url.scheme() == "https" && url.host_str() == Some(FILES_HOST))
+}
+
+fn sent(file: File) -> Sent {
+    let url = match file.mode.as_deref() {
+        Some("tombstone") => Err(String::from("it was deleted on Slack")),
+        Some("hidden_by_limit") => Err(String::from(
+            "the Slack workspace's plan hides it as too old",
+        )),
+        Some("external") => Err(String::from(OUTSIDE)),
+        _ if file.is_external => Err(String::from(OUTSIDE)),
+        _ => file
+            .url_private_download
+            .or(file.url_private)
+            .ok_or_else(|| String::from("Slack did not let the bot fetch it"))
+            .and_then(|url| {
+                if kept_by_slack(&url) {
+                    Ok(url)
+                } else {
+                    Err(String::from(OUTSIDE))
+                }
+            }),
+    };
+    Sent {
+        name: file
+            .name
+            .or(file.title)
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| String::from("file")),
+        size: file.size,
+        url,
+    }
 }
 
 fn clicked(payload: Payload) -> Option<Clicked> {
@@ -307,7 +375,8 @@ pub(crate) fn escaped(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Splits a long reply into messages Slack shows whole, at line breaks where it can.
+/// Splits a long reply into messages Slack shows whole, at line breaks where it can. Blank text
+/// gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut rest = text;
@@ -323,7 +392,7 @@ pub(crate) fn pieces(text: &str) -> Vec<&str> {
         pieces.push(&rest[..cut]);
         rest = rest[cut..].trim_start_matches('\n');
     }
-    if !rest.is_empty() || pieces.is_empty() {
+    if !rest.trim().is_empty() {
         pieces.push(rest);
     }
     pieces

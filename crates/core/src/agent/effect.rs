@@ -9,6 +9,7 @@ use crate::conversation::ThreadRef;
 use crate::llm::Failure;
 use crate::llm::SummaryRequest;
 use crate::message::Address;
+use crate::message::Content;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
 use crate::tool::ToolCall;
@@ -19,7 +20,7 @@ pub(crate) enum Effect {
     Deliver {
         thread: ThreadRef,
         to: Address,
-        text: String,
+        content: Content,
     },
     Show(Traffic),
     /// The shell adds the current tool specs to build the request.

@@ -6,6 +6,7 @@ use crate::BoxFuture;
 use crate::id::ChannelId;
 use crate::llm::Failure;
 use crate::message::Address;
+use crate::message::Content;
 use crate::message::Incoming;
 use crate::message::Place;
 use crate::tool::Origin;
@@ -19,8 +20,9 @@ pub trait Channel: Send + Sync + 'static {
     /// Core drops this future on shutdown.
     fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>>;
 
-    /// Core calls this one delivery at a time per channel, so replies keep their order.
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>>;
+    /// Core calls this one delivery at a time per channel, so replies keep their order. The
+    /// files go after the text. When some are not sent, the error names them and says why.
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>>;
 
     /// Where a delivery goes so that only the owner reads it, such as a direct message.
     fn private_place(&self) -> Place;

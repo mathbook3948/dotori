@@ -4,15 +4,20 @@ use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::RequestBuilder;
 use reqwest::StatusCode;
+use reqwest::Url;
+use reqwest::header::CONTENT_LENGTH;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::header::RETRY_AFTER;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::channel::files::Outgoing;
+use crate::channel::files::Unsent;
 use crate::channel::link::Block;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const FILE_WAIT: Duration = Duration::from_secs(30 * 60);
 const ATTEMPTS: u32 = 3;
 const MEMBERS_PAGE: usize = 200;
 const JOINED_PAGE: usize = 200;
@@ -377,6 +382,94 @@ impl Api {
         self.send("chat.postEphemeral", &body).await.map(drop)
     }
 
+    /// A request that fetches a file Slack keeps, signed in as the bot.
+    pub(crate) fn fetch(&self, url: &str) -> RequestBuilder {
+        self.client
+            .get(url)
+            .timeout(FILE_WAIT)
+            .bearer_auth(self.bot_token.expose())
+    }
+
+    /// Uploads each of `files` and shares them as one message in `channel`, in `thread` when
+    /// given, and gives back each file that was not shared.
+    pub(crate) async fn share(
+        &self,
+        channel: &str,
+        thread: Option<&str>,
+        files: &[Outgoing],
+    ) -> Vec<Unsent> {
+        let mut unsent = Vec::new();
+        let mut uploaded = Vec::new();
+        for file in files {
+            match self.upload(file).await {
+                Ok(id) => uploaded.push((id, file)),
+                Err(error) => unsent.push(file.unsent(reason(error))),
+            }
+        }
+        if uploaded.is_empty() {
+            return unsent;
+        }
+        let mut body = json!({
+            "channel_id": channel,
+            "files": uploaded
+                .iter()
+                .map(|(id, file)| json!({ "id": id, "title": file.name }))
+                .collect::<Vec<_>>(),
+        });
+        if let Some(thread) = thread {
+            body["thread_ts"] = json!(thread);
+        }
+        if let Err(error) = self.send("files.completeUploadExternal", &body).await {
+            let reason = reason(error);
+            unsent.extend(uploaded.iter().map(|(_, file)| file.unsent(reason.clone())));
+        }
+        unsent
+    }
+
+    async fn upload(&self, file: &Outgoing) -> Result<String, ApiError> {
+        const METHOD: &str = "files.getUploadURLExternal";
+        let url = Url::parse_with_params(
+            &format!("{}/{METHOD}", self.base),
+            [
+                ("filename", file.name.as_str()),
+                ("length", &file.size.to_string()),
+            ],
+        )
+        .map_err(|error| ApiError::Passing(format!("{METHOD} failed: {error}")))?;
+        let reply = self
+            .call(METHOD, || {
+                self.client
+                    .post(url.clone())
+                    .bearer_auth(self.bot_token.expose())
+            })
+            .await?;
+        let target = text_at(&reply, "/upload_url", METHOD)?;
+        let id = text_at(&reply, "/file_id", METHOD)?;
+        let body = file
+            .body()
+            .await
+            .map_err(|unsent| ApiError::Passing(unsent.reason))?;
+        let sent = self
+            .client
+            .post(target)
+            .timeout(FILE_WAIT)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header(CONTENT_LENGTH, file.size)
+            .body(body)
+            .send()
+            .await
+            .map_err(|error| {
+                ApiError::Passing(format!("the upload failed: {}", error.without_url()))
+            })?;
+        if !sent.status().is_success() {
+            return Err(ApiError::Passing(format!(
+                "the upload was answered {}",
+                sent.status()
+            )));
+        }
+        Ok(id)
+    }
+
     async fn send(&self, method: &str, body: &Value) -> Result<Value, ApiError> {
         let body = body.to_string();
         self.call(method, || {
@@ -450,6 +543,15 @@ fn read_reply(
         Err(ApiError::Blocked(Block::Permission, detail))
     } else {
         Err(ApiError::Passing(detail))
+    }
+}
+
+fn reason(error: ApiError) -> String {
+    match error {
+        ApiError::Blocked(Block::Permission, detail) => {
+            format!("{detail}; the Slack app needs the files:write bot scope")
+        }
+        error => error.detail(),
     }
 }
 

@@ -53,7 +53,7 @@ fn said(seconds: u64, says: &[(u32, &str, bool)]) -> Record {
                 .iter()
                 .map(|(thread, text, privately)| Action::Say {
                     thread: ThreadRef::new(*thread),
-                    text: (*text).to_owned(),
+                    content: Content::parse((*text).to_owned()).expect("words"),
                     privately: *privately,
                 })
                 .collect(),
@@ -81,6 +81,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 at: 10_000,
             },
             ToWindow::Reply {
+                files: Vec::new(),
                 text: String::from("안녕하세요"),
                 at: 11_000,
             },
@@ -326,5 +327,40 @@ fn a_model_failure_comes_back_with_its_cause_and_time() {
             detail: String::from("not found"),
             at: 11_000,
         }
+    );
+}
+
+#[test]
+fn a_file_dotori_sent_here_comes_back_with_its_words() {
+    let report = dotori_core::message::Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+    let records = [
+        heard(10, 0, "app", "main", "owner", "보고서 보내 줘"),
+        Record {
+            at: at(11),
+            entry: Entry::Acted {
+                actions: vec![Action::Say {
+                    thread: ThreadRef::new(0),
+                    content: Content::with_attachments("여기요", vec![report]).expect("words"),
+                    privately: false,
+                }],
+                answered: 0,
+                trace: None,
+            },
+        },
+    ];
+
+    assert_eq!(
+        lines(&records)[1..],
+        [ToWindow::Reply {
+            files: vec![String::from("/home/me/report.pdf")],
+            text: String::from("여기요"),
+            at: 11_000,
+        }]
     );
 }

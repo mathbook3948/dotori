@@ -8,6 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use dotori_core::message::Attachment;
 use dotori_core::message::ImageFormat;
+use dotori_core::message::Missed;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -15,14 +16,29 @@ const HEAD: usize = 16;
 
 static PASTED: OnceLock<PathBuf> = OnceLock::new();
 
-/// Tells this process where dotori saves the pictures the owner pastes and the ones tools take,
-/// so the daemon marks them used when it shows them to the model. Only the first call counts.
+/// Tells this process where dotori saves the pictures the owner pastes, the ones tools take and
+/// the files the owner sends on a chat channel, so the daemon saves channel files there and marks
+/// pictures used when it shows them to the model. Only the first call counts.
 pub fn attachments_in(folder: PathBuf) {
     let _ = PASTED.set(folder);
 }
 
 pub(crate) fn attachments_folder() -> Option<&'static Path> {
     PASTED.get().map(PathBuf::as_path)
+}
+
+/// The work folder of this test process, whose attachments folder every test shares, since a
+/// process names one.
+#[cfg(test)]
+pub(crate) fn test_work() -> &'static Path {
+    static WORK: OnceLock<PathBuf> = OnceLock::new();
+    WORK.get_or_init(|| {
+        let work = std::env::temp_dir().join(format!("dotori-work-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).expect("made");
+        attachments_in(work.join(dotori_document::kept::ATTACHMENTS));
+        work
+    })
 }
 
 /// The file at `path` as the owner sends it now. It must be an absolute path to a file.
@@ -109,6 +125,34 @@ impl AttachmentForm {
                 ImageForm::Webp => ImageFormat::Webp,
             }),
             pc: self.pc,
+        }
+    }
+}
+
+/// A file that was sent but not fetched, as the record passes it. Field names are the file
+/// format.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissedForm {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
+    reason: String,
+}
+
+impl MissedForm {
+    pub fn of(missed: &Missed) -> Self {
+        Self {
+            name: missed.name.clone(),
+            size: missed.size,
+            reason: missed.reason.clone(),
+        }
+    }
+
+    pub fn into_missed(self) -> Missed {
+        Missed {
+            name: self.name,
+            size: self.size,
+            reason: self.reason,
         }
     }
 }

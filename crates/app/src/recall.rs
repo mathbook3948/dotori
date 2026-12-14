@@ -191,7 +191,7 @@ fn spoken(entry: &Entry) -> Vec<&str> {
         Entry::Acted { actions, .. } => actions
             .iter()
             .filter_map(|action| match action {
-                Action::Say { text, .. } => Some(text.as_str()),
+                Action::Say { content, .. } => Some(content.as_str()),
                 _ => None,
             })
             .collect(),

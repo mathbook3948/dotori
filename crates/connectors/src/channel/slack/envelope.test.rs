@@ -33,6 +33,7 @@ fn a_mention_in_a_channel_is_answered_in_its_thread() {
             direct: false,
             user: String::from("U1"),
             text: String::from("hi & bye"),
+            files: Vec::new(),
         }
     );
 }
@@ -171,4 +172,70 @@ fn a_long_reply_splits_at_line_breaks() {
     assert_eq!(pieces("짧다"), vec!["짧다"]);
     let unbroken = "a".repeat(PIECE + 10);
     assert_eq!(pieces(&unbroken).len(), 2);
+}
+
+#[test]
+fn shared_files_are_heard_with_where_the_bot_fetches_them() {
+    let frame = read(
+        &event(
+            r#"{"type":"message","subtype":"file_share","channel":"D1","channel_type":"im","user":"U1","text":"","ts":"11.0","files":[
+                {"name":"계약서.pdf","size":4096,"url_private_download":"https://files.slack.com/files-pri/T1-F1/download/a.pdf","url_private":"https://files.slack.com/files-pri/T1-F1/a.pdf"},
+                {"name":"old.png","mode":"hidden_by_limit"},
+                {"title":"Untitled","mode":"tombstone"}
+            ]}"#,
+        ),
+        BOT,
+        OWNER,
+    );
+    let arrived = message(&frame);
+    assert_eq!(arrived.text, "");
+    assert_eq!(
+        arrived.files,
+        [
+            Sent {
+                name: String::from("계약서.pdf"),
+                size: Some(4096),
+                url: Ok(String::from(
+                    "https://files.slack.com/files-pri/T1-F1/download/a.pdf"
+                )),
+            },
+            Sent {
+                name: String::from("old.png"),
+                size: None,
+                url: Err(String::from(
+                    "the Slack workspace's plan hides it as too old"
+                )),
+            },
+            Sent {
+                name: String::from("Untitled"),
+                size: None,
+                url: Err(String::from("it was deleted on Slack")),
+            },
+        ]
+    );
+}
+
+#[test]
+fn slacks_sign_in_goes_only_to_files_slack_keeps() {
+    let frame = read(
+        &event(
+            r#"{"type":"message","subtype":"file_share","channel":"D1","channel_type":"im","user":"U1","text":"","ts":"12.0","files":[
+                {"name":"drive.doc","mode":"external","is_external":true,"url_private":"https://docs.example.com/d/1"},
+                {"name":"odd.pdf","url_private":"https://files.example.com/files-pri/T1-F2/odd.pdf"},
+                {"name":"plain.pdf","url_private":"http://files.slack.com/files-pri/T1-F3/plain.pdf"}
+            ]}"#,
+        ),
+        BOT,
+        OWNER,
+    );
+    let arrived = message(&frame);
+    assert_eq!(arrived.files.len(), 3);
+    assert!(
+        arrived
+            .files
+            .iter()
+            .all(|file| file.url == Err(String::from(OUTSIDE))),
+        "{:?}",
+        arrived.files
+    );
 }

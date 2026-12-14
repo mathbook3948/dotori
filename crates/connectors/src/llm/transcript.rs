@@ -14,6 +14,7 @@ use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
+use dotori_core::message::Content;
 use dotori_core::message::Role;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCallId;
@@ -255,7 +256,7 @@ fn summary_action(action: &Action) -> String {
     match action {
         Action::Say {
             thread,
-            text,
+            content,
             privately,
         } => {
             let thread = thread.get().to_string();
@@ -263,7 +264,7 @@ fn summary_action(action: &Action) -> String {
             if *privately {
                 attributes.push(("privately", "true"));
             }
-            tagged("dotori_said", &attributes, text)
+            element("dotori_said", &attributes, &body(content))
         }
         Action::UseTool(call) => tagged("dotori_used", &[("tool", &call.name)], &clip(&call.input)),
         Action::Delegate(spec) => tagged(
@@ -437,7 +438,7 @@ impl Builder {
             let (name, input) = match action {
                 Action::Say {
                     thread,
-                    text,
+                    content,
                     privately,
                 } => {
                     done.push(Outcome {
@@ -445,7 +446,15 @@ impl Builder {
                         text: String::from(SAID),
                         failed: false,
                     });
-                    let mut input = serde_json::json!({ "thread": thread.get(), "text": text });
+                    let mut input =
+                        serde_json::json!({ "thread": thread.get(), "text": content.as_str() });
+                    if !content.attachments().is_empty() {
+                        input["files"] = content
+                            .attachments()
+                            .iter()
+                            .map(|file| file.path.as_str())
+                            .collect();
+                    }
                     if *privately {
                         input["privately"] = serde_json::json!(true);
                     }
@@ -565,12 +574,7 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             if let Some(readers) = &readers {
                 attributes.push(("readers", readers));
             }
-            let mut body = escape(message.content.as_str());
-            for attachment in message.content.attachments() {
-                body.push('\n');
-                body.push_str(&file(attachment));
-            }
-            element("message", &attributes, &body)
+            element("message", &attributes, &body(&message.content))
         }
         Entry::SubSessionReturned { spec, outcome } => {
             let (status, text) = sub_session_result(outcome);
@@ -580,13 +584,15 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
                 text,
             )
         }
-        Entry::Refused(Action::Say { thread, text, .. }) => tagged(
+        Entry::Refused(Action::Say {
+            thread, content, ..
+        }) => element(
             "not_sent",
             &[
                 ("thread", &thread.get().to_string()),
                 ("reason", "no such thread"),
             ],
-            text,
+            &body(content),
         ),
         Entry::Refused(Action::Delegate(spec)) => {
             tagged("not_started", &[("title", &spec.title)], &spec.brief)
@@ -647,6 +653,27 @@ fn opening(tag: &str, attributes: &[(&str, &str)]) -> String {
     }
     text.push('>');
     text
+}
+
+fn body(content: &Content) -> String {
+    let mut body = escape(content.as_str());
+    for attachment in content.attachments() {
+        body.push('\n');
+        body.push_str(&file(attachment));
+    }
+    for missed in content.missed() {
+        let size = missed.size.map(|size| size.to_string());
+        let mut attributes = vec![("name", missed.name.as_str())];
+        if let Some(size) = &size {
+            attributes.push(("bytes", size));
+        }
+        attributes.push(("reason", &missed.reason));
+        let mut tag = opening("file_not_received", &attributes);
+        tag.insert(tag.len() - 1, '/');
+        body.push('\n');
+        body.push_str(&tag);
+    }
+    body
 }
 
 fn file(attachment: &Attachment) -> String {

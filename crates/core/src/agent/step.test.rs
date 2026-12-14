@@ -10,6 +10,7 @@ use crate::carried::Room;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
 use crate::llm::Failure;
+use crate::message::Attachment;
 use crate::message::Audience;
 use crate::message::Content;
 use crate::message::Place;
@@ -245,7 +246,7 @@ impl Harness {
         self.effects
             .iter()
             .filter_map(|effect| match effect {
-                Effect::Deliver { to, text, .. } => Some((to, text.as_str())),
+                Effect::Deliver { to, content, .. } => Some((to, content.as_str())),
                 _ => None,
             })
             .collect()
@@ -338,7 +339,7 @@ fn heard(conversation: &[Entry]) -> Vec<&str> {
 fn say(thread: ThreadRef, text: &str) -> Action {
     Action::Say {
         thread,
-        text: text.to_owned(),
+        content: Content::parse(text.to_owned()).expect("words"),
         privately: false,
     }
 }
@@ -983,7 +984,7 @@ fn reply_to_an_unknown_thread_is_refused() {
     assert!(h.deliveries().is_empty());
     assert!(matches!(
         h.state.conversation.last(),
-        Some(Entry::Refused(Action::Say { text, .. })) if text == "hi"
+        Some(Entry::Refused(Action::Say { content, .. })) if content.as_str() == "hi"
     ));
 }
 
@@ -1075,7 +1076,7 @@ fn a_private_reply_goes_to_the_owners_own_room_on_that_channel() {
         say(general, "I sent it to you directly"),
         Action::Say {
             thread: general,
-            text: String::from("dentist at 3"),
+            content: Content::parse(String::from("dentist at 3")).expect("words"),
             privately: true,
         },
     ]);
@@ -1095,7 +1096,7 @@ fn a_private_reply_shows_on_the_app_where_it_went() {
     let general = h.thread_of("what is on my calendar");
     h.model_answers(vec![Action::Say {
         thread: general,
-        text: String::from("dentist at 3"),
+        content: Content::parse(String::from("dentist at 3")).expect("words"),
         privately: true,
     }]);
 
@@ -1770,4 +1771,96 @@ fn a_dropped_quiet_summary_is_stopped_too() {
             .iter()
             .any(|effect| matches!(effect, Effect::CancelSummary(stopped) if *stopped == summary))
     );
+}
+
+#[test]
+fn the_window_gets_the_words_and_files_together() {
+    let mut h = Harness::new();
+    h.owner_says("send me the report");
+    let main = h.thread_of("send me the report");
+    let report = Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: main,
+        content: Content::with_attachments("here it is", vec![report.clone()]).expect("said"),
+        privately: false,
+    }]);
+
+    let deliveries: Vec<(String, Vec<Attachment>)> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => {
+                Some((content.as_str().to_owned(), content.attachments().to_vec()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deliveries, vec![(String::from("here it is"), vec![report])]);
+}
+
+#[test]
+fn files_go_after_the_text_as_a_delivery_of_their_own() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("general", "send me the report");
+    let general = h.thread_of("send me the report");
+    let report = Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: general,
+        content: Content::with_attachments("here it is", vec![report.clone()]).expect("said"),
+        privately: false,
+    }]);
+
+    let deliveries: Vec<(String, Vec<Attachment>)> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => {
+                Some((content.as_str().to_owned(), content.attachments().to_vec()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        deliveries,
+        vec![
+            (String::from("here it is"), Vec::new()),
+            (String::new(), vec![report]),
+        ]
+    );
+
+    h.feed(Event::DeliveryDone {
+        thread: general,
+        place: Place::new("general"),
+        text: String::new(),
+        result: Ok(()),
+    });
+    assert!(h.shown().is_empty(), "files alone show no line of text");
+
+    h.feed(Event::DeliveryDone {
+        thread: general,
+        place: Place::new("general"),
+        text: String::new(),
+        result: Err(ChannelError {
+            detail: String::from("not sent: report.pdf (too large); any other file was sent"),
+        }),
+    });
+    assert!(matches!(
+        h.state.conversation.last(),
+        Some(Entry::DeliveryFailed { text, detail, .. })
+            if text.is_empty() && detail.starts_with("not sent: report.pdf")
+    ));
 }

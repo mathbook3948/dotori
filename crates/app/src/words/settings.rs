@@ -424,7 +424,7 @@ pub(crate) const KOREAN: Settings = Settings {
             ),
         ],
         &[Said(
-            "봇 권한 app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요",
+            "봇 권한 app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history, files:read, files:write를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요",
         )],
         &[Said("두 토큰을 아래에 붙여 넣어 주세요")],
     ],
@@ -459,7 +459,7 @@ pub(crate) const KOREAN: Settings = Settings {
         ],
         &[Said("같은 Bot 메뉴에서 Message Content Intent를 켜 주세요")],
         &[Said(
-            "같은 앱의 OAuth2 메뉴에 있는 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요",
+            "같은 앱의 OAuth2 메뉴에 있는 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History, Attach Files 권한을 골라 내 서버에 봇을 초대해 주세요",
         )],
         &[Said("토큰을 아래에 붙여 넣어 주세요")],
     ],
@@ -709,7 +709,7 @@ pub(crate) const ENGLISH: Settings = Settings {
             ),
         ],
         &[Said(
-            "Give the bot the app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read and mpim:history scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
+            "Give the bot the app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history, files:read and files:write scopes, subscribe to the app_mention and message.im events, then install it to get a bot token (xoxb-).",
         )],
         &[Said("Paste both tokens below.")],
     ],
@@ -746,7 +746,7 @@ pub(crate) const ENGLISH: Settings = Settings {
         ],
         &[Said("Turn on Message Content Intent in the same Bot menu.")],
         &[Said(
-            "In URL Generator under the same app's OAuth2 menu, pick the bot scope and the View Channels, Send Messages and Read Message History permissions, then invite the bot to your server.",
+            "In URL Generator under the same app's OAuth2 menu, pick the bot scope and the View Channels, Send Messages, Read Message History and Attach Files permissions, then invite the bot to your server.",
         )],
         &[Said("Paste the token below.")],
     ],

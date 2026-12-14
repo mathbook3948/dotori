@@ -148,10 +148,10 @@ impl Channel for FakeChannel {
         Place::new("private")
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             time::sleep(self.deliver_delay).await;
-            let _ = self.delivered.send((place, text));
+            let _ = self.delivered.send((place, content.as_str().to_owned()));
             Ok(())
         })
     }

@@ -866,7 +866,7 @@ impl ChatView {
         let unseen: Vec<PathBuf> = self.lines[from..]
             .iter()
             .filter_map(|line| match line {
-                ToWindow::Owner { files, .. } => Some(files),
+                ToWindow::Owner { files, .. } | ToWindow::Reply { files, .. } => Some(files),
                 _ => None,
             })
             .flatten()
@@ -939,11 +939,18 @@ impl ChatView {
         }
     }
 
-    fn sent_chips(&self, theme: &Theme, n: usize, files: &[String], cx: &mut Context<Self>) -> Div {
+    fn sent_chips(
+        &self,
+        theme: &Theme,
+        n: usize,
+        files: &[String],
+        edge: Edge,
+        cx: &mut Context<Self>,
+    ) -> Div {
         div()
             .flex()
             .flex_wrap()
-            .justify_end()
+            .when(edge == Edge::End, Styled::justify_end)
             .gap_2()
             .children(files.iter().enumerate().map(|(at, file)| {
                 let path = PathBuf::from(file);
@@ -1246,7 +1253,10 @@ impl ChatView {
                 .items_end()
                 .gap_2()
                 .when(!files.is_empty(), |line| {
-                    line.child(self.sent_chips(theme, n, files, cx).max_w(relative(0.8)))
+                    line.child(
+                        self.sent_chips(theme, n, files, Edge::End, cx)
+                            .max_w(relative(0.8)),
+                    )
                 })
                 .when(!text.trim().is_empty(), |line| {
                     line.child(
@@ -1266,24 +1276,33 @@ impl ChatView {
                     )
                 })
                 .child(self.under(theme, n, Some(text), mark, cx).justify_end()),
-            ToWindow::Reply { text, .. } => div()
+            ToWindow::Reply { text, files, .. } => div()
                 .flex()
                 .flex_col()
                 .items_start()
-                .child(
-                    hug(
-                        ("reply", n),
-                        text,
-                        Edge::Start,
-                        div()
-                            .px(px(REPLY_PAD))
-                            .py_2p5()
-                            .rounded_2xl()
-                            .raised(theme)
-                            .child(rich(text, theme, &pen)),
+                .gap_2()
+                .when(!text.trim().is_empty(), |line| {
+                    line.child(
+                        hug(
+                            ("reply", n),
+                            text,
+                            Edge::Start,
+                            div()
+                                .px(px(REPLY_PAD))
+                                .py_2p5()
+                                .rounded_2xl()
+                                .raised(theme)
+                                .child(rich(text, theme, &pen)),
+                        )
+                        .max_w(relative(0.85)),
                     )
-                    .max_w(relative(0.85)),
-                )
+                })
+                .when(!files.is_empty(), |line| {
+                    line.child(
+                        self.sent_chips(theme, n, files, Edge::Start, cx)
+                            .max_w(relative(0.85)),
+                    )
+                })
                 .child(self.under(theme, n, Some(text), mark, cx)),
             ToWindow::Traffic {
                 channel,

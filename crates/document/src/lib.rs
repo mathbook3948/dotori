@@ -1,5 +1,6 @@
-//! What dotori knows about document files: telling what a file is from its content, and the
-//! parser process that turns a PDF, DOCX, or DOC document into Markdown page by page.
+//! What dotori knows about document files: telling what a file is from its content, where it
+//! keeps the files the model reads, and the parser process that turns a PDF, DOCX, or DOC
+//! document into Markdown page by page.
 //!
 //! The parser runs in a process of its own that the reader starts for each read, so a file that
 //! makes a parser spin or grow is ended with that process. The reader sends the file and then
@@ -7,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod kept;
 mod parse;
 mod protocol;
 mod sniff;

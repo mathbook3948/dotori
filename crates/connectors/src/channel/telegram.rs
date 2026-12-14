@@ -18,14 +18,17 @@ use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
-use dotori_core::message::Incoming;
+use dotori_core::message::ImageFormat;
 use dotori_core::message::Place;
 use dotori_secret::Secret;
 use reqwest::Client;
+use reqwest::RequestBuilder;
 use reqwest::StatusCode;
 use reqwest::header::CONTENT_TYPE;
+use reqwest::multipart::Form;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -39,6 +42,12 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::files;
+use crate::channel::files::Arrival;
+use crate::channel::files::Arrivals;
+use crate::channel::files::Offered;
+use crate::channel::files::Outgoing;
+use crate::channel::files::Unsent;
 use crate::channel::link;
 use crate::channel::link::Block;
 use crate::channel::link::Link;
@@ -62,6 +71,10 @@ const TITLE_FRESH: Duration = Duration::from_secs(10 * 60);
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
 const BUTTONS: usize = 25;
+const FETCHED_MOST: u64 = 20 << 20;
+const SENT_MOST: u64 = 50 << 20;
+const PHOTO_MOST: u64 = 10 << 20;
+const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
 const UNCOUNTED: &str = "this Telegram group, whose members could not be counted";
 
 /// What the Telegram channel needs. The owner is the one Telegram user id whose messages are
@@ -111,6 +124,7 @@ enum Failed {
     Blocked(Block, String),
     Passing(String, Option<Duration>),
     Conflict(String),
+    Refused(String),
 }
 
 /// Who the bot is, as Telegram says.
@@ -140,6 +154,15 @@ pub(crate) struct Arrived {
     pub(crate) private: bool,
     pub(crate) name: String,
     pub(crate) text: String,
+    pub(crate) files: Vec<Sent>,
+}
+
+/// A file sent with a message, by the id the bot fetches it with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Sent {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) size: Option<u64>,
 }
 
 impl TelegramChannel {
@@ -200,21 +223,76 @@ impl TelegramChannel {
         })
     }
 
-    async fn call(&self, method: &str, body: Value, wait: Duration) -> Result<Value, Failed> {
-        let response = self
-            .client
-            .post(format!("{}/bot{}/{method}", self.base, self.token.expose()))
-            .timeout(wait)
-            .header(CONTENT_TYPE, "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|error| {
-                Failed::Passing(
-                    format!("{method} unreachable: {}", error.without_url()),
-                    None,
+    fn offered(&self, sent: Sent) -> Offered {
+        if sent.size.is_some_and(|size| size > FETCHED_MOST) {
+            return Offered::ready(
+                sent.name,
+                sent.size,
+                Err(format!(
+                    "Telegram lets bots fetch files only up to {}",
+                    files::megabytes(FETCHED_MOST)
+                )),
+            );
+        }
+        let client = self.client.clone();
+        let base = self.base.clone();
+        let token = self.token.clone();
+        let id = sent.id;
+        Offered {
+            name: sent.name,
+            size: sent.size,
+            from: Box::pin(async move {
+                let found = api(
+                    &client,
+                    &base,
+                    &token,
+                    "getFile",
+                    json!({ "file_id": id }),
+                    TIMEOUT,
                 )
-            })?;
+                .await
+                .map_err(|failed| {
+                    format!("Telegram did not say where it is: {}", detail(failed))
+                })?;
+                let path = found
+                    .get("file_path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| String::from("Telegram did not say where it is"))?;
+                Ok(client.get(format!("{base}/file/bot{}/{path}", token.expose())))
+            }),
+            page_means: None,
+        }
+    }
+
+    async fn call(&self, method: &str, body: Value, wait: Duration) -> Result<Value, Failed> {
+        api(&self.client, &self.base, &self.token, method, body, wait).await
+    }
+}
+
+async fn api(
+    client: &Client,
+    base: &str,
+    token: &Secret<String>,
+    method: &str,
+    body: Value,
+    wait: Duration,
+) -> Result<Value, Failed> {
+    let request = client
+        .post(format!("{base}/bot{}/{method}", token.expose()))
+        .timeout(wait)
+        .header(CONTENT_TYPE, "application/json")
+        .body(body.to_string());
+    answer(method, request).await
+}
+
+async fn answer(method: &str, request: RequestBuilder) -> Result<Value, Failed> {
+    {
+        let response = request.send().await.map_err(|error| {
+            Failed::Passing(
+                format!("{method} unreachable: {}", error.without_url()),
+                None,
+            )
+        })?;
         let status = response.status();
         let text = response.text().await.map_err(|error| {
             Failed::Passing(
@@ -244,7 +322,67 @@ impl TelegramChannel {
         if status == StatusCode::CONFLICT {
             return Err(Failed::Conflict(detail));
         }
+        if status == StatusCode::BAD_REQUEST {
+            return Err(Failed::Refused(detail));
+        }
         Err(Failed::Passing(detail, after))
+    }
+}
+
+impl TelegramChannel {
+    async fn send_file(
+        &self,
+        chat: i64,
+        answering: Option<i64>,
+        attachment: &Attachment,
+    ) -> Result<(), Unsent> {
+        let file = Outgoing::of(attachment).await?;
+        file.over(SENT_MOST, "Telegram")?;
+        let photo = matches!(
+            attachment.image,
+            Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Webp)
+        ) && file.size <= PHOTO_MOST;
+        if photo {
+            match self
+                .upload("sendPhoto", "photo", chat, answering, &file)
+                .await
+            {
+                Ok(_) => return Ok(()),
+                Err(Failed::Refused(_)) => {}
+                Err(failed) => return Err(file.unsent(detail(failed))),
+            }
+        }
+        self.upload("sendDocument", "document", chat, answering, &file)
+            .await
+            .map(drop)
+            .map_err(|failed| file.unsent(detail(failed)))
+    }
+
+    async fn upload(
+        &self,
+        method: &str,
+        field: &str,
+        chat: i64,
+        answering: Option<i64>,
+        file: &Outgoing,
+    ) -> Result<Value, Failed> {
+        let part = file
+            .part()
+            .await
+            .map_err(|unsent| Failed::Passing(unsent.reason, None))?;
+        let mut form = Form::new().text("chat_id", chat.to_string());
+        if let Some(message) = answering {
+            form = form.text(
+                "reply_parameters",
+                json!({ "message_id": message, "allow_sending_without_reply": true }).to_string(),
+            );
+        }
+        let request = self
+            .client
+            .post(format!("{}/bot{}/{method}", self.base, self.token.expose()))
+            .timeout(UPLOAD_WAIT)
+            .multipart(form.part(field.to_owned(), part));
+        answer(method, request).await
     }
 
     async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
@@ -258,6 +396,7 @@ impl TelegramChannel {
         let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
         let mut bot: Option<Bot> = None;
         let mut offset: i64 = 0;
+        let arrivals = Arrivals::start(inbox);
         loop {
             let started = Instant::now();
             let polled = match &bot {
@@ -310,7 +449,12 @@ impl TelegramChannel {
                     time::sleep(CONFLICT_WAIT).await;
                     continue;
                 }
-                Err(Failed::Passing(detail, after)) => {
+                Err(failed) => {
+                    let after = match failed {
+                        Failed::Passing(_, after) => after,
+                        _ => None,
+                    };
+                    let detail = detail(failed);
                     if *self.link.borrow() != Link::Retrying {
                         eprintln!("dotori: Telegram: {detail}");
                     }
@@ -339,25 +483,26 @@ impl TelegramChannel {
                 let Some(arrived) = read(update, self.owner, bot, since) else {
                     continue;
                 };
-                let Ok(content) = Content::parse(arrived.text) else {
-                    continue;
-                };
                 *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
                 let audience = if arrived.private {
                     Audience::Owner
                 } else {
                     self.audience(arrived.chat).await
                 };
-                let incoming = Incoming {
+                let arrival = Arrival {
                     id: ExternalMessageId::new(arrived.id),
                     place: Place::new(arrived.place),
                     sender_id: ExternalUserId::new(self.owner.to_string()),
                     sender_name: arrived.name,
-                    content,
                     audience,
-                    at: None,
+                    text: arrived.text,
+                    files: arrived
+                        .files
+                        .into_iter()
+                        .map(|sent| self.offered(sent))
+                        .collect(),
                 };
-                if inbox.push(incoming).await.is_err() {
+                if arrivals.push(arrival).is_err() {
                     return Ok(());
                 }
             }
@@ -389,7 +534,10 @@ impl TelegramChannel {
             answer["text"] = json!(card::only_owner(&name));
         }
         if let Err(
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail),
+            Failed::Blocked(_, detail)
+            | Failed::Passing(detail, _)
+            | Failed::Conflict(detail)
+            | Failed::Refused(detail),
         ) = self.call("answerCallbackQuery", answer, TIMEOUT).await
         {
             eprintln!("dotori: Telegram: {detail}");
@@ -454,7 +602,15 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
     {
         return None;
     }
-    let text = message.get("text").and_then(Value::as_str)?;
+    let text = message
+        .get("text")
+        .or_else(|| message.get("caption"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let files = sent(message);
+    if text.trim().is_empty() && files.is_empty() {
+        return None;
+    }
     let chat = message.get("chat")?;
     let chat_id = chat.get("id").and_then(Value::as_i64)?;
     let message_id = message.get("message_id").and_then(Value::as_i64)?;
@@ -481,6 +637,7 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
             private: true,
             name,
             text: text.to_owned(),
+            files,
         }),
         "group" | "supergroup" => {
             let (mentioned, rest) = without_mention(text, &bot.username);
@@ -499,10 +656,52 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
                 private: false,
                 name,
                 text: rest,
+                files,
             })
         }
         _ => None,
     }
+}
+
+/// The files a message carries, each under the name the owner would see: a photo at its largest
+/// size, and a voice note, video note or file without a name under one for its kind.
+pub(crate) fn sent(message: &Value) -> Vec<Sent> {
+    let mut files = Vec::new();
+    let largest_photo = message
+        .get("photo")
+        .and_then(Value::as_array)
+        .and_then(|sizes| sizes.last());
+    let kinds = [
+        ("document", message.get("document"), "file"),
+        ("photo", largest_photo, "photo.jpg"),
+        ("video", message.get("video"), "video.mp4"),
+        ("animation", message.get("animation"), "animation.mp4"),
+        ("audio", message.get("audio"), "audio.mp3"),
+        ("voice", message.get("voice"), "voice.ogg"),
+        ("video_note", message.get("video_note"), "video_note.mp4"),
+    ];
+    for (kind, file, unnamed) in kinds {
+        let Some(file) = file else {
+            continue;
+        };
+        if kind == "document" && message.get("animation").is_some() {
+            continue;
+        }
+        let Some(id) = file.get("file_id").and_then(Value::as_str) else {
+            continue;
+        };
+        files.push(Sent {
+            id: id.to_owned(),
+            name: file
+                .get("file_name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or(unnamed)
+                .to_owned(),
+            size: file.get("file_size").and_then(Value::as_u64),
+        });
+    }
+    files
 }
 
 /// The button press a `callback_query` holds, if it is a whole one.
@@ -634,13 +833,13 @@ impl Channel for TelegramChannel {
         Place::new(OWNER_DIRECT)
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             let (chat, answering) =
                 target(place.as_str(), self.owner).ok_or_else(|| ChannelError {
                     detail: format!("{} is not a Telegram chat", place.as_str()),
                 })?;
-            for (n, piece) in pieces(&text).into_iter().enumerate() {
+            for (n, piece) in pieces(content.as_str()).into_iter().enumerate() {
                 let mut body = json!({
                     "chat_id": chat,
                     "text": piece,
@@ -656,7 +855,13 @@ impl Channel for TelegramChannel {
                     .await
                     .map_err(failed)?;
             }
-            Ok(())
+            let mut unsent = Vec::new();
+            for attachment in content.attachments() {
+                if let Err(not) = self.send_file(chat, answering, attachment).await {
+                    unsent.push(not);
+                }
+            }
+            files::delivered(unsent)
         })
     }
 }
@@ -748,11 +953,16 @@ impl Cards for TelegramChannel {
 
 fn failed(failed: Failed) -> ChannelError {
     ChannelError {
-        detail: match failed {
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail) => {
-                detail
-            }
-        },
+        detail: detail(failed),
+    }
+}
+
+fn detail(failed: Failed) -> String {
+    match failed {
+        Failed::Blocked(_, detail)
+        | Failed::Passing(detail, _)
+        | Failed::Conflict(detail)
+        | Failed::Refused(detail) => detail,
     }
 }
 

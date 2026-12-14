@@ -1,6 +1,3 @@
-use std::time::Duration;
-use std::time::SystemTime;
-
 use super::*;
 
 fn url(text: &str) -> Url {
@@ -51,52 +48,6 @@ fn a_document_is_saved_without_replacing_one_of_the_same_name() {
     assert_eq!(std::fs::read(&second).expect("read"), b"%PDF-1 second");
     let docx = save(&work, &url("https://x.kr/form"), Format::Docx, b"PK").expect("saved");
     assert_eq!(docx, work.join("downloads").join("form.docx"));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_downloads_folder_that_is_a_link_is_not_written_through() {
-    let work = folder("linked");
-    let elsewhere = folder("linked-elsewhere");
-    std::os::unix::fs::symlink(&elsewhere, work.join("downloads")).expect("linked");
-    assert!(save(&work, &url("https://x.kr/a.pdf"), Format::Pdf, b"%PDF").is_err());
-    assert_eq!(std::fs::read_dir(&elsewhere).expect("listed").count(), 0);
-}
-
-#[test]
-fn files_unused_for_a_month_are_dropped() {
-    let work = folder("tidy");
-    let downloads = work.join("downloads");
-    std::fs::create_dir_all(&downloads).expect("made");
-    std::fs::write(downloads.join("old.pdf"), b"old").expect("written");
-    let later = SystemTime::now() + KEPT_FOR + Duration::from_secs(60);
-    tidy(&downloads, later);
-    assert!(!downloads.join("old.pdf").exists());
-    std::fs::write(downloads.join("new.pdf"), b"new").expect("written");
-    tidy(&downloads, SystemTime::now());
-    assert!(downloads.join("new.pdf").exists());
-}
-
-#[test]
-fn a_file_read_lately_is_kept_however_long_ago_it_changed() {
-    let work = folder("tidy-read");
-    let attachments = work.join(ATTACHMENTS_FOLDER);
-    std::fs::create_dir_all(&attachments).expect("made");
-    let shot = attachments.join("pasted.png");
-    std::fs::write(&shot, b"png").expect("written");
-    let changed = SystemTime::now() - KEPT_FOR - Duration::from_secs(60);
-    std::fs::File::options()
-        .write(true)
-        .open(&shot)
-        .expect("opened")
-        .set_times(
-            std::fs::FileTimes::new()
-                .set_modified(changed)
-                .set_accessed(SystemTime::now()),
-        )
-        .expect("set");
-    tidy(&attachments, SystemTime::now());
-    assert!(shot.exists());
 }
 
 #[test]

@@ -11,6 +11,8 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use super::*;
 use crate::channel::naming::Thread;
 use crate::llm::mock;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
 
 const WAIT: Duration = Duration::from_secs(5);
 const OWNER: &str = "111";
@@ -298,7 +300,7 @@ async fn a_reply_answers_the_mention_without_pinging_anyone() {
 
     let text = format!("{}\n{}", "가".repeat(1500), "나".repeat(1500));
     channel
-        .deliver(Place::new("300/500"), text)
+        .deliver(Place::new("300/500"), Content::parse(text).expect("words"))
         .await
         .expect("delivered");
 
@@ -330,7 +332,10 @@ async fn a_private_answer_opens_the_owners_direct_messages_once() {
 
     for text in ["하나", "둘"] {
         channel
-            .deliver(channel.private_place(), String::from(text))
+            .deliver(
+                channel.private_place(),
+                Content::parse(text).expect("words"),
+            )
             .await
             .expect("delivered");
     }
@@ -525,7 +530,7 @@ async fn a_rate_limited_answer_waits_and_tries_again() {
 
     time::timeout(
         WAIT,
-        channel.deliver(Place::new("300"), String::from("안녕")),
+        channel.deliver(Place::new("300"), Content::parse("안녕").expect("words")),
     )
     .await
     .expect("in time")
@@ -1233,4 +1238,93 @@ async fn with_no_gateway_sessions_left_it_waits_for_discord_to_give_more() {
         "it asks again only after Discord's reset"
     );
     run.abort();
+}
+
+#[test]
+fn files_alone_are_heard_with_where_discord_keeps_them() {
+    let mut sent = message(OWNER, None, "");
+    sent["attachments"] = json!([
+        {
+            "id": "1",
+            "filename": "보고서.pdf",
+            "size": 2048,
+            "url": "https://cdn.discordapp.com/attachments/1/2/report.pdf?ex=1",
+        },
+        { "id": "2", "filename": "broken.png" },
+    ]);
+    let heard = read(&sent, OWNER, &bot()).expect("heard");
+    assert_eq!(heard.text, "");
+    assert_eq!(
+        heard.files,
+        [Sent {
+            name: String::from("보고서.pdf"),
+            size: Some(2048),
+            url: String::from("https://cdn.discordapp.com/attachments/1/2/report.pdf?ex=1"),
+        }]
+    );
+    sent["attachments"] = json!([]);
+    assert_eq!(read(&sent, OWNER, &bot()), None);
+}
+
+fn file_at(name: &str, bytes: &[u8]) -> dotori_core::message::Attachment {
+    let folder = crate::attachment::test_work().join("outbox-discord");
+    std::fs::create_dir_all(&folder).expect("made");
+    let path = folder.join(name);
+    std::fs::write(&path, bytes).expect("written");
+    crate::attachment::describe(&path).expect("described")
+}
+
+#[tokio::test]
+async fn files_go_together_as_an_answer_and_alone_when_too_large_together() {
+    let too_large = r#"{"message":"Request entity too large","code":40005}"#;
+    let (base, mut requests) = mock::serve(vec![
+        (413, too_large),
+        (200, r#"{"id":"700"}"#),
+        (413, too_large),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+    let small = file_at("small.txt", b"small");
+    let big = file_at("big.bin", b"big");
+
+    let error = channel
+        .deliver(
+            Place::new("300/500"),
+            Content::with_attachments("", vec![small, big]).expect("said"),
+        )
+        .await
+        .expect_err("one did not go");
+
+    assert_eq!(
+        error.detail,
+        "not sent: big.bin (Discord takes files from bots up to 10 MB, or more in a boosted \
+         server); any other file was sent"
+    );
+    let together = requests.recv().await.expect("together");
+    assert!(together.head.starts_with("POST /channels/300/messages"));
+    assert!(
+        together
+            .head
+            .to_ascii_lowercase()
+            .contains("multipart/form-data")
+    );
+    assert!(
+        together
+            .body
+            .contains("name=\"files[0]\"; filename=\"small.txt\"")
+    );
+    assert!(
+        together
+            .body
+            .contains("name=\"files[1]\"; filename=\"big.bin\"")
+    );
+    assert!(together.body.contains("\"message_reference\""));
+    let alone = requests.recv().await.expect("small alone");
+    assert!(alone.body.contains("filename=\"small.txt\""));
+    assert!(alone.body.contains("\"message_reference\""));
+    let last = requests.recv().await.expect("big alone");
+    assert!(last.body.contains("filename=\"big.bin\""));
+    assert!(!last.body.contains("\"message_reference\""));
 }

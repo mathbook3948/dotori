@@ -133,9 +133,14 @@ fn a_reply_becomes_actions_and_is_replayed_unchanged() {
     let reply = parse(TOOL_REPLY).expect("parsed");
 
     match reply.actions.as_slice() {
-        [Action::Say { thread, text, .. }, Action::UseTool(call)] => {
+        [
+            Action::Say {
+                thread, content, ..
+            },
+            Action::UseTool(call),
+        ] => {
             assert_eq!(thread.get(), 0);
-            assert_eq!(text, "hello");
+            assert_eq!(content.as_str(), "hello");
             assert_eq!(call.id.as_str(), "toolu_2");
             assert_eq!(call.input, r#"{"path":"a.txt"}"#);
         }
@@ -332,7 +337,7 @@ fn the_last_two_user_turns_end_where_the_next_request_can_read_the_cache() {
     let said = |answered| Entry::Acted {
         actions: vec![Action::Say {
             thread: ThreadRef::new(0),
-            text: String::from("ok"),
+            content: Content::parse(String::from("ok")).expect("words"),
             privately: false,
         }],
         answered,
@@ -651,7 +656,7 @@ fn said_back(answered: usize) -> Entry {
     Entry::Acted {
         actions: vec![Action::Say {
             thread: ThreadRef::new(0),
-            text: String::from("noted"),
+            content: Content::parse(String::from("noted")).expect("words"),
             privately: false,
         }],
         answered,

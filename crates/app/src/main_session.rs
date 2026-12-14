@@ -231,11 +231,11 @@ impl Channel for AgentApp {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
             return Box::pin(async move { Err(error) });
         }
-        self.app.deliver(place, text)
+        self.app.deliver(place, content)
     }
 
     fn private_place(&self) -> Place {
@@ -282,11 +282,11 @@ impl Channel for Fenced {
         self.channel.run(inbox)
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
             return Box::pin(async move { Err(error) });
         }
-        self.channel.deliver(place, text)
+        self.channel.deliver(place, content)
     }
 
     fn private_place(&self) -> Place {

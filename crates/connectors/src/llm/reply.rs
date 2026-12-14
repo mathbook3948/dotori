@@ -1,5 +1,8 @@
+use std::path::Path;
+
 use dotori_core::conversation::Action;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::message::Content;
 use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -11,7 +14,10 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
+use crate::attachment;
+
 pub(crate) const SAY: &str = "say";
+const MAX_FILES: usize = 10;
 pub(crate) const DELEGATE: &str = "delegate";
 
 /// One tool call as the provider wrote it. `input` is JSON text.
@@ -48,7 +54,10 @@ pub(crate) struct Decided {
 #[derive(Deserialize)]
 struct SayInput {
     thread: u32,
+    #[serde(default)]
     text: String,
+    #[serde(default)]
+    files: Vec<String>,
     #[serde(default)]
     privately: bool,
 }
@@ -84,12 +93,22 @@ fn action_of(call: &Use) -> Result<Action, String> {
     match call.name.as_str() {
         SAY => {
             let input: SayInput = parse(&call.input)?;
-            if input.text.trim().is_empty() {
-                return Err(String::from("`text` is empty"));
+            if input.files.len() > MAX_FILES {
+                return Err(format!("send at most {MAX_FILES} files at once"));
             }
+            let files = input
+                .files
+                .iter()
+                .map(|path| {
+                    attachment::describe(Path::new(path))
+                        .map_err(|error| format!("cannot send {path}: {error}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let content = Content::with_attachments(input.text, files)
+                .map_err(|_| String::from("`text` and `files` are both empty"))?;
             Ok(Action::Say {
                 thread: ThreadRef::new(input.thread),
-                text: input.text,
+                content,
                 privately: input.privately,
             })
         }
@@ -151,7 +170,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  the owner reads.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."}},"required":["thread","text"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on this PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."}},"required":["thread","text"],"additionalProperties":false}"#,
             ),
         },
         ToolSpec {

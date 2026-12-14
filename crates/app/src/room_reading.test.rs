@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use super::*;
+use dotori_core::message::Content;
 
 fn said(id: &str, speaker: Speaker, who: &str, text: &str) -> Said {
     Said {
@@ -159,7 +160,7 @@ impl Channel for Room {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, _place: Place, _text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, _place: Place, _content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async { Ok(()) })
     }
 
