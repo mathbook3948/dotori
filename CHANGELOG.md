@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Clicking the tray icon opens the chat. The menu comes up on a right click.
+- Start at login moved from the tray menu to Settings > General.
+- Settings has an About page with the version, the license, and the open source notices.
+
 ## 0.1.1
 
 - Windows gets an installer. It needs no admin rights, adds dotori to the Start menu, and can be removed like any other app.

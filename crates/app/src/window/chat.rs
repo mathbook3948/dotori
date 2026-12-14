@@ -609,7 +609,7 @@ impl ChatView {
         }
     }
 
-    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+    pub(super) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
@@ -1017,17 +1017,6 @@ impl ChatView {
     }
 
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let welcomes = self.welcomes();
-        self.input.update(cx, |input, cx| {
-            input.set_placeholder(
-                if welcomes {
-                    SharedString::default()
-                } else {
-                    SharedString::new_static(words().chat.welcome)
-                },
-                cx,
-            )
-        });
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
@@ -1045,13 +1034,6 @@ impl ChatView {
                     cx.notify();
                 }
             }));
-        if welcomes {
-            return pane
-                .px(pt(EDGE))
-                .pt(pt(TOP_HEIGHT + TOP_GAP))
-                .child(empty(theme, self.head.clone()))
-                .into_any_element();
-        }
         let today = today(&self.zone);
         if self.marked != Some((self.lines.len(), today)) {
             self.marks = marks(&self.lines, &self.zone, today);
@@ -1068,13 +1050,6 @@ impl ChatView {
         )
         .child(self.wheel.watch())
         .into_any_element()
-    }
-
-    fn welcomes(&self) -> bool {
-        self.lines.is_empty()
-            && self.link == LinkState::Connected
-            && !self.busy
-            && self.card.kind.is_none()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1332,7 +1307,7 @@ impl ChatView {
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                form_card::came_chip(theme, &came.form, &came.closed).mb(pt(TURN_SPACE))
+                turn(form_card::came_chip(theme, &came.form, &came.closed))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -1346,18 +1321,20 @@ impl ChatView {
             } => self.traffic(theme, n, (channel, place, who, text), mark, &pen, cx),
         };
         Some(
-            pen.seal(row.id(("line", n)).on_hover(cx.listener(
-                move |view, hovered: &bool, _, cx| {
-                    if *hovered {
-                        view.hovered = Some(n);
-                        view.leaving.remove(&n);
-                    } else if view.hovered == Some(n) {
-                        view.hovered = None;
-                        view.let_go(n, cx);
-                    }
-                    cx.notify();
-                },
-            )))
+            pen.seal(
+                row.id(("line", n))
+                    .debug_selector(move || format!("line-{n}"))
+                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                        if *hovered {
+                            view.hovered = Some(n);
+                            view.leaving.remove(&n);
+                        } else if view.hovered == Some(n) {
+                            view.hovered = None;
+                            view.let_go(n, cx);
+                        }
+                        cx.notify();
+                    })),
+            )
             .into_any_element(),
         )
     }
@@ -2780,7 +2757,7 @@ impl ChatView {
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
             Shown::Declined { site } => chip((chat.login_declined)(&site)),
         };
-        shown.pb(pt(TURN_SPACE))
+        turn(shown)
     }
 
     fn status(&self) -> Option<String> {
@@ -3099,7 +3076,7 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
+                    .child(head(self.head.clone()))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
@@ -3441,29 +3418,8 @@ fn head(picture: Entity<Head>) -> Div {
         )
 }
 
-fn empty(theme: &Theme, picture: Entity<Head>) -> impl IntoElement {
-    div()
-        .debug_selector(|| String::from("welcome"))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .pt(pt(96.))
-        .child(picture)
-        .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(words().chat.welcome),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(theme.muted)
-                .children(words().chat.one_chat.iter().copied()),
-        )
+fn turn(line: impl IntoElement) -> Div {
+    div().w_full().pb(pt(TURN_SPACE)).child(line)
 }
 
 fn day_line(theme: &Theme, day: &str) -> impl IntoElement {

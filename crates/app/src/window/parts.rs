@@ -428,6 +428,7 @@ impl AssetSource for Assets {
             SharedString::new_static(GLOBE_ICON),
             SharedString::new_static(FOLDER_ICON),
             SharedString::new_static(SLIDERS_ICON),
+            SharedString::new_static(INFO_ICON),
             SharedString::new_static(CHIP_ICON),
             SharedString::new_static(BUBBLE_ICON),
             SharedString::new_static(RUNNER_ICON),
@@ -554,6 +555,8 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const FILE_ICON: &str = "icons/file.svg";
 /// A box with an arrow leaving it, on a button that opens an address in the browser.
 pub(crate) const OPEN_ICON: &str = "icons/open.svg";
+/// A circle with an i in it, for the about page.
+pub(crate) const INFO_ICON: &str = "icons/info.svg";
 /// An open eye, on a password field that shows dots, to show what was typed.
 pub(crate) const EYE_ICON: &str = "icons/eye.svg";
 /// A struck-out eye, on a password field that shows what was typed, to hide it again.
@@ -582,7 +585,11 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 /// An open book, for the skills dotori kept.
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
-const ICONS: [(&str, &str); 58] = [
+const ICONS: [(&str, &str); 59] = [
+    (
+        INFO_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.75" r=".6" fill="black"/></svg>"#,
+    ),
     (
         FILE_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>"#,

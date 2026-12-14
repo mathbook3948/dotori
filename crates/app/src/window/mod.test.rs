@@ -138,3 +138,71 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
     assert_eq!(size_of(settings, cx), first, "settings keeps its own size");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn connected() -> (Link, link::Update) {
+    let (_sent, updates) = mpsc::unbounded_channel();
+    let (say, _said) = mpsc::unbounded_channel();
+    (Link { updates, say }, link::Update::Connected)
+}
+
+fn onboarding_open(name: &str, cx: &mut gpui::TestAppContext) -> (PathBuf, AnyWindowHandle) {
+    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let home = Home { root: root.clone() };
+    cx.update(|cx| {
+        cx.set_global(Windows::new(home, |_| {}));
+        assert_eq!(show(Which::Onboarding, cx), Shown::Yes);
+    });
+    cx.run_until_parked();
+    let handle = cx.update(|cx| cx.global::<Windows>().open[&Which::Onboarding]);
+    (root, handle)
+}
+
+#[gpui::test]
+fn a_finished_onboarding_window_becomes_the_chat_window(cx: &mut gpui::TestAppContext) {
+    let (root, handle) = onboarding_open("onboarded", cx);
+
+    handle
+        .update(cx, |_, window, cx| swap_to_chat(connected(), window, cx))
+        .expect("the onboarding is open");
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert!(cx.windows() == vec![handle], "no other window opened");
+        let open = &cx.global::<Windows>().open;
+        assert!(open.get(&Which::Chat) == Some(&handle));
+        assert!(!open.contains_key(&Which::Onboarding));
+    });
+    let shown = handle
+        .update(cx, |root, _, _| root.downcast::<ChatView>().is_ok())
+        .expect("the window stays open");
+    assert!(shown, "the window shows the chat");
+    cx.update(|cx| assert_eq!(show(Which::Chat, cx), Shown::Yes));
+    assert_eq!(
+        cx.update(|cx| cx.windows().len()),
+        1,
+        "asking for the chat raises it"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_chat_already_open_takes_over_from_the_finished_onboarding(cx: &mut gpui::TestAppContext) {
+    let (root, onboarding) = onboarding_open("onboarded-beside", cx);
+    cx.update(|cx| assert_eq!(show(Which::Chat, cx), Shown::Yes));
+    cx.run_until_parked();
+    let chat = cx.update(|cx| cx.global::<Windows>().open[&Which::Chat]);
+
+    onboarding
+        .update(cx, |_, window, cx| swap_to_chat(connected(), window, cx))
+        .expect("the onboarding is open");
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert!(cx.windows() == vec![chat], "the onboarding closed");
+        assert!(!closed(cx), "the chat stays");
+        assert!(cx.global::<Windows>().open.get(&Which::Chat) == Some(&chat));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
