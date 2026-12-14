@@ -907,7 +907,7 @@ async fn the_owners_press_tries_again_and_the_card_says_who_did() {
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
     assert_eq!(kept, Some(card));
-    assert_eq!(said, "김민지 님이 다시 시도했어요");
+    assert_eq!(said, "김민지 님이 다시 해 봤어요");
 }
 
 #[tokio::test]
@@ -937,7 +937,7 @@ async fn a_try_from_the_window_settles_the_rooms_card_too() {
 
     desk.app.retried();
 
-    assert_eq!(desk.settled().await.2, "김민지 님이 다시 시도했어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 다시 해 봤어요");
 }
 
 #[tokio::test]

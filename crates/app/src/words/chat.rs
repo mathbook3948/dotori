@@ -370,7 +370,7 @@ pub(crate) const KOREAN: Chat = Chat {
     retry: "다시 해 보기",
     open_settings: "설정 열기",
     details: "자세히",
-    retried_by: |owner| format!("{owner} 님이 다시 시도했어요"),
+    retried_by: |owner| format!("{owner} 님이 다시 해 봤어요"),
     failure_reason: |failure| match failure {
         Failure::Key => "모델 서버가 키를 받지 않았어요. 설정에서 키를 다시 넣어 주세요.",
         Failure::Missing => {
