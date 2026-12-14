@@ -8,8 +8,11 @@ use crate::pc_store::PcStore;
 pub(crate) const DAEMON: &str = "daemon";
 /// The door of the process that holds the windows, which another launch asks for a window at.
 pub(crate) const WINDOWS: &str = "windows";
-/// The door of the browser's screen, which the MCP server opens and the chat window shows.
+/// The door of the browser's screen, which the daemon opens for the chat window and the room
+/// cards, wherever the browser is.
 pub(crate) const SCREEN: &str = "screen";
+/// The door of this PC's own browser screen, which the MCP server opens for the daemon.
+pub(crate) const BROWSER_SCREEN: &str = "browser_screen";
 
 /// Where a running process is reached on this PC: a port on 127.0.0.1 and the token it asks
 /// for. The process keeps it in this PC's store while it runs, where only the user can read it,

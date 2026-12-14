@@ -132,7 +132,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             .port(),
         token: door::token()?,
     };
-    store.open_door(door::SCREEN, &screen_door)?;
+    store.open_door(door::BROWSER_SCREEN, &screen_door)?;
     tokio::spawn(screen.serve(shown, screen_door.token));
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(
         WebFetch::new()?
