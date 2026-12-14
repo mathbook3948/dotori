@@ -16,6 +16,7 @@ use gpui::TextStyle;
 use gpui::Window;
 use gpui::px;
 use gpui::size;
+use unicode_segmentation::UnicodeSegmentation;
 
 const ELLIPSIS: &str = "…";
 
@@ -222,8 +223,10 @@ fn kept(
             (width - x_at(name)).max(left / 2.).min(left)
         }
     };
-    let starts: Vec<usize> = (0..=text.len())
-        .filter(|at| text.is_char_boundary(*at))
+    let starts: Vec<usize> = text
+        .grapheme_indices(true)
+        .map(|(at, _)| at)
+        .chain([text.len()])
         .collect();
     let tail_at = match elide {
         Elide::End => text.len(),

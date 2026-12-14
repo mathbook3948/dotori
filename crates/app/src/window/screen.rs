@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
+use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::Bounds;
 use gpui::ClickEvent;
@@ -140,6 +141,7 @@ pub(crate) struct ScreenView {
     send: mpsc::UnboundedSender<Value>,
     focus: FocusHandle,
     stale: Vec<Arc<RenderImage>>,
+    drawn_in: Option<AnyWindowHandle>,
     wheels: Wheels,
     _pump: Task<()>,
 }
@@ -184,6 +186,7 @@ impl ScreenView {
             send,
             focus: cx.focus_handle(),
             stale: Vec::new(),
+            drawn_in: None,
             wheels: Wheels::default(),
             _pump: pump,
         }
@@ -648,14 +651,16 @@ impl ScreenView {
                     .get("multiple")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let chosen = pick::files(
-                    Ask {
-                        title: Some(words().screen.upload_prompt),
-                        near: None,
-                        many: multiple,
-                    },
-                    None,
-                );
+                let ask = || Ask {
+                    title: Some(words().screen.upload_prompt),
+                    near: None,
+                    many: multiple,
+                };
+                let over = self.drawn_in.and_then(|drawn_in| {
+                    cx.update_window(drawn_in, |_, window, _| pick::files(ask(), Some(window)))
+                        .ok()
+                });
+                let chosen = over.unwrap_or_else(|| pick::files(ask(), None));
                 cx.spawn(async move |view, cx| {
                     let files: Vec<String> = chosen
                         .await
@@ -1459,6 +1464,7 @@ impl Render for ScreenView {
         for old in self.stale.drain(..) {
             let _ = window.drop_image(old);
         }
+        self.drawn_in = Some(window.window_handle());
         let theme = Theme::of(window);
         let area = Rc::clone(&self.area);
         let fit = Rc::clone(&self.fit);

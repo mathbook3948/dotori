@@ -4650,7 +4650,7 @@ impl SettingsView {
         };
         let picked = pick::files(
             Ask {
-                title: Some(words().settings.browser_choose),
+                title: Some(words().settings.choose_path),
                 near: Some(&near),
                 many: false,
             },
@@ -6411,7 +6411,7 @@ fn path_field(
                 .bg(theme.canvas)
                 .text_color(theme.text)
                 .hover(|button| button.bg(theme.bubble))
-                .child(words().settings.browser_choose)
+                .child(words().settings.choose_path)
                 .in_tab_order(theme)
                 .on_click(choose),
         )

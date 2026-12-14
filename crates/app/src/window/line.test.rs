@@ -104,3 +104,36 @@ fn a_folder_path_keeps_its_last_folder() {
     let (head, tail) = path("/home/someone/Applications/", 140.).expect("too wide");
     assert_eq!((head, tail), ("", "Applications/"));
 }
+
+#[test]
+fn the_cut_never_splits_a_syllable_spelled_in_jamo() {
+    let decomposed = "/Users/me/\u{1100}\u{1161}\u{11a8}\u{1102}\u{1161}\u{1103}\u{1161}/\u{1106}\u{1169}\u{11a8}\u{1105}\u{1169}\u{11a8}.txt";
+    let byte_wide = |at: usize| px(at as f32);
+    for elide in [Elide::End, Elide::Path] {
+        for room in 1..decomposed.len() {
+            let (head, tail) = kept(
+                decomposed,
+                px(decomposed.len() as f32),
+                px(room as f32),
+                px(0.),
+                elide,
+                byte_wide,
+            )
+            .expect("narrower than the line");
+            let syllable_start = |text: &str| {
+                text.chars()
+                    .next()
+                    .is_none_or(|first| !('\u{1161}'..='\u{11ff}').contains(&first))
+            };
+            let syllable_end = |text: &str| {
+                text.chars()
+                    .last()
+                    .is_none_or(|last| !('\u{1100}'..='\u{1112}').contains(&last))
+            };
+            assert!(syllable_end(head), "{head:?} ends inside a syllable");
+            assert!(syllable_start(tail), "{tail:?} starts inside a syllable");
+            let after_head = &decomposed[head.len()..];
+            assert!(syllable_start(after_head) || after_head.starts_with(' '));
+        }
+    }
+}

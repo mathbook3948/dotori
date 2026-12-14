@@ -150,7 +150,7 @@ pub(crate) struct Settings {
     pub(crate) theme_overridden: &'static str,
     /// The section of the browser the agent drives.
     pub(crate) browser_title: &'static str,
-    pub(crate) browser_choose: &'static str,
+    pub(crate) choose_path: &'static str,
     pub(crate) browser_not_a_file: &'static str,
     /// The caption at the top of the connections section, which calls the assistant by its name.
     pub(crate) elsewhere_about: fn() -> String,
@@ -405,7 +405,7 @@ pub(crate) const KOREAN: Settings = Settings {
     theme: "테마",
     theme_overridden: "DOTORI_THEME이 정해져 있어서 창은 그 테마로 그려요. 고른 것은 저장돼요.",
     browser_title: "브라우저",
-    browser_choose: "찾아보기",
+    choose_path: "찾아보기",
     browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
     elsewhere_about: || {
         format!(
@@ -688,7 +688,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     theme: "Theme",
     theme_overridden: "DOTORI_THEME is set, so windows use that theme. I still save what you pick.",
     browser_title: "Browser",
-    browser_choose: "Choose",
+    choose_path: "Choose",
     browser_not_a_file: "There is no browser file at that path. Enter the full path of its executable.",
     elsewhere_about: || {
         format!(
