@@ -177,10 +177,14 @@ use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::CHOICE;
+use crate::window::tokens::FIELD_RADIUS;
 use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::Wheels;
+use crate::window::wheel::scroller;
 use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -265,13 +269,14 @@ pub(crate) struct SettingsView {
     join: Option<onboarding::JoinScreen>,
     joiner: Joiner,
     section: Section,
-    scroll: ScrollHandle,
+    scroll: Wheel<ScrollHandle>,
     saved: HashMap<&'static str, String>,
     watching: Vec<Subscription>,
     open_picker: Option<&'static str>,
     highlight: usize,
     picker_focus: FocusHandle,
-    picker_scroll: ScrollHandle,
+    picker_scroll: Wheel<ScrollHandle>,
+    wheels: Wheels,
     drawn: picker::Drawn,
     served: Served,
     served_for: Option<picker::Asked>,
@@ -1071,13 +1076,14 @@ impl SettingsView {
             join: None,
             joiner: join_in_background,
             section: Section::ALL[0],
-            scroll: ScrollHandle::new(),
+            scroll: Wheel::new(),
             saved: HashMap::new(),
             watching: Vec::new(),
             open_picker: None,
             highlight: 0,
             picker_focus: cx.focus_handle(),
-            picker_scroll: ScrollHandle::new(),
+            picker_scroll: Wheel::new(),
+            wheels: Wheels::default(),
             drawn: picker::Drawn::default(),
             served: Served::Unasked,
             served_for: None,
@@ -1885,11 +1891,8 @@ impl Render for SettingsView {
                                 ),
                             )
                             .child(
-                                div()
-                                    .id("settings")
+                                scroller("settings", &self.scroll)
                                     .flex_1()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
                                     .px(px(PANE_EDGE))
                                     .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
@@ -2042,6 +2045,7 @@ impl SettingsView {
         let Some(glide) = self.glide else {
             return;
         };
+        self.scroll.stop();
         window.request_animation_frame();
         let Some((began, from)) = glide.began else {
             self.glide = Some(Glide {
@@ -2089,11 +2093,10 @@ impl SettingsView {
             }
             list = list.child(self.section_item(section, theme, cx));
         }
-        div()
-            .id("sections")
+        self.wheels
+            .scroller("sections")
             .flex_none()
             .w(px(SIDEBAR))
-            .overflow_y_scroll()
             .px_3()
             .pt_1()
             .pb_4()
@@ -6666,8 +6669,6 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
 fn theme_label(name: &str) -> &'static str {
     (words().common.theme)(name)
 }
-
-pub(super) const FIELD_RADIUS: f32 = 14.;
 
 #[path = "onboarding.rs"]
 mod onboarding;

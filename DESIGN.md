@@ -356,6 +356,9 @@ motion:
   glide:
     duration: 320ms
     timingFunction: ease-in-out
+  wheel:
+    duration: 160ms
+    timingFunction: ease-out
 ---
 
 # dotori
@@ -448,6 +451,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - dotori's character at the top of the chat window is alive. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
+- Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Nothing bounces, overshoots or spins without a label, apart from dotori's character at the top of the chat window. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.

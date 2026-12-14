@@ -22,10 +22,10 @@ use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::prose;
-use crate::window::settings::FIELD_RADIUS;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::tokens::FIELD_RADIUS;
 use crate::words::words;
 
 /// How far a page's words sit from the edges of its pane.

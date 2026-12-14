@@ -62,6 +62,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::wheel::scroller;
 use crate::words::words;
 
 const CLAUDE_MODELS: [(&str, &str); 4] = [
@@ -1010,26 +1011,26 @@ impl SettingsView {
                             )
                         })
                         .child(
-                            div()
-                                .id(SharedString::from(format!("{id}-list")))
-                                .max_h(rows_tall)
-                                .overflow_y_scroll()
-                                .track_scroll(&self.picker_scroll)
-                                .p(px(MENU_EDGE))
-                                .children(rows)
-                                .when(nothing, |list| {
-                                    list.child(
-                                        div()
-                                            .id(SharedString::from(format!("{id}-nothing")))
-                                            .debug_selector(move || format!("{id}-nothing"))
-                                            .h(px(ROW))
-                                            .px_3()
-                                            .flex()
-                                            .items_center()
-                                            .text_color(theme.muted)
-                                            .child(words().settings.no_match),
-                                    )
-                                }),
+                            scroller(
+                                SharedString::from(format!("{id}-list")),
+                                &self.picker_scroll,
+                            )
+                            .max_h(rows_tall)
+                            .p(px(MENU_EDGE))
+                            .children(rows)
+                            .when(nothing, |list| {
+                                list.child(
+                                    div()
+                                        .id(SharedString::from(format!("{id}-nothing")))
+                                        .debug_selector(move || format!("{id}-nothing"))
+                                        .h(px(ROW))
+                                        .px_3()
+                                        .flex()
+                                        .items_center()
+                                        .text_color(theme.muted)
+                                        .child(words().settings.no_match),
+                                )
+                            }),
                         )
                         .on_mouse_down_out(cx.listener(
                             move |view, event: &MouseDownEvent, _, cx| {

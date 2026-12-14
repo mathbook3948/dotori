@@ -87,6 +87,8 @@ pub(crate) const STEP: Motion = Motion::new("step", 240, Curve::EaseOut);
 pub(crate) const SWITCH: Motion = Motion::new("switch", 180, Curve::EaseOut);
 /// The settings pane gliding down to the part a link names.
 pub(crate) const GLIDE: Motion = Motion::new("glide", 320, Curve::EaseInOut);
+/// A scrolled part gliding to where a turn of the mouse wheel sends it.
+pub(crate) const WHEEL: Motion = Motion::new("wheel", 160, Curve::EaseOut);
 /// One mark giving way to another in its place, such as the copy icon turning into a check.
 pub(crate) const CROSS_FADE: Motion = Motion::new("cross-fade", 180, Curve::EaseInOut);
 /// The conversation following new text.

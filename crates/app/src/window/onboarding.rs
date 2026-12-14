@@ -190,10 +190,9 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .child(
-                            div()
-                                .id(("onboarding", step.position()))
+                            self.wheels
+                                .scroller(("onboarding", step.position()))
                                 .flex_1()
-                                .overflow_y_scroll()
                                 .px_6()
                                 .pt_5()
                                 .child(moving),
@@ -274,10 +273,9 @@ impl SettingsView {
                     .rounded_tl(px(16.))
                     .bg(theme.surface)
                     .child(
-                        div()
-                            .id(("onboarding", step.position()))
+                        self.wheels
+                            .scroller(("onboarding", step.position()))
                             .flex_1()
-                            .overflow_y_scroll()
                             .px(px(40.))
                             .pt(px(28.))
                             .child(div().max_w(px(WALK)).child(body)),

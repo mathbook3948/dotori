@@ -63,6 +63,7 @@ use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::wheel::Wheels;
 use crate::words::words;
 
 const ANSWERED_KEPT: usize = 16;
@@ -138,6 +139,7 @@ pub(crate) struct ScreenView {
     send: mpsc::UnboundedSender<Value>,
     focus: FocusHandle,
     stale: Vec<Arc<RenderImage>>,
+    wheels: Wheels,
     _pump: Task<()>,
 }
 
@@ -181,6 +183,7 @@ impl ScreenView {
             send,
             focus: cx.focus_handle(),
             stale: Vec::new(),
+            wheels: Wheels::default(),
             _pump: pump,
         }
     }
@@ -695,10 +698,9 @@ impl ScreenView {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
-                div()
-                    .id("options")
+                self.wheels
+                    .scroller("options")
                     .max_h(px(260.))
-                    .overflow_y_scroll()
                     .children(options.into_iter().enumerate().map(|(index, option)| {
                         let label = option
                             .get("label")
