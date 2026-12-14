@@ -71,6 +71,8 @@ const TITLE_FRESH: Duration = Duration::from_secs(10 * 60);
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
 const BUTTONS: usize = 25;
+// ast-grep-ignore
+// The official Bot API's limits for bot files; a local Bot API server would lift both to 2 GB.
 const FETCHED_MOST: u64 = 20 << 20;
 const SENT_MOST: u64 = 50 << 20;
 const PHOTO_MOST: u64 = 10 << 20;
