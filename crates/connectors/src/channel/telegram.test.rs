@@ -920,3 +920,36 @@ async fn a_file_larger_than_telegram_takes_is_named_and_not_sent() {
     let sent = requests.recv().await.expect("sendDocument");
     assert!(sent.body.contains("filename=\"note.txt\""));
 }
+
+#[tokio::test]
+async fn a_photo_that_may_have_gone_is_not_sent_again_as_a_document() {
+    let (base, mut requests) =
+        mock::serve(vec![(502, r#"{"ok":false,"description":"Bad Gateway"}"#)]).await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+    let png = file_at("chart-once.png", b"\x89PNG\r\n\x1a\n chart");
+
+    let failed = channel
+        .deliver(
+            Place::new("-100"),
+            Content::with_attachments("", vec![png]).expect("said"),
+        )
+        .await
+        .expect_err("the photo did not surely go");
+
+    let photo = requests.recv().await.expect("sendPhoto");
+    assert!(photo.head.contains("/sendPhoto"));
+    assert!(
+        failed.detail.contains("chart-once.png"),
+        "{}",
+        failed.detail
+    );
+    assert!(
+        !matches!(
+            tokio::time::timeout(Duration::from_millis(200), requests.recv()).await,
+            Ok(Some(_))
+        ),
+        "nothing else was sent"
+    );
+}

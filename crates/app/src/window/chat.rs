@@ -687,16 +687,6 @@ impl ChatView {
         {
             self.came.insert(came.id);
         }
-        let event = match (self.lines.last_mut(), event) {
-            (Some(ToWindow::Reply { files: before, .. }), ToWindow::Reply { text, files, .. })
-                if before.is_empty() && text.is_empty() =>
-            {
-                *before = files;
-                self.looked_at = self.looked_at.min(self.lines.len() - 1);
-                return;
-            }
-            (_, event) => event,
-        };
         if !self.live {
             self.lines.push(event);
             self.scroll.scroll_to_bottom();

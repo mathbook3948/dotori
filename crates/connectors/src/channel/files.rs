@@ -36,8 +36,6 @@ pub(crate) const MOST: u64 = 1 << 30;
 const IDLE: Duration = Duration::from_secs(60);
 const FALLBACK: &str = "file";
 
-const WAITING: usize = 16;
-
 /// A file sent with a message, and how to fetch it, or why it cannot be.
 pub(crate) struct Offered {
     /// The file's name as the sender's app showed it.
@@ -93,14 +91,14 @@ pub(crate) struct Arrival {
 /// long fetch does not stall its connection.
 #[derive(Debug)]
 pub(crate) struct Arrivals {
-    queue: mpsc::Sender<Arrival>,
+    queue: mpsc::UnboundedSender<Arrival>,
 }
 
 impl Arrivals {
     /// Starts handing messages to `inbox`. It stops once the inbox closes or this is dropped
     /// and every waiting message is handed on.
     pub(crate) fn start(inbox: Arc<dyn Inbox>) -> Self {
-        let (queue, mut waiting) = mpsc::channel::<Arrival>(WAITING);
+        let (queue, mut waiting) = mpsc::unbounded_channel::<Arrival>();
         tokio::spawn(async move {
             while let Some(arrival) = waiting.recv().await {
                 let (fetched, missed) = fetch(arrival.files).await;
@@ -124,10 +122,10 @@ impl Arrivals {
         Self { queue }
     }
 
-    /// Hands `arrival` on after the messages before it. Waits while too many wait, and fails
-    /// once the inbox has closed.
-    pub(crate) async fn push(&self, arrival: Arrival) -> Result<(), InboxClosedError> {
-        self.queue.send(arrival).await.map_err(|_| InboxClosedError)
+    /// Hands `arrival` on after the messages before it, without waiting, so the channel keeps
+    /// reading while files are fetched. Fails once the inbox has closed.
+    pub(crate) fn push(&self, arrival: Arrival) -> Result<(), InboxClosedError> {
+        self.queue.send(arrival).map_err(|_| InboxClosedError)
     }
 }
 
@@ -204,16 +202,31 @@ async fn fetch_one(
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error| format!("it could not be saved: {error}"))?;
-    let written = write(&mut response, tokio::fs::File::from_std(file)).await;
-    if let Err(reason) = written {
-        let _ = tokio::fs::remove_file(&path).await;
-        return Err(reason);
-    }
-    let described = path.clone();
-    tokio::task::spawn_blocking(move || attachment::describe(&described))
+    let partial = Partial(Some(path));
+    write(&mut response, tokio::fs::File::from_std(file)).await?;
+    let described = partial.0.clone().expect("not yet kept");
+    let attachment = tokio::task::spawn_blocking(move || attachment::describe(&described))
         .await
         .map_err(|error| error.to_string())?
-        .map_err(|error| format!("it was saved but could not be read back: {error}"))
+        .map_err(|error| format!("it was saved but could not be read back: {error}"))?;
+    partial.keep();
+    Ok(attachment)
+}
+
+struct Partial(Option<PathBuf>);
+
+impl Partial {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 async fn write(response: &mut reqwest::Response, mut file: tokio::fs::File) -> Result<(), String> {
@@ -294,6 +307,14 @@ impl Outgoing {
             .file_name(self.name.clone())
             .mime_str("application/octet-stream")
             .expect("a valid type"))
+    }
+
+    /// The file as a whole request body, streamed from disk.
+    pub(crate) async fn body(&self) -> Result<reqwest::Body, Unsent> {
+        let file = tokio::fs::File::open(&self.path)
+            .await
+            .map_err(|error| self.unsent(format!("it cannot be read: {error}")))?;
+        Ok(reqwest::Body::from(file))
     }
 
     pub(crate) fn unsent(&self, reason: String) -> Unsent {

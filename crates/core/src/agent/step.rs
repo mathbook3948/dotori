@@ -607,6 +607,11 @@ fn run_actions(
                 privately,
             } => {
                 match destination(state, thread, privately) {
+                    Some(to) if to.channel == state.wiring.app => effects.push(Effect::Deliver {
+                        thread,
+                        to,
+                        content,
+                    }),
                     Some(to) => {
                         let (text, files) = content.split();
                         effects.extend(text.into_iter().chain(files).map(|content| {

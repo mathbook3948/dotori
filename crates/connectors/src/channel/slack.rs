@@ -267,7 +267,7 @@ impl SlackChannel {
                             })
                             .collect(),
                     };
-                    if arrivals.push(arrival).await.is_err() {
+                    if arrivals.push(arrival).is_err() {
                         return Ok(Ended::InboxClosed);
                     }
                 }

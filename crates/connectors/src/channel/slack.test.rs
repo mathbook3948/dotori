@@ -897,7 +897,12 @@ async fn files_are_uploaded_then_shared_together_in_the_thread() {
     );
     let up = stored.recv().await.expect("the upload");
     assert!(up.head.starts_with("POST /up/1"));
-    assert!(up.body.contains("notes"));
+    assert!(
+        up.head
+            .to_ascii_lowercase()
+            .contains("content-type: application/octet-stream")
+    );
+    assert_eq!(up.body, "notes", "the file's own bytes are the body");
     requests.recv().await.expect("files.getUploadURLExternal");
     stored.recv().await.expect("the upload");
     let shared = requests.recv().await.expect("files.completeUploadExternal");

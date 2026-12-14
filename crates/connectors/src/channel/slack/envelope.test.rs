@@ -214,3 +214,28 @@ fn shared_files_are_heard_with_where_the_bot_fetches_them() {
         ]
     );
 }
+
+#[test]
+fn slacks_sign_in_goes_only_to_files_slack_keeps() {
+    let frame = read(
+        &event(
+            r#"{"type":"message","subtype":"file_share","channel":"D1","channel_type":"im","user":"U1","text":"","ts":"12.0","files":[
+                {"name":"drive.doc","mode":"external","is_external":true,"url_private":"https://docs.example.com/d/1"},
+                {"name":"odd.pdf","url_private":"https://files.example.com/files-pri/T1-F2/odd.pdf"},
+                {"name":"plain.pdf","url_private":"http://files.slack.com/files-pri/T1-F3/plain.pdf"}
+            ]}"#,
+        ),
+        BOT,
+        OWNER,
+    );
+    let arrived = message(&frame);
+    assert_eq!(arrived.files.len(), 3);
+    assert!(
+        arrived
+            .files
+            .iter()
+            .all(|file| file.url == Err(String::from(OUTSIDE))),
+        "{:?}",
+        arrived.files
+    );
+}

@@ -127,18 +127,10 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     };
                     let text = content.as_str();
                     if address.channel.as_str() == APP {
-                        if !text.trim().is_empty() {
+                        if !text.trim().is_empty() || !content.attachments().is_empty() {
                             said.push((*thread, text, lines.len()));
                             lines.push(Some(ToWindow::Reply {
                                 text: text.to_owned(),
-                                files: Vec::new(),
-                                at,
-                            }));
-                        }
-                        if !content.attachments().is_empty() {
-                            said.push((*thread, "", lines.len()));
-                            lines.push(Some(ToWindow::Reply {
-                                text: String::new(),
                                 files: content
                                     .attachments()
                                     .iter()

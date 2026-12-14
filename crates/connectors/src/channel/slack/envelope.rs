@@ -130,6 +130,8 @@ struct File {
     url_private_download: Option<String>,
     url_private: Option<String>,
     mode: Option<String>,
+    #[serde(default)]
+    is_external: bool,
 }
 
 /// Reads one text frame. `bot` is the assistant's own Slack user id and `owner` is the owner's.
@@ -204,16 +206,33 @@ fn arrived(event: Event, bot: &str, owner: &str) -> Option<Arrived> {
     })
 }
 
+const FILES_HOST: &str = "files.slack.com";
+const OUTSIDE: &str = "it is kept outside Slack, so dotori does not fetch it with Slack's sign-in";
+
+fn kept_by_slack(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .is_ok_and(|url| url.scheme() == "https" && url.host_str() == Some(FILES_HOST))
+}
+
 fn sent(file: File) -> Sent {
     let url = match file.mode.as_deref() {
         Some("tombstone") => Err(String::from("it was deleted on Slack")),
         Some("hidden_by_limit") => Err(String::from(
             "the Slack workspace's plan hides it as too old",
         )),
+        Some("external") => Err(String::from(OUTSIDE)),
+        _ if file.is_external => Err(String::from(OUTSIDE)),
         _ => file
             .url_private_download
             .or(file.url_private)
-            .ok_or_else(|| String::from("Slack did not let the bot fetch it")),
+            .ok_or_else(|| String::from("Slack did not let the bot fetch it"))
+            .and_then(|url| {
+                if kept_by_slack(&url) {
+                    Ok(url)
+                } else {
+                    Err(String::from(OUTSIDE))
+                }
+            }),
     };
     Sent {
         name: file

@@ -1774,6 +1774,38 @@ fn a_dropped_quiet_summary_is_stopped_too() {
 }
 
 #[test]
+fn the_window_gets_the_words_and_files_together() {
+    let mut h = Harness::new();
+    h.owner_says("send me the report");
+    let main = h.thread_of("send me the report");
+    let report = Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: main,
+        content: Content::with_attachments("here it is", vec![report.clone()]).expect("said"),
+        privately: false,
+    }]);
+
+    let deliveries: Vec<(String, Vec<Attachment>)> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => {
+                Some((content.as_str().to_owned(), content.attachments().to_vec()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deliveries, vec![(String::from("here it is"), vec![report])]);
+}
+
+#[test]
 fn files_go_after_the_text_as_a_delivery_of_their_own() {
     let mut h = Harness::new();
     h.owner_says_on_slack("general", "send me the report");

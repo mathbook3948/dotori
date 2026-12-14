@@ -5,9 +5,9 @@ use reqwest::Client;
 use reqwest::RequestBuilder;
 use reqwest::StatusCode;
 use reqwest::Url;
+use reqwest::header::CONTENT_LENGTH;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::header::RETRY_AFTER;
-use reqwest::multipart::Form;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -445,15 +445,17 @@ impl Api {
             .await?;
         let target = text_at(&reply, "/upload_url", METHOD)?;
         let id = text_at(&reply, "/file_id", METHOD)?;
-        let part = file
-            .part()
+        let body = file
+            .body()
             .await
             .map_err(|unsent| ApiError::Passing(unsent.reason))?;
         let sent = self
             .client
             .post(target)
             .timeout(FILE_WAIT)
-            .multipart(Form::new().part("file", part))
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header(CONTENT_LENGTH, file.size)
+            .body(body)
             .send()
             .await
             .map_err(|error| {

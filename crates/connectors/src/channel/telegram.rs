@@ -124,6 +124,7 @@ enum Failed {
     Blocked(Block, String),
     Passing(String, Option<Duration>),
     Conflict(String),
+    Refused(String),
 }
 
 /// Who the bot is, as Telegram says.
@@ -321,6 +322,9 @@ async fn answer(method: &str, request: RequestBuilder) -> Result<Value, Failed> 
         if status == StatusCode::CONFLICT {
             return Err(Failed::Conflict(detail));
         }
+        if status == StatusCode::BAD_REQUEST {
+            return Err(Failed::Refused(detail));
+        }
         Err(Failed::Passing(detail, after))
     }
 }
@@ -338,13 +342,15 @@ impl TelegramChannel {
             attachment.image,
             Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Webp)
         ) && file.size <= PHOTO_MOST;
-        if photo
-            && self
+        if photo {
+            match self
                 .upload("sendPhoto", "photo", chat, answering, &file)
                 .await
-                .is_ok()
-        {
-            return Ok(());
+            {
+                Ok(_) => return Ok(()),
+                Err(Failed::Refused(_)) => {}
+                Err(failed) => return Err(file.unsent(detail(failed))),
+            }
         }
         self.upload("sendDocument", "document", chat, answering, &file)
             .await
@@ -443,7 +449,12 @@ impl TelegramChannel {
                     time::sleep(CONFLICT_WAIT).await;
                     continue;
                 }
-                Err(Failed::Passing(detail, after)) => {
+                Err(failed) => {
+                    let after = match failed {
+                        Failed::Passing(_, after) => after,
+                        _ => None,
+                    };
+                    let detail = detail(failed);
                     if *self.link.borrow() != Link::Retrying {
                         eprintln!("dotori: Telegram: {detail}");
                     }
@@ -491,7 +502,7 @@ impl TelegramChannel {
                         .map(|sent| self.offered(sent))
                         .collect(),
                 };
-                if arrivals.push(arrival).await.is_err() {
+                if arrivals.push(arrival).is_err() {
                     return Ok(());
                 }
             }
@@ -523,7 +534,10 @@ impl TelegramChannel {
             answer["text"] = json!(card::only_owner(&name));
         }
         if let Err(
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail),
+            Failed::Blocked(_, detail)
+            | Failed::Passing(detail, _)
+            | Failed::Conflict(detail)
+            | Failed::Refused(detail),
         ) = self.call("answerCallbackQuery", answer, TIMEOUT).await
         {
             eprintln!("dotori: Telegram: {detail}");
@@ -945,9 +959,10 @@ fn failed(failed: Failed) -> ChannelError {
 
 fn detail(failed: Failed) -> String {
     match failed {
-        Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Conflict(detail) => {
-            detail
-        }
+        Failed::Blocked(_, detail)
+        | Failed::Passing(detail, _)
+        | Failed::Conflict(detail)
+        | Failed::Refused(detail) => detail,
     }
 }
 

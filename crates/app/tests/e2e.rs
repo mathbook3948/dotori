@@ -370,12 +370,11 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.reply(model::LISTED).await;
 
     window.say("보고서 파일로 보내 줘").await;
-    window.reply(model::SENT_FILE).await;
     let report = model::report().to_string_lossy().into_owned();
     window
         .until("the report sent as a file", |event| match event {
             ToWindow::Reply { text, files, .. }
-                if text.is_empty() && *files == [report.clone()] =>
+                if text == model::SENT_FILE && *files == [report.clone()] =>
             {
                 Some(())
             }

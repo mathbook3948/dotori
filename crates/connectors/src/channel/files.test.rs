@@ -181,3 +181,38 @@ fn sizes_read_as_the_channels_state_them() {
     assert_eq!(megabytes(1 << 30), "1 GB");
     assert_eq!(megabytes((1 << 30) + (512 << 20)), "1536 MB");
 }
+
+#[tokio::test]
+async fn a_fetch_given_up_midway_leaves_nothing_behind() {
+    let attachments = work().join(kept::ATTACHMENTS);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("has address");
+    let (sent, started) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut buffer = [0u8; 4096];
+        let _ = stream.read(&mut buffer).await;
+        let head =
+            "HTTP/1.1 200 Mock\r\ncontent-type: application/zip\r\ncontent-length: 1000000\r\n\r\n";
+        let _ = stream.write_all(head.as_bytes()).await;
+        let _ = stream.write_all(&[7u8; 1000]).await;
+        let _ = sent.send(());
+        std::future::pending::<()>().await;
+    });
+    let url = format!("http://{address}/file");
+
+    let fetching = tokio::spawn(fetch(vec![offered("given-up.zip", None, &url)]));
+    started.await.expect("began sending");
+    let kept = attachments.join("given-up.zip");
+    for _ in 0..200 {
+        if kept.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(kept.exists(), "the fetch began writing");
+    fetching.abort();
+    let _ = fetching.await;
+
+    assert!(!kept.exists(), "the half-written file is gone");
+}
