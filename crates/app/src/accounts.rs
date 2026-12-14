@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
 use dotori_secret::Secret;
@@ -281,10 +282,9 @@ impl VaultListing {
     pub(crate) fn listed(&self) -> String {
         match self.told() {
             Ok(Some(text)) => text,
-            Ok(None) => String::from(
-                "The vault keeps no linked site and no named secret. The owner gives a secret on \
-                 a card from ask_owner_to_add.",
-            ),
+            Ok(None) => Told::happened("The vault keeps no linked site and no named secret.")
+                .next("The owner gives a secret on a card from ask_owner_to_add.")
+                .text(),
             Err(error) => format!("The vault cannot be read: {error}"),
         }
     }
@@ -307,22 +307,32 @@ impl VaultListing {
 }
 
 fn told(sites: &[Site], named: &[Named]) -> Option<String> {
-    let mut told = Vec::new();
+    let mut listed = Vec::new();
+    let mut next = Vec::new();
     if let Some(sites) = told_sites(sites) {
-        told.push(sites);
+        listed.push(sites);
+        next.push(
+            "On a page of a linked site's origin, log in with fill_login, naming an `account` \
+             when the owner said which; otherwise the owner picks one.",
+        );
     }
     if !named.is_empty() {
         let lines: Vec<String> = named
             .iter()
             .map(|named| format!("- {}: {}", one_line(&named.name), named.hosts.join(", ")))
             .collect();
-        told.push(format!(
-            "Secrets the owner gave by name, with the hosts each may be sent to. Routine checks \
-             open one with `vault(name)`; you never see its value.\n{}",
+        listed.push(format!(
+            "Secrets the owner gave by name, with the hosts each may be sent to. dotori sends \
+             their values only there and never shows them.\n{}",
             lines.join("\n")
         ));
+        next.push("A routine's check opens a secret with `vault(name)`.");
     }
-    (!told.is_empty()).then(|| told.join("\n\n"))
+    (!listed.is_empty()).then(|| {
+        Told::happened(listed.join("\n\n"))
+            .next(next.join(" "))
+            .text()
+    })
 }
 
 fn told_sites(sites: &[Site]) -> Option<String> {
@@ -345,9 +355,7 @@ fn told_sites(sites: &[Site]) -> Option<String> {
         .map(|((site, origin), ids)| format!("- {site} ({origin}): {}", ids.join(", ")))
         .collect();
     Some(format!(
-        "Sites the owner linked, with the id of each account. On a page of one of these origins, \
-         log in with `fill_login`, naming an `account` when the owner said which; otherwise the \
-         owner picks one.\n{}",
+        "Sites the owner linked, with the id of each account.\n{}",
         lines.join("\n")
     ))
 }

@@ -15,6 +15,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -178,14 +179,17 @@ impl Files {
         let format = match dotori_document::sniff(&mut file).map_err(fail)? {
             Kind::Document(format) => format,
             Kind::Other(what) => {
-                return Err(format!(
-                    "{shown} is {what}; {READ_DOCUMENT} reads PDF, DOCX, and DOC documents"
-                ));
+                return Err(Told::happened(format!(
+                    "{shown} is {what}, and only PDF, DOCX and DOC documents read this way"
+                ))
+                .text());
             }
             Kind::Unknown => {
-                return Err(format!(
-                    "{shown} is not a PDF, DOCX, or DOC document; read a text file with {READ_FILE}"
-                ));
+                return Err(
+                    Told::happened(format!("{shown} is not a PDF, DOCX, or DOC document"))
+                        .next(format!("Read a text file with {READ_FILE}."))
+                        .text(),
+                );
             }
         };
         if meta.len() > MAX_FILE {
@@ -424,9 +428,11 @@ impl BasicTools {
             .read_to_end(&mut bytes)
             .map_err(|error| format!("{shown}: {error}"))?;
         if bytes.len() as u64 > READ_BYTES {
-            return Err(format!(
-                "{shown} is too large for these tools; read or change it with run_shell"
-            ));
+            return Err(
+                Told::happened(format!("{shown} is too large to read or change this way"))
+                    .next("Read or change it with run_shell.")
+                    .text(),
+            );
         }
         Ok(bytes)
     }
@@ -448,10 +454,12 @@ impl BasicTools {
         let mut known = None;
         match dotori_document::sniff(&mut file).map_err(|error| format!("{shown}: {error}"))? {
             Kind::Document(format) => {
-                return Err(format!(
-                    "{shown} is a {} document, not a text file; read it with {READ_DOCUMENT}",
+                return Err(Told::happened(format!(
+                    "{shown} is a {} document, not a text file",
                     format.name()
-                ));
+                ))
+                .next(format!("Read it with {READ_DOCUMENT}."))
+                .text());
             }
             Kind::Other(what) => known = Some(what),
             Kind::Unknown => {}
@@ -549,10 +557,12 @@ impl BasicTools {
         let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
         Self::unchanged(&path, &bytes, version)?;
         let text = String::from_utf8(bytes).map_err(|_| {
-            format!(
-                "{} is not UTF-8 text, so it is not edited; change it with run_shell",
+            Told::happened(format!(
+                "{} is not UTF-8 text, so it is not edited",
                 path.display()
-            )
+            ))
+            .next("Change it with run_shell.")
+            .text()
         })?;
         let crlf = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
         let (old, new) = if text.contains("\r\n") && !input.old.contains('\r') {

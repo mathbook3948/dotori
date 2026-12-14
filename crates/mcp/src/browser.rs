@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
 use reqwest::Url;
@@ -117,9 +118,6 @@ const CHOOSER_WAIT: Duration = Duration::from_secs(5);
 const ANY_DROP: u64 = 1 | 2 | 16;
 const NO_CHOOSER: &str = "the page has no file chooser open, so dotori put no file in. Name the \
                           file input, the button that opens the file chooser, or the drop area with `ref`";
-const TOUCHED: &str = "code ran on this page since it loaded, so dotori shows no card and fills \
-                       nothing on it. Load it again with read_page and its `url`, then call this again \
-                       without running evaluate on it first.";
 const CHANGED: &str = "the page changed since the card was shown, so dotori stopped; read the page \
                        and show the owner a new card";
 const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
@@ -129,31 +127,65 @@ const IN_ADDRESS: &str = "the page tried to open an address holding the password
                           This site's form cannot be filled by a card or fill_login; tell the owner \
                           that it would send the password in the address, so dotori does not log \
                           in there.";
-const STILL_SEALED: &str = "dotori typed into this page, so no code of yours runs on it until it \
-                            loads again; read_page with its `url` loads it again.";
-const SEALED: &str = "dotori typed the owner's words into this page, so no code runs on it until it \
-                      loads again; page.goto works, and read_page with its `url` loads it again";
-const CARD_WAITING: &str = "a card waits for the owner in the chat window, so no code runs in the \
-                            browser until they answer or it closes; read_page still works. What \
-                            comes of the card arrives on the `decision` channel: run this again then \
-                            if it is still needed";
-const HANDED_BACK: &str = "The owner handed the browser back. Read the page to see what they did, \
-                           then go on with what you were doing.";
-const WINDOWS_CLOSED: &str = "The owner closed every dotori window while they held the browser, so it \
-                              came back to you; they may not be done. Read the page, and ask them \
-                              in the chat if it is unclear.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
-const PUT_OFF: &str = "The owner put this off without taking the browser, so nothing was done \
-                       there. Do not ask them again until they ask you to; go on with what they \
-                       say in the chat.";
-const OWNER_HOLDS: &str = "the owner is using the browser now. When you asked them to with \
-                           ask_owner_in_browser, their handing it back arrives on the `decision` \
-                           channel: go on then";
 const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the browser, so the \
                          owner cannot see a card. Ask the owner to open the dotori window on their PC and to ask \
                          you again; while it is closed no card shows on Telegram, Slack or Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
+
+fn touched() -> String {
+    Told::happened("code ran on this page since it loaded, so dotori shows no card and fills nothing on it")
+        .next("Load it again with read_page and its `url`, then call this again without running evaluate on it first.")
+        .text()
+}
+
+fn still_sealed() -> String {
+    Told::happened("dotori typed into this page, so no code runs on it until it loads again")
+        .next("read_page with its `url` loads it again.")
+        .text()
+}
+
+fn sealed() -> String {
+    Told::happened(
+        "dotori typed the owner's words into this page, so no code runs on it until it loads again",
+    )
+    .next("page.goto works, and read_page with its `url` loads it again.")
+    .text()
+}
+
+fn card_waiting() -> String {
+    Told::happened("a card waits for the owner in the chat window, so no code runs in the browser until they answer or it closes")
+        .next("read_page still works. What comes of the card arrives on the `decision` channel: run this again then if it is still needed.")
+        .text()
+}
+
+fn owner_holds() -> String {
+    Told::happened("the owner is using the browser now")
+        .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: go on then.")
+        .text()
+}
+
+fn handed_back_told() -> String {
+    Told::happened("The owner handed the browser back.")
+        .next("Read the page to see what they did, then go on with what you were doing.")
+        .text()
+}
+
+fn windows_closed_told() -> String {
+    Told::happened(
+        "The owner closed every dotori window while they held the browser, so it came back; \
+         they may not be done.",
+    )
+    .next("Read the page, and ask them in the chat if it is unclear.")
+    .text()
+}
+
+fn put_off_told() -> String {
+    Told::happened("The owner put this off without taking the browser, so nothing was done there.")
+        .next("Do not ask them again until they ask you to; go on with what they say in the chat.")
+        .text()
+}
 
 /// The browser dotori drives when no path is set: a Chrome or Edge on this computer, and then the
 /// Chrome for Testing already in `downloads`.
@@ -819,24 +851,28 @@ impl Browser {
         self.screen.update(json!({ "asked": reason, "ask": ask }));
         tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
-                Ok(back) => String::from(if back.is_ok_and(|back| back.1 == Back::Closed) {
-                    WINDOWS_CLOSED
+                Ok(back) => if back.is_ok_and(|back| back.1 == Back::Closed) {
+                    windows_closed_told()
                 } else {
-                    HANDED_BACK
-                }),
+                    handed_back_told()
+                },
                 Err(_) => {
                     self.screen.update(json!({ "asked": null }));
-                    format!(
-                    "The owner did not hand the browser back within {} minutes, so you will not \
-                     hear when they do. Ask them whether they are done before you use the browser.",
-                    ASK_WAIT.as_secs() / 60
+                    Told::happened(format!(
+                        "The owner did not hand the browser back within {} minutes.",
+                        ASK_WAIT.as_secs() / 60
+                    ))
+                    .next(
+                        "You will not hear when they do, so ask them whether they are done \
+                         before you use the browser.",
                     )
+                    .text()
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
             _ = put_off.wait_for(|off| *off == ask) => {
                 self.screen.update(json!({ "asked": null }));
-                String::from(PUT_OFF)
+                put_off_told()
             }
         }
     }
@@ -966,7 +1002,7 @@ impl Browser {
 
     async fn check_card(&self, id: u64, roles: &[(u64, Role)]) -> Result<Checked, String> {
         if self.owner.lock().await.is_some() {
-            return Err(String::from(OWNER_HOLDS));
+            return Err(owner_holds());
         }
         let _acting = self.acting.lock().await;
         let running = self.page().await?;
@@ -976,7 +1012,7 @@ impl Browser {
         let marked = page.marked(&loader);
         if marked.touched || marked.sealed {
             self.close_others(&page).await?;
-            return Err(String::from(TOUCHED));
+            return Err(touched());
         }
         let refs = page.world(false).await?;
         let mut nodes = Vec::new();
@@ -1007,7 +1043,7 @@ impl Browser {
             .collect();
         if self.close_others(&page).await? {
             page.mark(page.document().await?.1);
-            return Err(String::from(TOUCHED));
+            return Err(touched());
         }
         Ok(Checked {
             origin,
@@ -1049,9 +1085,9 @@ impl Browser {
         logs_in: bool,
     ) -> Result<Ran, String> {
         if self.owner.lock().await.is_some() {
-            return Err(String::from(
-                "the owner is using the browser now, so dotori filled nothing. When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then",
-            ));
+            return Err(Told::happened("the owner is using the browser now, so dotori filled nothing")
+                .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then.")
+                .text());
         }
         let _acting = self.acting.lock().await;
         self.screen.update(json!({ "mode": "agent" }));
@@ -1090,7 +1126,7 @@ impl Browser {
         let shown = fetch::window(&shown, 0, SHOWN);
         Ok(Ran {
             page: if still {
-                format!("{shown}\n\n{STILL_SEALED}")
+                format!("{shown}\n\n{}", still_sealed())
             } else {
                 shown
             },
@@ -1110,7 +1146,7 @@ impl Browser {
             return Err(String::from(CHANGED));
         }
         if page.marked(&loader).touched {
-            return Err(String::from(TOUCHED));
+            return Err(touched());
         }
         let again = check_in_world(page, &frame, 0, &card.roles, &card.nodes)
             .await
@@ -1386,13 +1422,15 @@ impl Browser {
             })
             .collect();
         if kept.is_empty() {
-            return Err(format!(
-                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled; to link one, show the owner a login card with ask_owner_to_fill",
+            return Err(Told::happened(format!(
+                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled",
                 spec.account
                     .as_deref()
                     .map(|id| format!(" with the id {id}"))
                     .unwrap_or_default()
-            ));
+            ))
+            .next("To link one, show the owner a login card with ask_owner_to_fill.")
+            .text());
         }
         let Some(password) = spec.password else {
             return self.type_id(&card, &spec, &kept).await;
@@ -1555,10 +1593,10 @@ impl Browser {
     async fn upload(&self, arguments: Value) -> Result<String, String> {
         let upload = Upload::parse(&arguments)?;
         if self.owner.lock().await.is_some() {
-            return Err(String::from(OWNER_HOLDS));
+            return Err(owner_holds());
         }
         if self.card_waits() {
-            return Err(String::from(CARD_WAITING));
+            return Err(card_waiting());
         }
         let _acting = self.acting.lock().await;
         let running = self.page().await?;
@@ -2849,10 +2887,10 @@ impl BrowserTool {
             ),
         };
         if self.browser.owner.lock().await.is_some() {
-            return Err(String::from(OWNER_HOLDS));
+            return Err(owner_holds());
         }
         if script.is_some() && self.browser.card_waits() {
-            return Err(String::from(CARD_WAITING));
+            return Err(card_waiting());
         }
         let _acting = self.browser.acting.lock().await;
         let running = self.browser.page().await?;
@@ -3207,7 +3245,7 @@ impl Page<'_> {
     pub(crate) async fn unsealed(&self) -> Result<String, String> {
         let (_, loader) = self.document().await?;
         if self.marked(&loader).sealed {
-            return Err(String::from(SEALED));
+            return Err(sealed());
         }
         Ok(loader)
     }

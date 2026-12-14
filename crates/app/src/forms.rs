@@ -17,6 +17,7 @@ use dotori_connectors::channel::form::Came;
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Form;
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_mcp::oauth::Credential;
@@ -37,7 +38,7 @@ use crate::words::connectors::PRESETS;
 use crate::words::connectors::SignIn;
 
 pub(crate) const ALREADY_SHOWN_TO_THE_OWNER: &str =
-    "The card already says so to the owner: do not say it again.";
+    "The card already says this to the owner, so do not say it again.";
 
 /// The tool that shows the owner a form card.
 pub(crate) const ADD: &str = "ask_owner_to_add";
@@ -171,7 +172,7 @@ impl Forms {
         &self,
         id: u64,
         form: Form,
-        keep: impl FnOnce(BTreeMap<String, Secret<String>>) -> Result<String, String> + Send + 'static,
+        keep: impl FnOnce(BTreeMap<String, Secret<String>>) -> Result<Told, String> + Send + 'static,
     ) -> Result<String, String> {
         let (closed, said) = match self.ask(id, &form).await {
             Answer::Filled(values) => {
@@ -180,24 +181,23 @@ impl Forms {
                     .map_err(|error| error.to_string())
                     .and_then(|kept| kept);
                 match kept {
-                    Ok(kept) => (Closed::Kept, format!("{kept} {ALREADY_SHOWN_TO_THE_OWNER}")),
+                    Ok(kept) => (Closed::Kept, kept.next(ALREADY_SHOWN_TO_THE_OWNER)),
                     Err(why) => (
                         Closed::Failed { why: why.clone() },
-                        format!(
+                        Told::happened(format!(
                             "dotori could not keep what the owner gave, so nothing was kept: {why}"
-                        ),
+                        )),
                     ),
                 }
             }
             Answer::Later => (
                 Closed::Later,
-                format!(
-                    "The owner put the card off, so nothing was kept. {ALREADY_SHOWN_TO_THE_OWNER}"
-                ),
+                Told::happened("The owner put the card off, so nothing was kept.")
+                    .next(ALREADY_SHOWN_TO_THE_OWNER),
             ),
             Answer::Lapsed => (
                 Closed::Lapsed,
-                String::from(
+                Told::happened(
                     "The owner did not answer the card in time, so it closed and nothing was kept.",
                 ),
             ),
@@ -227,9 +227,9 @@ impl Forms {
 
     /// Closes the card `id` in the windows, and gives `said` for the model headed by what came
     /// of the card.
-    pub(crate) fn close(&self, id: u64, form: Form, closed: Closed, said: &str) -> String {
+    pub(crate) fn close(&self, id: u64, form: Form, closed: Closed, said: &Told) -> String {
         self.app.form_closed(id, closed.clone());
-        Came { id, form, closed }.told(said)
+        Came { id, form, closed }.told(&said.text())
     }
 }
 
@@ -347,21 +347,17 @@ impl SecretAsked {
         }
     }
 
-    fn kept(&self) -> String {
-        let hosts = self.hosts.join(", ");
+    fn kept(&self) -> Told {
+        let (name, hosts) = (&self.name, self.hosts.join(", "));
         if self.login {
-            format!(
-                "The owner gave an id and password for {name} ({hosts}); the vault keeps them as a \
-                 linked site. Routine checks open them with `vault('{name}')`, and the browser \
-                 logs in with them through fill_login.",
-                name = self.name
-            )
+            Told::happened(format!(
+                "The owner gave an id and password for {name} ({hosts}), and the vault keeps \
+                 them as a linked site."
+            ))
         } else {
-            format!(
-                "The owner gave the secret `{name}`; the vault keeps it, sent only to {hosts}. \
-                 Routine checks open it with `vault('{name}')`.",
-                name = self.name
-            )
+            Told::happened(format!(
+                "The owner gave the secret {name}, and the vault keeps it to send only to {hosts}."
+            ))
         }
     }
 }
@@ -450,18 +446,17 @@ impl ConnectorAsked {
             })
     }
 
-    fn kept(&self) -> String {
+    fn kept(&self) -> Told {
         let waits = if self.ask {
             " Every call to them waits for the owner's OK until they change that in the settings."
         } else {
             ""
         };
-        format!(
-            "The owner added the connector `{name}` ({address}). Its tools come in a moment, \
-             named `{name}__<tool>`.{waits}",
+        Told::happened(format!(
+            "The owner added the connector {name} ({address}). Its tools come in a moment.{waits}",
             name = self.name,
             address = self.address,
-        )
+        ))
     }
 }
 

@@ -40,6 +40,18 @@ async fn shown(
     serde_json::from_str(&published.line).expect("a window line")
 }
 
+fn happened(said: &str) -> &str {
+    let (_, told) = said.split_once('\n').expect("headed by the card");
+    let happened = told
+        .split_once("\n<next>")
+        .map_or(told, |(happened, _)| happened);
+    assert!(
+        !happened.contains('`') && !happened.contains("vault("),
+        "what happened names no code: {happened}"
+    );
+    happened
+}
+
 fn typed(pairs: &[(&str, &str)]) -> Typed {
     Some(
         pairs
@@ -80,8 +92,9 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
     forms.fill((7, typed(&[(form::VALUE, "tok-123")])));
 
     let said = running.await.expect("ran").expect("said");
+    let happened = happened(&said);
     assert!(
-        said.contains("`todoist`") && said.contains("api.todoist.com"),
+        happened.contains("todoist") && happened.contains("api.todoist.com"),
         "{said}"
     );
     assert!(!said.contains("tok-123"), "{said}");
@@ -198,7 +211,9 @@ async fn a_connector_that_takes_a_token_keeps_it_in_the_vault_and_joins_the_sett
         }
     );
     let said = said.expect("said");
-    assert!(said.contains("github__"), "{said}");
+    let happened = happened(&said);
+    assert!(happened.contains("github"), "{said}");
+    assert!(!happened.contains("__"), "{said}");
     assert!(!said.contains("ghp-123"), "{said}");
     let kept = connectors(&folder);
     assert_eq!(kept.len(), 1);

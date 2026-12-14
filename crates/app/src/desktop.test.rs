@@ -12,7 +12,7 @@ use dotori_desktop::Summary;
 use dotori_secret::Secret;
 
 use super::*;
-use crate::confirm::WAITING;
+use crate::confirm::waiting;
 use crate::room_cards::RoomCards;
 
 fn window(id: &str, app: &str, title: &str) -> Window {
@@ -419,7 +419,7 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
 
     assert!(tools.waits_for_owner(&stop));
     let waited = tools.run(stop.clone()).await.expect("waits");
-    assert_eq!(waited, ToolOutput::from(WAITING));
+    assert_eq!(waited, ToolOutput::from(waiting()));
     assert_eq!(asked.load(Ordering::SeqCst), 1, "nothing was pressed yet");
     let ToWindow::Ask {
         id, tool, input, ..
@@ -505,7 +505,7 @@ async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
     assert!(!tools.waits_for_owner(&type_in), "only a press sends");
     assert_eq!(
         tools.run(send).await.expect("waits"),
-        ToolOutput::from(WAITING)
+        ToolOutput::from(waiting())
     );
     let input = loop {
         if let ToWindow::Ask { input, .. } = shown(&published.recv().await.expect("asked").line) {

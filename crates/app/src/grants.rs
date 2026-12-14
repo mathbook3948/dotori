@@ -7,6 +7,7 @@ use std::sync::Arc;
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Form;
 use dotori_connectors::channel::form::Lent;
+use dotori_core::tool::Told;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Opened;
 use dotori_mcp::routine::Secrets;
@@ -88,10 +89,9 @@ pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, String>
             Ok(Lent {
                 name: name.clone(),
                 hosts: secrets::hosts_for(vault, name)?.ok_or_else(|| {
-                    format!(
-                        "the vault keeps nothing named `{name}`; ask the owner to give it with \
-                         ask_owner_to_add first, or link the site"
-                    )
+                    Told::happened(format!("the vault keeps nothing named {name}"))
+                        .next("Ask the owner to give it with ask_owner_to_add first, or to link the site.")
+                        .text()
                 })?,
             })
         })
@@ -177,23 +177,25 @@ impl Leave {
                     let paused = pause(&routines, &draft).await;
                     (
                         Closed::Later,
-                        format!(
+                        Told::happened(format!(
                             "The owner did not let the routine \"{}\" open {} from the vault, so \
-                             it is paused{paused}. {ALREADY_SHOWN_TO_THE_OWNER}",
+                             it is paused{paused}.",
                             draft.meta.name,
                             draft.meta.vault_names.join(", ")
-                        ),
+                        ))
+                        .next(ALREADY_SHOWN_TO_THE_OWNER),
                     )
                 }
                 Answer::Lapsed => {
                     let paused = pause(&routines, &draft).await;
                     (
                         Closed::Lapsed,
-                        format!(
+                        Told::happened(format!(
                             "The owner did not answer the card in time, so the routine \"{}\" \
-                             is paused{paused}. Ask again when they are back.",
+                             is paused{paused}.",
                             draft.meta.name
-                        ),
+                        ))
+                        .next("Ask again when they are back."),
                     )
                 }
             };
@@ -207,7 +209,7 @@ impl Leave {
         });
     }
 
-    async fn allowed(&self, draft: &Draft, web: &dyn Web) -> (Closed, String) {
+    async fn allowed(&self, draft: &Draft, web: &dyn Web) -> (Closed, Told) {
         let vault = Arc::clone(&self.vault);
         let (names, source) = (draft.meta.vault_names.clone(), draft.source.clone());
         let kept = tokio::task::spawn_blocking(move || allow(&vault, &names, &source))
@@ -217,11 +219,13 @@ impl Leave {
         if let Err(why) = kept {
             return (
                 Closed::Failed { why: why.clone() },
-                format!("dotori could not keep the owner's leave, so the check cannot run: {why}"),
+                Told::happened(format!(
+                    "dotori could not keep the owner's leave, so the check cannot run: {why}"
+                )),
             );
         }
         let allowed = format!(
-            "The owner let the routine \"{}\" open {} from the vault. {ALREADY_SHOWN_TO_THE_OWNER}",
+            "The owner let the routine \"{}\" open {} from the vault.",
             draft.meta.name,
             draft.meta.vault_names.join(", ")
         );
@@ -229,8 +233,15 @@ impl Leave {
             Ok(secrets) => routines::try_check(&draft.source, web, secrets.as_ref()).await,
             Err(error) => Err(error),
         };
-        let tried = tried.unwrap_or_else(|error| format!("{error}; fix it with edit_routine"));
-        (Closed::Kept, format!("{allowed}\n{tried}"))
+        let told = match tried {
+            Ok(tried) => {
+                Told::happened(format!("{allowed}\n{tried}")).next(ALREADY_SHOWN_TO_THE_OWNER)
+            }
+            Err(error) => Told::happened(format!("{allowed}\n{error}")).next(format!(
+                "{ALREADY_SHOWN_TO_THE_OWNER} Fix the check with edit_routine."
+            )),
+        };
+        (Closed::Kept, told)
     }
 }
 

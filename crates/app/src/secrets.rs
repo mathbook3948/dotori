@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
 use dotori_mcp::routine::Opened;
@@ -205,19 +206,25 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
             value: account.password.clone(),
             hosts: vec![crate::accounts::host(&account.origin)],
         }),
-        [] => Err(format!(
-            "the vault keeps nothing named `{name}`{}; ask the owner to give it with ask_owner_to_add",
-            id.map(|id| format!(" for `{id}`")).unwrap_or_default()
-        )),
-        several => Err(format!(
-            "the vault keeps {} accounts for `{name}`; pick one with vault('{name}', id), one of {}",
-            several.len(),
+        [] => Err(Told::happened(format!(
+            "the vault keeps nothing named {name}{}",
+            id.map(|id| format!(" for {id}")).unwrap_or_default()
+        ))
+        .next("Ask the owner to give it with ask_owner_to_add.")
+        .text()),
+        several => Err(Told::happened(format!(
+            "the vault keeps {} accounts for {name}",
+            several.len()
+        ))
+        .next(format!(
+            "Pick one with vault('{name}', id), one of {}.",
             several
                 .iter()
                 .filter_map(|account| account.id.as_deref())
                 .collect::<Vec<_>>()
                 .join(", ")
-        )),
+        ))
+        .text()),
     }
 }
 

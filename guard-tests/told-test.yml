@@ -1,0 +1,8 @@
+id: what-happened-names-no-code
+valid:
+  - 'fn told() -> Told { Told::happened("The owner gave the secret todoist.") }'
+  - 'fn told(name: &str) -> Told { Told::happened(format!("Kept {name} ({name}).")).next("Use fill_login.") }'
+invalid:
+  - 'fn told() -> Told { Told::happened("Load it with read_skill.") }'
+  - 'fn told(name: &str) -> Told { Told::happened(format!("Open it with `{name}`.")) }'
+  - "fn told(name: &str) -> Told { Told::happened(format!(\"Open it with vault('{name}').\")) }"

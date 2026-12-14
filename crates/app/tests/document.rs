@@ -255,7 +255,7 @@ async fn files_that_are_not_documents_are_named_and_not_parsed() {
             .await
             .expect_err("refused");
         assert!(
-            refused.contains("read a text file with read_file"),
+            refused.contains("<next>Read a text file with read_file.</next>"),
             "{refused}"
         );
     }
@@ -270,7 +270,9 @@ async fn read_file_points_a_document_to_read_document() {
         .await
         .expect_err("refused");
     assert!(
-        refused.ends_with("is a PDF document, not a text file; read it with read_document"),
+        refused.ends_with(
+            "is a PDF document, not a text file\n<next>Read it with read_document.</next>"
+        ),
         "{refused}"
     );
 }

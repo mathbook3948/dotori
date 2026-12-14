@@ -253,8 +253,13 @@ fn what_the_model_is_told_names_the_fields_but_never_their_values() {
         "{told}"
     );
     assert!(told.contains("로그인 상태 유지 켬"), "{told}");
-    assert!(told.contains("금고에 쿠팡 계정을 넣었어요"), "{told}");
-    let (shown, _) = Shown::read(&told).expect("headed");
+    let (shown, said) = Shown::read(&told).expect("headed");
+    let (happened, next) = said
+        .split_once("\n<next>")
+        .expect("how to go on is set apart");
+    assert!(happened.ends_with("금고에 쿠팡 계정을 넣었어요."), "{told}");
+    assert!(!happened.contains("fill_login"), "{told}");
+    assert!(next.contains("fill_login"), "{told}");
     assert_eq!(
         shown,
         Shown::Pressed {
@@ -471,4 +476,19 @@ fn a_card_is_shown_only_on_an_https_page_with_a_host() {
     assert!(!keepable("http://www.coupang.com"));
     assert!(!keepable("null"));
     assert!(!keepable("https://"));
+}
+
+#[test]
+fn an_id_typed_alone_tells_the_model_how_to_go_on_apart_from_what_happened() {
+    let told = typed_id("쿠팡", "me@example.com");
+    let (happened, next) = told.split_once("\n<next>").expect("set apart");
+    assert!(happened.contains("쿠팡 계정(me@example.com)"), "{told}");
+    assert!(
+        !happened.contains("fill_login") && !happened.contains('`'),
+        "{told}"
+    );
+    assert!(
+        next.contains("fill_login") && next.contains("me@example.com"),
+        "{told}"
+    );
 }

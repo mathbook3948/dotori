@@ -221,6 +221,73 @@ impl From<&str> for ToolOutput {
     }
 }
 
+/// What a call or a card says came of it, failed or not: what happened, in words the owner
+/// knows, and how the model goes on from it, which is the model's alone. Tool names, input keys
+/// and code belong in `next`, so nothing in `happened` reads as something to pass on to the
+/// owner. Both may carry text from outside, such as a page title, so a `<next>` tag in them is
+/// written as text and only the tag this sets apart reads as one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    happened: String,
+    next: Option<String>,
+}
+
+impl Told {
+    pub fn happened(text: impl Into<String>) -> Self {
+        Self {
+            happened: untagged(&text.into()),
+            next: None,
+        }
+    }
+
+    /// This, with `text` as how the model goes on.
+    #[must_use]
+    pub fn next(self, text: impl Into<String>) -> Self {
+        Self {
+            next: Some(untagged(&text.into())),
+            ..self
+        }
+    }
+
+    /// The text the model reads, with how it goes on set apart in a `<next>` tag.
+    pub fn text(&self) -> String {
+        match &self.next {
+            Some(next) => format!("{}\n<next>{next}</next>", self.happened),
+            None => self.happened.clone(),
+        }
+    }
+}
+
+impl From<Told> for ToolOutput {
+    fn from(told: Told) -> Self {
+        Self::from(told.text())
+    }
+}
+
+impl From<Told> for ToolError {
+    fn from(told: Told) -> Self {
+        Self {
+            detail: told.text(),
+        }
+    }
+}
+
+fn untagged(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let after = rest[at + 1..].trim_start_matches(|c: char| c == '/' || c.is_whitespace());
+        let tag = after
+            .get(..4)
+            .is_some_and(|word| word.eq_ignore_ascii_case("next"));
+        out.push_str(if tag { "&lt;" } else { "<" });
+        rest = &rest[at + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolError {
     pub detail: String,

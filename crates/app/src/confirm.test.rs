@@ -86,7 +86,7 @@ async fn a_listed_call_waits_and_runs_only_once_the_owner_allows_it() {
 
     let waited = asking.run(call("mail__send")).await.expect("waits");
 
-    assert_eq!(waited, ToolOutput::from(WAITING));
+    assert_eq!(waited, ToolOutput::from(waiting()));
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
     let ToWindow::Ask {
         id, tool, input, ..
@@ -241,7 +241,7 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
         assert!(waits.waits_for_owner(&call(tool)));
         assert_eq!(
             waits.run(call(tool)).await.expect("shown"),
-            ToolOutput::from(CARD_SHOWN)
+            ToolOutput::from(card_shown())
         );
         let outcome = time::timeout(Duration::from_secs(5), heard.recv())
             .await
@@ -325,7 +325,7 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
     asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["a.com"]}"#);
     assert_eq!(
         waits.run(asked).await.expect("shown"),
-        ToolOutput::from(FORM_SHOWN)
+        ToolOutput::from(form_shown())
     );
     let ToWindow::Form { id, .. } = shown(&published.recv().await.expect("shown").line) else {
         panic!("a form card");
@@ -414,7 +414,7 @@ async fn an_upload_waits_for_the_owner_and_runs_with_the_tools_only_the_main_ses
     assert!(waits.waits_for_owner(&call(UPLOAD)));
     assert_eq!(
         waits.run(call(UPLOAD)).await.expect("waits"),
-        WAITING.into()
+        waiting().into()
     );
     assert_eq!(owner.0.load(Ordering::SeqCst), 0);
     let ToWindow::Ask { id, tool, .. } = shown(&published.recv().await.expect("asked").line) else {

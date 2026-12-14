@@ -1,0 +1,18 @@
+id: what-happened-names-no-code
+language: rust
+severity: error
+message: What a result says happened is in words the owner knows, so the model can pass it on.
+note: |
+  Put tool names, input keys and code in `.next(...)`, which the model keeps to itself.
+files:
+  - crates/**/*.rs
+ignores:
+  - crates/**/*.test.rs
+rule:
+  pattern: Told::happened($$$ARGS)
+  has:
+    stopBy: end
+    any:
+      - kind: string_literal
+      - kind: raw_string_literal
+    regex: '`|\b[a-z0-9]+_[a-z0-9_]+\b|[a-z_]\('
