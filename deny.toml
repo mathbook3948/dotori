@@ -19,3 +19,6 @@ exceptions = [
     { name = "ksni", allow = ["Unlicense"] },
     { name = "option-ext", allow = ["MPL-2.0"] },
 ]
+
+[advisories]
+yanked = "deny"

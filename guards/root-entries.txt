@@ -4,6 +4,7 @@
 .github
 .gitignore
 CLAUDE.md
+CHANGELOG.md
 Cargo.lock
 Cargo.toml
 DESIGN.md
