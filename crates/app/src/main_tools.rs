@@ -47,6 +47,8 @@ use crate::grants::Leave;
 use crate::grants::Opening;
 use crate::instructions;
 use crate::instructions::Attach;
+use crate::language;
+use crate::language::Language;
 use crate::recall::Recall;
 use crate::room_reading;
 use crate::room_reading::RoomReading;
@@ -427,19 +429,42 @@ fn told(input: &Value) -> Result<(String, Vec<EntityName>), String> {
     Ok((text.to_owned(), about))
 }
 
+/// How `add_fact` is described to the model, naming the language the fact is written in: the
+/// rest of the description is English, and without a language named the model writes in it.
+fn add_fact_description(language: Language) -> String {
+    format!(
+        concat!(
+            "Keeps a fact the owner just told you, such as a birthday, a preference, or who \
+             someone is. Use it right away when the owner asks you to remember something. Write \
+             the fact in {language} as one sentence that reads alone, and name who or what else \
+             it is about. ",
+            owner_unnamed!(),
+            " A rule for how you should answer is an instruction, not a fact."
+        ),
+        language = language.english_name()
+    )
+}
+
+/// How `edit_instructions` is described to the model, naming the language the instructions are
+/// written in, for the same reason as `add_fact_description`.
+fn edit_instructions_description(language: Language) -> String {
+    format!(
+        "Changes the owner's instructions when the owner asks for a lasting change in how you \
+         answer, or to drop something they told you to keep. Give the exact part to change as \
+         `from` and what it becomes as `to`. Write `to` in {language}, in the owner's words where \
+         they gave them. Leave `to` empty to remove that part, with its line break when a whole \
+         line goes. Leave `from` empty to add `to` after what is already there.",
+        language = language.english_name()
+    )
+}
+
 impl Toolbox for MainTools {
     fn specs(&self) -> Vec<ToolSpec> {
+        let language = language::current();
         let mut specs = vec![
             ToolSpec {
                 name: ToolName::own(ADD_FACT),
-                description: String::from(concat!(
-                    "Keeps a fact the owner just told you, such as a birthday, a preference, or \
-                     who someone is. Use it right away when the owner asks you to remember \
-                     something. Write the fact as one sentence that reads alone, and name who or \
-                     what else it is about. ",
-                    owner_unnamed!(),
-                    " A rule for how you should answer is an instruction, not a fact."
-                )),
+                description: add_fact_description(language),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
@@ -463,13 +488,7 @@ impl Toolbox for MainTools {
             },
             ToolSpec {
                 name: ToolName::own(EDIT_INSTRUCTIONS),
-                description: String::from(
-                    "Changes the owner's instructions when the owner asks for a lasting change in \
-                     how you answer, or to drop something they told you to keep. Give the exact \
-                     part to change as `from` and what it becomes as `to`, in the owner's words. \
-                     Leave `to` empty to remove that part, with its line break when a whole line \
-                     goes. Leave `from` empty to add `to` after what is already there.",
-                ),
+                description: edit_instructions_description(language),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
