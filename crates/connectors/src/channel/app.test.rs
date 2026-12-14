@@ -362,8 +362,16 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
         .deliver(Place::new(MAIN), Content::parse("now").expect("words"))
         .await
         .expect("delivered");
-    channel.show_line(r#"{"kind":"reply","text":"elsewhere","at":1700000000000}"#);
-    channel.show_line(r#"{"kind":"owner","text":"from an older dotori"}"#);
+    channel.show_line(
+        r#"{"kind":"reply","text":"elsewhere","at":1700000000000}"#,
+        "main",
+        1,
+    );
+    channel.show_line(
+        r#"{"kind":"owner","text":"from an older dotori"}"#,
+        "main",
+        2,
+    );
     let mut window = Window::open(address, "secret").await;
 
     let Some(ToWindow::Reply { at, .. }) = window.next().await else {
@@ -595,8 +603,12 @@ async fn a_try_from_somewhere_other_than_a_window_is_heard_like_a_windows() {
 #[tokio::test]
 async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
     let (channel, address, _inbox) = start().await;
-    channel.show_line(r#"{"kind":"model_failed","failure":"key","detail":"no","at":1}"#);
-    channel.show_line(r#"{"kind":"retried"}"#);
+    channel.show_line(
+        r#"{"kind":"model_failed","failure":"key","detail":"no","at":1}"#,
+        "main",
+        1,
+    );
+    channel.show_line(r#"{"kind":"retried"}"#, "main", 2);
     let mut window = Window::open(address, "secret").await;
 
     assert_eq!(
@@ -672,8 +684,8 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
 async fn a_name_from_another_pc_is_passed_over() {
     let (channel, address, _inbox) = start().await;
     let line = serde_json::to_string(&general("30/40", "#general")).expect("json");
-    channel.show_line(&line);
-    channel.show_line(r#"{"kind":"retried"}"#);
+    channel.show_line(&line, "main", 1);
+    channel.show_line(r#"{"kind":"retried"}"#, "main", 2);
     let mut window = Window::open(address, "secret").await;
 
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
@@ -707,4 +719,86 @@ async fn names_of_places_no_longer_shown_are_let_go() {
         window.next().await,
         Some(ToWindow::Traffic { .. })
     ));
+}
+
+fn said(text: &str) -> String {
+    serde_json::to_string(&ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at: 1,
+    })
+    .expect("json")
+}
+
+fn reply(text: &str) -> Option<ToWindow> {
+    Some(ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at: 1,
+    })
+}
+
+#[tokio::test]
+async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
+    let (channel, address, _inbox) = start().await;
+    channel.show_line(&said("only here"), "main", 1);
+    let mut window = Window::open(address, "secret").await;
+    assert_eq!(window.next().await, reply("only here"));
+
+    channel.take_backlog(
+        "main",
+        Backlog {
+            lines: vec![said("hello"), said("what should I call you?")],
+            seq: 2,
+        },
+    );
+
+    assert_eq!(window.next().await, Some(ToWindow::Again));
+    assert_eq!(window.next().await, reply("hello"));
+    assert_eq!(window.next().await, reply("what should I call you?"));
+    assert_eq!(
+        channel.backlog().lines,
+        [said("hello"), said("what should I call you?")]
+    );
+}
+
+#[tokio::test]
+async fn after_a_backlog_only_that_pcs_later_lines_follow() {
+    let (channel, address, _inbox) = start().await;
+    channel.take_backlog(
+        "main",
+        Backlog {
+            lines: vec![said("hello")],
+            seq: 5,
+        },
+    );
+
+    channel.show_line(&said("hello"), "main", 5);
+    channel.show_line(&said("from a PC that no longer answers"), "old", 9);
+    channel.show_line(&said("nice to meet you"), "main", 6);
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(window.next().await, reply("hello"));
+    assert_eq!(window.next().await, reply("nice to meet you"));
+    assert_eq!(channel.backlog().lines.len(), 2);
+}
+
+#[tokio::test]
+async fn a_backlog_numbers_its_last_line() {
+    let (channel, _address, _inbox) = start().await;
+    let mut published = channel.published();
+    channel
+        .deliver(Place::new(MAIN), Content::parse("one").expect("words"))
+        .await
+        .expect("delivered");
+    channel
+        .deliver(Place::new(MAIN), Content::parse("two").expect("words"))
+        .await
+        .expect("delivered");
+
+    let first = published.recv().await.expect("published");
+    let second = published.recv().await.expect("published");
+
+    assert_eq!((first.seq, second.seq), (1, 2));
+    assert_eq!(channel.backlog().seq, 2);
 }

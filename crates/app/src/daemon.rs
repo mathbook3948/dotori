@@ -731,6 +731,7 @@ pub(crate) async fn serve(
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
+                main_session::hear_link(&linked, &heard);
                 if fleet.hear(&heard) || desktops.hear(&heard) || sub_sessions.hear(&heard) {
                     continue;
                 }
@@ -785,16 +786,17 @@ pub(crate) async fn serve(
             }
         });
     }
-    if let Some(mut holder) = linked
-        .as_ref()
-        .and_then(|linked| linked.keeper.watch(MAIN_JOB))
+    if let Some(linked) = linked.clone()
+        && let Some(mut holder) = linked.keeper.watch(MAIN_JOB)
     {
         let route = Arc::clone(&route);
         let app = Arc::clone(&app);
         tokio::spawn(async move {
+            main_session::ask_backlog(&linked);
             while holder.changed().await.is_ok() {
                 route.flush();
                 app.answerer_changed();
+                main_session::ask_backlog(&linked);
             }
         });
     }

@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Backlog;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
@@ -43,6 +44,8 @@ use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
 const WAITING: usize = 100;
+const BACKLOG_ASK: &str = "window_backlog_ask";
+const BACKLOG: &str = "window_backlog";
 
 type Said = (Content, Option<String>, Option<SystemTime>);
 
@@ -393,15 +396,61 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
         Some("window") => {
             let from_here =
                 heard.message.get("origin").and_then(Value::as_str) == Some(linked.own.as_str());
+            let seq = heard.message.get("seq").and_then(Value::as_u64);
             if !from_here
                 && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
+                && let Some(seq) = seq
             {
-                app.show_line(line);
+                app.show_line(line, &heard.public_key, seq);
+            }
+            true
+        }
+        Some(BACKLOG_ASK) => {
+            if linked.runs_main() {
+                linked.hub.send(
+                    &heard.public_key,
+                    json!({ "kind": BACKLOG, "backlog": app.backlog() }),
+                );
+            }
+            true
+        }
+        Some(BACKLOG) => {
+            let backlog = heard
+                .message
+                .get("backlog")
+                .cloned()
+                .and_then(|backlog| serde_json::from_value::<Backlog>(backlog).ok());
+            if let Some(backlog) = backlog
+                && linked.main_pc().as_deref() == Some(heard.public_key.as_str())
+                && !linked.runs_main()
+            {
+                app.take_backlog(&heard.public_key, backlog);
             }
             true
         }
         _ => false,
+    }
+}
+
+/// Asks the PC that runs the main session for what its windows show, so the windows here show
+/// the conversation from its start and not only from when the PCs linked. Ask it whenever that
+/// PC changes or links again.
+pub(crate) fn ask_backlog(linked: &Linked) {
+    if let Some(main) = linked.main_pc()
+        && main != linked.own
+    {
+        linked.hub.send(&main, json!({ "kind": BACKLOG_ASK }));
+    }
+}
+
+/// Asks for the backlog again when the PC that runs the main session links again, since lines
+/// it showed while the PCs were apart never came here.
+pub(crate) fn hear_link(linked: &Linked, heard: &Heard) {
+    if heard.message.get("kind").and_then(Value::as_str) == Some("linked")
+        && linked.main_pc().as_deref() == Some(heard.public_key.as_str())
+    {
+        ask_backlog(linked);
     }
 }
 
@@ -418,6 +467,7 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                             "kind": "window",
                             "line": published.line,
                             "origin": published.origin,
+                            "seq": published.seq,
                         }));
                     }
                 }

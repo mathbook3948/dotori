@@ -138,3 +138,147 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
 
     let _ = std::fs::remove_dir_all(folder);
 }
+
+mod two_pcs {
+    use dotori_connectors::channel::app::ToWindow;
+    use dotori_connectors::peer::Code;
+    use dotori_connectors::peer::Identity;
+    use dotori_connectors::peer::hub::HubConfig;
+    use dotori_connectors::peer::hub::KeptInMemory;
+    use dotori_connectors::peer::hub::join;
+    use dotori_connectors::peer::now;
+    use dotori_connectors::peer::wire::Hello;
+    use dotori_secret::Secret;
+    use tokio::time;
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(30);
+
+    fn config(name: &str, listen: bool) -> HubConfig {
+        HubConfig {
+            identity: Identity::generate().expect("key"),
+            device: name.to_owned(),
+            name: name.to_owned(),
+            address: None,
+            listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
+            keep: Arc::new(KeptInMemory::default()),
+        }
+    }
+
+    fn app() -> Arc<AppChannel> {
+        let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+        Arc::new(app)
+    }
+
+    async fn reply(app: &AppChannel, text: &str) {
+        app.deliver(Place::new("main"), Content::parse(text).expect("words"))
+            .await
+            .expect("delivered");
+    }
+
+    fn replies(app: &AppChannel) -> Vec<String> {
+        app.backlog()
+            .lines
+            .iter()
+            .filter_map(|line| match serde_json::from_str(line) {
+                Ok(ToWindow::Reply { text, .. }) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn start(config: HubConfig, wanted: &[&str], app: Arc<AppChannel>) -> Linked {
+        let (hub, mut heard) = Hub::start(config).await.expect("started");
+        let own = hub.own().to_owned();
+        let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
+        let linked = Linked { hub, keeper, own };
+        let route = Route::new(Some(linked.clone()));
+        {
+            let linked = linked.clone();
+            let app = Arc::clone(&app);
+            tokio::spawn(async move {
+                while let Some(heard) = heard.recv().await {
+                    linked.keeper.hear(&heard);
+                    hear_link(&linked, &heard);
+                    hear(&linked, &app, &route, &heard).await;
+                }
+            });
+        }
+        {
+            let linked = linked.clone();
+            let mut holder = linked.keeper.watch(MAIN_JOB).expect("watched");
+            tokio::spawn(async move {
+                ask_backlog(&linked);
+                while holder.changed().await.is_ok() {
+                    ask_backlog(&linked);
+                }
+            });
+        }
+        tokio::spawn(mirror(linked.clone(), app));
+        linked
+    }
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        time::timeout(WAIT, async {
+            while !done() {
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what} in time"));
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_links_later_shows_the_conversation_from_its_start_once() {
+        let main_app = app();
+        reply(&main_app, "hello").await;
+        reply(&main_app, "what should I call you?").await;
+        let later_app = app();
+        reply(&later_app, "a line only the later PC showed").await;
+
+        let later_config = config("later", true);
+        let main_config = config("main", false);
+        let secret = later_config.keep.open_invite(now() + 600).expect("invite");
+        let later = start(later_config.clone(), &[], Arc::clone(&later_app)).await;
+        let code = Code {
+            public_key: later_config.identity.public,
+            secret,
+            addresses: Vec::new(),
+        };
+        let address = later.hub.listening().expect("listening").to_string();
+        join(
+            &main_config.identity,
+            &Hello {
+                device: String::from("main"),
+                name: String::from("main"),
+                address: None,
+            },
+            &code,
+            std::slice::from_ref(&address),
+            main_config.keep.as_ref(),
+        )
+        .await
+        .expect("joined");
+        let main = start(main_config, &[MAIN_JOB], Arc::clone(&main_app)).await;
+
+        until(
+            "the later PC shows what the main PC showed before they linked",
+            || replies(&later_app) == ["hello", "what should I call you?"],
+        )
+        .await;
+        reply(&main_app, "nice to meet you").await;
+        until("a new line reaches the later PC", || {
+            replies(&later_app).len() == 3
+        })
+        .await;
+        time::sleep(Duration::from_millis(200)).await;
+
+        assert!(main.runs_main());
+        assert_eq!(
+            replies(&later_app),
+            ["hello", "what should I call you?", "nice to meet you"]
+        );
+        assert_eq!(replies(&main_app), replies(&later_app));
+    }
+}

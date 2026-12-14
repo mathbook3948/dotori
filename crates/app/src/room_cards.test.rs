@@ -819,6 +819,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
         let _ = published.send(Published {
             line: String::from("{}"),
             origin: None,
+            seq: 0,
         });
     }
 
@@ -969,7 +970,7 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
         let (_, card) = desk.posted().await;
 
         desk.app
-            .show_line(&serde_json::to_string(&line).expect("json"));
+            .show_line(&serde_json::to_string(&line).expect("json"), "main", 1);
 
         let (_, kept, said) = desk.settled().await;
         assert_eq!((kept, said), (Some(card), String::new()), "{line:?}");

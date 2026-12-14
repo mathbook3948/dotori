@@ -46,6 +46,7 @@ use tokio::io::BufReader;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::net::tcp::OwnedReadHalf;
+use tokio::net::tcp::OwnedWriteHalf;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -216,6 +217,9 @@ pub enum ToWindow {
     },
     /// The form card `id` no longer waits, and how it ended.
     FormClosed { id: u64, closed: Closed },
+    /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
+    /// the conversation from the PC that runs the main session.
+    Again,
 }
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
@@ -242,12 +246,23 @@ struct Hub {
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
+    again: watch::Sender<u64>,
 }
 
 #[derive(Debug, Default)]
 struct Shown {
     rooms: HashMap<(String, String), String>,
     lines: VecDeque<String>,
+    seq: u64,
+    taken: Option<(String, u64)>,
+}
+
+/// The lines every window shows, and the number of the last one, for another PC to show
+/// instead of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backlog {
+    pub lines: Vec<String>,
+    pub seq: u64,
 }
 
 /// What the owner typed on a form card, by its id: the values by field, or `None` when they put
@@ -259,6 +274,8 @@ pub type Filled = (u64, Option<BTreeMap<String, Secret<String>>>);
 pub struct Published {
     pub line: String,
     pub origin: Option<String>,
+    /// The number of the line here, or of the last line before it when it is not kept.
+    pub seq: u64,
 }
 
 impl AppChannel {
@@ -285,6 +302,7 @@ impl AppChannel {
                 retries: Mutex::new(None),
                 fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
+                again: watch::channel(0).0,
             }),
         };
         Ok((channel, address))
@@ -316,20 +334,52 @@ impl AppChannel {
         }
     }
 
-    /// Shows a line another PC's windows were shown. Anything that is not such a line is
-    /// passed over.
-    pub fn show_line(&self, line: &str) {
-        if serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
+    /// Shows a line the windows of the PC `pc` were shown as its line `seq`. Anything that is
+    /// not such a line is passed over, and so is a line the backlog taken from a PC already
+    /// holds or a line from another PC than that one.
+    pub fn show_line(&self, line: &str, pc: &str, seq: u64) {
+        let shown = serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
             !matches!(
                 shown,
                 ToWindow::BrowserAt { .. }
                     | ToWindow::Live
                     | ToWindow::Working { .. }
                     | ToWindow::Named { .. }
+                    | ToWindow::Again
             )
-        }) {
-            self.hub.publish_line(line.to_owned(), None);
+        });
+        if !shown {
+            return;
         }
+        let mut held = self.hub.held();
+        if held
+            .taken
+            .as_ref()
+            .is_some_and(|(from, last)| from != pc || seq <= *last)
+        {
+            return;
+        }
+        self.hub.publish_held(&mut held, line.to_owned(), None);
+    }
+
+    /// The lines every window here shows now, for a PC that has just linked.
+    pub fn backlog(&self) -> Backlog {
+        let held = self.hub.held();
+        Backlog {
+            lines: held.lines.iter().cloned().collect(),
+            seq: held.seq,
+        }
+    }
+
+    /// Shows every window the backlog of the PC `pc` in place of what it showed, so windows on
+    /// every PC show the same conversation even when this PC linked after it began.
+    pub fn take_backlog(&self, pc: &str, backlog: Backlog) {
+        let mut held = self.hub.held();
+        let skip = backlog.lines.len().saturating_sub(BACKLOG);
+        held.lines = backlog.lines.into_iter().skip(skip).collect();
+        held.taken = Some((pc.to_owned(), backlog.seq));
+        drop(held);
+        self.hub.again.send_modify(|again| *again += 1);
     }
 
     /// Shows every window a call dotori wants the owner to allow first.
@@ -438,17 +488,17 @@ impl AppChannel {
         }) else {
             return;
         };
-        let mut shown = self
-            .hub
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut shown = self.hub.held();
         shown.rooms.insert((channel, place), line.clone());
         if shown.rooms.len() > BACKLOG {
             let places = places(&shown.lines);
             shown.rooms.retain(|place, _| places.contains(place));
         }
-        let _ = self.hub.live.send(Published { line, origin: None });
+        let _ = self.hub.live.send(Published {
+            line,
+            origin: None,
+            seq: shown.seq,
+        });
     }
 
     /// The channels and places of the other channels' lines windows are shown now.
@@ -568,24 +618,33 @@ impl Hub {
         }
     }
 
-    fn publish_line(&self, line: String, origin: Option<String>) {
-        let mut shown = self
-            .shown
+    fn held(&self) -> std::sync::MutexGuard<'_, Shown> {
+        self.shown
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn publish_line(&self, line: String, origin: Option<String>) {
+        let mut held = self.held();
+        self.publish_held(&mut held, line, origin);
+    }
+
+    fn publish_held(&self, shown: &mut Shown, line: String, origin: Option<String>) {
         let backlog = &mut shown.lines;
         if backlog.len() == BACKLOG {
             backlog.pop_front();
         }
         backlog.push_back(line.clone());
-        let _ = self.live.send(Published { line, origin });
+        shown.seq += 1;
+        let _ = self.live.send(Published {
+            line,
+            origin,
+            seq: shown.seq,
+        });
     }
 
     fn join(&self) -> (Vec<String>, broadcast::Receiver<Published>) {
-        let shown = self
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let shown = self.held();
         let first = shown.rooms.values().chain(&shown.lines).cloned().collect();
         (first, self.live.subscribe())
     }
@@ -724,28 +783,26 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
             return;
         }
     }
-    let (backlog, mut live) = hub.join();
     let mut still = time::interval_at(time::Instant::now() + gate.still, gate.still);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
     let mut working = hub.working.subscribe();
+    let mut again = hub.again.subscribe();
+    again.mark_unchanged();
+    let joining = Arc::clone(&hub);
     let sending = async move {
-        for line in backlog {
-            send(&mut write, &line).await?;
-        }
-        let now = browser.borrow_and_update().clone();
-        if let Some(line) = now {
-            send(&mut write, &line).await?;
-        }
-        let busy = *working.borrow_and_update();
-        if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
-            send(&mut write, &line).await?;
-        }
-        if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
-            send(&mut write, &line).await?;
-        }
+        let mut live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
         loop {
             tokio::select! {
+                changed = again.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
+                        send(&mut write, &line).await?;
+                    }
+                    live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
+                }
                 published = live.recv() => match published {
                     Ok(published) => send(&mut write, &published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
@@ -818,6 +875,30 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
         _ = sending => {}
         () = receiving => {}
     }
+}
+
+async fn catch_up(
+    hub: &Hub,
+    write: &mut OwnedWriteHalf,
+    browser: &mut watch::Receiver<Option<String>>,
+    working: &mut watch::Receiver<bool>,
+) -> io::Result<broadcast::Receiver<Published>> {
+    let (backlog, live) = hub.join();
+    for line in backlog {
+        send(write, &line).await?;
+    }
+    let now = browser.borrow_and_update().clone();
+    if let Some(line) = now {
+        send(write, &line).await?;
+    }
+    let busy = *working.borrow_and_update();
+    if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
+        send(write, &line).await?;
+    }
+    if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
+        send(write, &line).await?;
+    }
+    Ok(live)
 }
 
 fn places(lines: &VecDeque<String>) -> HashSet<(String, String)> {
