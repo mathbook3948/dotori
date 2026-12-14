@@ -15,6 +15,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
@@ -177,14 +178,17 @@ impl Files {
         let format = match dotori_document::sniff(&mut file).map_err(fail)? {
             Kind::Document(format) => format,
             Kind::Other(what) => {
-                return Err(format!(
-                    "{shown} is {what}; {READ_DOCUMENT} reads PDF, DOCX, and DOC documents"
-                ));
+                return Err(Told::happened(format!(
+                    "{shown} is {what}, and only PDF, DOCX and DOC documents read this way"
+                ))
+                .text());
             }
             Kind::Unknown => {
-                return Err(format!(
-                    "{shown} is not a PDF, DOCX, or DOC document; read a text file with {READ_FILE}"
-                ));
+                return Err(
+                    Told::happened(format!("{shown} is not a PDF, DOCX, or DOC document"))
+                        .next(format!("Read a text file with {READ_FILE}."))
+                        .text(),
+                );
             }
         };
         if meta.len() > MAX_FILE {
@@ -447,10 +451,12 @@ impl BasicTools {
         let mut known = None;
         match dotori_document::sniff(&mut file).map_err(|error| format!("{shown}: {error}"))? {
             Kind::Document(format) => {
-                return Err(format!(
-                    "{shown} is a {} document, not a text file; read it with {READ_DOCUMENT}",
+                return Err(Told::happened(format!(
+                    "{shown} is a {} document, not a text file",
                     format.name()
-                ));
+                ))
+                .next(format!("Read it with {READ_DOCUMENT}."))
+                .text());
             }
             Kind::Other(what) => known = Some(what),
             Kind::Unknown => {}

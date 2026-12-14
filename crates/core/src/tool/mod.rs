@@ -120,9 +120,11 @@ impl From<&str> for ToolOutput {
     }
 }
 
-/// What a call or a card says came of it: what happened, in words the owner knows, and how the
-/// model goes on from it, which is the model's alone. Tool names, input keys and code belong in
-/// `next`, so nothing in `happened` reads as something to pass on to the owner.
+/// What a call or a card says came of it, failed or not: what happened, in words the owner
+/// knows, and how the model goes on from it, which is the model's alone. Tool names, input keys
+/// and code belong in `next`, so nothing in `happened` reads as something to pass on to the
+/// owner. Both may carry text from outside, such as a page title, so a `<next>` tag in them is
+/// written as text and only the tag this sets apart reads as one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Told {
     happened: String,
@@ -132,7 +134,7 @@ pub struct Told {
 impl Told {
     pub fn happened(text: impl Into<String>) -> Self {
         Self {
-            happened: text.into(),
+            happened: untagged(&text.into()),
             next: None,
         }
     }
@@ -141,7 +143,7 @@ impl Told {
     #[must_use]
     pub fn next(self, text: impl Into<String>) -> Self {
         Self {
-            next: Some(text.into()),
+            next: Some(untagged(&text.into())),
             ..self
         }
     }
@@ -159,6 +161,19 @@ impl From<Told> for ToolOutput {
     fn from(told: Told) -> Self {
         Self::from(told.text())
     }
+}
+
+impl From<Told> for ToolError {
+    fn from(told: Told) -> Self {
+        Self {
+            detail: told.text(),
+        }
+    }
+}
+
+fn untagged(text: &str) -> String {
+    text.replace("</next", "&lt;/next")
+        .replace("<next", "&lt;next")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

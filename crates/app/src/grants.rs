@@ -89,10 +89,9 @@ pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, String>
             Ok(Lent {
                 name: name.clone(),
                 hosts: secrets::hosts_for(vault, name)?.ok_or_else(|| {
-                    format!(
-                        "the vault keeps nothing named `{name}`; ask the owner to give it with \
-                         ask_owner_to_add first, or link the site"
-                    )
+                    Told::happened(format!("the vault keeps nothing named {name}"))
+                        .next("Ask the owner to give it with ask_owner_to_add first, or to link the site.")
+                        .text()
                 })?,
             })
         })

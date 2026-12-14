@@ -694,7 +694,9 @@ async fn read_file_names_a_file_that_is_not_text_by_its_content() {
         .await
         .expect_err("refused");
     assert!(
-        pdf.ends_with("is a PDF document, not a text file; read it with read_document"),
+        pdf.ends_with(
+            "is a PDF document, not a text file\n<next>Read it with read_document.</next>"
+        ),
         "{pdf}"
     );
     let png = run(&tools, READ_FILE, json!({ "path": "b.bin" }))
