@@ -2,6 +2,7 @@ use crate::id::ChannelId;
 use crate::id::ExternalMessageId;
 use crate::llm::Failure;
 use crate::llm::ModelTrace;
+use crate::message::Content;
 use crate::message::Message;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
@@ -98,11 +99,11 @@ pub enum Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// `privately` sends the text to the room on the thread's channel that only the owner reads,
-    /// instead of to the thread itself.
+    /// `privately` sends it to the room on the thread's channel that only the owner reads,
+    /// instead of to the thread itself. The files go with the text.
     Say {
         thread: ThreadRef,
-        text: String,
+        content: Content,
         privately: bool,
     },
     UseTool(ToolCall),

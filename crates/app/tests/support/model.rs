@@ -68,6 +68,16 @@ pub const ROUTINE_ALLOWED: &str = "할 일 루틴이 이제 Todoist 토큰으로
 pub const VAULT_CHECK: &str = "async function check({ vault }) { vault('todoist').secret(); }";
 
 pub const GREETED: &str = "안녕하세요. 개인 비서 Dotori예요.";
+/// What dotori says when it sends the owner [`report`] as a file.
+pub const SENT_FILE: &str = "정리한 보고서를 보내 드려요.";
+
+/// The file the fake model sends the owner when asked for something as a file, written fresh
+/// each time it is named.
+pub fn report() -> std::path::PathBuf {
+    let path = std::env::temp_dir().join("dotori-fake-model-report.pdf");
+    std::fs::write(&path, b"%PDF-1.7 a report").expect("the report is written");
+    path
+}
 
 /// Serves the script on a free local port until the runtime ends.
 pub async fn start(script: Script) -> SocketAddr {
@@ -362,6 +372,16 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("일정") {
                 return call("search_memory", json!({ "query": "이번 주 일정" }));
+            }
+            if said.text.contains("파일로") {
+                return call(
+                    "say",
+                    json!({
+                        "thread": said.thread,
+                        "text": SENT_FILE,
+                        "files": [report().to_string_lossy()],
+                    }),
+                );
             }
             if said.text.contains("스킬 만들") {
                 return call("write_skill", skill());

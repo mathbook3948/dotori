@@ -7,6 +7,7 @@ use dotori_core::message::Incoming;
 use tokio::time::timeout;
 
 use super::*;
+use dotori_core::message::Content;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -59,8 +60,8 @@ impl Channel for Chat {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, _: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
-        let _ = self.said.send((self.name, text));
+    fn deliver(&self, _: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        let _ = self.said.send((self.name, content.as_str().to_owned()));
         Box::pin(async { Ok(()) })
     }
 
@@ -145,7 +146,7 @@ async fn a_channel_swapped_in_runs_and_takes_the_next_reply_under_the_same_sessi
 
     assert!(
         slack
-            .deliver(Place::new("C1"), String::from("hi"))
+            .deliver(Place::new("C1"), Content::parse("hi").expect("words"))
             .await
             .is_err()
     );
@@ -154,7 +155,7 @@ async fn a_channel_swapped_in_runs_and_takes_the_next_reply_under_the_same_sessi
     slots.fill(&[Arc::clone(&first) as Arc<dyn Cards>], &[SLACK]);
     assert_eq!(next(&mut ran).await, "first");
     slack
-        .deliver(Place::new("C1"), String::from("one"))
+        .deliver(Place::new("C1"), Content::parse("one").expect("words"))
         .await
         .expect("delivered");
     assert_eq!(next(&mut heard).await, ("first", String::from("one")));
@@ -163,7 +164,7 @@ async fn a_channel_swapped_in_runs_and_takes_the_next_reply_under_the_same_sessi
     slots.fill(&[Arc::clone(&second) as Arc<dyn Cards>], &[SLACK]);
     assert_eq!(next(&mut ran).await, "second");
     slack
-        .deliver(Place::new("C1"), String::from("two"))
+        .deliver(Place::new("C1"), Content::parse("two").expect("words"))
         .await
         .expect("delivered");
     assert_eq!(next(&mut heard).await, ("second", String::from("two")));
@@ -172,7 +173,7 @@ async fn a_channel_swapped_in_runs_and_takes_the_next_reply_under_the_same_sessi
     slots.fill(&[], &[SLACK]);
     assert!(
         slack
-            .deliver(Place::new("C1"), String::from("three"))
+            .deliver(Place::new("C1"), Content::parse("three").expect("words"))
             .await
             .is_err()
     );

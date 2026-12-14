@@ -257,7 +257,9 @@ fn worth_asking(conversation: &[Entry], text: &str) -> bool {
             _ => None,
         })
         .flatten();
-    !said.any(|action| matches!(action, Action::Say { text: sent, .. } if sent.contains(text)))
+    !said.any(
+        |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
+    )
 }
 
 fn on_retry(state: &mut AgentState) -> Vec<Effect> {
@@ -416,7 +418,7 @@ fn on_delivery_done(
 ) -> Vec<Effect> {
     match result {
         Ok(()) => match state.threads.resolve(thread) {
-            Some(address) if address.channel != state.wiring.app => {
+            Some(address) if address.channel != state.wiring.app && !text.is_empty() => {
                 vec![Effect::Show(Traffic {
                     address: Address {
                         channel: address.channel.clone(),
@@ -601,16 +603,27 @@ fn run_actions(
         match action {
             Action::Say {
                 thread,
-                text,
+                content,
                 privately,
-            } => match destination(state, thread, privately) {
-                Some(to) => effects.push(Effect::Deliver { thread, to, text }),
-                None => state.conversation.push(Entry::Refused(Action::Say {
-                    thread,
-                    text,
-                    privately,
-                })),
-            },
+            } => {
+                match destination(state, thread, privately) {
+                    Some(to) => {
+                        let (text, files) = content.split();
+                        effects.extend(text.into_iter().chain(files).map(|content| {
+                            Effect::Deliver {
+                                thread,
+                                to: to.clone(),
+                                content,
+                            }
+                        }));
+                    }
+                    None => state.conversation.push(Entry::Refused(Action::Say {
+                        thread,
+                        content,
+                        privately,
+                    })),
+                }
+            }
             Action::UseTool(call) => {
                 let run = state.ids.next_tool_run();
                 waiting.insert(run, call.id.clone());

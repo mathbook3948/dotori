@@ -27,11 +27,13 @@ pub struct Address {
     pub place: Place,
 }
 
-/// What the owner said: text, files, or both, never neither.
+/// What was said: text, files, or both, never neither. A file that was sent but could not be
+/// fetched counts as said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Content {
     text: String,
     attachments: Vec<Attachment>,
+    missed: Vec<Missed>,
 }
 
 impl Content {
@@ -44,11 +46,24 @@ impl Content {
         text: impl Into<String>,
         attachments: Vec<Attachment>,
     ) -> Result<Self, EmptyContentError> {
+        Self::received(text, attachments, Vec::new())
+    }
+
+    /// What arrived from a channel: the text, the files fetched, and the ones that were not.
+    pub fn received(
+        text: impl Into<String>,
+        attachments: Vec<Attachment>,
+        missed: Vec<Missed>,
+    ) -> Result<Self, EmptyContentError> {
         let text = text.into();
-        if text.trim().is_empty() && attachments.is_empty() {
+        if text.trim().is_empty() && attachments.is_empty() && missed.is_empty() {
             return Err(EmptyContentError);
         }
-        Ok(Self { text, attachments })
+        Ok(Self {
+            text,
+            attachments,
+            missed,
+        })
     }
 
     pub fn as_str(&self) -> &str {
@@ -58,6 +73,37 @@ impl Content {
     pub fn attachments(&self) -> &[Attachment] {
         &self.attachments
     }
+
+    pub fn missed(&self) -> &[Missed] {
+        &self.missed
+    }
+
+    /// The text alone and the files alone, each when there is any, so each is delivered and
+    /// fails on its own.
+    pub fn split(self) -> (Option<Content>, Option<Content>) {
+        let files = (!self.attachments.is_empty()).then(|| Content {
+            text: String::new(),
+            attachments: self.attachments,
+            missed: Vec::new(),
+        });
+        let text = (!self.text.trim().is_empty()).then(|| Content {
+            text: self.text,
+            attachments: Vec::new(),
+            missed: Vec::new(),
+        });
+        (text, files)
+    }
+}
+
+/// A file sent with a message that this PC could not fetch, such as one larger than the
+/// channel lets a bot download.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missed {
+    /// The file's name as the sender's app showed it.
+    pub name: String,
+    pub size: Option<u64>,
+    /// Why it was not fetched, in a sentence the model can pass on.
+    pub reason: String,
 }
 
 /// A file the owner sent, named by where it was, not copied. `size` and `modified_ms` are what

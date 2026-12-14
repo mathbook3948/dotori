@@ -24,6 +24,7 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
+use dotori_core::message::Content;
 use dotori_core::message::Place;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
@@ -156,8 +157,8 @@ impl Channel for Slot {
         })
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
-        Box::pin(async move { self.held()?.deliver(place, text).await })
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(async move { self.held()?.deliver(place, content).await })
     }
 
     fn private_place(&self) -> Place {

@@ -21,7 +21,6 @@ use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
-use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_secret::Secret;
 use futures_util::SinkExt;
@@ -39,6 +38,11 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::files;
+use crate::channel::files::Arrival;
+use crate::channel::files::Arrivals;
+use crate::channel::files::Offered;
+use crate::channel::files::Outgoing;
 use crate::channel::link;
 use crate::channel::link::Link;
 use crate::channel::link::Pace;
@@ -79,6 +83,8 @@ const OWNER_ROOM: &str = "direct messages with the owner";
 const THREAD_MOST: usize = 1000;
 const JOINED_PAGES: usize = 5;
 const ROOMS_LISTED: usize = 300;
+const NO_FILES_READ: &str = "Slack would not hand it over; the Slack app needs the files:read \
+                             bot scope";
 const NEEDS: &str = "the Slack app needs the channels:history, groups:history, im:history, \
                      mpim:history, channels:read, groups:read, im:read and mpim:read bot scopes, \
                      then installing again";
@@ -164,10 +170,11 @@ impl SlackChannel {
         let mut lost = Backoff::new(self.pace.first, self.pace.most);
         let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
         let mut bot: Option<String> = None;
+        let arrivals = Arrivals::start(inbox);
         loop {
             let started = Instant::now();
             let ended = match &bot {
-                Some(bot) => self.session(bot, inbox.as_ref()).await,
+                Some(bot) => self.session(bot, &arrivals).await,
                 None => match self.api.bot_user().await {
                     Ok(found) => {
                         bot = Some(found);
@@ -205,7 +212,7 @@ impl SlackChannel {
         }
     }
 
-    async fn session(&self, bot: &str, inbox: &dyn Inbox) -> Result<Ended, ApiError> {
+    async fn session(&self, bot: &str, arrivals: &Arrivals) -> Result<Ended, ApiError> {
         let url = self.api.socket_url().await?;
         let (mut socket, _) =
             time::timeout(CONNECT_WAIT, tokio_tungstenite::connect_async(url.as_str()))
@@ -235,24 +242,32 @@ impl SlackChannel {
                 Kind::Pressed(clicked) => self.pressed(clicked),
                 Kind::Disconnect => return Ok(Ended::Again),
                 Kind::Message(arrived) => {
-                    let Ok(content) = Content::parse(arrived.text) else {
-                        continue;
-                    };
                     let audience = if arrived.direct {
                         Audience::Owner
                     } else {
                         self.audience(&arrived.room, bot).await
                     };
-                    let incoming = Incoming {
+                    let arrival = Arrival {
                         id: ExternalMessageId::new(arrived.id),
                         place: Place::new(arrived.place),
                         sender_name: self.name(&arrived.user).await,
                         sender_id: ExternalUserId::new(arrived.user),
-                        content,
                         audience,
-                        at: None,
+                        text: arrived.text,
+                        files: arrived
+                            .files
+                            .into_iter()
+                            .map(|file| Offered {
+                                name: file.name,
+                                size: file.size,
+                                from: Box::pin(std::future::ready(
+                                    file.url.map(|url| self.api.fetch(&url)),
+                                )),
+                                page_means: Some(NO_FILES_READ),
+                            })
+                            .collect(),
                     };
-                    if inbox.push(incoming).await.is_err() {
+                    if arrivals.push(arrival).await.is_err() {
                         return Ok(Ended::InboxClosed);
                     }
                 }
@@ -455,11 +470,11 @@ impl Channel for SlackChannel {
         Place::new(OWNER_DIRECT)
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             let (channel, thread) = self.destination(&place).await?;
             let channel = channel.as_str();
-            for piece in envelope::pieces(&text) {
+            for piece in envelope::pieces(content.as_str()) {
                 self.api
                     .say(channel, thread, &envelope::escaped(piece))
                     .await
@@ -467,7 +482,21 @@ impl Channel for SlackChannel {
                         detail: error.detail(),
                     })?;
             }
-            Ok(())
+            let mut unsent = Vec::new();
+            let mut ready = Vec::new();
+            for attachment in content.attachments() {
+                match Outgoing::of(attachment).await.and_then(|file| {
+                    file.over(files::MOST, "Slack")?;
+                    Ok(file)
+                }) {
+                    Ok(file) => ready.push(file),
+                    Err(not) => unsent.push(not),
+                }
+            }
+            if !ready.is_empty() {
+                unsent.extend(self.api.share(channel, thread, &ready).await);
+            }
+            files::delivered(unsent)
         })
     }
 }

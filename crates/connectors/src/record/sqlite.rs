@@ -1029,7 +1029,7 @@ impl Columns {
                 let said: Vec<&str> = actions
                     .iter()
                     .filter_map(|action| match action {
-                        Action::Say { text, .. } => Some(text.as_str()),
+                        Action::Say { content, .. } => Some(content.as_str()),
                         Action::UseTool(_) | Action::Delegate(_) => None,
                     })
                     .collect();

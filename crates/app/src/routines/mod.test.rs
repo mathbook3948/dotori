@@ -22,6 +22,7 @@ use tokio::sync::watch;
 use super::*;
 use crate::language::Language;
 use crate::words::speak;
+use dotori_core::message::Content;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -519,7 +520,7 @@ impl Channel for Screen {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, _place: Place, _text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, _place: Place, _content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -549,8 +550,8 @@ impl Channel for Messenger {
         Box::pin(future::pending())
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
-        let _ = self.sent.send((place, text));
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        let _ = self.sent.send((place, content.as_str().to_owned()));
         Box::pin(async { Ok(()) })
     }
 
@@ -845,15 +846,18 @@ async fn a_routines_answer_goes_where_it_says() {
     desk.look().await;
 
     desk.channel
-        .deliver(Place::new("아무 회차 없음"), String::from("답"))
+        .deliver(
+            Place::new("아무 회차 없음"),
+            Content::parse("답").expect("words"),
+        )
         .await
         .expect("kept in the chat without a run");
     desk.channel
-        .deliver(Place::new("텔레그램"), String::from("답"))
+        .deliver(Place::new("텔레그램"), Content::parse("답").expect("words"))
         .await
         .expect("delivered");
     desk.channel
-        .deliver(Place::new("채팅"), String::from("답"))
+        .deliver(Place::new("채팅"), Content::parse("답").expect("words"))
         .await
         .expect("kept in the chat");
 
@@ -910,7 +914,7 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
     );
     assert!(desk.routines.find("한 번").is_err(), "its file is gone");
     desk.channel
-        .deliver(Place::new("한 번"), String::from("답"))
+        .deliver(Place::new("한 번"), Content::parse("답").expect("words"))
         .await
         .expect("delivered");
     assert_eq!(

@@ -28,6 +28,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::attachment::AttachmentForm;
+use crate::attachment::MissedForm;
 use crate::llm::failure::FailureForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
@@ -98,6 +99,8 @@ struct MessageForm {
     content: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<AttachmentForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    missed: Vec<MissedForm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audience: Option<AudienceForm>,
 }
@@ -116,6 +119,8 @@ enum ActionForm {
     Say {
         thread: u32,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<AttachmentForm>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         privately: bool,
     },
@@ -199,6 +204,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
                     .iter()
                     .map(AttachmentForm::of)
                     .collect(),
+                missed: message
+                    .content
+                    .missed()
+                    .iter()
+                    .map(MissedForm::of)
+                    .collect(),
                 audience: message.audience.as_ref().map(|audience| match audience {
                     Audience::Owner => AudienceForm::Owner,
                     Audience::People { some, total } => AudienceForm::People {
@@ -274,11 +285,16 @@ fn action_form(action: &Action) -> ActionForm {
     match action {
         Action::Say {
             thread,
-            text,
+            content,
             privately,
         } => ActionForm::Say {
             thread: thread.get(),
-            text: text.clone(),
+            text: content.as_str().to_owned(),
+            files: content
+                .attachments()
+                .iter()
+                .map(AttachmentForm::of)
+                .collect(),
             privately: *privately,
         },
         Action::UseTool(call) => ActionForm::UseTool {
@@ -319,12 +335,17 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         Role::Other
                     },
                 },
-                content: Content::with_attachments(
+                content: Content::received(
                     message.content,
                     message
                         .attachments
                         .into_iter()
                         .map(AttachmentForm::into_attachment)
+                        .collect(),
+                    message
+                        .missed
+                        .into_iter()
+                        .map(MissedForm::into_missed)
                         .collect(),
                 )
                 .map_err(|error| error.to_string())?,
@@ -341,7 +362,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             answered,
             trace,
         } => Entry::Acted {
-            actions: actions.into_iter().map(action).collect(),
+            actions: actions.into_iter().map(action).collect::<Result<_, _>>()?,
             answered,
             trace: trace.map(|trace| ModelTrace {
                 provider: trace.provider,
@@ -372,7 +393,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
         },
-        EntryForm::Refused { action: form } => Entry::Refused(action(form)),
+        EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {
             thread,
             text,
@@ -405,15 +426,23 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
     })
 }
 
-fn action(form: ActionForm) -> Action {
-    match form {
+fn action(form: ActionForm) -> Result<Action, String> {
+    Ok(match form {
         ActionForm::Say {
             thread,
             text,
+            files,
             privately,
         } => Action::Say {
             thread: ThreadRef::new(thread),
-            text,
+            content: Content::with_attachments(
+                text,
+                files
+                    .into_iter()
+                    .map(AttachmentForm::into_attachment)
+                    .collect(),
+            )
+            .map_err(|error| error.to_string())?,
             privately,
         },
         ActionForm::UseTool { id, name, input } => Action::UseTool(ToolCall {
@@ -422,7 +451,7 @@ fn action(form: ActionForm) -> Action {
             input,
         }),
         ActionForm::Delegate(spec) => Action::Delegate(spec_of(spec)),
-    }
+    })
 }
 
 fn spec_of(form: SpecForm) -> SubSessionSpec {

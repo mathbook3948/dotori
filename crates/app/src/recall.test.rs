@@ -56,7 +56,7 @@ fn said(answered: usize, text: &str) -> Entry {
             }),
             Action::Say {
                 thread: ThreadRef::new(0),
-                text: text.to_owned(),
+                content: Content::parse(text.to_owned()).expect("words"),
                 privately: false,
             },
         ],

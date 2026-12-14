@@ -11,6 +11,8 @@ use tokio::time;
 use super::*;
 use crate::channel::link::Block;
 use crate::llm::mock;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -136,7 +138,7 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
     channel
-        .deliver(Place::new("C1/10.5"), String::from("네"))
+        .deliver(Place::new("C1/10.5"), Content::parse("네").expect("words"))
         .await
         .expect("delivered");
     let post = requests.recv().await.expect("chat.postMessage");
@@ -156,7 +158,7 @@ async fn a_refused_reply_is_a_delivery_error() {
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
     let error = channel
-        .deliver(Place::new("D1"), String::from("hi"))
+        .deliver(Place::new("D1"), Content::parse("hi").expect("words"))
         .await
         .expect_err("refused");
     assert_eq!(error.detail, "chat.postMessage failed: channel_not_found");
@@ -286,7 +288,10 @@ async fn a_private_reply_opens_the_owners_direct_messages_once() {
 
     for text in ["one", "two"] {
         channel
-            .deliver(channel.private_place(), String::from(text))
+            .deliver(
+                channel.private_place(),
+                Content::parse(text).expect("words"),
+            )
             .await
             .expect("delivered");
     }
@@ -848,5 +853,91 @@ async fn a_slack_room_is_named_as_slack_shows_it() {
         asked.head.contains("conversations.info?channel=G1"),
         "{}",
         asked.head
+    );
+}
+
+fn file_at(name: &str, bytes: &[u8]) -> dotori_core::message::Attachment {
+    let folder = crate::attachment::test_work().join("outbox-slack");
+    std::fs::create_dir_all(&folder).expect("made");
+    let path = folder.join(name);
+    std::fs::write(&path, bytes).expect("written");
+    crate::attachment::describe(&path).expect("described")
+}
+
+#[tokio::test]
+async fn files_are_uploaded_then_shared_together_in_the_thread() {
+    let (store, mut stored) = mock::serve(vec![(200, "OK"), (200, "OK")]).await;
+    let first = format!(r#"{{"ok":true,"upload_url":"{store}/up/1","file_id":"F1"}}"#);
+    let second = format!(r#"{{"ok":true,"upload_url":"{store}/up/2","file_id":"F2"}}"#);
+    let (base, mut requests) = mock::serve(vec![
+        (200, Box::leak(first.into_boxed_str())),
+        (200, Box::leak(second.into_boxed_str())),
+        (200, r#"{"ok":true,"files":[]}"#),
+    ])
+    .await;
+    let channel = channel_at(base);
+    let notes = file_at("회의록.txt", b"notes");
+    let chart = file_at("chart.png", b"\x89PNG\r\n\x1a\n chart");
+
+    channel
+        .deliver(
+            Place::new("C1/10.5"),
+            Content::with_attachments("", vec![notes, chart]).expect("said"),
+        )
+        .await
+        .expect("delivered");
+
+    let asked = requests.recv().await.expect("files.getUploadURLExternal");
+    assert!(
+        asked.head.starts_with(
+            "POST /files.getUploadURLExternal?filename=%ED%9A%8C%EC%9D%98%EB%A1%9D.txt&length=5"
+        ),
+        "{}",
+        asked.head
+    );
+    let up = stored.recv().await.expect("the upload");
+    assert!(up.head.starts_with("POST /up/1"));
+    assert!(up.body.contains("notes"));
+    requests.recv().await.expect("files.getUploadURLExternal");
+    stored.recv().await.expect("the upload");
+    let shared = requests.recv().await.expect("files.completeUploadExternal");
+    assert!(
+        shared
+            .head
+            .starts_with("POST /files.completeUploadExternal")
+    );
+    let body: serde_json::Value = serde_json::from_str(&shared.body).expect("json");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "channel_id": "C1",
+            "thread_ts": "10.5",
+            "files": [
+                { "id": "F1", "title": "회의록.txt" },
+                { "id": "F2", "title": "chart.png" },
+            ],
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_file_slack_will_not_take_says_which_scope_is_missing() {
+    let (base, _requests) =
+        mock::serve(vec![(200, r#"{"ok":false,"error":"missing_scope"}"#)]).await;
+    let channel = channel_at(base);
+    let notes = file_at("notes.txt", b"notes");
+
+    let error = channel
+        .deliver(
+            Place::new("C1/10.5"),
+            Content::with_attachments("", vec![notes]).expect("said"),
+        )
+        .await
+        .expect_err("not sent");
+
+    assert_eq!(
+        error.detail,
+        "not sent: notes.txt (files.getUploadURLExternal failed: missing_scope; the Slack app \
+         needs the files:write bot scope); any other file was sent"
     );
 }

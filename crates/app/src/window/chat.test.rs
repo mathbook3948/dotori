@@ -463,6 +463,7 @@ fn owner(text: &str) -> Update {
 
 fn reply(text: &str) -> Update {
     Update::Event(ToWindow::Reply {
+        files: Vec::new(),
         text: text.to_owned(),
         at: 0,
     })
@@ -3049,6 +3050,7 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
             view.apply(
                 Update::Event(ToWindow::Reply {
                     text: format!("다시 {n}"),
+                    files: Vec::new(),
                     at: n * day,
                 }),
                 cx,
@@ -3169,6 +3171,43 @@ fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
         assert_eq!(view.sent_files.get(&gone), Some(&false));
     });
     assert!(cx.debug_bounds("sent-0-1").is_some());
+}
+
+#[gpui::test]
+fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("replied");
+    let report = dir.join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    for line in [
+        ToWindow::Reply {
+            text: String::from("정리했어요"),
+            files: Vec::new(),
+            at: 0,
+        },
+        ToWindow::Reply {
+            text: String::new(),
+            files: vec![report.to_string_lossy().into_owned()],
+            at: 0,
+        },
+    ] {
+        wired.updates.send(Update::Event(line)).expect("sent");
+    }
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&report), Some(&true));
+        assert!(
+            matches!(
+                view.lines.last(),
+                Some(ToWindow::Reply { text, files, .. })
+                    if text == "정리했어요" && files.len() == 1
+            ),
+            "the files join the words they were sent with"
+        );
+    });
+    assert!(cx.debug_bounds("sent-0-0").is_some());
 }
 
 #[test]

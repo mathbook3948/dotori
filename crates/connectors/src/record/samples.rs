@@ -16,6 +16,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
+use dotori_core::message::Missed;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
@@ -60,7 +61,16 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     name: String::from("유노"),
                     role: Role::Owner,
                 },
-                content: Content::parse("안녕\n둘째 줄").expect("non-empty"),
+                content: Content::received(
+                    "안녕\n둘째 줄",
+                    Vec::new(),
+                    vec![Missed {
+                        name: String::from("big.mov"),
+                        size: Some(30 << 20),
+                        reason: String::from("Telegram lets bots fetch files only up to 20 MB"),
+                    }],
+                )
+                .expect("non-empty"),
                 audience: Some(Audience::People {
                     some: vec![String::from("민아")],
                     total: 3,
@@ -72,13 +82,28 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             actions: vec![
                 Action::Say {
                     thread: ThreadRef::new(4),
-                    text: String::from("hi"),
+                    content: Content::parse("hi").expect("non-empty"),
                     privately: false,
                 },
                 Action::Say {
                     thread: ThreadRef::new(4),
-                    text: String::from("just for you"),
+                    content: Content::parse("just for you").expect("non-empty"),
                     privately: true,
+                },
+                Action::Say {
+                    thread: ThreadRef::new(4),
+                    content: Content::with_attachments(
+                        "",
+                        vec![Attachment {
+                            path: String::from("/home/me/report.pdf"),
+                            size: 2048,
+                            modified_ms: 1_700_000_000_000,
+                            image: None,
+                            pc: None,
+                        }],
+                    )
+                    .expect("a file"),
+                    privately: false,
                 },
                 Action::UseTool(ToolCall {
                     id: ToolCallId::new("toolu_1"),
@@ -126,7 +151,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),
-            text: String::from("lost"),
+            content: Content::parse("lost").expect("non-empty"),
             privately: false,
         }),
         Entry::DeliveryFailed {

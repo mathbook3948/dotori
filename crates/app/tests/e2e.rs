@@ -369,6 +369,20 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.say("이번 주 일정 정리해 줘").await;
     window.reply(model::LISTED).await;
 
+    window.say("보고서 파일로 보내 줘").await;
+    window.reply(model::SENT_FILE).await;
+    let report = model::report().to_string_lossy().into_owned();
+    window
+        .until("the report sent as a file", |event| match event {
+            ToWindow::Reply { text, files, .. }
+                if text.is_empty() && *files == [report.clone()] =>
+            {
+                Some(())
+            }
+            _ => None,
+        })
+        .await;
+
     window.say("Todoist 토큰 맡길게").await;
     let form = window
         .until("a card that asks for the token", |event| match event {

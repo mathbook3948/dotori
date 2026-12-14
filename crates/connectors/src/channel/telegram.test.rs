@@ -6,7 +6,11 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 use super::*;
+use crate::attachment;
 use crate::llm::mock;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
+use std::path::PathBuf;
 
 const OWNER: i64 = 42;
 const WAIT: Duration = Duration::from_secs(5);
@@ -55,6 +59,7 @@ fn the_owners_private_messages_are_heard_and_nobody_elses() {
             private: true,
             name: String::from("지민 박"),
             text: String::from("안녕"),
+            files: Vec::new(),
         }
     );
     assert_eq!(read(&message(7, private, "안녕"), OWNER, &bot(), 0), None);
@@ -189,7 +194,10 @@ async fn a_reply_in_a_group_answers_the_mention_as_plain_text() {
     let channel = TelegramChannel::new(config).expect("made");
 
     channel
-        .deliver(Place::new("-100/31"), String::from("*굵게* 아님"))
+        .deliver(
+            Place::new("-100/31"),
+            Content::parse("*굵게* 아님").expect("words"),
+        )
         .await
         .expect("sent");
 
@@ -592,4 +600,323 @@ fn a_new_group_title_replaces_the_kept_one() {
     let titles = channel.titles.lock().expect("unpoisoned");
     assert_eq!(titles.get(&-100).as_deref(), Some("Home"));
     assert_eq!(titles.get(&OWNER), None);
+}
+
+fn with_files(fields: Value) -> Value {
+    let mut update = message(OWNER, json!({ "id": OWNER, "type": "private" }), "");
+    let sent = update["message"].as_object_mut().expect("an object");
+    sent.remove("text");
+    for (key, value) in fields.as_object().expect("an object") {
+        sent.insert(key.clone(), value.clone());
+    }
+    update
+}
+
+#[test]
+fn a_file_or_picture_is_heard_with_its_caption() {
+    let photo = with_files(json!({
+        "caption": "이거 봐 줘",
+        "photo": [
+            { "file_id": "small", "file_size": 900, "width": 90, "height": 90 },
+            { "file_id": "large", "file_size": 90_000, "width": 1280, "height": 960 },
+        ],
+    }));
+    let heard = read(&photo, OWNER, &bot(), 0).expect("heard");
+    assert_eq!(heard.text, "이거 봐 줘");
+    assert_eq!(
+        heard.files,
+        [Sent {
+            id: String::from("large"),
+            name: String::from("photo.jpg"),
+            size: Some(90_000),
+        }]
+    );
+
+    let gif = with_files(json!({
+        "animation": { "file_id": "a", "file_name": "cat.mp4", "file_size": 10 },
+        "document": { "file_id": "a", "file_name": "cat.mp4", "file_size": 10 },
+    }));
+    let heard = read(&gif, OWNER, &bot(), 0).expect("heard");
+    assert_eq!(heard.text, "");
+    assert_eq!(heard.files.len(), 1);
+    assert_eq!(heard.files[0].name, "cat.mp4");
+
+    let voice = with_files(json!({ "voice": { "file_id": "v", "duration": 3 } }));
+    let heard = read(&voice, OWNER, &bot(), 0).expect("heard");
+    assert_eq!(heard.files[0].name, "voice.ogg");
+    assert_eq!(heard.files[0].size, None);
+
+    let sticker = with_files(json!({ "sticker": { "file_id": "s" } }));
+    assert_eq!(read(&sticker, OWNER, &bot(), 0), None);
+}
+
+#[test]
+fn in_a_group_a_caption_must_mention_the_bot() {
+    let group = json!({ "id": -100, "type": "supergroup", "title": "팀" });
+    let mut photo = message(OWNER, group, "");
+    let sent = photo["message"].as_object_mut().expect("an object");
+    sent.remove("text");
+    sent.insert(String::from("caption"), json!("@dotori_bot 정리해 줘"));
+    sent.insert(
+        String::from("document"),
+        json!({ "file_id": "d", "file_name": "회의록.docx", "file_size": 2048 }),
+    );
+    let heard = read(&photo, OWNER, &bot(), 0).expect("heard");
+    assert_eq!(heard.text, "정리해 줘");
+    assert_eq!(heard.files[0].name, "회의록.docx");
+
+    photo["message"]["caption"] = json!("정리해 줘");
+    assert_eq!(read(&photo, OWNER, &bot(), 0), None);
+}
+
+#[tokio::test]
+async fn a_sent_file_is_fetched_and_heard_by_its_path() {
+    let work = attachment::test_work();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs();
+    let mut update = with_files(json!({
+        "caption": "읽어 줘",
+        "document": { "file_id": "doc-1", "file_name": "공고문.pdf", "file_size": 13 },
+    }));
+    update["message"]["date"] = json!(now);
+    let updates = json!({ "ok": true, "result": [update] }).to_string();
+    let (base, mut requests) = routed(vec![
+        (
+            "/getMe",
+            r#"{"ok":true,"result":{"username":"dotori_bot"}}"#.to_owned(),
+        ),
+        ("/getUpdates", updates),
+        (
+            "/getFile",
+            r#"{"ok":true,"result":{"file_path":"documents/file_7.pdf"}}"#.to_owned(),
+        ),
+        ("/file/", String::from("%PDF-1.7 body")),
+    ])
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = Arc::new(TelegramChannel::new(config).expect("made"));
+    let (tx, mut inbox) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    tokio::spawn(async move { running.run(Arc::new(Collect(tx))).await });
+
+    let heard = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+
+    assert_eq!(heard.content.as_str(), "읽어 줘");
+    let [file] = heard.content.attachments() else {
+        panic!("one file, got {:?}", heard.content);
+    };
+    assert_eq!(
+        PathBuf::from(&file.path),
+        work.join("attachments").join("공고문.pdf")
+    );
+    assert_eq!(std::fs::read(&file.path).expect("saved"), b"%PDF-1.7 body");
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request);
+    }
+    let found = asked
+        .iter()
+        .find(|request| request.head.contains("/bot123:t/getFile"))
+        .expect("asked where the file is");
+    assert_eq!(
+        serde_json::from_str::<Value>(&found.body).expect("json")["file_id"],
+        "doc-1"
+    );
+    assert!(asked.iter().any(|request| {
+        request
+            .head
+            .starts_with("GET /file/bot123:t/documents/file_7.pdf")
+    }));
+}
+
+async fn routed(
+    routes: Vec<(&'static str, String)>,
+) -> (String, mpsc::UnboundedReceiver<mock::Captured>) {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("has address");
+    let (tx, rx) = mpsc::unbounded_channel();
+    let routes = Arc::new(std::sync::Mutex::new(routes));
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.expect("accepted");
+            let routes = Arc::clone(&routes);
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let mut read = Vec::new();
+                let mut buffer = [0u8; 4096];
+                let (head, length) = loop {
+                    let n = stream.read(&mut buffer).await.expect("readable");
+                    read.extend_from_slice(&buffer[..n]);
+                    if let Some(end) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&read[..end]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        read.drain(..end + 4);
+                        break (head, length);
+                    }
+                };
+                while read.len() < length {
+                    let n = stream.read(&mut buffer).await.expect("readable");
+                    read.extend_from_slice(&buffer[..n]);
+                }
+                let path = head
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let _ = tx.send(mock::Captured {
+                    head,
+                    body: String::from_utf8_lossy(&read).into_owned(),
+                });
+                let body = {
+                    let mut routes = routes.lock().expect("unpoisoned");
+                    let at = routes.iter().position(|(part, _)| path.contains(part));
+                    at.map(|at| routes.remove(at).1)
+                };
+                let Some(body) = body else {
+                    std::future::pending::<()>().await;
+                    return;
+                };
+                let response = format!(
+                    "HTTP/1.1 200 Mock\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    (format!("http://{address}"), rx)
+}
+
+#[tokio::test]
+async fn a_file_past_what_bots_may_fetch_is_named_without_asking_for_it() {
+    let channel = TelegramChannel::new(TelegramConfig::new("123:t", OWNER)).expect("made");
+
+    let (fetched, missed) = files::fetch(vec![channel.offered(Sent {
+        id: String::from("big"),
+        name: String::from("영상.mp4"),
+        size: Some(30 << 20),
+    })])
+    .await;
+
+    assert!(fetched.is_empty());
+    assert_eq!(missed[0].name, "영상.mp4");
+    assert_eq!(
+        missed[0].reason,
+        "Telegram lets bots fetch files only up to 20 MB"
+    );
+}
+
+fn file_at(name: &str, bytes: &[u8]) -> Attachment {
+    let folder = attachment::test_work().join("outbox-telegram");
+    std::fs::create_dir_all(&folder).expect("made");
+    let path = folder.join(name);
+    std::fs::write(&path, bytes).expect("written");
+    attachment::describe(&path).expect("described")
+}
+
+#[tokio::test]
+async fn files_go_after_the_text_and_a_picture_goes_as_a_photo() {
+    let (base, mut requests) = mock::serve(vec![
+        (200, r#"{"ok":true,"result":{}}"#),
+        (200, r#"{"ok":true,"result":{}}"#),
+        (
+            400,
+            r#"{"ok":false,"description":"Bad Request: PHOTO_INVALID_DIMENSIONS"}"#,
+        ),
+        (200, r#"{"ok":true,"result":{}}"#),
+        (200, r#"{"ok":true,"result":{}}"#),
+    ])
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+    let png = file_at("chart.png", b"\x89PNG\r\n\x1a\n chart");
+    let wide = file_at("wide.png", b"\x89PNG\r\n\x1a\n wide");
+    let pdf = file_at("report.pdf", b"%PDF report");
+
+    channel
+        .deliver(
+            Place::new("-100/31"),
+            Content::with_attachments("자료예요", vec![png, wide, pdf]).expect("said"),
+        )
+        .await
+        .expect("sent");
+
+    let text = requests.recv().await.expect("sendMessage");
+    assert!(text.head.contains("/sendMessage"));
+    let photo = requests.recv().await.expect("sendPhoto");
+    assert!(photo.head.contains("/sendPhoto"));
+    assert!(
+        photo
+            .body
+            .contains("name=\"photo\"; filename=\"chart.png\"")
+    );
+    assert!(photo.body.contains("\"message_id\":31"));
+    assert!(photo.body.contains(" chart"));
+    let wide = requests.recv().await.expect("sendPhoto");
+    assert!(wide.head.contains("/sendPhoto"));
+    let as_file = requests.recv().await.expect("sendDocument");
+    assert!(as_file.head.contains("/sendDocument"));
+    assert!(
+        as_file
+            .body
+            .contains("name=\"document\"; filename=\"wide.png\"")
+    );
+    let pdf = requests.recv().await.expect("sendDocument");
+    assert!(pdf.head.contains("/sendDocument"));
+    assert!(
+        pdf.body
+            .contains("name=\"document\"; filename=\"report.pdf\"")
+    );
+    assert!(pdf.body.contains("%PDF report"));
+}
+
+#[tokio::test]
+async fn a_file_larger_than_telegram_takes_is_named_and_not_sent() {
+    let (base, mut requests) = mock::serve(vec![(200, r#"{"ok":true,"result":{}}"#)]).await;
+    let mut config = TelegramConfig::new("123:t", OWNER);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+    let big = file_at("movie.mp4", b"");
+    std::fs::File::options()
+        .write(true)
+        .open(&big.path)
+        .expect("opened")
+        .set_len(SENT_MOST + 1)
+        .expect("grown");
+    let small = file_at("note.txt", b"note");
+
+    let error = channel
+        .deliver(
+            Place::new(OWNER_DIRECT),
+            Content::with_attachments("", vec![big, small]).expect("said"),
+        )
+        .await
+        .expect_err("one did not go");
+
+    assert_eq!(
+        error.detail,
+        "not sent: movie.mp4 (it is 51 MB, and Telegram takes files up to 50 MB); any other file \
+         was sent"
+    );
+    let sent = requests.recv().await.expect("sendDocument");
+    assert!(sent.body.contains("filename=\"note.txt\""));
 }

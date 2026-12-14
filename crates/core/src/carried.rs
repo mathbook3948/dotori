@@ -239,7 +239,7 @@ pub fn weight(entry: &Entry) -> usize {
                 None => actions
                     .iter()
                     .map(|action| match action {
-                        Action::Say { text, .. } => chars(text),
+                        Action::Say { content, .. } => chars(content.as_str()),
                         Action::UseTool(call) => chars(&call.input),
                         Action::Delegate(spec) => chars(&spec.brief),
                     })

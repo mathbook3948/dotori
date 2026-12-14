@@ -88,6 +88,7 @@ fn the_window_shows_the_greeting_as_a_reply_and_never_the_note() {
     assert_eq!(
         shown(traffic("dotori")),
         Some(ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("안녕하세요"),
             at: 7,
         })

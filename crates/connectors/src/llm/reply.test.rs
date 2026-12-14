@@ -18,9 +18,13 @@ fn say_becomes_a_reply_to_its_thread() {
     assert_eq!(decided.ids, vec![String::from("a")]);
     assert!(decided.rejected.is_empty());
     match decided.actions.as_slice() {
-        [Action::Say { thread, text, .. }] => {
+        [
+            Action::Say {
+                thread, content, ..
+            },
+        ] => {
             assert_eq!(thread.get(), 3);
-            assert_eq!(text, "hi");
+            assert_eq!(content.as_str(), "hi");
         }
         other => panic!("expected one say, got {other:?}"),
     }
@@ -173,4 +177,47 @@ fn a_delegation_may_name_the_folder_it_is_about() {
         folders,
         [Some(String::from("/home/me/project")), None, None]
     );
+}
+
+#[test]
+fn say_sends_files_by_their_paths_and_needs_text_or_files() {
+    let folder = std::env::temp_dir().join(format!("dotori-say-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("made");
+    let report = folder.join("report.pdf");
+    std::fs::write(&report, b"%PDF report").expect("written");
+    let report = report.to_string_lossy().into_owned();
+    let input = |text: &str, files: &[&str]| {
+        serde_json::json!({ "thread": 1, "text": text, "files": files }).to_string()
+    };
+    let gone = folder.join("gone.pdf").to_string_lossy().into_owned();
+    let many = vec![report.as_str(); 11];
+
+    let decided = decide(vec![
+        call("a", SAY, &input("", &[&report])),
+        call("b", SAY, &input("", &[])),
+        call("c", SAY, &input("hi", &[&gone])),
+        call("d", SAY, &input("hi", &["relative.pdf"])),
+        call("e", SAY, &input("hi", &many)),
+    ]);
+
+    match decided.actions.as_slice() {
+        [Action::Say { content, .. }] => {
+            assert_eq!(content.as_str(), "");
+            assert_eq!(content.attachments()[0].path, report);
+            assert_eq!(content.attachments()[0].size, 11);
+        }
+        other => panic!("expected one say, got {other:?}"),
+    }
+    let reasons: Vec<(&str, &str)> = decided
+        .rejected
+        .iter()
+        .map(|r| (r.id.as_str(), r.detail.as_str()))
+        .collect();
+    assert_eq!(reasons[0], ("b", "`text` and `files` are both empty"));
+    assert!(reasons[1].1.starts_with(&format!("cannot send {gone}: ")));
+    assert_eq!(
+        reasons[2],
+        ("d", "cannot send relative.pdf: not an absolute path")
+    );
+    assert_eq!(reasons[3], ("e", "send at most 10 files at once"));
 }

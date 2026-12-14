@@ -89,7 +89,7 @@ fn say(thread: ThreadRef, text: &str) -> ModelReply {
     ModelReply {
         actions: vec![Action::Say {
             thread,
-            text: text.to_owned(),
+            content: Content::parse(text.to_owned()).expect("words"),
             privately: false,
         }],
         trace: None,
@@ -609,7 +609,7 @@ fn queued_reply_is_delivered_before_shutdown_returns() {
                 actions: vec![
                     Action::Say {
                         thread: last_heard(&request),
-                        text: String::from("on it"),
+                        content: Content::parse(String::from("on it")).expect("words"),
                         privately: false,
                     },
                     tool_call(),

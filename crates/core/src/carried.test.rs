@@ -38,7 +38,7 @@ fn said(answered: usize) -> Entry {
     Entry::Acted {
         actions: vec![Action::Say {
             thread: ThreadRef::new(0),
-            text: String::from("ok"),
+            content: Content::parse(String::from("ok")).expect("words"),
             privately: false,
         }],
         answered,

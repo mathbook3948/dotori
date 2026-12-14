@@ -53,7 +53,7 @@ fn said(seconds: u64, says: &[(u32, &str, bool)]) -> Record {
                 .iter()
                 .map(|(thread, text, privately)| Action::Say {
                     thread: ThreadRef::new(*thread),
-                    text: (*text).to_owned(),
+                    content: Content::parse((*text).to_owned()).expect("words"),
                     privately: *privately,
                 })
                 .collect(),
@@ -81,6 +81,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 at: 10_000,
             },
             ToWindow::Reply {
+                files: Vec::new(),
                 text: String::from("안녕하세요"),
                 at: 11_000,
             },

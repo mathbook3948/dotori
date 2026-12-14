@@ -1,0 +1,183 @@
+use reqwest::Client;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+
+use super::*;
+
+fn work() -> &'static Path {
+    attachment::test_work()
+}
+
+async fn serve(status: u16, kind: &'static str, body: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("has address");
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut read = Vec::new();
+        let mut buffer = [0u8; 4096];
+        while !read.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buffer).await.expect("readable");
+            if n == 0 {
+                break;
+            }
+            read.extend_from_slice(&buffer[..n]);
+        }
+        let head = format!(
+            "HTTP/1.1 {status} Mock\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes()).await;
+        let _ = stream.write_all(&body).await;
+        let _ = stream.shutdown().await;
+    });
+    format!("http://{address}/file")
+}
+
+fn offered(name: &str, size: Option<u64>, url: &str) -> Offered {
+    Offered::ready(name.to_owned(), size, Ok(Client::new().get(url)))
+}
+
+#[tokio::test]
+async fn a_sent_file_is_kept_under_its_own_name_and_handed_on_by_path() {
+    let attachments = work().join(kept::ATTACHMENTS);
+    let png = b"\x89PNG\r\n\x1a\n rest of the picture".to_vec();
+    let first = serve(200, "image/png", png.clone()).await;
+    let second = serve(200, "image/png", b"\x89PNG\r\n\x1a\n other".to_vec()).await;
+
+    let (fetched, missed) = fetch(vec![
+        offered("화면 캡처.PNG", Some(png.len() as u64), &first),
+        offered("화면 캡처.PNG", None, &second),
+    ])
+    .await;
+
+    assert!(missed.is_empty(), "{missed:?}");
+    let paths: Vec<PathBuf> = fetched
+        .iter()
+        .map(|file| PathBuf::from(&file.path))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            attachments.join("화면_캡처.png"),
+            attachments.join("화면_캡처-2.png")
+        ]
+    );
+    assert_eq!(std::fs::read(&paths[0]).expect("read"), png);
+    assert_eq!(fetched[0].size, png.len() as u64);
+    assert_eq!(
+        fetched[0].image,
+        Some(dotori_core::message::ImageFormat::Png)
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_fetched_is_named_with_why_and_leaves_nothing_behind() {
+    work();
+    let gone = serve(404, "text/plain", b"no".to_vec()).await;
+    let page = serve(200, "text/html", b"<html>sign in</html>".to_vec()).await;
+
+    let (fetched, missed) = fetch(vec![
+        offered("gone.pdf", Some(10), &gone),
+        Offered {
+            page_means: Some("the app needs files:read"),
+            ..offered("report.pdf", Some(20), &page)
+        },
+        offered("huge.mov", Some(MOST + 1), "http://127.0.0.1:9/never"),
+        Offered::ready(
+            String::from("big.zip"),
+            Some(30 << 20),
+            Err(String::from("too large for bots")),
+        ),
+    ])
+    .await;
+
+    assert!(fetched.is_empty());
+    let reasons: Vec<(&str, &str)> = missed
+        .iter()
+        .map(|missed| (missed.name.as_str(), missed.reason.as_str()))
+        .collect();
+    assert_eq!(reasons[0].0, "gone.pdf");
+    assert!(reasons[0].1.contains("404"), "{}", reasons[0].1);
+    assert_eq!(reasons[1], ("report.pdf", "the app needs files:read"));
+    assert_eq!(
+        reasons[2],
+        ("huge.mov", "it is larger than the 1 GB dotori fetches")
+    );
+    assert_eq!(reasons[3], ("big.zip", "too large for bots"));
+    assert_eq!(missed[3].size, Some(30 << 20));
+    let left = std::fs::read_dir(work().join(kept::ATTACHMENTS))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("gone") || name.starts_with("report")
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_web_page_is_kept_when_the_file_is_one() {
+    work();
+    let page = serve(200, "text/html", b"<html>notes</html>".to_vec()).await;
+
+    let (fetched, missed) = fetch(vec![Offered {
+        page_means: Some("the app needs files:read"),
+        ..offered("notes.html", None, &page)
+    }])
+    .await;
+
+    assert!(missed.is_empty(), "{missed:?}");
+    assert_eq!(fetched.len(), 1);
+}
+
+#[test]
+fn a_file_too_large_for_a_channel_says_both_sizes() {
+    let file = Outgoing {
+        path: PathBuf::from("/tmp/movie.mp4"),
+        name: String::from("movie.mp4"),
+        size: 60 << 20,
+    };
+    assert_eq!(
+        file.over(50 << 20, "Telegram"),
+        Err(Unsent {
+            name: String::from("movie.mp4"),
+            reason: String::from("it is 60 MB, and Telegram takes files up to 50 MB"),
+        })
+    );
+    assert_eq!(file.over(1 << 30, "Slack"), Ok(()));
+}
+
+#[test]
+fn a_delivery_names_only_the_files_that_did_not_go() {
+    assert!(delivered(Vec::new()).is_ok());
+    let error = delivered(vec![
+        Unsent {
+            name: String::from("a.zip"),
+            reason: String::from("too large"),
+        },
+        Unsent {
+            name: String::from("b.pdf"),
+            reason: String::from("gone"),
+        },
+    ])
+    .expect_err("some did not go");
+    assert_eq!(
+        error.detail,
+        "not sent: a.zip (too large), b.pdf (gone); any other file was sent"
+    );
+}
+
+#[test]
+fn sizes_read_as_the_channels_state_them() {
+    assert_eq!(megabytes(1), "1 MB");
+    assert_eq!(megabytes(20 << 20), "20 MB");
+    assert_eq!(megabytes((20 << 20) + 1), "21 MB");
+    assert_eq!(megabytes(1 << 30), "1 GB");
+    assert_eq!(megabytes((1 << 30) + (512 << 20)), "1536 MB");
+}

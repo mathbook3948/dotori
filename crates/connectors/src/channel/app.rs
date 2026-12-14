@@ -145,9 +145,11 @@ pub enum ToWindow {
         #[serde(default)]
         at: i64,
     },
-    /// What dotori answered in the app.
+    /// What dotori answered in the app, and the paths of the files it sent with it.
     Reply {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
         #[serde(default)]
         at: i64,
     },
@@ -642,8 +644,16 @@ impl Channel for AppChannel {
         Place::new(MAIN)
     }
 
-    fn deliver(&self, _place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
-        self.hub.publish(&ToWindow::Reply { text, at: now_ms() });
+    fn deliver(&self, _place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        self.hub.publish(&ToWindow::Reply {
+            text: content.as_str().to_owned(),
+            files: content
+                .attachments()
+                .iter()
+                .map(|attachment| attachment.path.clone())
+                .collect(),
+            at: now_ms(),
+        });
         Box::pin(async { Ok(()) })
     }
 }

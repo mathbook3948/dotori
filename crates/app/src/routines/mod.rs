@@ -1218,7 +1218,8 @@ async fn stop(
         eprintln!("dotori: routine {} was not paused: {error}", routine.stem);
     }
     let said = (words().routines.stopped)(&routine.meta.name, STOP_AFTER);
-    let went = match deliver_to(outlets, routine.meta.deliver_to, said.clone()).await {
+    let content = Content::parse(said.clone()).expect("a stop notice has words");
+    let went = match deliver_to(outlets, routine.meta.deliver_to, content).await {
         Ok(()) => routine.meta.deliver_to,
         Err(error) => {
             eprintln!(
@@ -1243,7 +1244,7 @@ async fn stop(
 async fn deliver_to(
     outlets: &[Arc<dyn Cards>],
     deliver: Deliver,
-    text: String,
+    content: Content,
 ) -> Result<(), ChannelError> {
     if deliver == Deliver::Chat {
         return Ok(());
@@ -1257,7 +1258,7 @@ async fn deliver_to(
     let place = outlet.direct_place().ok_or_else(|| ChannelError {
         detail: format!("{} has no place only the owner reads", deliver.name()),
     })?;
-    outlet.deliver(place, text).await
+    outlet.deliver(place, content).await
 }
 
 impl Channel for RoutineChannel {
@@ -1278,7 +1279,7 @@ impl Channel for RoutineChannel {
         })
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             let deliver = self
                 .record
@@ -1287,7 +1288,7 @@ impl Channel for RoutineChannel {
                 .as_deref()
                 .and_then(delivery)
                 .map_or(Deliver::Chat, |(deliver, _)| deliver);
-            deliver_to(&self.outlets, deliver, text).await
+            deliver_to(&self.outlets, deliver, content).await
         })
     }
 

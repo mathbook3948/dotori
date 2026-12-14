@@ -66,7 +66,7 @@ fn acted(answered: usize, actions: Vec<Action>, trace: Option<ModelTrace>) -> En
 fn say(thread: u32, text: &str) -> Action {
     Action::Say {
         thread: ThreadRef::new(thread),
-        text: text.to_owned(),
+        content: Content::parse(text.to_owned()).expect("words"),
         privately: false,
     }
 }
@@ -463,7 +463,7 @@ fn a_private_reply_is_replayed_with_its_flag() {
             1,
             vec![Action::Say {
                 thread: ThreadRef::new(1),
-                text: String::from("psst"),
+                content: Content::parse(String::from("psst")).expect("words"),
                 privately: true,
             }],
             None,
@@ -836,7 +836,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
                 tool("t1"),
                 Action::Say {
                     thread: ThreadRef::new(1),
-                    text: String::from("Done."),
+                    content: Content::parse(String::from("Done.")).expect("words"),
                     privately: true,
                 },
             ],
@@ -1267,4 +1267,49 @@ fn a_picture_a_tool_made_that_is_left_out_says_to_take_it_again() {
     assert_eq!(left_out.len(), 1);
     assert!(left_out[0].contains("window-0.png"));
     assert!(left_out[0].contains("Take it again"));
+}
+
+#[test]
+fn a_file_that_could_not_be_fetched_is_named_with_why() {
+    let Entry::Heard {
+        thread,
+        mut message,
+    } = heard(0, "files")
+    else {
+        unreachable!("heard is a heard message")
+    };
+    message.content = Content::received(
+        "",
+        vec![file_at("/work/attachments/notes.txt", None, None)],
+        vec![dotori_core::message::Missed {
+            name: String::from("영상 \"1\".mp4"),
+            size: Some(30 << 20),
+            reason: String::from("Telegram lets bots fetch files only up to 20 MB"),
+        }],
+    )
+    .expect("files");
+    let conversation = vec![Entry::Heard { thread, message }];
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let Turn::User(parts) = &turns[0] else {
+        panic!("a user turn")
+    };
+    let Part::Note(message) = &parts[0] else {
+        panic!("the message first")
+    };
+    assert!(
+        message.contains(
+            "<file path=\"/work/attachments/notes.txt\" bytes=\"2048\"/>\n<file_not_received \
+             name=\"영상 &quot;1&quot;.mp4\" bytes=\"31457280\" reason=\"Telegram lets bots fetch \
+             files only up to 20 MB\"/>\n</message>"
+        ),
+        "{message}"
+    );
 }

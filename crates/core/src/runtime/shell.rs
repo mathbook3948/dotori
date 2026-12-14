@@ -28,6 +28,7 @@ use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelRequest;
 use crate::message::Address;
+use crate::message::Content;
 use crate::message::Place;
 use crate::record::Record;
 use crate::record::RecordStore;
@@ -76,7 +77,7 @@ pub(crate) type Acks = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<bool>>>
 pub(crate) struct Delivery {
     thread: ThreadRef,
     place: Place,
-    text: String,
+    content: Content,
 }
 
 impl Shell {
@@ -220,7 +221,11 @@ impl Shell {
 
     fn execute(&mut self, effect: Effect) {
         match effect {
-            Effect::Deliver { thread, to, text } => self.deliver(thread, to, text),
+            Effect::Deliver {
+                thread,
+                to,
+                content,
+            } => self.deliver(thread, to, content),
             Effect::Show(traffic) => {
                 let _ = self.shows.send(traffic);
             }
@@ -341,11 +346,11 @@ impl Shell {
         }
     }
 
-    fn deliver(&mut self, thread: ThreadRef, to: Address, text: String) {
+    fn deliver(&mut self, thread: ThreadRef, to: Address, content: Content) {
         let delivery = Delivery {
             thread,
             place: to.place,
-            text,
+            content,
         };
         if let Some(outbox) = self.outboxes.get(&to.channel) {
             let _ = outbox.send(delivery);
@@ -377,13 +382,14 @@ fn spawn_outbox(
     let (outbox, mut deliveries) = mpsc::unbounded_channel::<Delivery>();
     tasks.spawn(async move {
         while let Some(delivery) = deliveries.recv().await {
-            let result = caught(|| channel.deliver(delivery.place.clone(), delivery.text.clone()))
-                .await
-                .unwrap_or_else(|detail| Err(ChannelError { detail }));
+            let result =
+                caught(|| channel.deliver(delivery.place.clone(), delivery.content.clone()))
+                    .await
+                    .unwrap_or_else(|detail| Err(ChannelError { detail }));
             let event = Event::DeliveryDone {
                 thread: delivery.thread,
                 place: delivery.place,
-                text: delivery.text,
+                text: delivery.content.as_str().to_owned(),
                 result,
             };
             let _ = tx.send(event).await;

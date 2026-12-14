@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 use super::*;
+use dotori_core::message::Content;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -112,7 +113,11 @@ impl Window {
 fn untimed(line: ToWindow) -> ToWindow {
     match line {
         ToWindow::Owner { text, files, .. } => ToWindow::Owner { text, files, at: 0 },
-        ToWindow::Reply { text, .. } => ToWindow::Reply { text, at: 0 },
+        ToWindow::Reply { text, .. } => ToWindow::Reply {
+            files: Vec::new(),
+            text,
+            at: 0,
+        },
         ToWindow::Traffic {
             channel,
             place,
@@ -160,7 +165,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
     let (channel, address, _inbox) = start().await;
 
     channel
-        .deliver(Place::new(MAIN), String::from("hi there"))
+        .deliver(Place::new(MAIN), Content::parse("hi there").expect("words"))
         .await
         .expect("delivered");
     channel
@@ -179,6 +184,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
     assert_eq!(
         late.next_raw().await.map(untimed),
         Some(ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("hi there"),
             at: 0,
         })
@@ -272,7 +278,7 @@ async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
 async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
     let (channel, address, _inbox) = start().await;
     channel
-        .deliver(Place::new(MAIN), String::from("private"))
+        .deliver(Place::new(MAIN), Content::parse("private").expect("words"))
         .await
         .expect("delivered");
     let mut window = Window::greet(
@@ -303,7 +309,7 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
 async fn a_window_with_the_wrong_token_is_hung_up_on() {
     let (channel, address, mut inbox) = start().await;
     channel
-        .deliver(Place::new(MAIN), String::from("private"))
+        .deliver(Place::new(MAIN), Content::parse("private").expect("words"))
         .await
         .expect("delivered");
     let mut stranger = Window::open(address, "guess").await;
@@ -353,7 +359,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
     let (channel, address, _inbox) = start().await;
     let before = now_ms();
     channel
-        .deliver(Place::new(MAIN), String::from("now"))
+        .deliver(Place::new(MAIN), Content::parse("now").expect("words"))
         .await
         .expect("delivered");
     channel.show_line(r#"{"kind":"reply","text":"elsewhere","at":1700000000000}"#);
@@ -367,6 +373,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
     assert_eq!(
         window.next().await,
         Some(ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("elsewhere"),
             at: 1_700_000_000_000,
         })
@@ -386,7 +393,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
     let (channel, address, _inbox) = start().await;
     let mut published = channel.published();
     channel
-        .deliver(Place::new(MAIN), String::from("now"))
+        .deliver(Place::new(MAIN), Content::parse("now").expect("words"))
         .await
         .expect("delivered");
     channel.show_earlier(&[
@@ -396,6 +403,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
             at: 1,
         },
         ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("answered"),
             at: 2,
         },
@@ -413,6 +421,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
     assert_eq!(
         window.next().await,
         Some(ToWindow::Reply {
+            files: Vec::new(),
             text: String::from("answered"),
             at: 2,
         })

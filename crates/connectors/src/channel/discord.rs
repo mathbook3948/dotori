@@ -20,17 +20,18 @@ use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
-use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use reqwest::Client;
 use reqwest::Method;
+use reqwest::RequestBuilder;
 use reqwest::StatusCode;
 use reqwest::header::AUTHORIZATION;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::header::RETRY_AFTER;
+use reqwest::multipart::Form;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -46,6 +47,12 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::files;
+use crate::channel::files::Arrival;
+use crate::channel::files::Arrivals;
+use crate::channel::files::Offered;
+use crate::channel::files::Outgoing;
+use crate::channel::files::Unsent;
 use crate::channel::naming::RoomName;
 
 mod names;
@@ -82,6 +89,9 @@ const SERVER_WAIT: Duration = Duration::from_secs(5);
 const SERVER_FRESH: Duration = Duration::from_secs(10 * 60);
 const SERVERS_KEPT: usize = 256;
 const SEND_TRIES: usize = 4;
+const SENT_MOST: u64 = 100 << 20;
+const BASE_MOST: u64 = 10 << 20;
+const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
 const ROW: usize = 5;
 const ROWS: usize = 5;
 const LOOKUPS: usize = 3;
@@ -145,6 +155,8 @@ enum Failed {
     Passing(String, Option<Duration>),
     /// Discord said the bot may not see it, or that it is not there.
     Refused(String),
+    /// Discord took what was sent as larger than it allows.
+    TooLarge(String),
 }
 
 enum Ended {
@@ -187,6 +199,15 @@ pub(crate) struct Arrived {
     pub(crate) server: Option<String>,
     pub(crate) name: String,
     pub(crate) text: String,
+    pub(crate) files: Vec<Sent>,
+}
+
+/// A file attached to a message, where Discord keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Sent {
+    pub(crate) name: String,
+    pub(crate) size: Option<u64>,
+    pub(crate) url: String,
 }
 
 impl DiscordChannel {
@@ -273,6 +294,10 @@ impl DiscordChannel {
                 .header(CONTENT_TYPE, "application/json")
                 .body(body.to_string());
         }
+        Self::answer(label, request).await
+    }
+
+    async fn answer(label: &str, request: RequestBuilder) -> Result<Value, Failed> {
         let response = request.send().await.map_err(|error| {
             Failed::Passing(
                 format!("{label} unreachable: {}", error.without_url()),
@@ -323,6 +348,9 @@ impl DiscordChannel {
         if status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND {
             return Err(Failed::Refused(detail));
         }
+        if status == StatusCode::PAYLOAD_TOO_LARGE {
+            return Err(Failed::TooLarge(detail));
+        }
         let after = reply
             .get("retry_after")
             .and_then(Value::as_f64)
@@ -338,9 +366,10 @@ impl DiscordChannel {
         let mut session: Option<Session> = None;
         let mut bot = Bot::default();
         let mut intent_seen_on = false;
+        let arrivals = Arrivals::start(inbox);
         loop {
             let started = Instant::now();
-            let ended = self.session(&mut session, &mut bot, inbox.as_ref()).await;
+            let ended = self.session(&mut session, &mut bot, &arrivals).await;
             if *self.link.borrow() == Link::Up {
                 if started.elapsed() >= STEADY {
                     lost.reset();
@@ -373,7 +402,9 @@ impl DiscordChannel {
                     lost.wait(None).await;
                 }
                 Err(Failed::Passing(detail, after)) => self.retry(&mut lost, &detail, after).await,
-                Err(Failed::Refused(detail)) => self.retry(&mut lost, &detail, None).await,
+                Err(Failed::Refused(detail) | Failed::TooLarge(detail)) => {
+                    self.retry(&mut lost, &detail, None).await;
+                }
             }
         }
     }
@@ -401,7 +432,7 @@ impl DiscordChannel {
         &self,
         session: &mut Option<Session>,
         bot: &mut Bot,
-        inbox: &dyn Inbox,
+        arrivals: &Arrivals,
     ) -> Result<Ended, Failed> {
         let url = match session {
             Some(resumed) => resumed.url.clone(),
@@ -579,9 +610,6 @@ impl DiscordChannel {
                     let Some(arrived) = read(data, &self.owner, bot) else {
                         continue;
                     };
-                    let Ok(content) = Content::parse(arrived.text) else {
-                        continue;
-                    };
                     *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
                     let audience = match &arrived.server {
                         Some(server) => self.audience(server).await,
@@ -593,16 +621,23 @@ impl DiscordChannel {
                             Audience::Owner
                         }
                     };
-                    let incoming = Incoming {
+                    let arrival = Arrival {
                         id: ExternalMessageId::new(arrived.id),
                         place: Place::new(arrived.place),
                         sender_id: ExternalUserId::new(self.owner.clone()),
                         sender_name: arrived.name,
-                        content,
                         audience,
-                        at: None,
+                        text: arrived.text,
+                        files: arrived
+                            .files
+                            .into_iter()
+                            .map(|file| {
+                                let from = Ok(self.client.get(file.url));
+                                Offered::ready(file.name, file.size, from)
+                            })
+                            .collect(),
                     };
-                    if inbox.push(incoming).await.is_err() {
+                    if arrivals.push(arrival).await.is_err() {
                         return Ok(Ended::InboxClosed);
                     }
                 }
@@ -760,6 +795,85 @@ impl DiscordChannel {
             .await
     }
 
+    async fn send_files(
+        &self,
+        channel: &str,
+        answering: Option<&str>,
+        ready: &[Outgoing],
+    ) -> Vec<Unsent> {
+        match self.upload(channel, answering, ready).await {
+            Ok(()) => return Vec::new(),
+            Err(Upload::TooLarge) if ready.len() > 1 => {}
+            Err(Upload::TooLarge) => return vec![ready[0].unsent(too_large())],
+            Err(Upload::Failed(detail)) => {
+                return ready
+                    .iter()
+                    .map(|file| file.unsent(detail.clone()))
+                    .collect();
+            }
+        }
+        let mut unsent = Vec::new();
+        for (n, file) in ready.iter().enumerate() {
+            let answering = answering.filter(|_| n == 0);
+            match self
+                .upload(channel, answering, std::slice::from_ref(file))
+                .await
+            {
+                Ok(()) => {}
+                Err(Upload::TooLarge) => unsent.push(file.unsent(too_large())),
+                Err(Upload::Failed(detail)) => unsent.push(file.unsent(detail)),
+            }
+        }
+        unsent
+    }
+
+    async fn upload(
+        &self,
+        channel: &str,
+        answering: Option<&str>,
+        files: &[Outgoing],
+    ) -> Result<(), Upload> {
+        let path = format!("/channels/{channel}/messages");
+        let mut tries = 1;
+        loop {
+            let mut payload = json!({
+                "allowed_mentions": { "parse": [] },
+                "attachments": files
+                    .iter()
+                    .enumerate()
+                    .map(|(n, file)| json!({ "id": n, "filename": file.name }))
+                    .collect::<Vec<_>>(),
+            });
+            if let Some(message) = answering {
+                payload["message_reference"] =
+                    json!({ "message_id": message, "fail_if_not_exists": false });
+            }
+            let mut form = Form::new().text("payload_json", payload.to_string());
+            for (n, file) in files.iter().enumerate() {
+                let part = file
+                    .part()
+                    .await
+                    .map_err(|unsent| Upload::Failed(unsent.reason))?;
+                form = form.part(format!("files[{n}]"), part);
+            }
+            let request = self
+                .client
+                .post(format!("{}{path}", self.base))
+                .timeout(UPLOAD_WAIT)
+                .header(AUTHORIZATION, format!("Bot {}", self.token.expose()))
+                .multipart(form);
+            match Self::answer(&path, request).await {
+                Ok(_) => return Ok(()),
+                Err(Failed::Passing(_, Some(after))) if after <= MAX_WAIT && tries < SEND_TRIES => {
+                    tries += 1;
+                    time::sleep(after).await;
+                }
+                Err(Failed::TooLarge(_)) => return Err(Upload::TooLarge),
+                Err(failed) => return Err(Upload::Failed(detail(failed))),
+            }
+        }
+    }
+
     async fn patiently(&self, method: Method, path: &str, body: Value) -> Result<Value, Failed> {
         let mut tries = 1;
         loop {
@@ -813,7 +927,26 @@ pub(crate) fn read(message: &Value, owner: &str, bot: &Bot) -> Option<Arrived> {
     {
         return None;
     }
-    let text = message.get("content").and_then(Value::as_str)?;
+    let text = message
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let files: Vec<Sent> = message
+        .get("attachments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            Some(Sent {
+                name: file.get("filename").and_then(Value::as_str)?.to_owned(),
+                size: file.get("size").and_then(Value::as_u64),
+                url: file.get("url").and_then(Value::as_str)?.to_owned(),
+            })
+        })
+        .collect();
+    if text.trim().is_empty() && files.is_empty() {
+        return None;
+    }
     let channel = message.get("channel_id").and_then(Value::as_str)?;
     let id = message.get("id").and_then(Value::as_str)?;
     let name = [
@@ -838,6 +971,7 @@ pub(crate) fn read(message: &Value, owner: &str, bot: &Bot) -> Option<Arrived> {
             server: None,
             name,
             text: text.to_owned(),
+            files,
         });
     };
     if bot.id.is_empty() {
@@ -869,6 +1003,7 @@ pub(crate) fn read(message: &Value, owner: &str, bot: &Bot) -> Option<Arrived> {
         server: Some(server),
         name,
         text: rest,
+        files,
     })
 }
 
@@ -1010,7 +1145,7 @@ impl Channel for DiscordChannel {
         Place::new(OWNER_DIRECT)
     }
 
-    fn deliver(&self, place: Place, text: String) -> BoxFuture<'_, Result<(), ChannelError>> {
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             let (channel, answering) = target(place.as_str()).ok_or_else(|| ChannelError {
                 detail: format!("{} is not a Discord channel", place.as_str()),
@@ -1019,7 +1154,8 @@ impl Channel for DiscordChannel {
                 Some(channel) => channel,
                 None => self.direct_channel().await.map_err(failed)?,
             };
-            for (n, piece) in pieces(&text).into_iter().enumerate() {
+            let pieces = pieces(content.as_str());
+            for (n, piece) in pieces.iter().enumerate() {
                 let mut body = json!({
                     "content": piece,
                     "allowed_mentions": { "parse": [] },
@@ -1033,7 +1169,25 @@ impl Channel for DiscordChannel {
                 }
                 self.send(&channel, body).await.map_err(failed)?;
             }
-            Ok(())
+            let answering = answering.filter(|_| pieces.is_empty());
+            let mut unsent = Vec::new();
+            let mut ready = Vec::new();
+            for attachment in content.attachments() {
+                match Outgoing::of(attachment).await.and_then(|file| {
+                    file.over(SENT_MOST, "Discord")?;
+                    Ok(file)
+                }) {
+                    Ok(file) => ready.push(file),
+                    Err(not) => unsent.push(not),
+                }
+            }
+            if !ready.is_empty() {
+                unsent.extend(
+                    self.send_files(&channel, answering.as_deref(), &ready)
+                        .await,
+                );
+            }
+            files::delivered(unsent)
         })
     }
 }
@@ -1494,12 +1648,30 @@ impl Cards for DiscordChannel {
 
 fn failed(failed: Failed) -> ChannelError {
     ChannelError {
-        detail: match failed {
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Refused(detail) => {
-                detail
-            }
-        },
+        detail: detail(failed),
     }
+}
+
+fn detail(failed: Failed) -> String {
+    match failed {
+        Failed::Blocked(_, detail)
+        | Failed::Passing(detail, _)
+        | Failed::Refused(detail)
+        | Failed::TooLarge(detail) => detail,
+    }
+}
+
+enum Upload {
+    /// Discord took the files as larger than the room allows.
+    TooLarge,
+    Failed(String),
+}
+
+fn too_large() -> String {
+    format!(
+        "Discord takes files from bots up to {}, or more in a boosted server",
+        files::megabytes(BASE_MOST)
+    )
 }
 
 #[cfg(test)]

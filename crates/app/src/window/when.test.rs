@@ -28,6 +28,7 @@ fn owner(at: i64) -> ToWindow {
 
 fn reply(at: i64) -> ToWindow {
     ToWindow::Reply {
+        files: Vec::new(),
         text: String::from("hello"),
         at,
     }
