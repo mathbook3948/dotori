@@ -949,6 +949,6 @@ async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_not
 fn facts_and_instructions_are_written_in_the_language_dotori_speaks() {
     assert!(add_fact_description(Language::Korean).contains("Write the fact in Korean "));
     assert!(add_fact_description(Language::English).contains("Write the fact in English "));
-    assert!(edit_instructions_description(Language::Korean).contains("Write `to` in Korean,"));
-    assert!(edit_instructions_description(Language::English).contains("Write `to` in English,"));
+    assert!(edit_instructions_description(Language::Korean).contains("Write `to` in Korean;"));
+    assert!(edit_instructions_description(Language::English).contains("Write `to` in English;"));
 }
