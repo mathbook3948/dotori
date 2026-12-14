@@ -142,7 +142,6 @@ pub(crate) struct Settings {
     pub(crate) texture: &'static str,
     pub(crate) body_paint: &'static str,
     pub(crate) top_paint: &'static str,
-    pub(crate) no_picker: &'static str,
     pub(crate) name: &'static str,
     /// The refusal of a name longer than the given number of characters.
     pub(crate) name_too_long: fn(usize) -> String,
@@ -400,7 +399,6 @@ pub(crate) const KOREAN: Settings = Settings {
     texture: "무늬",
     body_paint: "몸 색",
     top_paint: "머리 색",
-    no_picker: "고르는 창을 열지 못했어요",
     name: "이름",
     name_too_long: |longest| format!("이름은 {longest}자까지 쓸 수 있어요"),
     name_control: "이름에는 글자만 써 주세요",
@@ -684,7 +682,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     texture: "Pattern",
     body_paint: "Body",
     top_paint: "Top",
-    no_picker: "I couldn't open the file picker.",
     name: "Name",
     name_too_long: |longest| format!("A name can be up to {longest} characters."),
     name_control: "Remove line breaks and tabs from the name.",

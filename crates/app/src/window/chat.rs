@@ -39,7 +39,6 @@ use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
 use gpui::ObjectFit;
-use gpui::PathPromptOptions;
 use gpui::Pixels;
 use gpui::RenderImage;
 use gpui::Rgba;
@@ -129,6 +128,8 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::pick;
+use crate::window::pick::Ask;
 use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
@@ -832,15 +833,18 @@ impl ChatView {
         .detach();
     }
 
-    fn choose_files(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: None,
-        });
+    fn choose_files(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let chosen = pick::files(
+            Ask {
+                title: None,
+                near: None,
+                many: true,
+            },
+            Some(window),
+        );
         cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(paths))) = chosen.await {
+            let paths = chosen.await;
+            if !paths.is_empty() {
                 let _ = view.update(cx, |view, cx| view.attach(paths, cx));
             }
         })
@@ -2916,9 +2920,9 @@ impl ChatView {
                                         )
                                         .in_tab_order(theme)
                                         .on_click(
-                                            cx.listener(|view, _: &ClickEvent, _, cx| {
+                                            cx.listener(|view, _: &ClickEvent, window, cx| {
                                                 cx.stop_propagation();
-                                                view.choose_files(cx)
+                                                view.choose_files(window, cx)
                                             }),
                                         ),
                                     ),

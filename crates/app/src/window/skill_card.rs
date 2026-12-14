@@ -12,6 +12,7 @@ use crate::asked::SkillCard;
 use crate::asked::SkillFile;
 use crate::asked::shown_word;
 use crate::skill_tools::Shown;
+use crate::window::line::Elide;
 use crate::window::line::line;
 use crate::window::parts::MONO;
 use crate::window::parts::prose_in;
@@ -219,7 +220,7 @@ fn file_row(theme: &Theme, id: u64, n: usize, path: &str, shown: Option<Shown>) 
                 .min_w_0()
                 .font_family(MONO)
                 .text_size(px(12.5))
-                .child(line(SharedString::from(path.to_owned()))),
+                .child(line(SharedString::from(path.to_owned())).elide(Elide::Path)),
         )
         .children(shown.map(|shown| {
             div()

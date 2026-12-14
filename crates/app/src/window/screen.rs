@@ -29,7 +29,6 @@ use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
-use gpui::PathPromptOptions;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::RenderImage;
@@ -61,6 +60,8 @@ use crate::window::line::line;
 use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
+use crate::window::pick;
+use crate::window::pick::Ask;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
@@ -647,20 +648,20 @@ impl ScreenView {
                     .get("multiple")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let chosen = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple,
-                    prompt: Some(SharedString::new_static(words().screen.upload_prompt)),
-                });
+                let chosen = pick::files(
+                    Ask {
+                        title: Some(words().screen.upload_prompt),
+                        near: None,
+                        many: multiple,
+                    },
+                    None,
+                );
                 cx.spawn(async move |view, cx| {
-                    let files: Vec<String> = match chosen.await {
-                        Ok(Ok(Some(paths))) => paths
-                            .iter()
-                            .map(|path| path.display().to_string())
-                            .collect(),
-                        _ => Vec::new(),
-                    };
+                    let files: Vec<String> = chosen
+                        .await
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
                     let _ = view.update(cx, |view, _| {
                         if files.is_empty() {
                             view.say(json!({ "kind": "pick", "cancel": true }));

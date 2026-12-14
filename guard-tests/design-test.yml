@@ -48,3 +48,10 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().id("list").overflow_y_scroll().track_scroll(&self.scroll) }'
   - 'fn shown() -> Div { div().id("list").max_h(px(260.)).overflow_y_scroll() }'
+---
+id: files-are-picked-through-pick
+valid:
+  - 'fn choose(window: &Window) { let chosen = pick::files(ask, Some(window)); }'
+invalid:
+  - 'fn choose(cx: &mut App) { let chosen = cx.prompt_for_paths(options); }'
+  - 'fn choose(cx: &mut App) { let chosen = cx.prompt_for_new_path(folder, None); }'
