@@ -196,7 +196,7 @@ fn which_pcs_are_linked_reads_back_as_kept() {
     seen.peers.insert(
         String::from("bb"),
         SeenPeer {
-            linked: true,
+            state: LinkState::OtherVersion,
             at: 1_700_000_000,
         },
     );

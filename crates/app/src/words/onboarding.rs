@@ -73,6 +73,8 @@ pub(crate) struct Onboarding {
     pub(crate) address_needed: &'static str,
     /// Why joining failed, naming the assistant the other PC runs.
     pub(crate) join_failed: fn() -> String,
+    /// Why joining failed when the other PC runs another version of dotori.
+    pub(crate) join_other_version: &'static str,
     /// What went wrong on this PC after the other one took the code, given the error.
     pub(crate) join_here_failed: fn(&str) -> String,
     /// The line after joining the PC of the given name, while its settings are on the way.
@@ -186,6 +188,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
             called(Particle::Subject)
         )
     },
+    join_other_version: "기존 PC와 버전이 달라서 연결하지 못했어요. 두 PC를 같은 버전으로 맞춘 뒤 다시 해 보세요.",
     join_here_failed: |error| format!("이 PC에서 연결을 마치지 못했어요. {error}"),
     joined: |name| format!("{name}에 연결했어요"),
     received: |name| format!("{name}에서 설정과 키를 받아 왔어요"),
@@ -298,6 +301,7 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
             identity::name()
         )
     },
+    join_other_version: "That PC runs another version, so they can't connect. Update both PCs to the same version, then try again.",
     join_here_failed: |error| format!("This PC couldn't finish connecting. {error}"),
     joined: |name| format!("Connected to {name}."),
     received: |name| format!("Got the settings and keys from {name}."),

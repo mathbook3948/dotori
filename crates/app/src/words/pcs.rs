@@ -35,6 +35,8 @@ pub(crate) struct Pcs {
     /// A PC's state when it dropped the given number of seconds ago.
     pub(crate) dropped: fn(u64) -> String,
     pub(crate) never_connected: &'static str,
+    /// A PC's state when it runs another version and so does not link.
+    pub(crate) other_version: &'static str,
 }
 
 pub(crate) const KOREAN: Pcs = Pcs {
@@ -67,6 +69,7 @@ pub(crate) const KOREAN: Pcs = Pcs {
         _ => format!("{}일 전에 끊겼어요", passed / 86400),
     },
     never_connected: "아직 연결한 적이 없어요",
+    other_version: "버전이 달라서 연결하지 않아요",
 };
 
 pub(crate) const ENGLISH: Pcs = Pcs {
@@ -106,4 +109,5 @@ pub(crate) const ENGLISH: Pcs = Pcs {
         format!("Disconnected {count} {unit}{plural} ago")
     },
     never_connected: "Not connected yet",
+    other_version: "Another version, not linked",
 };

@@ -66,7 +66,12 @@ async fn a_pc_the_owner_has_not_approved_is_refused() {
         answer(answered, &b, |_| false, || None, &hb),
     );
 
-    assert!(answer.expect_err("refused").contains("not approved"));
+    assert!(
+        answer
+            .expect_err("refused")
+            .to_string()
+            .contains("not approved")
+    );
 }
 
 #[tokio::test]
@@ -115,14 +120,24 @@ async fn joining_needs_the_invites_secret() {
         ),
         answer(answered, &b, |_| false, || Some(secret), &hb),
     );
-    assert!(answer_wrong.expect_err("refused").contains("handshake"));
+    assert!(
+        answer_wrong
+            .expect_err("refused")
+            .to_string()
+            .contains("handshake")
+    );
 
     let (dialed, answered) = pair().await;
     let (_, answer_none) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Join(secret), &ha),
         answer(answered, &b, |_| false, || None, &hb),
     );
-    assert!(answer_none.expect_err("no invite").contains("no invite"));
+    assert!(
+        answer_none
+            .expect_err("no invite")
+            .to_string()
+            .contains("no invite")
+    );
 }
 
 #[test]
@@ -157,4 +172,90 @@ fn a_message_longer_than_a_line_carries_is_not_encoded() {
 
     assert!(encode(&serde_json::json!(long)).is_err());
     assert!(encode(&serde_json::json!({ "kind": "note" })).is_ok());
+}
+
+async fn answer_as_another_version(stream: TcpStream, identity: &Identity, protocol: u32) {
+    let (mut read, mut write) = stream.into_split();
+    let mut kind = [0u8];
+    read.read_exact(&mut kind).await.expect("kind");
+    let mut handshake = builder(Start::Link, identity, None)
+        .expect("builder")
+        .build_responder()
+        .expect("responder");
+    read_handshake(&mut handshake, &mut read)
+        .await
+        .expect("heard");
+    let said = serde_json::json!({ "protocol": protocol, "device": "b", "shape": "new" });
+    send_handshake(
+        &mut handshake,
+        &mut write,
+        &serde_json::to_vec(&said).expect("json"),
+    )
+    .await
+    .expect("said");
+}
+
+async fn dial_as_another_version(stream: TcpStream, identity: &Identity, key: &[u8; KEY]) -> Hello {
+    let (mut read, mut write) = stream.into_split();
+    let mut handshake = builder(Start::Link, identity, None)
+        .expect("builder")
+        .remote_public_key(key)
+        .expect("key")
+        .build_initiator()
+        .expect("initiator");
+    write.write_all(b"L").await.expect("kind");
+    send_handshake(&mut handshake, &mut write, br#"{"device":"a"}"#)
+        .await
+        .expect("said");
+    let heard = read_handshake(&mut handshake, &mut read)
+        .await
+        .expect("heard");
+    serde_json::from_slice(&heard).expect("a hello")
+}
+
+#[tokio::test]
+async fn a_pc_of_another_protocol_is_refused_by_the_pc_that_dials_it() {
+    let a = Identity::generate().expect("a");
+    let b = Identity::generate().expect("b");
+    let ha = hello("a");
+    let (dialed, answered) = pair().await;
+
+    let (dial, ()) = tokio::join!(
+        dial(dialed, &a, &b.public, Start::Link, &ha),
+        answer_as_another_version(answered, &b, PROTOCOL + 1),
+    );
+
+    assert_eq!(
+        dial.expect_err("refused"),
+        Refused::OtherVersion {
+            public_key: b.public,
+            theirs: Some(PROTOCOL + 1)
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_pc_that_names_no_protocol_is_refused_but_still_hears_this_pcs_hello() {
+    let a = Identity::generate().expect("a");
+    let b = Identity::generate().expect("b");
+    let a_key = a.public;
+    let hb = hello("b");
+    let (dialed, answered) = pair().await;
+
+    let (heard, answer) = tokio::join!(
+        dial_as_another_version(dialed, &a, &b.public),
+        answer(answered, &b, |key| *key == a_key, || None, &hb),
+    );
+
+    assert_eq!(
+        answer.expect_err("refused"),
+        Refused::OtherVersion {
+            public_key: a_key,
+            theirs: None
+        }
+    );
+    assert_eq!(
+        heard.device, "b",
+        "the dialer learns who answered and can say why"
+    );
 }
