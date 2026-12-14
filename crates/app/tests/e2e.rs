@@ -203,8 +203,7 @@ fn settings(home: &Path, model: std::net::SocketAddr) {
     store
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, value TEXT NOT NULL); \
-             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL); \
-             PRAGMA user_version = 1;",
+             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);",
         )
         .expect("made");
     let written = store
