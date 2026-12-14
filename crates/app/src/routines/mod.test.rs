@@ -424,54 +424,6 @@ fn the_owner_sets_one_time_zone_for_every_pc() {
     assert!(refused.expect_err("refused").contains("not a time zone"));
 }
 
-#[test]
-fn the_routines_of_an_older_dotori_become_files() {
-    let folder = folder();
-    let path = folder.join("routines.sqlite3");
-    std::fs::create_dir_all(&folder).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE routines (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, \
-         time TEXT NOT NULL, days INTEGER NOT NULL, date TEXT, task TEXT NOT NULL, \
-         made_ms INTEGER NOT NULL, fired_ms INTEGER NOT NULL); \
-         CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL); \
-         CREATE TABLE options (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
-         INSERT INTO routines (name, time, days, date, task, made_ms, fired_ms) \
-         VALUES ('아침 브리핑', '08:00', 31, NULL, '오늘 일정 알려줘', 10, 20), \
-         ('아침 브리핑', '09:00', 0, '2099-01-01', '한 번만', 30, 0); \
-         INSERT INTO meta (key, value) VALUES ('changed_ms', 50); \
-         INSERT INTO options (key, value) VALUES ('zone', 'Asia/Seoul'); \
-         PRAGMA user_version = 2;",
-    )
-    .expect("an older file");
-    drop(old);
-
-    let routines = Routines::new(path.clone(), folder.join("routines"));
-    let listing = routines.list().expect("listed");
-
-    assert_eq!(listing.routines.len(), 2);
-    let daily = routines.find("아침-브리핑").expect("found");
-    assert_eq!(
-        daily.meta.schedule.to_json(),
-        json!({ "at": ["08:00"], "days": ["mon", "tue", "wed", "thu", "fri"] })
-    );
-    assert_eq!(daily.run.since_ms, 10);
-    assert_eq!(daily.run.fired_ms, 20);
-    let once = routines.find("아침-브리핑-2").expect("found");
-    assert!(once.meta.schedule.once());
-    assert_eq!(
-        routines.zone_name().expect("read").as_deref(),
-        Some("Asia/Seoul")
-    );
-    assert_eq!(routines.copy().expect("copy").defined_ms, 50);
-    let version: i64 = Connection::open(&path)
-        .expect("opened")
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .expect("read");
-    assert_eq!(version, VERSION);
-    let _ = std::fs::remove_dir_all(&folder);
-}
-
 type Book = Arc<Mutex<Vec<(String, String)>>>;
 
 struct Pushed(mpsc::UnboundedSender<Incoming>, Book);

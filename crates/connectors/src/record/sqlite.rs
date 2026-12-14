@@ -26,9 +26,8 @@ use uuid::Uuid;
 use crate::record::form::Line;
 use crate::versioned;
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 1;
 const PRAGMAS: &str = "PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
-const BEFORE_ARRIVALS: i64 = 2;
 const SETTLE_TRIES: usize = 20;
 const SETTLE_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 const SCHEMA: &str = "
@@ -674,21 +673,7 @@ impl Book {
 }
 
 fn open(path: &Path) -> Result<Connection, RecordError> {
-    versioned::upgrading(path, PRAGMAS, SCHEMA, VERSION, |connection, found| {
-        if found != 0 && found < BEFORE_ARRIVALS {
-            return Err(versioned::refusal(format!(
-                "it is in an older format ({found})"
-            )));
-        }
-        if found == BEFORE_ARRIVALS {
-            connection.execute(
-                "INSERT OR IGNORE INTO arrived (id) SELECT id FROM records ORDER BY id",
-                [],
-            )?;
-        }
-        Ok(())
-    })
-    .map_err(fail)
+    versioned::open(path, PRAGMAS, SCHEMA, VERSION).map_err(fail)
 }
 
 fn years(folder: &Path) -> Result<Vec<i64>, RecordError> {

@@ -58,9 +58,6 @@ use crate::home::Home;
 use crate::replace::replace;
 pub(crate) use crate::routines::file::Deliver;
 pub(crate) use crate::routines::file::Meta;
-use crate::routines::schedule::Clock;
-use crate::routines::schedule::Days;
-use crate::routines::schedule::Schedule;
 use crate::vault::Vault;
 use crate::words::words;
 use dotori_connectors::versioned;
@@ -75,7 +72,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const STOP_AFTER: i64 = 3;
 const EXTENSION: &str = "js";
-const VERSION: i64 = 3;
+const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
     key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, since_ms INTEGER NOT NULL, \
     fired_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, failures INTEGER NOT NULL, \
@@ -228,19 +225,7 @@ impl Routines {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            let folder = self.folder.clone();
-            *held = Some(versioned::upgrading(
-                &self.path,
-                "",
-                SCHEMA,
-                VERSION,
-                |connection, found| {
-                    if found < VERSION {
-                        into_files(connection, &folder)?;
-                    }
-                    Ok(())
-                },
-            )?);
+            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
         }
         let opened = held.as_ref().ok_or("no connection")?;
         let done = work(opened).map_err(|error| error.to_string());
@@ -947,104 +932,6 @@ fn sane_key(key: &str) -> bool {
         && key
             .chars()
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-}
-
-fn into_files(connection: &Connection, folder: &std::path::Path) -> rusqlite::Result<()> {
-    let had = connection
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'routines'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0)
-        > 0;
-    if !had {
-        return Ok(());
-    }
-    type Old = (String, String, u8, Option<String>, String, i64, i64);
-    let old: Vec<Old> = connection
-        .prepare("SELECT name, time, days, date, task, made_ms, fired_ms FROM routines ORDER BY id")
-        .and_then(|mut rows| {
-            rows.query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
-            })?
-            .collect()
-        })
-        .unwrap_or_default();
-    let mut used: HashSet<String> = HashSet::new();
-    let mut written: Vec<FileCopy> = Vec::new();
-    for (name, time, days, date, task, made_ms, fired_ms) in old {
-        let Some(at) = Clock::parse(&time) else {
-            continue;
-        };
-        let schedule = match date.as_deref().and_then(|date| date.parse().ok()) {
-            Some(date) => Schedule::Once { date, at },
-            None => Schedule::On {
-                at: vec![at],
-                days: Days::Week(if days == 0 { 0b111_1111 } else { days }),
-                every_weeks: 1,
-                from: None,
-                until: None,
-            },
-        };
-        let meta = Meta {
-            name: file::one_line(&name),
-            description: String::new(),
-            schedule,
-            task: file::one_line(&task),
-            deliver_to: Deliver::Chat,
-            enabled: true,
-            vault_names: Vec::new(),
-        };
-        let base = file::key_for(&meta.name);
-        let mut key = base.clone();
-        let mut n = 2;
-        while used.contains(&key) || folder.join(format!("{key}.{EXTENSION}")).exists() {
-            key = format!("{base}-{n}");
-            n += 1;
-        }
-        used.insert(key.clone());
-        let source = file::write(&meta, None);
-        replace(
-            &folder.join(format!("{key}.{EXTENSION}")),
-            source.as_bytes(),
-            std::fs::OpenOptions::new(),
-        )
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
-        put_run(
-            connection,
-            &key,
-            &fingerprint(&source),
-            &Run {
-                since_ms: made_ms,
-                fired_ms,
-                state: String::from("{}"),
-                ..Run::default()
-            },
-        )?;
-        written.push(FileCopy { stem: key, source });
-    }
-    written.sort_by(|a, b| a.stem.cmp(&b.stem));
-    let changed_ms = meta_value(connection, "changed_ms")?.unwrap_or(0);
-    connection.execute(
-        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-        params![DEFINED, changed_ms],
-    )?;
-    connection.execute(
-        "INSERT OR REPLACE INTO options (key, value) VALUES (?1, ?2)",
-        params![FILES, folder_print(&written)],
-    )?;
-    connection.execute("DELETE FROM meta WHERE key = 'changed_ms'", [])?;
-    connection.execute_batch("DROP TABLE routines")?;
-    Ok(())
 }
 
 /// Runs each routine when it is due, and hands what the model should do to the main session.

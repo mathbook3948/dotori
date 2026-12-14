@@ -49,7 +49,6 @@ use serde_json::Map;
 use serde_json::Value;
 
 use crate::character::Character;
-use crate::instructions;
 use crate::language::Language;
 use crate::split_model::Split;
 use crate::words::words;
@@ -57,7 +56,7 @@ use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -1441,58 +1440,7 @@ fn with<T>(
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    versioned::upgrading(path, "", SCHEMA, VERSION, upgrade)
-}
-
-fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
-    if found < 4 {
-        give_provider_ids(connection)?;
-    }
-    let kept: Option<String> = connection
-        .query_row(
-            "SELECT value FROM parts WHERE name = ?1",
-            [instructions::PART],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(block) = kept
-        .and_then(|kept| serde_json::from_str::<Value>(&kept).ok())
-        .and_then(|kept| instructions::from_json(kept).ok())
-    else {
-        return Ok(());
-    };
-    let block = Value::String(block).to_string();
-    connection.execute(
-        "UPDATE parts SET value = ?1 WHERE name = ?2",
-        params![block, instructions::PART],
-    )?;
-    Ok(())
-}
-
-fn give_provider_ids(connection: &Connection) -> rusqlite::Result<()> {
-    let kept: Option<String> = connection
-        .query_row(
-            "SELECT value FROM parts WHERE name = 'sub_sessions'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(mut sessions) = kept.and_then(|kept| serde_json::from_str::<Value>(&kept).ok()) else {
-        return Ok(());
-    };
-    let Some(providers) = sessions.get_mut("providers").and_then(Value::as_array_mut) else {
-        return Ok(());
-    };
-    for provider in providers.iter_mut().filter_map(Value::as_object_mut) {
-        provider
-            .entry("id")
-            .or_insert_with(|| Value::String(new_provider_id()));
-    }
-    connection.execute(
-        "UPDATE parts SET value = ?1 WHERE name = 'sub_sessions'",
-        [sessions.to_string()],
-    )?;
-    Ok(())
+    versioned::open(path, "", SCHEMA, VERSION)
 }
 
 /// A new provider's id.

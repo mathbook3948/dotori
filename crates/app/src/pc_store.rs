@@ -39,7 +39,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 1;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -118,23 +118,6 @@ const LINKS: [(&str, Link); 8] = [
     ("refused", Link::Blocked(Block::Refused)),
 ];
 
-fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
-    if found < 4 {
-        connection.execute_batch(
-            "DROP TABLE connector_states;
-             CREATE TABLE connector_states (
-                 relay TEXT NOT NULL,
-                 name TEXT NOT NULL,
-                 state TEXT NOT NULL,
-                 tools INTEGER,
-                 status INTEGER,
-                 icon TEXT,
-                 PRIMARY KEY (relay, name)
-             );",
-        )?;
-    }
-    Ok(())
-}
 const PEER_KEY: &str = "peer_key";
 const FIRST_RUN: &str = "first_run";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -223,8 +206,8 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::Scrubbing::new(versioned::upgrading(
-                &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
+            *connection = Some(versioned::Scrubbing::new(versioned::open(
+                &self.path, PRAGMAS, SCHEMA, VERSION,
             )?));
         }
         let opened = connection.as_mut().expect("opened");
