@@ -327,6 +327,111 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
+fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Closed;
+
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for update in [
+        ToWindow::Form {
+            id: 5,
+            form: openai_token(),
+            at: 0,
+        },
+        ToWindow::FormClosed {
+            id: 5,
+            closed: Closed::Kept,
+        },
+    ] {
+        wired.updates.send(Update::Event(update)).expect("sent");
+    }
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+#[gpui::test]
+fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Came;
+    use dotori_connectors::channel::form::Closed;
+
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let came = Came {
+        id: 5,
+        form: openai_token(),
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::forms::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner gave the secret `openai`."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+#[gpui::test]
+fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    a_login_card_came_to(
+        cx,
+        dotori_mcp::card::Shown::Declined {
+            site: String::from("example.com"),
+        },
+    );
+}
+
+#[gpui::test]
+fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    a_login_card_came_to(
+        cx,
+        dotori_mcp::card::Shown::Closed {
+            title: String::from("example.com"),
+            lapsed: false,
+        },
+    );
+}
+
+fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(dotori_mcp::browser::FILL_LOGIN),
+            who: String::from("dotori"),
+            text: serde_json::to_string(&shown).expect("written"),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+fn openai_token() -> dotori_connectors::channel::form::Form {
+    dotori_connectors::channel::form::Form::Secret {
+        name: String::from("openai"),
+        hosts: vec![String::from("api.openai.com")],
+        login: false,
+        replaces: None,
+    }
+}
+
+fn spans_the_conversation(cx: &mut VisualTestContext) {
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
+    assert!(
+        (composer.size.width - outcome.size.width).abs() <= px(8.),
+        "{outcome:?} spans the column the composer spans, {composer:?}"
+    );
+}
+
+#[gpui::test]
 fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     cx: &mut TestAppContext,
 ) {
