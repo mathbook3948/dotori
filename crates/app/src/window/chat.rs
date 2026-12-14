@@ -2701,21 +2701,13 @@ impl ChatView {
 
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
         let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words));
-        let aside = |words: String| {
-            div()
-                .flex()
-                .justify_end()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(words)
-        };
         let chat = &words().chat;
         let shown = match shown {
             Shown::Pressed {
                 pressed: label,
                 link: true,
                 ..
-            } => aside((chat.pressed)(&label)),
+            } => chip((chat.pressed)(&label)),
             Shown::Pressed {
                 title,
                 pressed: label,
@@ -2748,10 +2740,10 @@ impl ChatView {
                     .child(chip(said))
                     .children(unlink)
             }
-            Shown::Closed { lapsed: false, .. } => aside(String::from(chat.chose_later)),
-            Shown::Closed { title, .. } => aside((chat.lapsed)(&title)),
+            Shown::Closed { lapsed: false, .. } => chip(String::from(chat.chose_later)),
+            Shown::Closed { title, .. } => chip((chat.lapsed)(&title)),
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
-            Shown::Declined { site } => aside((chat.login_declined)(&site)),
+            Shown::Declined { site } => chip((chat.login_declined)(&site)),
         };
         shown.pb(px(TURN_SPACE))
     }

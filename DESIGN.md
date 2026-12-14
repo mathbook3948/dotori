@@ -515,7 +515,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows. Rows start at the same edge as the text above them, with no fill or inset of their own.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
-- **Result line**: what came of a card, such as a token kept in the vault or a login made with a kept account, takes the card's place as one `surface` line as wide as the conversation column, its mark at the left. `parts::outcome` draws every one.
+- **Result line**: what came of a card, such as a token kept in the vault, a login made with a kept account, or a card put off or left unanswered, takes the card's place as one `surface` line as wide as the conversation column, its mark at the left. `parts::outcome` draws every one.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
 - **Assistant picture**: the character on the `tile` fill, standing still, the same in every window. At the top of the chat window it has no tile: it stands on the canvas and moves.
