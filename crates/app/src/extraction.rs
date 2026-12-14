@@ -97,8 +97,6 @@ How to write
 - When nothing is worth keeping, call `add_facts` with an empty list."
 );
 
-/// The instructions, asking for facts in `language`, the one dotori speaks with the owner.
-/// Left to follow the owner's words, a model given English instructions writes English.
 fn instructions(language: Language) -> String {
     INSTRUCTIONS.replacen("{language}", language.english_name(), 1)
 }
