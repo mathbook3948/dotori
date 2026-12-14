@@ -228,6 +228,7 @@ async fn a_pc_of_another_protocol_is_refused_by_the_pc_that_dials_it() {
     assert_eq!(
         dial.expect_err("refused"),
         Refused::OtherVersion {
+            key: b.public,
             theirs: Some(PROTOCOL + 1)
         }
     );
@@ -248,7 +249,10 @@ async fn a_pc_that_names_no_protocol_is_refused_but_still_hears_this_pcs_hello()
 
     assert_eq!(
         answer.expect_err("refused"),
-        Refused::OtherVersion { theirs: None }
+        Refused::OtherVersion {
+            key: a_key,
+            theirs: None
+        }
     );
     assert_eq!(
         heard.device, "b",

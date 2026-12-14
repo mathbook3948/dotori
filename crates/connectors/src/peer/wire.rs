@@ -29,7 +29,7 @@ use crate::peer::SECRET;
 
 pub(crate) const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
-const PROLOGUE: &[u8] = b"dotori peers";
+pub(crate) const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
 pub const PROTOCOL: u32 = 1;
 const FRAME: usize = 65535;
@@ -77,9 +77,9 @@ struct NamedProtocol {
 /// Why a line did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// The other PC speaks protocol `theirs`, another than [`PROTOCOL`], as a PC with another
-    /// version of dotori does.
-    OtherVersion { theirs: Option<u32> },
+    /// The other PC, with the key `key`, speaks protocol `theirs`, another than [`PROTOCOL`], as
+    /// a PC with another version of dotori does.
+    OtherVersion { key: [u8; KEY], theirs: Option<u32> },
     /// Anything else, said in words.
     Failed(String),
 }
@@ -101,11 +101,12 @@ impl std::fmt::Display for Refused {
         match self {
             Self::OtherVersion {
                 theirs: Some(theirs),
+                ..
             } => write!(
                 formatter,
                 "the other PC runs another version of dotori (protocol {theirs}, here {PROTOCOL})"
             ),
-            Self::OtherVersion { theirs: None } => write!(
+            Self::OtherVersion { theirs: None, .. } => write!(
                 formatter,
                 "the other PC runs another version of dotori (no protocol, here {PROTOCOL})"
             ),
@@ -333,11 +334,14 @@ fn said(hello: &Hello) -> Result<Vec<u8>, String> {
     .map_err(|error| error.to_string())
 }
 
-fn heard_hello(heard: &[u8]) -> Result<Hello, Refused> {
+fn heard_hello(key: [u8; KEY], heard: &[u8]) -> Result<Hello, Refused> {
     let NamedProtocol { protocol } =
         serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
     if protocol != Some(PROTOCOL) {
-        return Err(Refused::OtherVersion { theirs: protocol });
+        return Err(Refused::OtherVersion {
+            key,
+            theirs: protocol,
+        });
     }
     Ok(serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?)
 }
@@ -349,7 +353,7 @@ fn finish(
     heard: &[u8],
 ) -> Result<Line, Refused> {
     let key = remote(&handshake)?;
-    let hello = heard_hello(heard)?;
+    let hello = heard_hello(key, heard)?;
     Ok(Line {
         read,
         write,

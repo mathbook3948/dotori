@@ -418,3 +418,54 @@ fn a_line_taken_out_of_the_hub_hangs_up_and_takes_no_more() {
 
     assert!(!outbox.put(Arc::from(&b"{}"[..])));
 }
+
+async fn dial_naming_no_protocol(stream: TcpStream, from: &Pc, to: &Pc) {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+    let mut handshake = snow::Builder::new(wire::LINK.parse().expect("pattern"))
+        .prologue(wire::PROLOGUE)
+        .expect("prologue")
+        .local_private_key(from.config.identity.private_key())
+        .expect("key")
+        .remote_public_key(&to.config.identity.public)
+        .expect("their key")
+        .build_initiator()
+        .expect("initiator");
+    let mut frame = vec![0u8; 65535];
+    let length = handshake
+        .write_message(br#"{"device":"b"}"#, &mut frame)
+        .expect("said");
+    let mut stream = stream;
+    stream.write_all(b"L").await.expect("kind");
+    stream
+        .write_all(&u16::try_from(length).expect("short").to_be_bytes())
+        .await
+        .expect("length");
+    stream.write_all(&frame[..length]).await.expect("frame");
+    let mut answer = [0u8; 2];
+    let _ = stream.read_exact(&mut answer).await;
+}
+
+#[tokio::test]
+async fn a_pc_that_answers_a_pc_of_another_version_lists_it_as_such() {
+    let a = pc("a", true);
+    let b = pc("b", false);
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    let address = a_hub.listening().expect("listening").to_string();
+    approve(a.config.keep.as_ref(), &b, None);
+
+    let stream = TcpStream::connect(&address).await.expect("connected");
+    dial_naming_no_protocol(stream, &b, &a).await;
+
+    let b_key = hex(&b.config.identity.public);
+    until("a lists b as another version", || {
+        a.config
+            .keep
+            .seen()
+            .peers
+            .get(&b_key)
+            .is_some_and(|peer| peer.state == LinkState::OtherVersion)
+    })
+    .await;
+    assert!(a_hub.linked().is_empty());
+}
