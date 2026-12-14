@@ -3125,10 +3125,12 @@ impl Render for ChatView {
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, frame, cx)),
                     )
-                    .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
-                        view.attach(dropped.paths().to_vec(), cx)
-                    }))
-                    .child(drop_frame(&theme)),
+                    .child(drop_frame(
+                        &theme,
+                        cx.listener(|view, dropped: &ExternalPaths, _, cx| {
+                            view.attach(dropped.paths().to_vec(), cx)
+                        }),
+                    )),
             ),
         };
         let root = div()
@@ -3165,7 +3167,10 @@ impl Render for ChatView {
     }
 }
 
-fn drop_frame(theme: &Theme) -> Stateful<Div> {
+fn drop_frame(
+    theme: &Theme,
+    dropped: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let ring = theme.primary;
     div()
         .id("drop-frame")
@@ -3177,6 +3182,7 @@ fn drop_frame(theme: &Theme) -> Stateful<Div> {
         .rounded(px(GROUP_RADIUS))
         .border(px(RING))
         .border_color(gpui::transparent_black())
+        .on_drop(dropped)
         .drag_over::<ExternalPaths>(move |frame, _, _, _| frame.border_color(ring))
 }
 
