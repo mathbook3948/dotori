@@ -243,7 +243,7 @@ async fn the_record_refuses_edits_and_removals() {
 }
 
 #[tokio::test]
-async fn a_file_from_a_newer_dotori_is_refused() {
+async fn a_file_in_another_format_is_refused() {
     let folder = scratch();
     let store = SqliteStore::new(folder.clone(), "pc-1");
     store
@@ -259,8 +259,8 @@ async fn a_file_from_a_newer_dotori_is_refused() {
     let error = SqliteStore::new(folder, "pc-1")
         .load()
         .await
-        .expect_err("newer");
-    assert!(error.detail.contains("newer dotori"), "{}", error.detail);
+        .expect_err("another format");
+    assert!(error.detail.contains("in format 99"), "{}", error.detail);
 }
 
 #[test]
@@ -279,7 +279,7 @@ async fn a_year_file_without_records_still_counts_as_empty() {
     std::fs::create_dir_all(&folder).expect("made");
     Connection::open(folder.join("2026.sqlite3"))
         .expect("made")
-        .execute_batch(SCHEMA)
+        .execute_batch(&format!("{SCHEMA} PRAGMA user_version = {VERSION};"))
         .expect("schema");
     let store = SqliteStore::new(folder, "pc-1");
 
@@ -357,53 +357,6 @@ async fn a_damaged_copy_is_refused_whole() {
     };
     assert!(store.copy_in(vec![good]).await.is_err());
     assert!(store.is_empty().await.expect("checked"));
-}
-
-#[tokio::test]
-async fn a_format_2_file_gains_arrivals_in_number_order() {
-    let folder = scratch();
-    let store = SqliteStore::new(folder.clone(), "here");
-    store
-        .append(vec![
-            failed_at(DEC_31_2025, "a"),
-            failed_at(DEC_31_2025 + 1, "b"),
-        ])
-        .await
-        .expect("appended");
-    drop(store);
-    let path = folder.join("2025.sqlite3");
-    {
-        let connection = Connection::open(&path).expect("opened");
-        connection
-            .execute_batch("DROP TABLE arrived; PRAGMA user_version = 2;")
-            .expect("made older");
-    }
-
-    let reopened = SqliteStore::new(folder.clone(), "here");
-    reopened.load().await.expect("loaded");
-
-    let connection = Connection::open(&path).expect("opened");
-    let arrived: i64 = connection
-        .query_row("SELECT count(*) FROM arrived", [], |row| row.get(0))
-        .expect("counted");
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .expect("version");
-    let triggers: Vec<String> = connection
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
-        .expect("prepared")
-        .query_map([], |row| row.get(0))
-        .expect("queried")
-        .map(|name| name.expect("read"))
-        .collect();
-    assert_eq!(arrived, 2);
-    assert_eq!(version, VERSION);
-    assert_eq!(ids(&folder, 2025).len(), 2);
-    assert!(
-        !triggers.contains(&String::from("records_never_shrink")),
-        "{triggers:?}"
-    );
-    assert!(triggers.contains(&String::from("records_shrink_only_when_forgotten")));
 }
 
 #[tokio::test]
