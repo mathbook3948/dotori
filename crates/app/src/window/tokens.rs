@@ -35,6 +35,8 @@ pub(crate) const TOOLTIP: f32 = 320.;
 pub(crate) const PICTURE: f32 = 56.;
 /// `size.greeting`: the assistant's picture in the greeting.
 pub(crate) const GREETING: f32 = 72.;
+/// `size.about`: the character on the about page.
+pub(crate) const ABOUT: f32 = 96.;
 /// `size.avatar`: the assistant's picture in the name and theme step.
 pub(crate) const AVATAR: f32 = 60.;
 /// `size.swatch`: a character the owner can pick.
