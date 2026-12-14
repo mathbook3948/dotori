@@ -25,6 +25,7 @@ use crate::door;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
+use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 use crate::window::app_icon;
 use crate::window::identity;
@@ -34,13 +35,18 @@ const POLL: Duration = Duration::from_millis(100);
 const ICON_SIZE: u32 = 32;
 
 /// Runs the tray on this thread and the daemon on the workers of `runtime`. Either one ending ends
-/// both. The tray needs no GPUI, so this process never becomes a windowed app. Without a display
+/// both. When dotori already runs for this home, it opens the chat window there and ends, as
+/// clicking the app in a launcher means to. The tray needs no GPUI, so this process never becomes a windowed app. Without a display
 /// it does not start.
 pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Headless" {
         return Err(String::from("dotori needs a desktop, and none was found"));
     }
+    let Some(lock) = Exclusive::try_take(&home.lock())? else {
+        open("window");
+        return Ok(());
+    };
     let (quit, quitting) = oneshot::channel::<()>();
     let ready = Arc::new(AtomicBool::new(false));
     let daemon_ready = Arc::clone(&ready);
@@ -50,6 +56,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     autostart::settle(&store);
     let daemon = runtime.spawn(daemon::serve(
         home,
+        lock,
         Some(move || daemon_onboarding.store(true, Ordering::SeqCst)),
         move || daemon_ready.store(true, Ordering::SeqCst),
         async {
@@ -160,7 +167,7 @@ fn flip_login(store: &PcStore, login: &CheckMenuItem) {
         Ok(()) => on,
         Err(error) => {
             eprintln!("dotori: the start at login stays as it was: {error}");
-            store.starts_at_login().unwrap_or(!on)
+            !on
         }
     };
     login.set_checked(shown);

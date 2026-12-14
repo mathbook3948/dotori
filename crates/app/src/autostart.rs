@@ -16,7 +16,8 @@ pub(crate) const REGISTERS: bool = !cfg!(debug_assertions);
 
 /// Brings the OS in line with the program as it runs now: it starts at login unless the owner
 /// turned that off, and on Linux the desktop lists it. Every start writes the entries again, so
-/// they follow the program wherever it was moved.
+/// they follow the program wherever it was moved. Only the process that holds the home's lock
+/// calls it, so a second copy that ends at once never takes the entries over.
 pub(crate) fn settle(store: &PcStore) {
     if !REGISTERS {
         return;
@@ -39,16 +40,18 @@ pub(crate) fn settle(store: &PcStore) {
 }
 
 /// Writes into the OS whether dotori starts at login, and keeps that as the owner's choice once
-/// the OS took it.
+/// the OS took it. When the choice cannot be kept, the OS is put back as it was.
 pub(crate) fn choose(store: &PcStore, on: bool) -> Result<(), String> {
     let program = env::current_exe().map_err(|error| error.to_string())?;
     write(&program, on)?;
-    store.set_starts_at_login(on)
+    store.set_starts_at_login(on).inspect_err(|_| {
+        let _ = write(&program, !on);
+    })
 }
 
-fn place(path: &Path, text: Option<&str>) -> Result<(), String> {
+fn place(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
     let done = match text {
-        Some(text) if fs::read_to_string(path).is_ok_and(|old| old == text) => Ok(()),
+        Some(text) if fs::read(path).is_ok_and(|old| old == text) => Ok(()),
         Some(text) => path
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
@@ -75,40 +78,59 @@ const ICON_SIDE: u32 = 256;
 
 #[cfg(target_os = "linux")]
 fn write(program: &Path, on: bool) -> Result<(), String> {
-    let config = match env::var_os("XDG_CONFIG_HOME") {
-        Some(config) => PathBuf::from(config),
+    let config = match xdg("XDG_CONFIG_HOME") {
+        Some(config) => config,
         None => user_folder()?.join(".config"),
     };
-    let entry = on.then(|| desktop_entry(program));
-    place(&config.join("autostart").join(ENTRY), entry.as_deref())
+    let entry = on.then(|| desktop_entry(program)).transpose()?;
+    place(
+        &config.join("autostart").join(ENTRY),
+        entry.as_deref().map(str::as_bytes),
+    )
 }
 
 #[cfg(target_os = "linux")]
 fn list_in_launcher(program: &Path) -> Result<(), String> {
-    let data = match env::var_os("XDG_DATA_HOME") {
-        Some(data) => PathBuf::from(data),
+    let data = match xdg("XDG_DATA_HOME") {
+        Some(data) => data,
         None => user_folder()?.join(".local").join("share"),
     };
-    let icons = data
-        .join("icons")
-        .join("hicolor")
-        .join(format!("{ICON_SIDE}x{ICON_SIDE}"))
-        .join("apps");
-    fs::create_dir_all(&icons).map_err(|error| format!("{}: {error}", icons.display()))?;
-    crate::window::app_icon::write_png(ICON_SIDE, &icons.join("dotori.png"))?;
+    let icon = crate::window::app_icon::icon_png(ICON_SIDE)?;
+    place(
+        &data
+            .join("icons")
+            .join("hicolor")
+            .join(format!("{ICON_SIDE}x{ICON_SIDE}"))
+            .join("apps")
+            .join("dotori.png"),
+        Some(&icon),
+    )?;
     place(
         &data.join("applications").join(ENTRY),
-        Some(&desktop_entry(program)),
+        Some(desktop_entry(program)?.as_bytes()),
     )
 }
 
 #[cfg(target_os = "linux")]
-fn desktop_entry(program: &Path) -> String {
-    format!(
+fn xdg(variable: &str) -> Option<PathBuf> {
+    env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_entry(program: &Path) -> Result<String, String> {
+    let program = program.to_string_lossy();
+    if program.contains(['\n', '\r']) {
+        return Err(format!(
+            "{program:?} has a line break, which a desktop entry cannot hold"
+        ));
+    }
+    Ok(format!(
         "[Desktop Entry]\nType=Application\nName=dotori\nExec={}\nIcon=dotori\nTerminal=false\n\
          Categories=Utility;\nStartupWMClass=dotori\n",
-        exec_quoted(&program.to_string_lossy())
-    )
+        exec_quoted(&program)
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -146,7 +168,7 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
             .join("Library")
             .join("LaunchAgents")
             .join(format!("{AGENT}.plist")),
-        agent.as_deref(),
+        agent.as_deref().map(str::as_bytes),
     )
 }
 
@@ -173,6 +195,8 @@ fn launch_agent(program: &str) -> String {
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 #[cfg(target_os = "windows")]
 const VALUE: &str = "dotori";
+#[cfg(target_os = "windows")]
+const FILE_NOT_FOUND: u32 = 0x8007_0002;
 
 #[cfg(target_os = "windows")]
 fn write(program: &Path, on: bool) -> Result<(), String> {
@@ -181,10 +205,11 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
         .map_err(|error| format!("{RUN}: {error}"))?;
     let done = if on {
         run.set_string(VALUE, format!("\"{}\"", program.display()))
-    } else if run.get_string(VALUE).is_ok() {
-        run.remove_value(VALUE)
     } else {
-        Ok(())
+        match run.remove_value(VALUE) {
+            Err(error) if error.code().0.cast_unsigned() == FILE_NOT_FOUND => Ok(()),
+            other => other,
+        }
     };
     done.map_err(|error| format!("{RUN}\\{VALUE}: {error}"))
 }

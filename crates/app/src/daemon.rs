@@ -162,16 +162,18 @@ const REBIND_WAIT: Duration = Duration::from_millis(50);
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
 #[cfg(debug_assertions)]
 pub(crate) async fn run(home: Home) -> Result<(), String> {
-    serve(home, None::<fn()>, || {}, std::future::pending()).await
+    let lock = Exclusive::take(&home.lock())?;
+    serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
 }
 
-/// Runs the agent until Ctrl-C, a terminate signal, or `quit` completes, with the app channel
+/// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, or `quit` completes, with the app channel
 /// open for windows. It calls `ready` once windows can connect. Until first run is done it
 /// waits, and calls `onboard` once so a window can walk the owner through it. An install with a
 /// model key from before first run was kept counts as done. It links with the other PCs before
 /// it waits, so a PC that joined another can take the model and its key from there.
 pub(crate) async fn serve(
     home: Home,
+    lock: Exclusive,
     onboard: Option<impl FnOnce()>,
     ready: impl FnOnce(),
     quit: impl Future<Output = ()>,
@@ -181,7 +183,7 @@ pub(crate) async fn serve(
         home.work().join(dotori_mcp::downloads::ATTACHMENTS_FOLDER),
     );
     dotori_native::return_freed_memory_at_once();
-    let _lock = Exclusive::take(&home.lock())?;
+    let _lock = lock;
     let store = PcStore::new(&home);
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);

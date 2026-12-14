@@ -11,10 +11,10 @@ fn an_entry_is_written_into_a_new_folder_and_taken_away_again() {
     let folder = scratch("place");
     let path = folder.join("deep").join("entry");
 
-    place(&path, Some("one")).expect("written");
-    place(&path, Some("one")).expect("left as it is");
+    place(&path, Some(b"one".as_slice())).expect("written");
+    place(&path, Some(b"one".as_slice())).expect("left as it is");
     assert_eq!(fs::read_to_string(&path).expect("read"), "one");
-    place(&path, Some("two")).expect("written again");
+    place(&path, Some(b"two".as_slice())).expect("written again");
     assert_eq!(fs::read_to_string(&path).expect("read"), "two");
     place(&path, None).expect("taken away");
     assert!(!path.exists());
@@ -26,7 +26,7 @@ fn an_entry_is_written_into_a_new_folder_and_taken_away_again() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_desktop_entry_runs_the_program_as_one_quoted_argument() {
-    let entry = desktop_entry(Path::new("/opt/my apps/dotori"));
+    let entry = desktop_entry(Path::new("/opt/my apps/dotori")).expect("an entry");
 
     assert!(entry.starts_with("[Desktop Entry]\n"), "{entry}");
     assert!(
@@ -34,6 +34,12 @@ fn the_desktop_entry_runs_the_program_as_one_quoted_argument() {
         "{entry}"
     );
     assert!(entry.contains("\nStartupWMClass=dotori\n"), "{entry}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_whose_path_breaks_the_line_gets_no_desktop_entry() {
+    assert!(desktop_entry(Path::new("/opt/a\nExec=other/dotori")).is_err());
 }
 
 #[cfg(target_os = "linux")]
