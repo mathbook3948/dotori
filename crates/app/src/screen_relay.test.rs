@@ -120,6 +120,15 @@ impl Window {
         Some(serde_json::from_str(&line).expect("json"))
     }
 
+    async fn kinds(&mut self, wanted: usize) -> Vec<Value> {
+        let mut seen = Vec::new();
+        while seen.len() < wanted {
+            seen.push(self.next().await.expect("a line"));
+        }
+        seen.sort_by_key(|line| line["kind"].as_str().unwrap_or_default().to_owned());
+        seen
+    }
+
     async fn say(&mut self, line: &Value) {
         self.write
             .write_all(format!("{line}\n").as_bytes())
@@ -206,13 +215,19 @@ async fn start(config: HubConfig, wanted: &[&str], store: PcStore) -> (Arc<Scree
     (relay, linked)
 }
 
-#[tokio::test]
-async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() {
-    let b_home = home("b");
+struct TwoPcs {
+    screen: FakeScreen,
+    a_relay: Arc<ScreenRelay>,
+    a: Linked,
+    b: Linked,
+}
+
+async fn browser_on_b(name: &str) -> TwoPcs {
+    let b_home = home(&format!("{name}-b"));
     let b_store = PcStore::new(&b_home);
-    let mut screen = fake_screen(&b_store).await;
-    let b_config = config("screen-b", true);
-    let a_config = config("screen-a", false);
+    let screen = fake_screen(&b_store).await;
+    let b_config = config(&format!("{name}-b"), true);
+    let a_config = config(&format!("{name}-a"), false);
     let (_, b) = start(b_config.clone(), &[BROWSER_JOB], b_store).await;
     let secret = b_config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
@@ -221,8 +236,8 @@ async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() 
         addresses: Vec::new(),
     };
     let hello = Hello {
-        device: String::from("screen-a"),
-        name: String::from("screen-a"),
+        device: format!("{name}-a"),
+        name: format!("{name}-a"),
         address: None,
     };
     let address = b.hub.listening().expect("listening").to_string();
@@ -235,7 +250,7 @@ async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() 
     )
     .await
     .expect("joined");
-    let a_home = home("a");
+    let a_home = home(&format!("{name}-a"));
     let (a_relay, a) = start(a_config, &[], PcStore::new(&a_home)).await;
     let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
     let b_key = b.own.clone();
@@ -246,22 +261,72 @@ async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() 
     .await
     .expect("a learns b holds the browser in time")
     .expect("watched");
+    TwoPcs {
+        screen,
+        a_relay,
+        a,
+        b,
+    }
+}
+
+#[tokio::test]
+async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() {
+    let TwoPcs {
+        mut screen,
+        a_relay,
+        ..
+    } = browser_on_b("seen").await;
     let door = serve(&a_relay).await;
 
     let mut window = Window::open(&door, true).await;
-    let state = window.next().await.expect("a state from b");
+    let seen = window.kinds(2).await;
     let fill = json!({ "kind": "fill", "id": 3, "allow": true });
     window.say(&fill).await;
 
-    assert_eq!(state["card"]["title"], json!("example.com"));
+    assert_eq!(seen[0]["kind"], json!("frame"));
+    assert_eq!(seen[1]["card"]["title"], json!("example.com"));
     assert_eq!(heard(&mut screen.hellos).await["quiet"], json!(true));
-    assert_eq!(
-        window.next().await.expect("a frame from b")["kind"],
-        json!("frame")
-    );
     assert_eq!(heard(&mut screen.heard).await, fill.to_string());
 
     drop(window);
     heard(&mut screen.ended).await;
     assert!(a_relay.viewing.lock().expect("unpoisoned").is_empty());
+}
+
+#[tokio::test]
+async fn after_the_link_drops_a_window_connects_again_and_sees_the_card() {
+    let TwoPcs {
+        mut screen,
+        a_relay,
+        a,
+        b,
+    } = browser_on_b("relink").await;
+    let door = serve(&a_relay).await;
+    let mut window = Window::open(&door, false).await;
+    window.kinds(2).await;
+    heard(&mut screen.hellos).await;
+
+    let filler = json!({ "kind": "filler", "text": "x".repeat(400) });
+    let mut sent = 0;
+    while sent < 100_000 && b.hub.send(&a.own, filler.clone()) {
+        sent += 1;
+    }
+    assert!(sent < 100_000, "b dropped the link to a");
+    loop {
+        match window.next().await {
+            None => break,
+            Some(line) => assert_ne!(line["kind"], json!("card")),
+        }
+    }
+    time::timeout(WAIT, async {
+        while a.hub.line_of(&b.own).is_none() {
+            time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("a and b link again in time");
+
+    let mut window = Window::open(&door, false).await;
+    assert_eq!(window.kinds(2).await[1]["card"]["id"], json!(3));
+    heard(&mut screen.hellos).await;
 }

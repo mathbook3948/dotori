@@ -411,6 +411,16 @@ impl Hub {
             .collect()
     }
 
+    /// The number of the link to the PC with `key` while it is linked. A PC that links again gets
+    /// a new number, so a caller can tell a link that dropped and came back from one that held.
+    pub fn line_of(&self, key: &str) -> Option<u64> {
+        self.lines
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .map(|line| line.id)
+    }
+
     fn hello(&self) -> Hello {
         Hello {
             device: self.config.device.clone(),

@@ -58,6 +58,7 @@ enum Holder {
 struct Viewing {
     pc: String,
     lines: mpsc::UnboundedSender<String>,
+    frame: watch::Sender<Option<String>>,
 }
 
 /// The daemon's end of the browser's screen.
@@ -142,7 +143,11 @@ impl ScreenRelay {
                     && let Some(viewing) = self.viewing.lock().expect("unpoisoned").get(&stream)
                     && viewing.pc == pc
                 {
-                    let _ = viewing.lines.send(line.to_owned());
+                    if is_frame(line) {
+                        viewing.frame.send_replace(Some(line.to_owned()));
+                    } else {
+                        let _ = viewing.lines.send(line.to_owned());
+                    }
                 }
             }
             _ => {
@@ -210,13 +215,16 @@ impl ScreenRelay {
                 };
                 let stream = self.next.fetch_add(1, Ordering::SeqCst);
                 let (lines_tx, mut lines) = mpsc::unbounded_channel();
+                let (frame_tx, mut frame) = watch::channel(None);
                 self.viewing.lock().expect("unpoisoned").insert(
                     stream,
                     Viewing {
                         pc: pc.clone(),
                         lines: lines_tx,
+                        frame: frame_tx,
                     },
                 );
+                let link = linked.hub.line_of(&pc);
                 let opened = linked.hub.send(
                     &pc,
                     json!({ "kind": OPEN, "stream": stream, "quiet": quiet }),
@@ -226,11 +234,28 @@ impl ScreenRelay {
                     let reader = tokio::spawn(read_lines(read, LONGEST_INPUT, inputs_tx));
                     let moved = moved(watched, Holder::At(pc.clone()), Some(linked));
                     tokio::pin!(moved);
+                    let mut every = time::interval(LINKED_EVERY);
                     loop {
                         tokio::select! {
                             line = lines.recv() => {
                                 let Some(line) = line else { break };
                                 if write.write_all(format!("{line}\n").as_bytes()).await.is_err() {
+                                    break;
+                                }
+                            }
+                            changed = frame.changed() => {
+                                if changed.is_err() {
+                                    break;
+                                }
+                                let line = frame.borrow_and_update().clone();
+                                if let Some(line) = line
+                                    && write.write_all(format!("{line}\n").as_bytes()).await.is_err()
+                                {
+                                    break;
+                                }
+                            }
+                            _ = every.tick() => {
+                                if !still_linked(linked, &pc, link) {
                                     break;
                                 }
                             }
@@ -270,6 +295,7 @@ impl ScreenRelay {
                 .send(&pc, json!({ "kind": CLOSED, "stream": stream }));
             return;
         };
+        let link = linked.hub.line_of(&pc);
         let key = (pc.clone(), stream);
         let (inputs_tx, mut inputs) = mpsc::unbounded_channel();
         self.shown
@@ -288,7 +314,7 @@ impl ScreenRelay {
                     let Some(line) = line else { break };
                     let message = json!({ "kind": LINE, "stream": stream, "line": line });
                     let sent = if is_frame(&line) {
-                        linked.hub.offer(&pc, &message, FRAME_ROOM) || is_linked(linked, &pc)
+                        linked.hub.offer(&pc, &message, FRAME_ROOM) || still_linked(linked, &pc, link)
                     } else {
                         linked.hub.send(&pc, message)
                     };
@@ -306,7 +332,7 @@ impl ScreenRelay {
                     }
                 }
                 _ = every.tick() => {
-                    if !is_linked(linked, &pc) {
+                    if !still_linked(linked, &pc, link) {
                         break;
                     }
                 }
@@ -335,8 +361,8 @@ impl ScreenRelay {
     }
 }
 
-fn is_linked(linked: &Linked, pc: &str) -> bool {
-    linked.hub.linked().iter().any(|(key, _)| key == pc)
+fn still_linked(linked: &Linked, pc: &str, link: Option<u64>) -> bool {
+    link.is_some() && linked.hub.line_of(pc) == link
 }
 
 #[derive(Deserialize)]
