@@ -84,7 +84,7 @@ use crate::home::Home;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install]\n\
+const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
@@ -109,6 +109,12 @@ fn main() -> ExitCode {
     }
     if command.as_deref() == Some(document::COMMAND) {
         return match document::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
+    }
+    if command.as_deref() == Some("icon") {
+        return match icon(env::args().nth(2), env::args().nth(3)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         };
@@ -142,6 +148,13 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&error),
     }
+}
+
+fn icon(side: Option<String>, path: Option<String>) -> Result<(), String> {
+    let (Some(side), Some(path)) = (side.and_then(|side| side.parse().ok()), path) else {
+        return Err(String::from(USAGE));
+    };
+    window::app_icon::write_png(side, std::path::Path::new(&path))
 }
 
 fn runtime() -> Result<Runtime, String> {

@@ -122,6 +122,18 @@ pub(crate) fn show_in_dock() {
 
 const DOCK_SIDE: u32 = 512;
 
+/// Writes the app's icon as this OS shows it, `side` pixels square, as a PNG file at `path`: on
+/// macOS the Dock's tile, for the app bundle, and elsewhere the acorn.
+pub(crate) fn write_png(side: u32, path: &std::path::Path) -> Result<(), String> {
+    let icon = if cfg!(target_os = "macos") {
+        dock(side)
+    } else {
+        acorn(side)
+    };
+    let png = encoded(icon).ok_or("the icon does not encode")?;
+    std::fs::write(path, png).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 fn png(side: u32) -> Option<Vec<u8>> {
     encoded(RgbaImage::from_raw(side, side, rgba(side))?)
 }

@@ -48,3 +48,18 @@ fn the_dock_shows_the_acorn_on_a_tile_inside_the_grid_margin() {
         "the acorn is drawn on the tile"
     );
 }
+
+#[test]
+fn the_icon_file_is_a_png_of_the_side_asked_for() {
+    let path = std::env::temp_dir().join(format!("dotori-icon-{}.png", std::process::id()));
+
+    write_png(64, &path).expect("written");
+
+    let icon = image::open(&path).expect("a picture").into_rgba8();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(icon.dimensions(), (64, 64));
+    assert!(
+        icon.pixels().any(|pixel| pixel.0[3] == 255),
+        "something is drawn"
+    );
+}
