@@ -472,7 +472,7 @@ fn listing(tools: &[Arc<dyn Tool>]) -> Vec<Value> {
         .iter()
         .map(|tool| {
             json!({
-                "name": tool.name(),
+                "name": tool.name().as_str(),
                 "description": tool.description(),
                 "inputSchema": tool.input_schema(),
             })

@@ -4,6 +4,8 @@ use dotori_connectors::channel::app::ToWindow;
 use dotori_core::tool::ToolCallId;
 use dotori_secret::Secret;
 
+use dotori_core::tool::ToolName;
+
 use super::*;
 use crate::settings::Settings;
 
@@ -165,8 +167,8 @@ fn a_decision_passed_on_by_another_pc_reads_back() {
 struct Mail;
 
 impl Tool for Mail {
-    fn name(&self) -> &str {
-        "mail__send"
+    fn name(&self) -> ToolName {
+        ToolName::relayed("mail", "send").expect("a relayed name")
     }
 
     fn description(&self) -> &str {
@@ -190,7 +192,11 @@ async fn guarded_tools_join_the_others_and_run_where_they_are() {
         Arc::clone(&counting) as Arc<dyn Toolbox>,
     );
 
-    let names: Vec<String> = guarded.specs().into_iter().map(|spec| spec.name).collect();
+    let names: Vec<String> = guarded
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
     assert_eq!(names, ["mail__send"]);
     assert_eq!(
         guarded.run(call("mail__send")).await.expect("ran"),

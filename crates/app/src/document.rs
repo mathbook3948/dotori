@@ -10,6 +10,7 @@ use dotori_connectors::tool::document::Documents;
 use dotori_connectors::tool::document::Parser;
 use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_connectors::tool::document::ReadDocument;
+use dotori_core::tool::ToolName;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
 use serde_json::Value;
@@ -56,8 +57,8 @@ impl DocumentTool {
 }
 
 impl Tool for DocumentTool {
-    fn name(&self) -> &str {
-        READ_DOCUMENT
+    fn name(&self) -> ToolName {
+        ToolName::own(READ_DOCUMENT)
     }
 
     fn description(&self) -> &str {

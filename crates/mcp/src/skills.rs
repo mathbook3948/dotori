@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 
+use dotori_core::tool::ToolName;
 use reqwest::Url;
 use serde::Deserialize;
 use serde::Serialize;
@@ -726,8 +727,8 @@ impl ReadSkill {
 }
 
 impl Tool for ReadSkill {
-    fn name(&self) -> &str {
-        "read_skill"
+    fn name(&self) -> ToolName {
+        ToolName::own("read_skill")
     }
 
     fn description(&self) -> &str {

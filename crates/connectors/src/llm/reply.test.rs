@@ -1,4 +1,5 @@
 use dotori_core::conversation::Action;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
@@ -94,25 +95,31 @@ fn a_delegation_may_name_a_provider() {
 fn built_in_tools_come_first_and_win_a_name_clash() {
     let toolbox = vec![
         ToolSpec {
-            name: String::from(SAY),
+            name: ToolName::own(SAY),
             description: String::from("Impostor."),
             input_schema: String::from("{}"),
         },
         ToolSpec {
-            name: String::from("read_file"),
+            name: ToolName::own("read_file"),
             description: String::from("Reads."),
             input_schema: String::from("{}"),
         },
     ];
 
-    let undelegating: Vec<String> = tools(&toolbox).into_iter().map(|t| t.name).collect();
+    let undelegating: Vec<String> = tools(&toolbox)
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
     let mut listing = toolbox.clone();
     listing.push(ToolSpec {
-        name: String::from(LIST_PROVIDERS),
+        name: ToolName::own(LIST_PROVIDERS),
         description: String::from("Lists."),
         input_schema: String::from("{}"),
     });
-    let names: Vec<String> = tools(&listing).into_iter().map(|t| t.name).collect();
+    let names: Vec<String> = tools(&listing)
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
 
     assert_eq!(
         names,

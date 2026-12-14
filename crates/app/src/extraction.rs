@@ -14,6 +14,7 @@ use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityName;
 use dotori_memory::Extracted;
@@ -537,7 +538,7 @@ fn spec() -> ToolSpec {
         }
     });
     ToolSpec {
-        name: String::from(TOOL),
+        name: ToolName::own(TOOL),
         description: String::from(
             "Records the lasting facts the owner stated in this part of the conversation, or none.",
         ),

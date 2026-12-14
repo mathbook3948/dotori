@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
@@ -2911,10 +2912,11 @@ impl BrowserTool {
             _ => None,
         };
         let crossed = crossed(before.as_deref(), site.as_deref());
+        let tool = self.name();
         let step = Footing {
             browser: &self.browser,
             origin: site.as_deref(),
-            tool: self.name(),
+            tool: tool.as_str(),
             input: script
                 .filter(|_| !crossed)
                 .map(str::to_owned)
@@ -3322,15 +3324,15 @@ impl Page<'_> {
 }
 
 impl Tool for BrowserTool {
-    fn name(&self) -> &str {
-        match self.action {
+    fn name(&self) -> ToolName {
+        ToolName::own(match self.action {
             Action::Run => RUN,
             Action::Read => READ,
             Action::Ask => ASK,
             Action::Fill => FILL,
             Action::LogIn => FILL_LOGIN,
             Action::Upload => UPLOAD,
-        }
+        })
     }
 
     fn description(&self) -> &str {

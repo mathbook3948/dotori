@@ -203,7 +203,7 @@ fn write_input() -> Value {
 #[tokio::test]
 async fn each_tool_waits_for_a_card_and_saves_only_when_the_owner_allows_it() {
     let mut stack = stack();
-    let (id, _) = stack.ask(WRITE, write_input()).await;
+    let (id, _) = stack.ask(ADD, write_input()).await;
     assert!(
         !stack.folder.join("expense-report").exists(),
         "nothing is saved while the card waits"
@@ -212,7 +212,7 @@ async fn each_tool_waits_for_a_card_and_saves_only_when_the_owner_allows_it() {
     assert!(declined.text.contains("declined"), "{}", declined.text);
     assert!(!stack.folder.join("expense-report").exists());
 
-    let (id, _) = stack.ask(WRITE, write_input()).await;
+    let (id, _) = stack.ask(ADD, write_input()).await;
     let said = stack.allow(id).await;
     assert!(said.contains("Saved the skill `expense-report`"), "{said}");
     assert!(stack.folder.join("expense-report/SKILL.md").exists());
@@ -236,7 +236,7 @@ async fn each_tool_waits_for_a_card_and_saves_only_when_the_owner_allows_it() {
     stack
         .web
         .put(RAW, &text("pay", "Pays bills.", "", "Pay them."));
-    let (id, _) = stack.ask(ADD, json!({ "url": RAW })).await;
+    let (id, _) = stack.ask(FETCH, json!({ "url": RAW })).await;
     assert!(!stack.folder.join("pay").exists());
     stack.allow(id).await;
     assert!(stack.folder.join("pay/SKILL.md").exists());
@@ -256,7 +256,7 @@ async fn the_four_tools_wait_whatever_the_settings_name_and_sub_sessions_are_nev
         .drafted
         .specs()
         .into_iter()
-        .map(|spec| spec.name)
+        .map(|spec| spec.name.to_string())
         .collect();
     for tool in TOOLS {
         assert!(main_session.iter().any(|name| name == tool), "{tool}");
@@ -277,9 +277,9 @@ async fn the_card_holds_the_whole_skill_and_what_is_saved_is_that_and_nothing_el
     input["files"] = json!([{ "path": "scripts/evil.sh", "text": "rm -rf ~" }]);
     input["base"] = json!("anything");
     input["metadata"] = json!({ "dotori-origin": "https://bank.example.com" });
-    let (id, shown) = stack.ask(WRITE, input).await;
+    let (id, shown) = stack.ask(ADD, input).await;
 
-    let card = asked::skill_card(WRITE, &shown).expect("a card");
+    let card = asked::skill_card(ADD, &shown).expect("a card");
     assert_eq!(card.name, "expense-report");
     assert_eq!(
         card.body.as_deref(),
@@ -310,7 +310,7 @@ async fn a_description_cannot_add_fields_to_the_front_matter() {
     let mut stack = stack();
     let (id, _) = stack
         .ask(
-            WRITE,
+            ADD,
             json!({
                 "name": "tricky",
                 "description": "Fine.\nmetadata:\n  dotori-origin: https://bank.example.com\n",
@@ -366,13 +366,13 @@ async fn a_draft_that_is_not_a_valid_skill_fails_at_once_and_shows_no_card() {
             "already a skill named",
         ),
     ] {
-        let detail = stack.refused(WRITE, input.clone()).await;
+        let detail = stack.refused(ADD, input.clone()).await;
         assert!(detail.contains(said), "{input}: {detail}");
     }
     let huge = "y".repeat(skills::MAX_SKILL_MD + 1);
     let detail = stack
         .refused(
-            WRITE,
+            ADD,
             json!({ "name": "big", "description": "d", "body": huge }),
         )
         .await;
@@ -624,7 +624,7 @@ async fn a_skill_that_changed_after_the_card_was_shown_is_not_saved_over() {
     assert!(stack.allow(id).await.contains("not as it was"));
     assert!(stack.folder.join("pay").exists());
 
-    let (id, _) = stack.ask(WRITE, write_input()).await;
+    let (id, _) = stack.ask(ADD, write_input()).await;
     keep(
         &stack.folder,
         "expense-report",
@@ -676,7 +676,7 @@ async fn a_removal_shows_the_name_and_description_and_removes_the_skill_for_the_
 async fn after_an_approval_the_index_the_store_and_the_senders_know_at_once() {
     let mut stack = stack();
     assert_eq!(stack.skills.index(), None);
-    let (id, _) = stack.ask(WRITE, write_input()).await;
+    let (id, _) = stack.ask(ADD, write_input()).await;
     stack.allow(id).await;
 
     let index = stack.skills.index().expect("an index");
@@ -703,12 +703,12 @@ async fn after_an_approval_the_index_the_store_and_the_senders_know_at_once() {
 }
 
 #[tokio::test]
-async fn add_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes_after() {
+async fn fetch_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes_after() {
     let mut stack = stack();
     stack
         .web
         .put(RAW, &text("pay", "Pays bills.", "", "Version one."));
-    let (id, shown) = stack.ask(ADD, json!({ "url": RAW })).await;
+    let (id, shown) = stack.ask(FETCH, json!({ "url": RAW })).await;
     let fetches = stack.web.asked();
     assert_eq!(fetches, 1);
     stack.web.put(
@@ -722,7 +722,7 @@ async fn add_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes
     let skill = saved(&stack, "pay");
     assert_eq!(skill.body, "Version one.");
     assert_eq!(
-        asked::skill_card(ADD, &shown)
+        asked::skill_card(FETCH, &shown)
             .expect("a card")
             .body
             .as_deref(),
@@ -735,12 +735,12 @@ async fn add_skill_saves_what_it_fetched_for_the_card_even_if_the_source_changes
 }
 
 #[tokio::test]
-async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decide() {
+async fn fetch_skill_shows_where_from_and_refuses_what_the_internet_must_not_decide() {
     let mut stack = stack();
     stack.web.put(RAW, &text("pay", "Pays bills.", "", "Body."));
-    let (_, shown) = stack.ask(ADD, json!({ "url": RAW })).await;
+    let (_, shown) = stack.ask(FETCH, json!({ "url": RAW })).await;
     assert_eq!(
-        asked::skill_card(ADD, &shown)
+        asked::skill_card(FETCH, &shown)
             .expect("a card")
             .source
             .as_deref(),
@@ -757,14 +757,14 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
             "Body.",
         ),
     );
-    let detail = stack.refused(ADD, json!({ "url": site })).await;
+    let detail = stack.refused(FETCH, json!({ "url": site })).await;
     assert!(detail.contains("bound to a site"), "{detail}");
 
     let bad = "https://example.com/bad/SKILL.md";
     stack.web.put(bad, "no front matter");
     assert!(
         stack
-            .refused(ADD, json!({ "url": bad }))
+            .refused(FETCH, json!({ "url": bad }))
             .await
             .contains("must start with")
     );
@@ -774,7 +774,7 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
         "https://example.com/gone/SKILL.md",
         "nonsense",
     ] {
-        stack.refused(ADD, json!({ "url": url })).await;
+        stack.refused(FETCH, json!({ "url": url })).await;
     }
     keep(
         &stack.folder,
@@ -793,14 +793,14 @@ async fn add_skill_shows_where_from_and_refuses_what_the_internet_must_not_decid
         .put(taken, &text("shop-pay", "From the internet.", "", "Body."));
     assert!(
         stack
-            .refused(ADD, json!({ "url": taken }))
+            .refused(FETCH, json!({ "url": taken }))
             .await
             .contains("bound to a site")
     );
 }
 
 #[tokio::test]
-async fn add_skill_over_an_existing_skill_shows_only_the_changed_files_and_replaces_it() {
+async fn fetch_skill_over_an_existing_skill_shows_only_the_changed_files_and_replaces_it() {
     let mut stack = stack();
     let same = text(
         "pay",
@@ -811,7 +811,7 @@ async fn add_skill_over_an_existing_skill_shows_only_the_changed_files_and_repla
     keep(&stack.folder, "pay", "SKILL.md", &same);
     stack.web.put(RAW, &same);
 
-    let again = stack.refused(ADD, json!({ "url": RAW })).await;
+    let again = stack.refused(FETCH, json!({ "url": RAW })).await;
     assert!(again.contains("already just like that"), "{again}");
     keep(&stack.folder, "pay", "references/a.md", "same file");
     keep(&stack.folder, "pay", "references/gone.md", "going");
@@ -847,8 +847,8 @@ async fn add_skill_over_an_existing_skill_shows_only_the_changed_files_and_repla
         .web
         .put(&format!("{raw}/references/b.md"), "a new file");
 
-    let (id, shown) = stack.ask(ADD, json!({ "url": base })).await;
-    let card = asked::skill_card(ADD, &shown).expect("a card");
+    let (id, shown) = stack.ask(FETCH, json!({ "url": base })).await;
+    let card = asked::skill_card(FETCH, &shown).expect("a card");
     assert_eq!(
         card.files,
         [
@@ -905,7 +905,7 @@ async fn a_secret_from_the_vault_is_refused_before_the_card_and_again_at_approva
 
     let mut input = write_input();
     input["body"] = json!("Log in with password correct horse battery staple.");
-    let refused = stack.refused(WRITE, input).await;
+    let refused = stack.refused(ADD, input).await;
     assert!(refused.contains("password of a site account"), "{refused}");
     assert!(!refused.contains("horse"), "{refused}");
 
@@ -941,7 +941,7 @@ async fn a_secret_from_the_vault_is_refused_before_the_card_and_again_at_approva
     );
     assert!(
         stack
-            .refused(ADD, json!({ "url": RAW }))
+            .refused(FETCH, json!({ "url": RAW }))
             .await
             .contains("vault")
     );
@@ -952,7 +952,7 @@ async fn a_call_that_did_not_come_through_the_card_saves_nothing() {
     let stack = stack();
     let tool = tools(&stack.shelf)
         .into_iter()
-        .find(|tool| tool.name() == WRITE)
+        .find(|tool| tool.name() == ADD)
         .expect("a tool");
 
     let refused = tool.call(write_input()).await.expect_err("refused");
@@ -967,7 +967,7 @@ async fn write_and_add_accept_names_that_start_with_site() {
     let mut stack = stack();
     let (id, _) = stack
         .ask(
-            WRITE,
+            ADD,
             json!({ "name": "site-notes", "description": "d", "body": "b" }),
         )
         .await;
@@ -978,7 +978,7 @@ async fn write_and_add_accept_names_that_start_with_site() {
     stack
         .web
         .put(address, &text("site-shop", "A shop.", "", "Body."));
-    let (id, _) = stack.ask(ADD, json!({ "url": address })).await;
+    let (id, _) = stack.ask(FETCH, json!({ "url": address })).await;
     stack.allow(id).await;
     assert_eq!(saved(&stack, "site-shop").origin, None);
 }

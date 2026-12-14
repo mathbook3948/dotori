@@ -17,6 +17,7 @@ use dotori_connectors::channel::form::Came;
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Form;
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_mcp::oauth::Credential;
 use dotori_secret::Secret;
@@ -67,7 +68,7 @@ impl Forms {
 
     pub(crate) fn spec() -> ToolSpec {
         ToolSpec {
-            name: String::from(ADD),
+            name: ToolName::own(ADD),
             description: String::from(
                 "Shows the owner a card in the chat window to add something to dotori that only \
                  they may give. Call it only right after the owner asked for it, or asked for \

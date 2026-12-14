@@ -16,6 +16,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 
@@ -51,7 +52,7 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
     ModelRequest {
         conversation,
         tools: vec![ToolSpec {
-            name: String::from("read_file"),
+            name: ToolName::own("read_file"),
             description: String::from("Reads a file."),
             input_schema: String::from(
                 r#"{"type":"object","properties":{"path":{"type":"string"}}}"#,
@@ -563,7 +564,7 @@ fn task_request() -> TaskRequest {
         instructions: String::from("Find the facts."),
         input: String::from("<conversation>hi</conversation>"),
         tool: ToolSpec {
-            name: String::from("add_facts"),
+            name: ToolName::own("add_facts"),
             description: String::from("Records facts."),
             input_schema: String::from(
                 r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,

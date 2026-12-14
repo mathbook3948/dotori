@@ -192,7 +192,7 @@ impl OpenAiCompatible {
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
             &self.post(task_body(&self.config, &request)?).await?,
-            &request.tool.name,
+            request.tool.name.as_str(),
         )
     }
 
@@ -282,7 +282,7 @@ fn body_of(
         tools.push(json!({
             "type": "function",
             "function": {
-                "name": spec.name,
+                "name": spec.name.as_str(),
                 "description": spec.description,
                 "parameters": schema,
             },
@@ -361,12 +361,12 @@ fn task_body(config: &OpenAiCompatibleConfig, request: &TaskRequest) -> Result<S
         "tools": [{
             "type": "function",
             "function": {
-                "name": tool.name,
+                "name": tool.name.as_str(),
                 "description": tool.description,
                 "parameters": schema,
             },
         }],
-        "tool_choice": { "type": "function", "function": { "name": tool.name } },
+        "tool_choice": { "type": "function", "function": { "name": tool.name.as_str() } },
     });
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);

@@ -358,7 +358,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     }
     let misnamed: Vec<&String> = named
         .iter()
-        .filter(|name| !dotori_core::tool::well_named(name))
+        .filter(|name| dotori_core::tool::ToolName::listed(name).is_none())
         .collect();
     assert!(
         misnamed.is_empty(),

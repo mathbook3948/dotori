@@ -38,6 +38,7 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
 use crate::tool::ToolCall;
 use crate::tool::ToolError;
+use crate::tool::ToolName;
 use crate::tool::ToolOutput;
 use crate::tool::ToolSpec;
 use crate::tool::Toolbox;
@@ -217,7 +218,7 @@ pub(crate) struct FnToolbox(
 impl Toolbox for FnToolbox {
     fn specs(&self) -> Vec<ToolSpec> {
         vec![ToolSpec {
-            name: String::from("read_file"),
+            name: ToolName::own("read_file"),
             description: String::from("Reads a file."),
             input_schema: String::from(r#"{"type":"object"}"#),
         }]

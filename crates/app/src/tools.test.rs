@@ -2,13 +2,15 @@ use dotori_mcp::ToolFuture;
 use serde_json::Value;
 use serde_json::json;
 
+use dotori_core::tool::ToolName;
+
 use super::*;
 
 struct Named(&'static str);
 
 impl Tool for Named {
-    fn name(&self) -> &str {
-        self.0
+    fn name(&self) -> ToolName {
+        ToolName::own(self.0)
     }
 
     fn description(&self) -> &str {
@@ -91,30 +93,34 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
 }
 
 fn names(shared: &SharedTools) -> Vec<String> {
-    shared.specs().into_iter().map(|spec| spec.name).collect()
+    shared
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect()
 }
 
 #[tokio::test]
 async fn the_poll_reads_the_tools_the_server_lists_now() {
-    let (shared, offered) = shared(true, &["one"]).await;
+    let (shared, offered) = shared(true, &["read_one"]).await;
     let mut more = offered.read().await.clone();
-    more.push(Arc::new(Named("two")));
+    more.push(Arc::new(Named("read_two")));
     offered.replace(more).await;
 
     shared.refresh().await.expect("listed");
 
-    assert_eq!(names(&shared), ["one", "two"]);
+    assert_eq!(names(&shared), ["read_one", "read_two"]);
 }
 
 #[tokio::test]
 async fn the_poll_does_not_start_a_stopped_server_but_a_real_call_does() {
-    let (shared, _) = shared(false, &["one"]).await;
+    let (shared, _) = shared(false, &["read_one"]).await;
 
     let polled = shared.refresh().await.expect_err("it stopped");
     let called = shared
         .run(ToolCall {
             id: dotori_core::tool::ToolCallId::new("1"),
-            name: String::from("one"),
+            name: String::from("read_one"),
             input: String::from("{}"),
         })
         .await
@@ -122,12 +128,16 @@ async fn the_poll_does_not_start_a_stopped_server_but_a_real_call_does() {
 
     assert!(!polled.contains("start again"), "{polled}");
     assert!(called.detail.contains("start again"), "{}", called.detail);
-    assert_eq!(names(&shared), ["one"], "the poll left the tools alone");
+    assert_eq!(
+        names(&shared),
+        ["read_one"],
+        "the poll left the tools alone"
+    );
 }
 
 #[tokio::test]
 async fn the_poll_does_not_wait_behind_a_call_that_is_starting_the_server() {
-    let (shared, _) = shared(false, &["one"]).await;
+    let (shared, _) = shared(false, &["read_one"]).await;
     let _starting = shared.running.lock().await;
 
     let polled = time::timeout(Duration::from_secs(2), shared.refresh())

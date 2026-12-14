@@ -167,9 +167,9 @@ pub(crate) const KOREAN: Routines = Routines {
             called(Particle::Subject)
         )
     },
-    zone_moved: ["시간대를 바꾸려면 설정의", "일반", "을 열어 보세요."],
+    zone_moved: ["시간대를 바꾸려면 설정의", "일반", "을 열어 보세요"],
     empty: "아직 루틴이 없어요",
-    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요.",
+    empty_hint: "채팅창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요",
     remove: "지우기",
     routine_column: "루틴",
     next_column: "다음 실행",
@@ -177,7 +177,7 @@ pub(crate) const KOREAN: Routines = Routines {
     sent_to: |name| format!("{name}에도 보내요"),
     failed: "마지막 실행이 실패했어요. 채팅창에서 이유를 물어보세요.",
     broken: |key| format!("{key} 루틴을 읽지 못했어요"),
-    broken_hint: "채팅창에서 고쳐 달라고 부탁해 보세요.",
+    broken_hint: "채팅창에서 고쳐 달라고 부탁해 보세요",
     every_day: "매일",
     weekdays: "평일",
     weekend: "주말",

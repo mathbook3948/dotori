@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use base64::Engine as _;
+use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
@@ -53,14 +54,13 @@ const PROBE_WAIT: Duration = Duration::from_secs(5);
 const CALL_WAIT: Duration = Duration::from_secs(120);
 const LINE: u64 = 16 * 1024 * 1024;
 const PAGES: usize = 20;
-const NAME_LONGEST: usize = 64;
 const RETRIES: usize = 8;
 const HEADER_MISMATCH: i64 = -32020;
 const MISSING_CAPABILITY: i64 = -32021;
 const UNSUPPORTED_VERSION: i64 = -32022;
 const NO_METHOD: i64 = -32601;
 const NEEDS_LOGIN: &str = "needs a login";
-const ANSWER_TOOL: &str = "owner_answered";
+const ANSWER: ToolName = ToolName::own("answer_question");
 const TASK_WAIT: Duration = Duration::from_secs(10 * 60);
 const TASK_POLL: Duration = Duration::from_secs(2);
 const TASK_POLL_FASTEST: Duration = Duration::from_millis(500);
@@ -494,7 +494,10 @@ impl RelaySet {
                 Ok((tools, _, icon)) => State::Connected {
                     tools: tools
                         .iter()
-                        .filter(|tool| !tool.name().ends_with(ANSWER_TOOL))
+                        .filter(|tool| {
+                            ToolName::relayed(&config.name, ANSWER.as_str())
+                                .is_none_or(|answer| tool.name() != answer)
+                        })
                         .count(),
                     icon: icon.clone(),
                 },
@@ -561,7 +564,7 @@ type Connection = (Vec<Arc<dyn Tool>>, Vec<String>, Option<String>);
 
 async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, Unconnected> {
     let name = &config.name;
-    if relayed_name(name, "x").is_none() {
+    if ToolName::relayed(name, "x").is_none() {
         return Err(Unconnected::from(String::from(
             "a server's name uses only letters, digits, _ and -",
         )));
@@ -599,7 +602,7 @@ async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection
         .as_ref()
         .is_some_and(|link| *link.era() == Era::Modern);
     if modern
-        && let Some(answer) = relayed_name(name, ANSWER_TOOL)
+        && let Some(answer) = ToolName::relayed(name, ANSWER.as_str())
         && !tools.iter().any(|tool| tool.name() == answer)
     {
         tools.push(Arc::new(Answering {
@@ -661,19 +664,6 @@ pub fn shown_icon(info: &Value) -> Option<String> {
         .rev()
         .max_by_key(|(rank, _)| *rank)
         .map(|(_, src)| src)
-}
-
-/// The name a relayed tool gets: the server's name and the tool's, joined, in the characters
-/// model APIs allow and no longer than 64. A `.`, which MCP allows in a tool's name, becomes `_`.
-pub(crate) fn relayed_name(server: &str, tool: &str) -> Option<String> {
-    let name = format!("{server}__{}", tool.replace('.', "_"));
-    let fits = !server.is_empty()
-        && !tool.is_empty()
-        && name.len() <= NAME_LONGEST
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    fits.then_some(name)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -992,7 +982,7 @@ fn block_text(block: &Value) -> Option<String> {
 }
 
 struct Spec {
-    name: String,
+    name: ToolName,
     remote_name: String,
     description: String,
     schema: Value,
@@ -1086,7 +1076,7 @@ impl Remote {
             let Some(remote_name) = tool.get("name").and_then(Value::as_str) else {
                 continue;
             };
-            let Some(name) = relayed_name(&remote.config.name, remote_name) else {
+            let Some(name) = ToolName::relayed(&remote.config.name, remote_name) else {
                 continue;
             };
             let for_the_model = tool
@@ -1757,8 +1747,12 @@ impl Remote {
         questions: Vec<asking::Question>,
         task: Option<String>,
     ) -> String {
-        let tool = relayed_name(&self.config.name, remote_name).unwrap_or_default();
-        let answer_tool = relayed_name(&self.config.name, ANSWER_TOOL).unwrap_or_default();
+        let tool = ToolName::relayed(&self.config.name, remote_name)
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        let answer_tool = ToolName::relayed(&self.config.name, ANSWER.as_str())
+            .map(|name| name.to_string())
+            .unwrap_or_default();
         let id = self.pending.put(asking::Asked::new(
             remote_name,
             arguments,
@@ -1997,13 +1991,13 @@ impl Relayed {
 
 struct Answering {
     remote: Arc<Remote>,
-    name: String,
+    name: ToolName,
     description: String,
 }
 
 impl Tool for Answering {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> ToolName {
+        self.name.clone()
     }
 
     fn description(&self) -> &str {
@@ -2034,8 +2028,8 @@ impl Tool for Answering {
 }
 
 impl Tool for Relayed {
-    fn name(&self) -> &str {
-        &self.spec().name
+    fn name(&self) -> ToolName {
+        self.spec().name.clone()
     }
 
     fn description(&self) -> &str {

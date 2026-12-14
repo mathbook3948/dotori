@@ -18,6 +18,7 @@ use dotori_core::record::RecordStore;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolName;
 use dotori_memory::FoundFact;
 use dotori_memory::MemoryConfig;
 
@@ -147,7 +148,7 @@ async fn a_fact_the_owner_asks_to_keep_rests_on_their_message_and_search_finds_i
 
     let added = tools
         .run(call(
-            ADD_MEMORY,
+            ADD_FACT,
             json!({
                 "text": "어머니 생일은 5월 3일이다",
                 "about": [{ "kind": "person", "name": "어머니" }]
@@ -197,7 +198,7 @@ async fn memory_cannot_change_after_someone_else_or_a_tool_spoke_last() {
     ] {
         tools.turn.heard(&conversation);
         let refused = tools
-            .run(call(ADD_MEMORY, wish.clone()))
+            .run(call(ADD_FACT, wish.clone()))
             .await
             .expect_err("refused");
         assert!(
@@ -260,7 +261,7 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
     tools.turn.heard(&[heard(Role::Owner)]);
 
     let early = tools
-        .run(call(ADD_MEMORY, json!({ "text": "커피는 아이스" })))
+        .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
         .await
         .expect_err("not recorded yet");
     kept(&tools, heard(Role::Owner)).await;
@@ -277,10 +278,10 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
         early.detail
     );
     for input in refusals {
-        assert!(tools.run(call(ADD_MEMORY, input)).await.is_err());
+        assert!(tools.run(call(ADD_FACT, input)).await.is_err());
     }
     tools
-        .run(call(ADD_MEMORY, json!({ "text": "커피는 아이스" })))
+        .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
         .await
         .expect("kept");
     let _ = std::fs::remove_dir_all(folder);
@@ -292,14 +293,14 @@ async fn the_reads_answer_and_other_tools_pass_on() {
     let tools = tools(&folder, Arc::new(Nothing));
     assert_eq!(
         tools
-            .run(call(READ_ROUTINES, json!({})))
+            .run(call(LIST_ROUTINES, json!({})))
             .await
             .expect("listed"),
         ToolOutput::from("The owner has no routines.")
     );
     assert_eq!(
         tools
-            .run(call(READ_VAULT, json!({})))
+            .run(call(LIST_VAULT, json!({})))
             .await
             .expect("listed"),
         ToolOutput::from("The vault cannot be read here.")
@@ -320,15 +321,15 @@ fn the_tools_come_before_the_shared_ones() {
     let names: Vec<String> = tools(&folder, Arc::new(Nothing))
         .specs()
         .into_iter()
-        .map(|spec| spec.name)
+        .map(|spec| spec.name.to_string())
         .collect();
     assert_eq!(
         names,
         [
-            ADD_MEMORY,
-            EDIT_INSTRUCTION,
-            READ_ROUTINES,
-            READ_VAULT,
+            ADD_FACT,
+            EDIT_INSTRUCTIONS,
+            LIST_ROUTINES,
+            LIST_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE
@@ -338,9 +339,9 @@ fn the_tools_come_before_the_shared_ones() {
     struct Clashing;
     impl Toolbox for Clashing {
         fn specs(&self) -> Vec<ToolSpec> {
-            ["add_memory", "edit_instruction", "add_routine", "fetch_url"]
+            ["add_fact", "edit_instructions", "add_routine", "fetch_url"]
                 .map(|name| ToolSpec {
-                    name: String::from(name),
+                    name: ToolName::own(name),
                     description: String::new(),
                     input_schema: String::from("{}"),
                 })
@@ -354,15 +355,15 @@ fn the_tools_come_before_the_shared_ones() {
     let names: Vec<String> = tools(&folder, Arc::new(Clashing))
         .specs()
         .into_iter()
-        .map(|spec| spec.name)
+        .map(|spec| spec.name.to_string())
         .collect();
     assert_eq!(
         names,
         [
-            ADD_MEMORY,
-            EDIT_INSTRUCTION,
-            READ_ROUTINES,
-            READ_VAULT,
+            ADD_FACT,
+            EDIT_INSTRUCTIONS,
+            LIST_ROUTINES,
+            LIST_VAULT,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE,
@@ -382,11 +383,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_memory() {
         acted("fetch_url", "w"),
         returned("w")
     ]));
-    assert!(asked(&[
-        owner.clone(),
-        acted(ADD_MEMORY, "r"),
-        returned("r")
-    ]));
+    assert!(asked(&[owner.clone(), acted(ADD_FACT, "r"), returned("r")]));
     let sub_session = Entry::SubSessionReturned {
         spec: SubSessionSpec {
             title: String::from("t"),
@@ -462,7 +459,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     tools.turn.heard(&[heard(Role::Owner)]);
     tools.run(call(routines::ADD, wish)).await.expect("set up");
     let listed = tools
-        .run(call(READ_ROUTINES, json!({})))
+        .run(call(LIST_ROUTINES, json!({})))
         .await
         .expect("listed")
         .text;
@@ -474,9 +471,9 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     let owner = heard(Role::Owner);
     tools.turn.heard(&[
         owner.clone(),
-        acted(READ_ROUTINES, "a"),
+        acted(LIST_ROUTINES, "a"),
         returned("a"),
-        acted(READ_VAULT, "b"),
+        acted(LIST_VAULT, "b"),
         returned("b"),
     ]);
     tools
@@ -487,7 +484,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
 
     tools.turn.heard(&[
         owner,
-        acted(READ_ROUTINES, "a"),
+        acted(LIST_ROUTINES, "a"),
         returned("a"),
         acted("fetch_url", "w"),
         returned("w"),
@@ -543,7 +540,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
     ] {
         tools.turn.heard(&conversation);
         let refused = tools
-            .run(call(EDIT_INSTRUCTION, add.clone()))
+            .run(call(EDIT_INSTRUCTIONS, add.clone()))
             .await
             .expect_err("refused");
         assert!(
@@ -560,7 +557,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
 
     tools.turn.heard(&[heard(Role::Owner)]);
     let added = tools
-        .run(call(EDIT_INSTRUCTION, add.clone()))
+        .run(call(EDIT_INSTRUCTIONS, add.clone()))
         .await
         .expect("kept")
         .text;
@@ -572,12 +569,12 @@ async fn the_owner_asks_and_instructions_change_only_then() {
 
     tools.turn.heard(&[
         heard(Role::Owner),
-        acted(EDIT_INSTRUCTION, "a"),
+        acted(EDIT_INSTRUCTIONS, "a"),
         returned("a"),
     ]);
     let missed = tools
         .run(call(
-            EDIT_INSTRUCTION,
+            EDIT_INSTRUCTIONS,
             json!({ "from": "철수", "to": "철수 님" }),
         ))
         .await
@@ -589,7 +586,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
     );
     tools
         .run(call(
-            EDIT_INSTRUCTION,
+            EDIT_INSTRUCTIONS,
             json!({ "from": "나를 민수 님이라고 불러 줘", "to": "" }),
         ))
         .await
