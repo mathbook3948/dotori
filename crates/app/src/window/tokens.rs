@@ -52,6 +52,8 @@ pub(crate) const ATTACHMENT_FILE: f32 = 200.;
 pub(crate) const COMPOSER_RADIUS: f32 = 18.;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
+/// `rounded.field`: the corners of a field.
+pub(crate) const FIELD_RADIUS: f32 = 14.;
 /// `rounded.lg`: the corners of a group card in the settings.
 pub(crate) const GROUP_RADIUS: f32 = 12.;
 /// `spacing.xl`: how far a group card's rows sit in from its edges.

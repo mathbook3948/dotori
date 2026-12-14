@@ -65,6 +65,8 @@ use crate::window::parts::EYE_ICON;
 use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
 use crate::window::theme::Theme;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::scroller;
 use crate::words::words;
 
 actions!(
@@ -178,7 +180,7 @@ pub(crate) struct TextInput {
     masked: bool,
     revealed: bool,
     locked: bool,
-    scroll: ScrollHandle,
+    scroll: Wheel<ScrollHandle>,
     followed: Option<(SharedString, usize, Pixels)>,
     held: Held,
     undo: Vec<Snapshot>,
@@ -670,7 +672,7 @@ impl TextInput {
             masked: false,
             revealed: false,
             locked: false,
-            scroll: ScrollHandle::new(),
+            scroll: Wheel::new(),
             followed: None,
             held: Held::default(),
             undo: Vec::new(),
@@ -744,7 +746,7 @@ impl TextInput {
         Self {
             multiline: true,
             grows: true,
-            scroll: page,
+            scroll: Wheel::over(page),
             ..Self::new("", cx)
         }
     }
@@ -1417,12 +1419,9 @@ impl Render for TextInput {
         if !self.multiline || self.grows {
             return field.into_any_element();
         }
-        div()
-            .id("field")
+        scroller("field", &self.scroll)
             .w_full()
             .max_h(window.line_height() * MAX_ROWS)
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .child(field)
             .into_any_element()
     }

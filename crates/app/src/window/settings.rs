@@ -127,6 +127,8 @@ use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
+use crate::window::pages::search_field;
+use crate::window::pages::searched;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHIP_ICON;
@@ -152,7 +154,6 @@ use crate::window::parts::icon_button;
 use crate::window::parts::link;
 use crate::window::parts::linked;
 use crate::window::parts::prose;
-use crate::window::parts::search_field;
 use crate::window::parts::short_url;
 use crate::window::parts::typeface;
 use crate::window::parts::value_field;
@@ -178,11 +179,15 @@ use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::tokens::AVATAR;
 use crate::window::tokens::CHOICE;
+use crate::window::tokens::FIELD_RADIUS;
 use crate::window::tokens::GREETING;
 use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SIDEBAR;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::Wheels;
+use crate::window::wheel::scroller;
 use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -268,13 +273,14 @@ pub(crate) struct SettingsView {
     join: Option<onboarding::JoinScreen>,
     joiner: Joiner,
     section: Section,
-    scroll: ScrollHandle,
+    scroll: Wheel<ScrollHandle>,
     saved: HashMap<&'static str, String>,
     watching: Vec<Subscription>,
     open_picker: Option<&'static str>,
     highlight: usize,
     picker_focus: FocusHandle,
-    picker_scroll: ScrollHandle,
+    picker_scroll: Wheel<ScrollHandle>,
+    wheels: Wheels,
     drawn: picker::Drawn,
     served: Served,
     served_for: Option<picker::Asked>,
@@ -1075,13 +1081,14 @@ impl SettingsView {
             join: None,
             joiner: join_in_background,
             section: Section::ALL[0],
-            scroll: ScrollHandle::new(),
+            scroll: Wheel::new(),
             saved: HashMap::new(),
             watching: Vec::new(),
             open_picker: None,
             highlight: 0,
             picker_focus: cx.focus_handle(),
-            picker_scroll: ScrollHandle::new(),
+            picker_scroll: Wheel::new(),
+            wheels: Wheels::default(),
             drawn: picker::Drawn::default(),
             served: Served::Unasked,
             served_for: None,
@@ -1897,17 +1904,14 @@ impl Render for SettingsView {
                             .bg(theme.surface)
                             .child(
                                 div().flex().justify_center().child(
-                                    self.section_head(&theme, cx)
+                                    self.section_head(&theme, window, cx)
                                         .w_full()
                                         .max_w(px(PAGE + 2. * PANE_EDGE)),
                                 ),
                             )
                             .child(
-                                div()
-                                    .id("settings")
+                                scroller("settings", &self.scroll)
                                     .flex_1()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
                                     .px(px(PANE_EDGE))
                                     .pt(px(PANE_TOP))
                                     .pb(px(PANE_EDGE))
@@ -1926,7 +1930,18 @@ impl Render for SettingsView {
 }
 
 impl SettingsView {
-    fn section_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn section_head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let head = self.named_head(theme, cx);
+        if self.section == Section::Connectors && self.picks_connector() {
+            return searched(
+                head,
+                search_field(theme, window, cx, &self.connector_search),
+            );
+        }
+        head
+    }
+
+    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         if self.section == Section::Connectors {
             let adding = self
@@ -2049,6 +2064,7 @@ impl SettingsView {
         let Some(glide) = self.glide else {
             return;
         };
+        self.scroll.stop();
         window.request_animation_frame();
         let Some((began, from)) = glide.began else {
             self.glide = Some(Glide {
@@ -2096,11 +2112,10 @@ impl SettingsView {
             }
             list = list.child(self.section_item(section, theme, cx));
         }
-        div()
-            .id("sections")
+        self.wheels
+            .scroller("sections")
             .flex_none()
             .w(px(SIDEBAR))
-            .overflow_y_scroll()
             .px_3()
             .pt_1()
             .pb_4()
@@ -5798,7 +5813,7 @@ impl SettingsView {
             return form::filled(theme, self.connector_form(theme, window, cx, form));
         }
         if self.picks_connector() {
-            return self.connector_picker(theme, window, cx);
+            return self.connector_picker(theme, cx);
         }
         div().flex().flex_col().gap_2().children(mine).children(
             self.connector_note
@@ -6053,7 +6068,7 @@ impl SettingsView {
         )
     }
 
-    fn connector_picker(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn connector_picker(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         let query = self.connector_search.read(cx).text().to_owned();
         let mut rows: Vec<Row> = presets_left(&self.connectors, &query)
@@ -6084,19 +6099,14 @@ impl SettingsView {
             )
             .leads(cx.listener(|view, _, _, cx| view.begin_connector(None, cx))),
         );
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(search_field(theme, window, cx, &self.connector_search))
-            .child(table(
-                theme,
-                &[Column {
-                    name: said.connectors_known,
-                    width: Width::Rest,
-                }],
-                rows,
-            ))
+        table(
+            theme,
+            &[Column {
+                name: said.connectors_known,
+                width: Width::Rest,
+            }],
+            rows,
+        )
     }
 }
 
@@ -6678,8 +6688,6 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
 fn theme_label(name: &str) -> &'static str {
     (words().common.theme)(name)
 }
-
-pub(super) const FIELD_RADIUS: f32 = 14.;
 
 #[path = "onboarding.rs"]
 mod onboarding;

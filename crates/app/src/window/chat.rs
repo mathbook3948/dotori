@@ -33,6 +33,7 @@ use gpui::Hsla;
 use gpui::Image;
 use gpui::ImageSource;
 use gpui::KeyBinding;
+use gpui::ListState;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
@@ -153,6 +154,8 @@ use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::Wheels;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
@@ -202,6 +205,8 @@ pub(crate) struct ChatView {
     input: Entity<TextInput>,
     say: mpsc::UnboundedSender<FromWindow>,
     scroll: Feed,
+    wheel: Wheel<ListState>,
+    wheels: Wheels,
     zone: TimeZone,
     marks: Vec<Mark>,
     marked: Option<(usize, Date)>,
@@ -491,6 +496,8 @@ impl ChatView {
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
         let Link { mut updates, say } = link;
         let screen = cx.new(|cx| ScreenView::new(screen, cx));
+        let scroll = Feed::new();
+        let wheel = Wheel::over(scroll.list());
         cx.observe(&screen, |view, _, cx| view.screen_changed(cx))
             .detach();
         let input = cx.new(|cx| TextInput::multiline(words().chat.welcome, cx).taking_pictures());
@@ -548,7 +555,9 @@ impl ChatView {
             rooms: HashMap::new(),
             input,
             say,
-            scroll: Feed::new(),
+            scroll,
+            wheel,
+            wheels: Wheels::default(),
             marks: Vec::new(),
             marked: None,
             zone: TimeZone::system(),
@@ -713,6 +722,10 @@ impl ChatView {
         let Some((at, done)) = self.follow else {
             return false;
         };
+        if self.wheel.gliding() {
+            self.follow = None;
+            return false;
+        }
         let elapsed = at.elapsed();
         if !FOLLOW.moving(elapsed) {
             self.follow = None;
@@ -1034,6 +1047,7 @@ impl ChatView {
             })
             .size_full(),
         )
+        .child(self.wheel.watch())
         .into_any_element()
     }
 
@@ -1192,7 +1206,8 @@ impl ChatView {
             | ToWindow::Lapsed { .. }
             | ToWindow::Ran { .. }
             | ToWindow::Retried
-            | ToWindow::FormClosed { .. } => {
+            | ToWindow::FormClosed { .. }
+            | ToWindow::Again => {
                 return None;
             }
             ToWindow::Form { id, .. } => return self.form_card(theme, *id, window, cx),
@@ -1685,7 +1700,7 @@ impl ChatView {
                     )
                 })
                 .child(if let Some(card) = &skill {
-                    skill_view(theme, id, card, pen)
+                    skill_view(theme, &self.wheels, id, card, pen)
                 } else {
                     let field = |(key, value): &(String, String)| {
                         let code = matches!(key.as_str(), "command" | "content" | "old" | "new");
@@ -3064,7 +3079,7 @@ impl Render for ChatView {
                     .children(
                         self.glancing
                             .is_some()
-                            .then(|| side::panel(&self.held, &theme, frame, cx)),
+                            .then(|| side::panel(&self.held, &self.wheels, &theme, frame, cx)),
                     )
                     .child(drop_frame(
                         &theme,

@@ -12,13 +12,10 @@ use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
 use gpui::ElementId;
-use gpui::Entity;
-use gpui::Focusable;
 use gpui::Font;
 use gpui::FontFeatures;
 use gpui::FontStyle;
 use gpui::FontWeight;
-use gpui::MouseButton;
 use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Stateful;
@@ -37,7 +34,6 @@ use crate::window::figure::Moves;
 use crate::window::figure::figure;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
-use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::modal;
 use crate::window::motion::CROSS_FADE;
@@ -45,12 +41,9 @@ use crate::window::motion::WORKING;
 use crate::window::motion::breath;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
-use crate::window::settings::FIELD_RADIUS;
 use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
-use crate::window::surface::framed;
-use crate::window::surface::hairline;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
@@ -1183,43 +1176,4 @@ pub(crate) fn tip(lines: Vec<SharedString>) -> impl Fn(&mut Window, &mut App) ->
             lines: lines.clone(),
         }))
     }
-}
-
-/// A one-line search field with a magnifying glass, for a long list.
-pub(crate) fn search_field(
-    theme: &Theme,
-    window: &Window,
-    cx: &App,
-    input: &Entity<TextInput>,
-) -> Div {
-    let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
-    let width = hairline(window);
-    framed(
-        ring,
-        FIELD_RADIUS - width,
-        width,
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .rounded(px(FIELD_RADIUS - width))
-            .bg(theme.canvas)
-            .text_size(px(13.))
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .child(
-                svg()
-                    .path(SEARCH_ICON)
-                    .size(px(15.))
-                    .text_color(theme.muted),
-            )
-            .child(div().flex_1().min_w_0().child(input.clone())),
-    )
 }

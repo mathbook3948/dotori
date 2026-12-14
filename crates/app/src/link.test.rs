@@ -230,3 +230,14 @@ fn what_follows_the_welcome_waits_in_the_reached_link() {
         Some(Update::Down(String::from(SILENT)))
     );
 }
+
+#[test]
+fn a_backlog_starting_over_reads_as_connecting_again() {
+    let (updates, mut read) = mpsc::unbounded_channel();
+
+    assert!(forward(&updates, r#"{"kind":"again"}"#));
+    assert!(forward(&updates, r#"{"kind":"live"}"#));
+
+    assert_eq!(read.try_recv().ok(), Some(Update::Connected));
+    assert_eq!(read.try_recv().ok(), Some(Update::Event(ToWindow::Live)));
+}

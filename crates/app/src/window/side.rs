@@ -48,6 +48,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::SIDEBAR;
+use crate::window::wheel::Wheels;
 use crate::window::when::day_name;
 use crate::words::words;
 
@@ -167,7 +168,13 @@ pub(crate) fn fits(width: Pixels) -> bool {
 /// The panel: what dotori holds, then the way to the settings. It sits below the strip where
 /// the strip has window buttons at the top right, and as far from the top as from the right
 /// where it has none.
-pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<ChatView>) -> Div {
+pub(crate) fn panel(
+    held: &Held,
+    wheels: &Wheels,
+    theme: &Theme,
+    frame: Frame,
+    cx: &mut Context<ChatView>,
+) -> Div {
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
@@ -298,11 +305,10 @@ pub(crate) fn panel(held: &Held, theme: &Theme, frame: Frame, cx: &mut Context<C
                 .rounded(px(XL))
                 .card(theme)
                 .child(
-                    div()
-                        .id("side-parts")
+                    wheels
+                        .scroller("side-parts")
                         .flex_shrink()
                         .min_h_0()
-                        .overflow_y_scroll()
                         .child(div().flex().flex_col().gap(px(GAP)).children(sections)),
                 )
                 .child(settings),

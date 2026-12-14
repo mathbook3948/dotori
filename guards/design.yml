@@ -87,6 +87,7 @@ rule:
   any:
     - regex: '\.flex\(\)[^;]*\.overflow_y_scroll\(\)$'
     - regex: '\.overflow_y_scroll\(\)[^;]*\.flex\(\)$'
+    - regex: 'scroller\([^;]*\.flex\(\)$'
 ---
 id: drag-over-is-drawn-where-the-drop-lands
 language: rust
@@ -104,3 +105,18 @@ rule:
     - pattern: $X.group_drag_over::<$T>($$$)
   not:
     regex: \.on_drop(::<[^>]*>)?\(
+---
+id: every-scroller-glides
+language: rust
+severity: error
+message: A part made with `.overflow_y_scroll()` jumps a whole notch of lines at once when a mouse wheel turns. Make it with `wheel::scroller` or `Wheels::scroller`, which glide there with `motion.wheel`.
+note: |
+  Instead of `div().id("list").overflow_y_scroll().track_scroll(&self.scroll)`, keep a
+  `Wheel<ScrollHandle>` and write `scroller("list", &self.scroll)`. A part with no handle of its
+  own takes one from the view's `Wheels`: `self.wheels.scroller("list")`.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/wheel.rs
+rule:
+  pattern: $X.overflow_y_scroll()

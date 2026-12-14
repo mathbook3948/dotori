@@ -141,42 +141,6 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_search_narrows_the_list_and_says_when_nothing_matches(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("search");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
-    cx.simulate_resize(gpui::size(px(880.), px(640.)));
-    cx.run_until_parked();
-
-    cx.update(|_, cx| cx.bind_keys(crate::window::input::bindings()));
-    cx.update(|window, cx| {
-        window.activate_window();
-        let query = view.read(cx).query.clone();
-        window.focus(&query.focus_handle(cx));
-    });
-    cx.simulate_input("부산");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.searching);
-        assert_eq!(view.facts.len(), 1);
-        assert_eq!(view.facts[0].id, id);
-    });
-
-    view.update(cx, |view, cx| {
-        view.query
-            .update(cx, |query, cx| query.set_text("없는말", cx));
-        view.search(cx);
-    });
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.searching);
-        assert!(view.facts.is_empty());
-        assert!(view.open.get().is_none());
-    });
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
 fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestAppContext) {
     let (home, root) = recorded("empty");
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
@@ -325,5 +289,68 @@ fn the_side_panel_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppCo
         assert_eq!(view.facts.len(), 1);
     });
     assert_eq!(keeper.read().remembered.len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+struct MemoryPage {
+    memory: Entity<MemoryView>,
+}
+
+impl Render for MemoryPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        let search = self
+            .memory
+            .update(cx, |memory, cx| memory.search_box(&theme, window, cx));
+        let head = crate::window::pages::page_head("", None, None::<Div>);
+        div()
+            .size_full()
+            .child(match search {
+                Some(search) => crate::window::pages::searched(head, search),
+                None => head,
+            })
+            .child(self.memory.clone())
+    }
+}
+
+#[gpui::test]
+fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
+    cx: &mut TestAppContext,
+) {
+    let (home, id, root) = seeded("search");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryPage {
+        memory: cx.new(|cx| MemoryView::new(home, false, cx)),
+    });
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let memory = view.read_with(cx, |view, _| view.memory.clone());
+
+    cx.update(|_, cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|window, cx| {
+        window.activate_window();
+        let query = memory.read(cx).query.clone();
+        window.focus(&query.focus_handle(cx));
+    });
+    cx.simulate_input("부산");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    memory.read_with(cx, |memory, _| {
+        assert!(memory.searching);
+        assert_eq!(memory.facts.len(), 1);
+        assert_eq!(memory.facts[0].id, id);
+    });
+
+    memory.update(cx, |memory, cx| {
+        memory
+            .query
+            .update(cx, |query, cx| query.set_text("없는말", cx));
+        memory.search(cx);
+    });
+    cx.run_until_parked();
+    memory.read_with(cx, |memory, _| {
+        assert!(memory.searching);
+        assert!(memory.facts.is_empty());
+        assert!(memory.open.get().is_none());
+    });
     let _ = std::fs::remove_dir_all(&root);
 }

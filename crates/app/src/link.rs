@@ -36,8 +36,9 @@ const START_RETRIES: u32 = 7;
 /// What a window learns from its link to the daemon, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Update {
-    /// The daemon welcomed the window, so it took the token and runs the same build. The backlog
-    /// follows, so a window drops what it showed before.
+    /// The daemon welcomed the window, so it took the token and runs the same build, or the
+    /// daemon starts the backlog over. The backlog follows, so a window drops what it showed
+    /// before.
     Connected,
     Down(String),
     Event(ToWindow),
@@ -238,6 +239,7 @@ async fn session(
 
 fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> bool {
     match serde_json::from_str::<ToWindow>(text) {
+        Ok(ToWindow::Again) => updates.send(Update::Connected).is_ok(),
         Ok(event) => updates.send(Update::Event(event)).is_ok(),
         Err(error) => {
             eprintln!("dotori: link: passed over a line from dotori it cannot read: {error}");

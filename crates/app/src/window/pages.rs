@@ -1,20 +1,31 @@
-//! What the pages the chat window turns to share: the way back to the conversation, and the
-//! name of the open page with what it is for. The settings put the way back above their list of
-//! sections.
+//! What the pages the chat window turns to share: the way back to the conversation, the name of
+//! the open page with what it is for, and the search field of a page that lists things. The
+//! settings put the way back above their list of sections.
 
+use gpui::Action;
+use gpui::App;
 use gpui::Div;
+use gpui::Entity;
+use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::MouseButton;
 use gpui::Stateful;
+use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::window::input::TextInput;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
+use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::prose;
+use crate::window::surface::framed;
+use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::tokens::FIELD_RADIUS;
 use crate::words::words;
 
 /// How far a page's words sit from the edges of its pane.
@@ -77,6 +88,71 @@ pub(crate) fn back_head(
     action: Option<impl IntoElement>,
 ) -> Div {
     head(Some(back.into_any_element()), title, None, action)
+}
+
+/// The one-line search field of a page that lists things. Only a page's head draws it, through
+/// [`searched`], so it stays put while the list under it scrolls.
+pub(crate) struct SearchField(Div);
+
+/// A search field with a magnifying glass that types into `input`.
+pub(crate) fn search_field(
+    theme: &Theme,
+    window: &Window,
+    cx: &App,
+    input: &Entity<TextInput>,
+) -> SearchField {
+    let focus = input.focus_handle(cx);
+    let ring =
+        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
+    let width = hairline(window);
+    SearchField(framed(
+        ring,
+        FIELD_RADIUS - width,
+        width,
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .rounded(px(FIELD_RADIUS - width))
+            .bg(theme.canvas)
+            .text_size(px(13.))
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus);
+                cx.stop_propagation();
+            })
+            .child(
+                svg()
+                    .path(SEARCH_ICON)
+                    .size(px(15.))
+                    .text_color(theme.muted),
+            )
+            .child(div().flex_1().min_w_0().child(input.clone())),
+    ))
+}
+
+impl SearchField {
+    /// Runs `listener` when the owner sends `A` from the field, such as pressing Enter.
+    pub(crate) fn on<A: Action>(
+        self,
+        listener: impl Fn(&A, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self(self.0.on_action(listener))
+    }
+}
+
+/// Puts `search` at the foot of a page's `head`, so the field stays where it is while the list
+/// it searches scrolls under it. The list is cut off `spacing.md` under the field, and before it
+/// scrolls it starts `spacing.group` under it, with the scrolling part's own top room.
+pub(crate) fn searched(head: Div, search: SearchField) -> Div {
+    head.pb_3().child(
+        div()
+            .debug_selector(|| "page-search".to_owned())
+            .pt_3()
+            .child(search.0),
+    )
 }
 
 fn head(
