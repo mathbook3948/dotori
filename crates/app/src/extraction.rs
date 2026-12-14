@@ -42,6 +42,8 @@ use crate::fact_style::owner_unnamed;
 use crate::greeting::GREETING;
 use crate::instructions::escape;
 use crate::instructions::one_line;
+use crate::language;
+use crate::language::Language;
 use crate::main_tools::KINDS;
 use crate::main_tools::MAX_ABOUT;
 use crate::main_tools::MAX_LENGTH;
@@ -86,7 +88,7 @@ How to write
 - ",
     owner_unnamed!(),
     "
-- Write in the language the owner wrote in.
+- Write every fact in {language}.
 - Turn relative times into dates against the time of the owner's message: write a date such as 2026-12-24, never next Friday.
 - `evidence`: the ids of the owner's messages that state the fact.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said it. Leave it out otherwise.
@@ -94,6 +96,12 @@ How to write
 - `about`: the people, places or things the fact is about. `mentions`: others it names. Each has a kind and the name the owner uses.
 - When nothing is worth keeping, call `add_facts` with an empty list."
 );
+
+/// The instructions, asking for facts in `language`, the one dotori speaks with the owner.
+/// Left to follow the owner's words, a model given English instructions writes English.
+fn instructions(language: Language) -> String {
+    INSTRUCTIONS.replacen("{language}", language.english_name(), 1)
+}
 
 /// What the main session does that extraction follows: every request to its model and every
 /// summary it writes.
@@ -383,7 +391,7 @@ impl Extraction {
         let answer = self
             .model
             .task(TaskRequest {
-                instructions: String::from(INSTRUCTIONS),
+                instructions: instructions(language::current()),
                 input: batch.input(&known, &zone, Timestamp::now()),
                 tool: spec(),
             })

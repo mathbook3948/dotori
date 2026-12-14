@@ -831,6 +831,13 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
 }
 
 #[test]
+fn facts_are_written_in_the_language_dotori_speaks() {
+    assert!(instructions(Language::Korean).contains("- Write every fact in Korean.\n"));
+    assert!(instructions(Language::English).contains("- Write every fact in English.\n"));
+    assert!(!INSTRUCTIONS.contains("the language the owner wrote in"));
+}
+
+#[test]
 fn every_prompt_that_writes_facts_leaves_the_owner_unnamed() {
     assert!(INSTRUCTIONS.contains(owner_unnamed!()));
     assert!(!INSTRUCTIONS.contains("word for owner"));
