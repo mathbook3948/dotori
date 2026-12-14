@@ -429,8 +429,6 @@ fn told(input: &Value) -> Result<(String, Vec<EntityName>), String> {
     Ok((text.to_owned(), about))
 }
 
-/// How `add_fact` is described to the model, naming the language the fact is written in: the
-/// rest of the description is English, and without a language named the model writes in it.
 fn add_fact_description(language: Language) -> String {
     format!(
         concat!(
@@ -445,8 +443,6 @@ fn add_fact_description(language: Language) -> String {
     )
 }
 
-/// How `edit_instructions` is described to the model, naming the language the instructions are
-/// written in, for the same reason as `add_fact_description`.
 fn edit_instructions_description(language: Language) -> String {
     format!(
         "Changes the owner's instructions when the owner asks for a lasting change in how you \
