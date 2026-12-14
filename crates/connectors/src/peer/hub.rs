@@ -514,8 +514,8 @@ impl Hub {
                         let dialer = line.public_key;
                         hub.take(line, dialer).await;
                     }
-                    Err(Refused::OtherVersion { key, .. }) => {
-                        let key = hex(&key);
+                    Err(Refused::OtherVersion { public_key, .. }) => {
+                        let key = hex(&public_key);
                         if book.find(&key).is_some() {
                             hub.mark(&key, LinkState::OtherVersion);
                         }

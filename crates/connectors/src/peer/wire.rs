@@ -77,9 +77,12 @@ struct NamedProtocol {
 /// Why a line did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// The other PC, with the key `key`, speaks protocol `theirs`, another than [`PROTOCOL`], as
+    /// The other PC, with the key `public_key`, speaks protocol `theirs`, another than [`PROTOCOL`], as
     /// a PC with another version of dotori does.
-    OtherVersion { key: [u8; KEY], theirs: Option<u32> },
+    OtherVersion {
+        public_key: [u8; KEY],
+        theirs: Option<u32>,
+    },
     /// Anything else, said in words.
     Failed(String),
 }
@@ -339,7 +342,7 @@ fn heard_hello(key: [u8; KEY], heard: &[u8]) -> Result<Hello, Refused> {
         serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
     if protocol != Some(PROTOCOL) {
         return Err(Refused::OtherVersion {
-            key,
+            public_key: key,
             theirs: protocol,
         });
     }
