@@ -56,6 +56,7 @@ use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::window::tokens::GROUP_GAP;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const INVITE: &str = "invite";
@@ -384,7 +385,7 @@ impl PcsView {
                     })
                     .when(choosing, |way| {
                         way.cursor_pointer()
-                            .child(div().mt(px(2.)).child(radio(theme, chosen)))
+                            .child(div().mt(pt(2.)).child(radio(theme, chosen)))
                             .in_tab_order(theme)
                             .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
                     })
@@ -585,7 +586,7 @@ impl Render for PcsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(GROUP_GAP))
+            .gap(pt(GROUP_GAP))
             .child(form::titled(
                 &theme,
                 words.this_pc_section,
@@ -611,11 +612,11 @@ impl Render for PcsView {
 fn radio(theme: &Theme, on: bool) -> gpui::Div {
     div()
         .flex_none()
-        .size(px(14.))
+        .size(pt(14.))
         .rounded_full()
         .when(on, |radio| {
             radio
-                .border(px(4.))
+                .border(pt(4.))
                 .border_color(theme.primary)
                 .bg(theme.surface)
         })
@@ -642,7 +643,7 @@ fn input_box(
             .debug_selector(move || id.to_owned())
             .px_3()
             .py_2()
-            .rounded(px(8. - width))
+            .rounded(pt(8.) - px(width))
             .bg(theme.canvas)
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {

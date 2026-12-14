@@ -1,3 +1,5 @@
+use gpui::px;
+
 use super::*;
 
 fn home(name: &str) -> (Home, std::path::PathBuf) {

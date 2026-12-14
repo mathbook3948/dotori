@@ -3,6 +3,7 @@ use std::hash::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
 
+use crate::window::zoom::pt;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AvailableSpace;
@@ -167,10 +168,10 @@ impl Element for Hug {
         });
         layout_at(f32::from(width), window, cx);
         let shift = match self.edge {
-            Edge::Start => px(0.),
+            Edge::Start => pt(0.),
             Edge::End => room - width,
         };
-        window.with_element_offset(point(shift, px(0.)), |window| {
+        window.with_element_offset(point(shift, pt(0.)), |window| {
             self.child.prepaint(window, cx);
         });
     }

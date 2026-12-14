@@ -13,7 +13,6 @@ use gpui::WindowOptions;
 use gpui::div;
 use gpui::point;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::size;
 
 use crate::window::Title;
@@ -23,6 +22,8 @@ use crate::window::focus::FocusExt;
 use crate::window::parts::typeface;
 use crate::window::screen::ScreenView;
 use crate::window::theme::Theme;
+use crate::window::zoom;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 /// The window dotori's browser shows in when the owner has something to do there. It opens from
@@ -70,14 +71,14 @@ pub(crate) fn show(
     {
         return Some(open);
     }
-    let bounds = Bounds::centered(None, size(px(1040.), px(720.)), cx);
+    let bounds = Bounds::centered(None, size(pt(1040.), pt(720.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(480.), px(360.))),
+        window_min_size: Some(size(pt(480.), pt(360.))),
         titlebar: Some(TitlebarOptions {
             title: Some(SharedString::from(browser_title())),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
+            traffic_light_position: Some(point(pt(TRAFFIC_LIGHTS.0), pt(TRAFFIC_LIGHTS.1))),
         }),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(String::from("dotori")),
@@ -85,6 +86,7 @@ pub(crate) fn show(
     };
     let screen = screen.clone();
     cx.open_window(options, |window, cx| {
+        window.set_rem_size(zoom::rem());
         let closing = screen.clone();
         window.on_window_should_close(cx, move |_, cx| {
             let closing = closing.clone();

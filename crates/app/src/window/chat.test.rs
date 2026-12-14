@@ -2667,7 +2667,12 @@ fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
         .debug_bounds("side")
         .expect("the narrowest window draws it");
     let composer = cx.debug_bounds("composer").expect("the composer");
-    assert_eq!(side.right(), px(1240. - 20.), "at the window's right edge");
+    assert_eq!(
+        side.left(),
+        px(1240. / 2. + COLUMN / 2.),
+        "beside the conversation column"
+    );
+    assert!(side.right() <= px(1240. - 20.), "inside the window's edge");
     assert!(
         side.left() >= composer.right(),
         "clear of the composer in the narrowest window that draws it"

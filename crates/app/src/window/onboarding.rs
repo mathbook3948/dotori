@@ -80,6 +80,7 @@ use crate::window::tokens::FEATURE;
 use crate::window::tokens::GREET_TEXT;
 use crate::window::tokens::SIDEBAR;
 use crate::window::tokens::WALK;
+use crate::window::zoom::pt;
 use crate::words::Linked;
 use crate::words::words;
 
@@ -163,7 +164,7 @@ impl SettingsView {
         let moving = div().child(body).with_animation(
             ("step", self.moves),
             STEP.animation(),
-            move |step, shown| step.opacity(shown).relative().left(px(from * (1. - shown))),
+            move |step, shown| step.opacity(shown).relative().left(pt(from * (1. - shown))),
         );
         let shell = div()
             .flex()
@@ -173,7 +174,7 @@ impl SettingsView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(pt(21.))
             .child(frame.strip(theme, div(), div()));
         if step == Step::Welcome && self.join.is_none() {
             return shell.child(self.greeting(theme, cx));
@@ -183,7 +184,7 @@ impl SettingsView {
                 div().flex_1().min_h_0().flex().justify_center().child(
                     div()
                         .h_full()
-                        .w(px(WALK))
+                        .w(pt(WALK))
                         .flex()
                         .flex_col()
                         .child(
@@ -218,8 +219,8 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .h(px(38.))
+                    .gap(pt(10.))
+                    .h(pt(38.))
                     .px_3()
                     .rounded_md()
                     .when(current, |item| {
@@ -232,9 +233,9 @@ impl SettingsView {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(20.))
+                            .size(pt(20.))
                             .rounded_full()
-                            .text_size(px(11.))
+                            .text_size(pt(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(at < now, |mark| {
                                 mark.bg(theme.primary).text_color(theme.canvas).child("✓")
@@ -253,7 +254,7 @@ impl SettingsView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(SIDEBAR))
+                    .w(pt(SIDEBAR))
                     .flex()
                     .flex_col()
                     .gap_0p5()
@@ -267,20 +268,20 @@ impl SettingsView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .rounded_tl(px(16.))
+                    .rounded_tl(pt(16.))
                     .bg(theme.surface)
                     .child(
                         self.wheels
                             .scroller(("onboarding", step.position()))
                             .flex_1()
-                            .px(px(40.))
-                            .pt(px(28.))
-                            .child(div().max_w(px(WALK)).child(body)),
+                            .px(pt(40.))
+                            .pt(pt(28.))
+                            .child(div().max_w(pt(WALK)).child(body)),
                     )
                     .child(
-                        div().px(px(16.)).child(
+                        div().px(pt(16.)).child(
                             div()
-                                .max_w(px(WALK + 48.))
+                                .max_w(pt(WALK + 48.))
                                 .child(self.walk_footer(step, theme, cx)),
                         ),
                     ),
@@ -455,20 +456,20 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(10.))
+                    .gap(pt(10.))
                     .child(arriving(
                         ("greet-face", n),
                         thinks,
                         div()
-                            .mt(px(4.5))
+                            .mt(pt(4.5))
                             .flex()
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(28.))
-                            .rounded(px(8.))
+                            .size(pt(28.))
+                            .rounded(pt(8.))
                             .bg(color)
-                            .child(svg().path(icon).size(px(15.)).text_color(FEATURE.icon)),
+                            .child(svg().path(icon).size(pt(15.)).text_color(FEATURE.icon)),
                     ))
                     .child(
                         div()
@@ -504,13 +505,13 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .w(px(220.))
-            .h(px(48.))
-            .rounded(px(CARD))
+            .w(pt(220.))
+            .h(pt(48.))
+            .rounded(pt(CARD))
             .main_button(theme)
             .cursor_pointer()
             .hover(|start| start.opacity(0.9))
-            .text_size(px(15.))
+            .text_size(pt(15.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(Step::Welcome.action())
             .in_tab_order(theme)
@@ -518,8 +519,8 @@ impl SettingsView {
         let join = div()
             .id("join-pc")
             .debug_selector(|| "join-pc".to_owned())
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .text_size(pt(13.))
+            .line_height(pt(18.))
             .text_color(theme.muted)
             .cursor_pointer()
             .child(words.join_existing)
@@ -532,24 +533,24 @@ impl SettingsView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(GREET_TEXT))
+                    .w(pt(GREET_TEXT))
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .pl(px(64.))
-                    .pr(px(24.))
+                    .pl(pt(64.))
+                    .pr(pt(24.))
                     .child(div().child(self.greeting_picture.clone()).with_animation(
                         "greet-picture",
                         GREET.animation(),
-                        |tile, shown| tile.opacity(shown).relative().top(px(-14. * (1. - shown))),
+                        |tile, shown| tile.opacity(shown).relative().top(pt(-14. * (1. - shown))),
                     ))
                     .child(arriving(
                         "greet-hello",
                         140,
                         div()
-                            .mt(px(28.))
-                            .text_size(px(32.))
-                            .line_height(px(42.))
+                            .mt(pt(28.))
+                            .text_size(pt(32.))
+                            .line_height(pt(42.))
                             .font_weight(FontWeight::BOLD)
                             .child(prose(&(words.hello)())),
                     ))
@@ -560,15 +561,15 @@ impl SettingsView {
                             .mt_3()
                             .flex()
                             .flex_col()
-                            .text_size(px(15.))
-                            .line_height(px(24.))
+                            .text_size(pt(15.))
+                            .line_height(pt(24.))
                             .text_color(theme.muted)
                             .child(words.ask_anything)
                             .child(words.on_it),
                     ))
                     .child(
                         div()
-                            .mt(px(36.))
+                            .mt(pt(36.))
                             .flex()
                             .flex_col()
                             .items_start()
@@ -584,13 +585,13 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .my(px(56.))
-                    .mr(px(40.))
-                    .ml(px(24.))
+                    .my(pt(56.))
+                    .mr(pt(40.))
+                    .ml(pt(24.))
                     .px_6()
-                    .py(px(28.))
-                    .gap(px(14.))
-                    .rounded(px(20.))
+                    .py(pt(28.))
+                    .gap(pt(14.))
+                    .rounded(pt(20.))
                     .card(theme)
                     .children(said),
             )
@@ -789,7 +790,7 @@ impl SettingsView {
             failed.filter(|_| about).map(|failure| {
                 div()
                     .mt_2()
-                    .text_size(px(13.))
+                    .text_size(pt(13.))
                     .text_color(theme.danger)
                     .child(prose(&failure.words()))
             })
@@ -803,8 +804,8 @@ impl SettingsView {
             .child(
                 div()
                     .mb_4()
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_size(pt(13.))
+                    .line_height(pt(20.))
                     .text_color(theme.muted)
                     .child(prose(words.join_hint)),
             )
@@ -847,10 +848,10 @@ impl SettingsView {
                             svg()
                                 .path(CHECK_ICON)
                                 .flex_none()
-                                .size(px(14.))
+                                .size(pt(14.))
                                 .text_color(theme.ok),
                         )
-                        .child(div().flex_1().text_size(px(13.)).child(if ready {
+                        .child(div().flex_1().text_size(pt(13.)).child(if ready {
                             (words.received)(name)
                         } else {
                             (words.joined)(name)
@@ -912,8 +913,8 @@ impl SettingsView {
         let key_intro = |uses: String, page: &'static str| {
             div().mb_4().child(
                 spaced::words()
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_size(pt(13.))
+                    .line_height(pt(20.))
                     .text_color(theme.muted)
                     .children(
                         uses.split(' ')
@@ -928,8 +929,8 @@ impl SettingsView {
             Provider::Openai => key_intro((words.openai_key_use)(), OPENAI_KEYS_PAGE),
             Provider::OpenaiCompatible => div()
                 .mb_4()
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_size(pt(13.))
+                .line_height(pt(20.))
                 .text_color(theme.muted)
                 .child(prose(words.server_hint)),
         };
@@ -948,8 +949,8 @@ impl SettingsView {
                     body.child(
                         div()
                             .mt_2()
-                            .text_size(px(13.))
-                            .line_height(px(20.))
+                            .text_size(pt(13.))
+                            .line_height(pt(20.))
                             .text_color(theme.muted)
                             .child(prose(words.key_safe)),
                     )
@@ -966,8 +967,8 @@ impl SettingsView {
                 .children(self.served_line(cx).map(|(line, warn)| {
                     div()
                         .mt_2()
-                        .text_size(px(13.))
-                        .line_height(px(20.))
+                        .text_size(pt(13.))
+                        .line_height(pt(20.))
                         .text_color(if warn { theme.warn } else { theme.muted })
                         .child(prose(line))
                 }))
@@ -995,7 +996,7 @@ impl SettingsView {
         let body = body.children(failed.map(|error| {
             div()
                 .mt_2()
-                .text_size(px(13.))
+                .text_size(pt(13.))
                 .text_color(theme.danger)
                 .child(prose(&error))
         }));
@@ -1017,8 +1018,8 @@ impl SettingsView {
             .debug_selector(|| "avatar".to_owned())
             .relative()
             .flex_none()
-            .pr(px(BADGE_OUT))
-            .pb(px(BADGE_OUT))
+            .pr(pt(BADGE_OUT))
+            .pb(pt(BADGE_OUT))
             .cursor_pointer()
             .child(self.avatar_picture.clone())
             .child(
@@ -1029,14 +1030,14 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(24.))
+                    .size(pt(24.))
                     .rounded_full()
                     .raised(theme)
                     .main_button(theme)
                     .child(
                         svg()
                             .path(PENCIL_ICON)
-                            .size(px(11.))
+                            .size(pt(11.))
                             .text_color(theme.canvas),
                     ),
             )
@@ -1057,8 +1058,8 @@ impl SettingsView {
             .child(heading(words.look_title))
             .child(
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_size(pt(13.))
+                    .line_height(pt(20.))
                     .text_color(theme.muted)
                     .child(prose(words.look_hint)),
             )
@@ -1093,7 +1094,7 @@ impl SettingsView {
             .child(
                 div()
                     .py_1()
-                    .rounded(px(CARD))
+                    .rounded(pt(CARD))
                     .bg(theme.canvas)
                     .child(self.theme_list(theme, cx)),
             )
@@ -1152,7 +1153,7 @@ impl SettingsView {
                         }))
                         .children(
                             self.missing_line(theme, part)
-                                .map(|line| line.text_size(px(13.)).line_height(px(20.))),
+                                .map(|line| line.text_size(pt(13.)).line_height(pt(20.))),
                         );
                     match self.flipped(id) {
                         Some(moved) => row.child(arriving((id, moved), 0, opened)),
@@ -1162,7 +1163,7 @@ impl SettingsView {
         };
         let channels = div()
             .py_1()
-            .rounded(px(CARD))
+            .rounded(pt(CARD))
             .bg(theme.canvas)
             .child(channel(
                 "slack-switch",
@@ -1210,8 +1211,8 @@ impl SettingsView {
             .child(heading(words.elsewhere_title))
             .child(
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_size(pt(13.))
+                    .line_height(pt(20.))
                     .text_color(theme.muted)
                     .child(prose(&(words.elsewhere_hint)())),
             )
@@ -1247,7 +1248,7 @@ impl SettingsView {
                     svg()
                         .path(icon)
                         .flex_none()
-                        .size(px(16.))
+                        .size(pt(16.))
                         .text_color(theme.muted),
                 )
                 .child(div().flex_1().min_w_0().child(what))
@@ -1257,15 +1258,15 @@ impl SettingsView {
             .flex()
             .flex_col()
             .py_1()
-            .rounded(px(CARD))
+            .rounded(pt(CARD))
             .bg(theme.canvas)
             .child(row(LOCK_ICON, words.sandbox_hidden, words.sandbox_hides))
             .child(row(FOLDER_ICON, words.sandbox_open, words.sandbox_keeps));
         let quiet = |line: &'static str| {
             div()
                 .mt_3()
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_size(pt(13.))
+                .line_height(pt(20.))
                 .text_color(theme.muted)
                 .child(prose(line))
         };
@@ -1279,7 +1280,7 @@ impl SettingsView {
                         svg()
                             .path(CHECK_ICON)
                             .flex_none()
-                            .size(px(18.))
+                            .size(pt(18.))
                             .text_color(theme.ok),
                     )
                     .child(
@@ -1303,8 +1304,8 @@ impl SettingsView {
                         )
                         .child(
                             div()
-                                .text_size(px(13.))
-                                .line_height(px(20.))
+                                .text_size(pt(13.))
+                                .line_height(pt(20.))
                                 .child(prose(&(words.sandbox_blocked_why)(blocked))),
                         ),
                 ),
@@ -1323,7 +1324,7 @@ impl SettingsView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(words.sandbox_failed),
                         )
-                        .child(div().text_size(px(13.)).line_height(px(20.)).child(prose(
+                        .child(div().text_size(pt(13.)).line_height(pt(20.)).child(prose(
                             &format!(
                                 "{} {}",
                                 (words.sandbox_failure)(failure),
@@ -1409,8 +1410,8 @@ impl SettingsView {
             .when(under.is_some(), |footer| footer.gap_1().pb_4())
             .children(failed.map(|error| {
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .text_size(pt(13.))
+                    .line_height(pt(19.))
                     .text_color(theme.danger)
                     .child(prose(&error))
             }))
@@ -1426,7 +1427,7 @@ impl SettingsView {
                                 .debug_selector(|| "back".to_owned())
                                 .px_3()
                                 .py_3()
-                                .rounded(px(14.))
+                                .rounded(pt(14.))
                                 .text_color(theme.muted)
                                 .when(!self.checking(), |back| {
                                     back.cursor_pointer().hover(|back| back.bg(theme.bubble))
@@ -1444,17 +1445,17 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .h(px(if step == Step::Welcome && joining.is_none() {
+                            .h(pt(if step == Step::Welcome && joining.is_none() {
                                 50.
                             } else {
                                 48.
                             }))
-                            .rounded(px(CARD))
+                            .rounded(pt(CARD))
                             .main_button(theme)
                             .when(moves_on, |next| {
                                 next.cursor_pointer().hover(|next| next.opacity(0.9))
                             })
-                            .text_size(px(15.))
+                            .text_size(pt(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(match action {
                                 Some(action) => action.into_any_element(),
@@ -1471,8 +1472,8 @@ impl SettingsView {
                     .flex()
                     .justify_center()
                     .py_1()
-                    .text_size(px(13.))
-                    .line_height(px(18.))
+                    .text_size(pt(13.))
+                    .line_height(pt(18.))
                     .text_color(theme.muted)
                     .cursor_pointer()
                     .child(words)
@@ -1503,15 +1504,15 @@ fn told(theme: &Theme, ground: gpui::Rgba) -> Div {
         .gap_3()
         .px_4()
         .py_3()
-        .rounded(px(CARD))
+        .rounded(pt(CARD))
         .bg(ground)
 }
 
 fn heading(words: &'static str) -> Div {
     div()
         .mb_1()
-        .text_size(px(22.))
-        .line_height(px(30.))
+        .text_size(pt(22.))
+        .line_height(pt(30.))
         .font_weight(FontWeight::BOLD)
         .child(words)
 }
@@ -1529,7 +1530,7 @@ fn arriving(id: impl Into<gpui::ElementId>, delay: u64, element: Div) -> Animati
             element
                 .opacity(shown)
                 .relative()
-                .top(px(RISE * (1. - shown)))
+                .top(pt(RISE * (1. - shown)))
         },
     )
 }
@@ -1538,7 +1539,7 @@ fn label(theme: &Theme, words: &'static str) -> Div {
     div()
         .mb_1p5()
         .text_xs()
-        .line_height(px(16.))
+        .line_height(pt(16.))
         .text_color(theme.muted)
         .child(words)
 }
@@ -1590,9 +1591,9 @@ fn field(
             .id(id)
             .flex()
             .items_center()
-            .h(px(42. - 2. * width))
+            .h(pt(42.) - px(2. * width))
             .px_3p5()
-            .rounded(px(FIELD - width))
+            .rounded(pt(FIELD) - px(width))
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&focus);

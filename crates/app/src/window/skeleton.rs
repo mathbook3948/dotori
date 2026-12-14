@@ -9,10 +9,10 @@ use gpui::IntoElement;
 use gpui::Rgba;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 
 use crate::window::motion::SKELETON;
 use crate::window::theme::Theme;
+use crate::window::zoom::pt;
 
 /// A value the window reads off its drawing thread: still being read, or known. While it is
 /// read, the place it will take shows a skeleton, never a stand-in such as the raw value.
@@ -81,7 +81,7 @@ impl Skeleton {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(px(16.))
+                .h(pt(16.))
                 .children(
                     bars.into_iter()
                         .map(move |(width, height)| bar(fill, width, height)),
@@ -95,8 +95,8 @@ const WORDS: f32 = 10.;
 fn bar(fill: Rgba, width: f32, height: f32) -> Div {
     div()
         .flex_none()
-        .w(px(width))
-        .h(px(height))
+        .w(pt(width))
+        .h(pt(height))
         .rounded_md()
         .bg(fill)
 }

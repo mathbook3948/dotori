@@ -1,3 +1,4 @@
+use crate::window::zoom::pt;
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
@@ -79,7 +80,7 @@ impl Element for Line {
                 );
                 let width = known.width.unwrap_or(match available.width {
                     AvailableSpace::Definite(room) => whole.min(room),
-                    AvailableSpace::MinContent => px(0.),
+                    AvailableSpace::MinContent => pt(0.),
                     AvailableSpace::MaxContent => whole,
                 });
                 size(width, height)
@@ -157,7 +158,7 @@ fn kept(
     if width <= room {
         return None;
     }
-    let at = index_at((room - ellipsis).max(px(0.)));
+    let at = index_at((room - ellipsis).max(pt(0.)));
     let at = (0..=at.min(text.len()))
         .rev()
         .find(|at| text.is_char_boundary(*at))

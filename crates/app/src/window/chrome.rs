@@ -16,7 +16,6 @@ use gpui::Window;
 use gpui::WindowControlArea;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 
 use crate::window::focus::TabStopExt;
 use crate::window::parts::CLOSE_ICON;
@@ -26,6 +25,7 @@ use crate::window::parts::MINIMIZE_ICON;
 use crate::window::parts::RESTORE_ICON;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const RESIZE_MARGIN: f32 = 6.;
@@ -105,7 +105,7 @@ impl Frame {
                 )
             })
         };
-        let margin = px(RESIZE_MARGIN);
+        let margin = pt(RESIZE_MARGIN);
         root.relative()
             .children(edge(
                 div().top_0().left_0().right_0().h(margin),
@@ -170,9 +170,9 @@ impl Frame {
         };
         div()
             .flex_none()
-            .h(px(TOP_HEIGHT))
-            .pt(px(STRIP_RESIZE_EDGE))
-            .px(px(STRIP_RESIZE_EDGE))
+            .h(pt(TOP_HEIGHT))
+            .pt(pt(STRIP_RESIZE_EDGE))
+            .px(pt(STRIP_RESIZE_EDGE))
             .child(
                 div()
                     .size_full()
@@ -180,8 +180,8 @@ impl Frame {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pl(px(TOP_LEFT - STRIP_RESIZE_EDGE))
-                    .pr(px(BUTTON_INSET - STRIP_RESIZE_EDGE))
+                    .pl(pt(TOP_LEFT - STRIP_RESIZE_EDGE))
+                    .pr(pt(BUTTON_INSET - STRIP_RESIZE_EDGE))
                     .child(
                         div()
                             .id("top")
@@ -273,7 +273,7 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
 }
 
 fn resize_edge(at: Point<Pixels>, size: Size<Pixels>, tiling: Tiling) -> Option<ResizeEdge> {
-    let near = px(RESIZE_MARGIN);
+    let near = pt(RESIZE_MARGIN);
     let left = !tiling.left && at.x < near;
     let right = !tiling.right && at.x > size.width - near;
     let top = !tiling.top && at.y < near;

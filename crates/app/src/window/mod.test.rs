@@ -1,3 +1,5 @@
+use gpui::px;
+
 use super::*;
 
 #[test]

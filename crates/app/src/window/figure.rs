@@ -10,7 +10,6 @@ use gpui::Transformation;
 use gpui::div;
 use gpui::point;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::radians;
 use gpui::size;
 use gpui::svg;
@@ -21,6 +20,7 @@ use crate::character::Paint;
 use crate::character::Texture;
 use crate::window::theme::Theme;
 use crate::window::themes::PAINTS;
+use crate::window::zoom::pt;
 
 /// Where a kind's pieces are, in the units of its 512 square.
 pub(crate) struct Shape {
@@ -328,7 +328,7 @@ impl Affine {
         let (x, y) = self.apply(256., 256.);
         Transformation::rotate(radians(turn))
             .with_scaling(size(sx, sy))
-            .with_translation(point(px((x - 256.) * unit), px((y - 256.) * unit)))
+            .with_translation(point(pt((x - 256.) * unit), pt((y - 256.) * unit)))
     }
 }
 
@@ -402,23 +402,23 @@ pub(crate) fn figure(
         .absolute()
         .top_0()
         .left_0()
-        .size(px(side))
+        .size(pt(side))
         .children(pieces.into_iter().flatten().map(|(path, color, moved)| {
             let (left, top, right, bottom) = covers(moved);
             div()
                 .absolute()
-                .left(px(left * unit))
-                .top(px(top * unit))
-                .w(px((right - left) * unit))
-                .h(px((bottom - top) * unit))
+                .left(pt(left * unit))
+                .top(pt(top * unit))
+                .w(pt((right - left) * unit))
+                .h(pt((bottom - top) * unit))
                 .overflow_hidden()
                 .child(
                     svg()
                         .path(path)
                         .absolute()
-                        .left(px((-MARGIN - left) * unit))
-                        .top(px((-MARGIN - top) * unit))
-                        .size(px(CANVAS * unit))
+                        .left(pt((-MARGIN - left) * unit))
+                        .top(pt((-MARGIN - top) * unit))
+                        .size(pt(CANVAS * unit))
                         .text_color(color)
                         .with_transformation(moved.transformation(unit)),
                 )

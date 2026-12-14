@@ -18,7 +18,6 @@ use gpui::Window;
 use gpui::WindowId;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
@@ -28,6 +27,7 @@ use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::FORM;
+use crate::window::zoom::pt;
 
 #[cfg(test)]
 #[path = "modal.test.rs"]
@@ -153,7 +153,7 @@ impl Modal {
         let lines = self.lines.iter().map(|line| {
             div()
                 .text_sm()
-                .line_height(px(21.))
+                .line_height(pt(21.))
                 .text_color(theme.muted)
                 .child(prose(line))
         });
@@ -165,7 +165,7 @@ impl Modal {
             .flex()
             .flex_col()
             .gap_2()
-            .w(px(FORM))
+            .w(pt(FORM))
             .p_5()
             .rounded_xl()
             .card(theme)
@@ -188,7 +188,7 @@ impl Modal {
             .child(
                 div()
                     .text_base()
-                    .line_height(px(24.))
+                    .line_height(pt(24.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.title.clone()),
             )
@@ -222,7 +222,7 @@ impl Modal {
             )
             .child(
                 card.with_animation("modal-card", MESSAGE_ENTER.animation(), |card, t| {
-                    card.opacity(t).top(px(RISE * (1. - t)))
+                    card.opacity(t).top(pt(RISE * (1. - t)))
                 }),
             )
     }

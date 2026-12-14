@@ -30,10 +30,10 @@ use gpui::canvas;
 use gpui::div;
 use gpui::point;
 use gpui::prelude::*;
-use gpui::px;
 
 use crate::window::motion::WHEEL;
 use crate::window::motion::seen;
+use crate::window::zoom::pt;
 
 /// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
 /// down to minus the farthest it can go.
@@ -68,7 +68,7 @@ impl Scrolled for ListState {
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
-        self.set_offset_from_scrollbar(point(px(0.), offset.y.min(px(0.))));
+        self.set_offset_from_scrollbar(point(pt(0.), offset.y.min(pt(0.))));
     }
 
     fn max_offset(&self) -> Size<Pixels> {
@@ -157,12 +157,12 @@ impl<S: Scrolled> Wheel<S> {
     fn glide_back_from(&self, before: Point<Pixels>, view: EntityId, cx: &mut App) {
         let now = self.scroll.offset();
         let moved = now.y - before.y;
-        if moved == px(0.) {
+        if moved == pt(0.) {
             return;
         }
         let farthest = -self.scroll.max_offset().height;
         let aimed = self.glide.get().map_or(before.y, |glide| glide.to);
-        let to = (aimed + moved).clamp(farthest.min(px(0.)), px(0.));
+        let to = (aimed + moved).clamp(farthest.min(pt(0.)), pt(0.));
         self.scroll.set_offset(point(now.x, before.y));
         self.glide.set(Some(Glide {
             from: before.y,

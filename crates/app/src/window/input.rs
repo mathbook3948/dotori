@@ -55,7 +55,6 @@ use gpui::div;
 use gpui::fill;
 use gpui::point;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::relative;
 use gpui::size;
 use gpui::svg;
@@ -67,6 +66,7 @@ use crate::window::parts::tip;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 actions!(
@@ -838,7 +838,7 @@ impl TextInput {
             .rounded_md()
             .cursor_pointer()
             .hover(|eye| eye.bg(theme.bubble))
-            .child(svg().path(icon).size(px(EYE_ICON_SIZE)).text_color(ink))
+            .child(svg().path(icon).size(pt(EYE_ICON_SIZE)).text_color(ink))
             .tooltip(tip(vec![SharedString::new_static(tip_words)]))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1079,7 +1079,7 @@ impl Shaped {
             if at.y < top + height || n == last {
                 let inside = point(
                     at.x.max(Pixels::ZERO),
-                    (at.y - top).clamp(Pixels::ZERO, height - px(1.)),
+                    (at.y - top).clamp(Pixels::ZERO, height - pt(1.)),
                 );
                 let found = line
                     .closest_index_for_position(inside, self.line_height)
@@ -1179,7 +1179,7 @@ impl TextInput {
                     len: marked.end - marked.start,
                     underline: Some(UnderlineStyle {
                         color: Some(run.color),
-                        thickness: px(1.0),
+                        thickness: pt(1.0),
                         wavy: false,
                     }),
                     ..run.clone()
@@ -1263,7 +1263,7 @@ impl Element for TextElement {
         let shift = if input.multiline {
             Pixels::ZERO
         } else {
-            let room = bounds.size.width - px(2.);
+            let room = bounds.size.width - pt(2.);
             let widest = shaped
                 .lines
                 .first()
@@ -1284,7 +1284,7 @@ impl Element for TextElement {
             (
                 Vec::new(),
                 Some(fill(
-                    Bounds::new(origin + cursor_at, size(px(1.5), shaped.line_height)),
+                    Bounds::new(origin + cursor_at, size(pt(1.5), shaped.line_height)),
                     theme.primary,
                 )),
             )
@@ -1332,8 +1332,8 @@ impl Element for TextElement {
         let shown = focus_handle.is_focused(window) && window.is_window_active();
         let mask = ContentMask {
             bounds: Bounds::new(
-                bounds.origin - point(px(2.), Pixels::ZERO),
-                size(bounds.size.width + px(4.), bounds.size.height),
+                bounds.origin - point(pt(2.), Pixels::ZERO),
+                size(bounds.size.width + pt(4.), bounds.size.height),
             ),
         };
         window.with_content_mask(Some(mask), |window| {
