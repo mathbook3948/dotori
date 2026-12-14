@@ -36,8 +36,8 @@ const ICON_SIZE: u32 = 32;
 
 /// Runs the tray on this thread and the daemon on the workers of `runtime`. Either one ending ends
 /// both. When dotori already runs for this home, it opens the chat window there and ends, as
-/// clicking the app in a launcher means to. The tray needs no GPUI, so this process never becomes a windowed app. Without a display
-/// it does not start.
+/// clicking the app in a launcher means to. The tray needs no GPUI, so this process never becomes a
+/// windowed app. Without a display it does not start.
 pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Headless" {

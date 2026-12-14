@@ -166,11 +166,12 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
     serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
 }
 
-/// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, or `quit` completes, with the app channel
-/// open for windows. It calls `ready` once windows can connect. Until first run is done it
-/// waits, and calls `onboard` once so a window can walk the owner through it. An install with a
-/// model key from before first run was kept counts as done. It links with the other PCs before
-/// it waits, so a PC that joined another can take the model and its key from there.
+/// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, or `quit`
+/// completes, with the app channel open for windows. It calls `ready` once windows can connect.
+/// Until first run is done it waits, and calls `onboard` once so a window can walk the owner
+/// through it. An install with a model key from before first run was kept counts as done. It links
+/// with the other PCs before it waits, so a PC that joined another can take the model and its key
+/// from there.
 pub(crate) async fn serve(
     home: Home,
     lock: Exclusive,
