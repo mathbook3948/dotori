@@ -10,6 +10,7 @@ use dotori_connectors::peer::Code;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
@@ -514,8 +515,15 @@ impl PcsView {
             .map(|peer| {
                 let seen = self.seen.peers.get(&peer.public_key);
                 let (state, color) = match seen {
-                    Some(seen) if seen.linked => (String::from(words.connected), theme.ok),
-                    Some(seen) => ((words.dropped)(now().saturating_sub(seen.at)), theme.muted),
+                    Some(seen) => match seen.state {
+                        LinkState::Linked => (String::from(words.connected), theme.ok),
+                        LinkState::Dropped => {
+                            ((words.dropped)(now().saturating_sub(seen.at)), theme.muted)
+                        }
+                        LinkState::OtherVersion => {
+                            (String::from(words.other_version), theme.danger)
+                        }
+                    },
                     None => (String::from(words.never_connected), theme.muted),
                 };
                 let name = shown_name(&peer.name, &peer.device);
