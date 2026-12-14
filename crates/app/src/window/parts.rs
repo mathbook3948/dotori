@@ -392,6 +392,27 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
         .text_color(theme.muted)
 }
 
+/// What came of a card once it is answered or at work: one `surface` line as wide as the
+/// conversation column, `mark` first and `said` beside it. Every card's result is drawn here, so
+/// they all take the same width.
+pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Div {
+    div()
+        .debug_selector(|| String::from("outcome"))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap_2p5()
+        .px_4()
+        .py_2p5()
+        .rounded_xl()
+        .bg(theme.surface)
+        .border_t_1()
+        .border_color(theme.rim)
+        .shadow_xs()
+        .child(mark)
+        .child(div().flex_1().min_w_0().child(said))
+}
+
 /// The windows' own images: the logo in a light and a dark look. GPUI loads an image named this
 /// way with its colors in the order it draws, which an image made from bytes does not get.
 pub(crate) struct Assets;

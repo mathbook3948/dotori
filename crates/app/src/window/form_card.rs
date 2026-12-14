@@ -18,6 +18,7 @@ use dotori_connectors::channel::form;
 use super::*;
 use crate::window::parts::PLUG_ICON;
 use crate::window::parts::Value;
+use crate::window::parts::outcome;
 use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::sign_in;
@@ -106,21 +107,6 @@ fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
     }
 }
 
-fn chip(theme: &Theme, form: &Form) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2p5()
-        .px_4()
-        .py_2p5()
-        .rounded_xl()
-        .bg(theme.surface)
-        .border_t_1()
-        .border_color(theme.rim)
-        .shadow_xs()
-        .child(mark(theme, form))
-}
-
 /// What came of a form card, as the conversation keeps it once the card is answered.
 pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
     let chat = &words().chat;
@@ -134,7 +120,7 @@ pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
         (_, Closed::Lapsed) => (chat.lapsed)(&title(form)),
         (_, Closed::Failed { .. }) => String::from(chat.form_failed),
     };
-    chip(theme, form).child(div().flex_1().min_w_0().child(prose(&said)))
+    outcome(theme, mark(theme, form), prose(&said))
 }
 
 fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
@@ -310,17 +296,15 @@ impl ChatView {
         let card = self.forms.get(&id)?;
         let title = card.title();
         if !card.waits() {
-            return Some(
-                div()
-                    .flex()
-                    .mb(px(TURN_SPACE))
-                    .child(match &card.closed {
-                        Some(closed) => came_chip(theme, &card.form, closed),
-                        None => chip(theme, &card.form)
-                            .child(thinking(theme.muted, ("form-working", id))),
-                    })
-                    .into_any_element(),
-            );
+            let line = match &card.closed {
+                Some(closed) => came_chip(theme, &card.form, closed),
+                None => outcome(
+                    theme,
+                    mark(theme, &card.form),
+                    thinking(theme.muted, ("form-working", id)),
+                ),
+            };
+            return Some(line.mb(px(TURN_SPACE)).into_any_element());
         }
         let shell = div()
             .id(("form-card", id))

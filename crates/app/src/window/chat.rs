@@ -125,6 +125,7 @@ use crate::window::parts::copy_button;
 use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
+use crate::window::parts::outcome;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
@@ -1296,11 +1297,7 @@ impl ChatView {
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                div().flex().mb(px(TURN_SPACE)).child(form_card::came_chip(
-                    theme,
-                    &came.form,
-                    &came.closed,
-                ))
+                form_card::came_chip(theme, &came.form, &came.closed).mb(px(TURN_SPACE))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -2703,21 +2700,7 @@ impl ChatView {
     }
 
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
-        let chip = |words: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2p5()
-                .px_4()
-                .py_2p5()
-                .rounded_xl()
-                .bg(theme.surface)
-                .border_t_1()
-                .border_color(theme.rim)
-                .shadow_xs()
-                .child(lock(theme, 14.))
-                .child(div().flex_1().min_w_0().child(prose(&words)))
-        };
+        let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words));
         let aside = |words: String| {
             div()
                 .flex()

@@ -327,6 +327,63 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
+fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Came;
+    use dotori_connectors::channel::form::Closed;
+    use dotori_connectors::channel::form::Form;
+
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let form = Form::Secret {
+        name: String::from("openai"),
+        hosts: vec![String::from("api.openai.com")],
+        login: false,
+        replaces: None,
+    };
+    for update in [
+        ToWindow::Form {
+            id: 5,
+            form: form.clone(),
+            at: 0,
+        },
+        ToWindow::FormClosed {
+            id: 5,
+            closed: Closed::Kept,
+        },
+    ] {
+        wired.updates.send(Update::Event(update)).expect("sent");
+    }
+    cx.run_until_parked();
+    let wide = |cx: &mut VisualTestContext| {
+        let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+        let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
+        assert!(
+            (composer.size.width - outcome.size.width).abs() <= px(8.),
+            "{outcome:?} spans the column the composer spans, {composer:?}"
+        );
+    };
+    wide(cx);
+
+    let came = Came {
+        id: 5,
+        form,
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::forms::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner gave the secret `openai`."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    wide(cx);
+}
+
+#[gpui::test]
 fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     cx: &mut TestAppContext,
 ) {
