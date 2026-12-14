@@ -769,6 +769,13 @@ fn a_splash_stands_in_for_the_chat_until_dotori_answers(cx: &mut TestAppContext)
             );
         });
         assert!(cx.debug_bounds("splash").is_some(), "{reason}");
+        view.read_with(cx, |view, cx| {
+            assert_eq!(
+                view.loading.read(cx).working(),
+                state == LinkState::Starting,
+                "the character moves while dotori starts and rests once it could not"
+            );
+        });
     }
 
     wired.updates.send(Update::Connected).expect("sent");

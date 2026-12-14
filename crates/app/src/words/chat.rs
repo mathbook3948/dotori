@@ -77,7 +77,7 @@ pub(crate) struct Chat {
     pub(crate) preview_hint: &'static str,
     pub(crate) later: &'static str,
     pub(crate) open_browser: &'static str,
-    /// The splash's first line, under the assistant's name, when it did not come up.
+    /// The splash's first line, under the assistant's picture, when it did not come up.
     pub(crate) could_not_start: &'static str,
     pub(crate) open_again: &'static str,
     /// The line under the composer when the assistant hung up, naming it.
