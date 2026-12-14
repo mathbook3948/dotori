@@ -30,3 +30,12 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().id("list").overflow_y_scroll().flex().flex_col().children(rows()) }'
   - 'fn shown() -> Div { div().id("list").flex().flex_col().max_h(px(260.)).overflow_y_scroll() }'
+---
+id: drag-over-is-drawn-where-the-drop-lands
+valid:
+  - 'fn shown() -> Div { div().child(div().absolute().on_drop(attach).drag_over::<ExternalPaths>(ring)) }'
+  - 'fn shown() -> Div { div().on_drop::<ExternalPaths>(attach).drag_over::<ExternalPaths>(ring) }'
+invalid:
+  - 'fn shown() -> Div { div().on_drop(attach).child(div().absolute().drag_over::<ExternalPaths>(ring)) }'
+  - 'fn shown() -> Div { div().absolute().drag_over::<ExternalPaths>(ring).on_drop(attach) }'
+  - 'fn shown() -> Div { div().group_drag_over::<ExternalPaths>("zone", ring) }'

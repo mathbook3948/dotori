@@ -87,3 +87,20 @@ rule:
   any:
     - regex: '\.flex\(\)[^;]*\.overflow_y_scroll\(\)$'
     - regex: '\.overflow_y_scroll\(\)[^;]*\.flex\(\)$'
+---
+id: drag-over-is-drawn-where-the-drop-lands
+language: rust
+severity: error
+message: GPUI draws a `drag_over` style only on an element that has a hitbox of its own, and a div gets one only from a listener, so a ring that is not itself the drop target never lights. Put the `on_drop` on the element that draws the `drag_over` style, before it.
+note: |
+  Instead of `area.on_drop(attach).child(div().absolute().drag_over::<ExternalPaths>(ring))`,
+  write `area.child(div().absolute().on_drop(attach).drag_over::<ExternalPaths>(ring))`.
+  The style then shows exactly where a drop is taken.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  any:
+    - pattern: $X.drag_over::<$T>($$$)
+    - pattern: $X.group_drag_over::<$T>($$$)
+  not:
+    regex: \.on_drop(::<[^>]*>)?\(
