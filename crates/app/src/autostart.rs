@@ -2,7 +2,9 @@
 //! the desktop's apps.
 
 use std::env;
+#[cfg(not(target_os = "windows"))]
 use std::fs;
+#[cfg(not(target_os = "windows"))]
 use std::io;
 use std::path::Path;
 #[cfg(not(target_os = "windows"))]
@@ -49,6 +51,7 @@ pub(crate) fn choose(store: &PcStore, on: bool) -> Result<(), String> {
     })
 }
 
+#[cfg(not(target_os = "windows"))]
 fn place(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
     let done = match text {
         Some(text) if fs::read(path).is_ok_and(|old| old == text) => Ok(()),
@@ -214,6 +217,6 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
     done.map_err(|error| format!("{RUN}\\{VALUE}: {error}"))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "windows")))]
 #[path = "autostart.test.rs"]
 mod tests;
