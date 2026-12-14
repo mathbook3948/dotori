@@ -126,7 +126,7 @@ use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::outcome;
-use crate::window::parts::picture_tile;
+use crate::window::parts::picture;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
@@ -2788,7 +2788,7 @@ impl ChatView {
             return div().flex_1().into_any_element();
         }
         let failed = self.link == LinkState::CouldNotStart;
-        let picture = picture_tile(theme, PICTURE, 16.);
+        let picture = picture(theme, theme.canvas, PICTURE);
         div()
             .id("splash")
             .debug_selector(|| String::from("splash"))
@@ -3449,7 +3449,7 @@ fn empty(theme: &Theme) -> impl IntoElement {
         .items_center()
         .gap_3()
         .pt(px(96.))
-        .child(picture_tile(theme, PICTURE, 16.))
+        .child(picture(theme, theme.canvas, PICTURE))
         .child(
             div()
                 .text_lg()

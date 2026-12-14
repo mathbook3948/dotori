@@ -20,7 +20,7 @@ use crate::character::Texture;
 use crate::window::figure::paint;
 use crate::window::focus::TabStopExt;
 use crate::window::identity;
-use crate::window::parts::character_tile;
+use crate::window::parts::standing;
 use crate::window::theme::Theme;
 use crate::window::tokens::DOT;
 use crate::window::tokens::RING;
@@ -118,8 +118,8 @@ impl SettingsView {
         character: Character,
         cx: &mut Context<Self>,
     ) -> Div {
-        let tile = character_tile(theme, character, SWATCH, RING_RADIUS);
-        self.chooser(theme, id, RING_RADIUS + 2. * RING, tile, character, cx)
+        let shown = standing(theme, character, theme.surface, SWATCH);
+        self.chooser(theme, id, RING_RADIUS + 2. * RING, shown, character, cx)
     }
 
     fn dot(
@@ -158,7 +158,7 @@ impl SettingsView {
                     div()
                         .p(px(RING))
                         .rounded(px(radius - RING))
-                        .when(chosen, |gap| gap.bg(theme.raised))
+                        .when(chosen, |gap| gap.bg(theme.surface))
                         .child(shown),
                 )
                 .in_tab_order(theme)
