@@ -9,4 +9,4 @@ The first release of dotori: a personal assistant that lives in the tray, with a
 - It browses the web, reads PDF and Word documents, runs commands in a sandbox, and uses MCP servers.
 - It runs routines on a schedule.
 - Several PCs can join into one assistant with one memory.
-- It starts when you log in, which you can turn off from the tray.
+- It starts at login, and you can turn that off from the tray.
