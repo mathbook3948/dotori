@@ -35,6 +35,10 @@ pub(crate) enum Edge {
 /// Style the room it may take, such as `max_w`, on the hug and every other style, such as its
 /// padding and fill, on `child`. `content` is what `child` shows: the width is found again when
 /// it, the room or the text scale changes.
+///
+/// The hug itself always takes the whole room, so its room never depends on `child`: a box as
+/// wide as its words is rounded to the display's pixels, and at a scale such as 125% that can
+/// round below what the words take, so the last word breaks onto a line of its own.
 pub(crate) fn hug(
     id: impl Into<ElementId>,
     content: impl Hash,
@@ -47,7 +51,7 @@ pub(crate) fn hug(
         id: id.into(),
         content: hasher.finish(),
         edge,
-        style: StyleRefinement::default(),
+        style: StyleRefinement::default().w_full(),
         child: child.into_any_element(),
     }
 }

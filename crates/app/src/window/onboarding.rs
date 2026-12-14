@@ -481,7 +481,7 @@ impl SettingsView {
                             .child(arriving(
                                 ("greet-reply", n),
                                 answers,
-                                div().max_w(relative(0.85)).child(hug(
+                                div().w_full().max_w(relative(0.85)).child(hug(
                                     ("greet-reply-bubble", n),
                                     reply,
                                     Edge::Start,
