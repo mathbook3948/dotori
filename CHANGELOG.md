@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Windows gets an installer. It needs no admin rights, adds dotori to the Start menu, and can be removed like any other app.
+- macOS gets a disk image to drag dotori into Applications.
+- Debian and Ubuntu get a `.deb` package.
+
 ## 0.1.0
 
 The first release of dotori: a personal assistant that lives in the tray, with a chat window and a settings window, for Linux, macOS, and Windows.
