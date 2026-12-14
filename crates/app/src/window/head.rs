@@ -1,4 +1,4 @@
-//! dotori's character at the top of the chat window, alive: at rest it blinks and now and then
+//! dotori's character, alive wherever it stands for dotori: at rest it blinks and now and then
 //! tilts its head and looks aside, and while dotori works it hops, sways and rocks in turn. The
 //! character is drawn in pieces, its top, its body and its eyes, so each can move on its own, and
 //! however the owner dressed it every kind moves the same way.
@@ -9,6 +9,7 @@ use std::time::Instant;
 use gpui::Context;
 use gpui::Div;
 use gpui::Render;
+use gpui::Rgba;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::Window;
@@ -26,11 +27,12 @@ use crate::window::motion::BUSY;
 use crate::window::motion::IDLE;
 use crate::window::motion::SETTLE;
 use crate::window::theme::Theme;
-use crate::window::tokens::PICTURE;
 
-/// The character's picture at the top of the chat window, which knows whether dotori works and
-/// moves to match.
+/// The character's picture, `size` wide on the fill `ground` picks from the theme, which knows
+/// whether dotori works and moves to match.
 pub(crate) struct Head {
+    size: f32,
+    ground: fn(&Theme) -> Rgba,
     working: bool,
     since: Instant,
     from: Pose,
@@ -50,8 +52,10 @@ pub(crate) enum Next {
 }
 
 impl Head {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(size: f32, ground: fn(&Theme) -> Rgba) -> Self {
         Self {
+            size,
+            ground,
             working: false,
             since: Instant::now(),
             from: REST,
@@ -69,6 +73,12 @@ impl Head {
         self.from = self.pose(now);
         self.working = working;
         self.since = now;
+    }
+
+    /// Whether the character moves as dotori working.
+    #[cfg(test)]
+    pub(crate) fn working(&self) -> bool {
+        self.working
     }
 
     /// Starts its rest over from where it is at `now`, as its window comes to the front after
@@ -141,34 +151,33 @@ impl Render for Head {
         div()
             .flex_none()
             .relative()
-            .size(px(PICTURE))
-            .child(ground(&theme, pose))
+            .size(px(self.size))
+            .child(shadow(&theme, pose, self.size))
             .child(figure::figure(
                 character,
                 &theme,
-                PICTURE,
-                theme.canvas,
+                self.size,
+                (self.ground)(&theme),
                 moves,
             ))
     }
 }
 
-fn ground(theme: &Theme, pose: Pose) -> Div {
-    let raised = (pose.lift * UNIT / 9.).clamp(0., 0.65);
+fn shadow(theme: &Theme, pose: Pose, size: f32) -> Div {
+    let unit = size / 512.;
+    let raised = (pose.lift / 82.).clamp(0., 0.65);
     let kept = 1. - raised;
-    let (width, height) = (30. * kept * pose.sx, 5.2 * kept);
+    let (width, height) = (274. * unit * kept * pose.sx, 47.5 * unit * kept);
     let center = 256. + pose.dx;
     div()
         .absolute()
-        .left(px(center * UNIT - width / 2.))
-        .top(px(453.5 * UNIT - height / 2.))
+        .left(px(center * unit - width / 2.))
+        .top(px(453.5 * unit - height / 2.))
         .w(px(width))
         .h(px(height))
         .rounded_full()
         .bg(gpui::Hsla::from(theme.text).opacity(0.1 * kept * pose.ground))
 }
-
-const UNIT: f32 = PICTURE / 512.;
 
 /// Where each piece of the character is, in the units of its 512 square.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -266,7 +275,7 @@ pub(crate) fn idle(seconds: f32) -> Pose {
 const BLINKS: [f32; 4] = [1.2, 5.6, 5.82, 10.4];
 const BLINK: f32 = 0.16;
 const LOOKS: [(f32, f32); 2] = [(2.6, 4.2), (7.4, 9.0)];
-const TURN: f32 = 0.35;
+const TURN: f32 = 0.5;
 
 fn idle_still_for(seconds: f32) -> Option<f32> {
     let cycle = IDLE.duration.as_secs_f32();
@@ -306,47 +315,50 @@ pub(crate) fn busy(seconds: f32) -> Pose {
     pose
 }
 
-const HOPS: f32 = 2.4;
-const SWAYS: f32 = 2.4;
-const ROCKS: f32 = 3.2;
-const EASE: f32 = 0.25;
+const HOP: f32 = 1.0;
+const SWAY: f32 = 1.6;
+const ROCK: f32 = 2.4;
+const HOPS: f32 = 3. * HOP;
+const SWAYS: f32 = 2. * SWAY;
+const ROCKS: f32 = 2. * ROCK;
+const EASE: f32 = 0.6;
 
 fn hop(t: f32) -> Pose {
-    let along = (t % 0.6) / 0.6;
+    let along = (t % HOP) / HOP;
     let mut pose = REST;
     if along < 0.72 {
         let up = along / 0.72;
         let reach = (std::f32::consts::PI * up).sin();
-        pose.lift = 55. * 4. * up * (1. - up);
-        pose.sy = 1. + 0.04 * reach;
-        pose.sx = 1. - 0.03 * reach;
+        pose.lift = 32. * 4. * up * (1. - up);
+        pose.sy = 1. + 0.025 * reach;
+        pose.sx = 1. - 0.02 * reach;
     } else {
         let down = (std::f32::consts::PI * (along - 0.72) / 0.28).sin();
-        pose.sy = 1. - 0.12 * down;
-        pose.sx = 1. + 0.08 * down;
+        pose.sy = 1. - 0.07 * down;
+        pose.sx = 1. + 0.05 * down;
     }
     pose
 }
 
 fn sway(t: f32) -> Pose {
-    let wave = (std::f32::consts::TAU * t / 0.8).sin();
+    let wave = (std::f32::consts::TAU * t / SWAY).sin();
     let mut pose = REST;
-    pose.tilt = 7. * wave;
-    pose.look = 10. * wave;
+    pose.tilt = 5. * wave;
+    pose.look = 8. * wave;
     pose.look_down = 10.;
-    pose.cap_tilt = -3. * wave;
+    pose.cap_tilt = -2. * wave;
     pose.open = 0.75;
     pose
 }
 
 fn rock(t: f32) -> Pose {
-    let wave = (std::f32::consts::TAU * t / 1.6).sin();
+    let wave = (std::f32::consts::TAU * t / ROCK).sin();
     let mut pose = REST;
-    pose.tilt = 16. * wave;
+    pose.tilt = 10. * wave;
     pose.pivot = 330.;
-    pose.dx = 30. * wave;
-    pose.lift = 5. * wave.abs();
-    pose.look = 14. * wave;
+    pose.dx = 18. * wave;
+    pose.lift = 3. * wave.abs();
+    pose.look = 10. * wave;
     pose
 }
 

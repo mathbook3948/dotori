@@ -111,6 +111,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::fold::Folding;
 use crate::window::form;
+use crate::window::head::Head;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
@@ -176,8 +177,10 @@ use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
+use crate::window::tokens::AVATAR;
 use crate::window::tokens::CHOICE;
 use crate::window::tokens::FIELD_RADIUS;
+use crate::window::tokens::GREETING;
 use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
@@ -287,6 +290,8 @@ pub(crate) struct SettingsView {
     embedding: search::Search,
     unused: Vec<String>,
     glide: Option<Glide>,
+    greeting_picture: Entity<Head>,
+    avatar_picture: Entity<Head>,
 }
 
 #[derive(Clone, Copy)]
@@ -1094,6 +1099,8 @@ impl SettingsView {
             embedding,
             unused: Vec::new(),
             glide: None,
+            greeting_picture: cx.new(|_| Head::new(GREETING, |theme| theme.canvas)),
+            avatar_picture: cx.new(|_| Head::new(AVATAR, |theme| theme.surface)),
         };
         view.show_saved_key(cx);
         view.saved = ALL_PARTS

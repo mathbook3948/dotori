@@ -339,10 +339,10 @@ motion:
     duration: 12000ms
     timingFunction: ease-in-out
   busy:
-    duration: 8000ms
+    duration: 11000ms
     timingFunction: ease-in-out
   settle:
-    duration: 320ms
+    duration: 700ms
     timingFunction: ease-in-out
   greet:
     duration: 260ms
@@ -447,14 +447,14 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, dotori's character at the top of the chat window, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
-- dotori's character at the top of the chat window is alive. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
+- The only motions that repeat are the thinking mark breathing with `motion.working`, dotori's character wherever it stands for dotori, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
+- dotori's character is alive wherever it stands for dotori: at the top of the chat window, in its welcome, on the splash, on the onboarding greeting and above the wardrobe. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
-- Nothing bounces, overshoots or spins without a label, apart from dotori's character at the top of the chat window. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
@@ -524,7 +524,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Result line**: what came of a card, such as a token kept in the vault, a login made with a kept account, or a card put off or left unanswered, takes the card's place as one `surface` line as wide as the conversation column, its mark at the left. `parts::outcome` draws every one.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: the character standing still right on what holds it, with no tile or shadow under it, the same in every window. At the top of the chat window it moves.
+- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window, and alive as Motion says. The splash shows it alone, with no name under it.
 - **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters `size.swatch` wide standing on the card and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed. Rows that change the whole character come first, then each part's rows in the order the parts stand on the character from top to bottom: the top's paint, then the body's paint and pattern.
 
 ## Do's and Don'ts

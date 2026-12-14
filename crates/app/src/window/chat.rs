@@ -106,8 +106,6 @@ use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::motion::WORKING;
-use crate::window::motion::breath;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
@@ -127,7 +125,6 @@ use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::outcome;
-use crate::window::parts::picture;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
@@ -235,6 +232,7 @@ pub(crate) struct ChatView {
     rows: Entity<Rows>,
     working: Entity<WorkingView>,
     head: Entity<Head>,
+    loading: Entity<Head>,
     browser: Option<WindowHandle<BrowserWindow>>,
     card: CardKey,
     card_picture: Option<usize>,
@@ -523,7 +521,8 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new());
+        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
             async {}
@@ -584,6 +583,7 @@ impl ChatView {
             rows,
             working,
             head,
+            loading,
             browser: None,
             card: CardKey::default(),
             card_picture: None,
@@ -1048,7 +1048,7 @@ impl ChatView {
             return pane
                 .px(px(EDGE))
                 .pt(px(TOP_HEIGHT + TOP_GAP))
-                .child(empty(theme))
+                .child(empty(theme, self.head.clone()))
                 .into_any_element();
         }
         let today = today(&self.zone);
@@ -2797,12 +2797,13 @@ impl ChatView {
         })
     }
 
-    fn splash(&self, theme: &Theme) -> AnyElement {
+    fn splash(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.link == LinkState::Opening {
             return div().flex_1().into_any_element();
         }
         let failed = self.link == LinkState::CouldNotStart;
-        let picture = picture(theme, theme.canvas, PICTURE);
+        self.loading
+            .update(cx, |head, _| head.work(!failed, Instant::now()));
         div()
             .id("splash")
             .debug_selector(|| String::from("splash"))
@@ -2815,24 +2816,7 @@ impl ChatView {
             .gap_3()
             .px(px(EDGE))
             .pb(px(PICTURE))
-            .map(|splash| {
-                if failed {
-                    splash.child(picture)
-                } else {
-                    splash.child(picture.with_animation(
-                        "splash-logo",
-                        WORKING.animation().repeat().with_easing(|t| t),
-                        |logo, progress| logo.opacity(breath(progress)),
-                    ))
-                }
-            })
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .line_height(px(24.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(identity::name()),
-            )
+            .child(self.loading.clone())
             .when(failed, |splash| {
                 splash.child(
                     div()
@@ -3037,7 +3021,7 @@ impl Render for ChatView {
                     root.children(self.page())
                 })
                 .when(self.showing != Showing::Settings, |root| {
-                    root.child(self.splash(&theme))
+                    root.child(self.splash(cx))
                 })
                 .children(self.kept_card())
                 .child(div().absolute().top_0().left_0().right_0().child(strip));
@@ -3455,7 +3439,7 @@ fn head(picture: Entity<Head>) -> Div {
         )
 }
 
-fn empty(theme: &Theme) -> impl IntoElement {
+fn empty(theme: &Theme, picture: Entity<Head>) -> impl IntoElement {
     div()
         .debug_selector(|| String::from("welcome"))
         .flex()
@@ -3463,7 +3447,7 @@ fn empty(theme: &Theme) -> impl IntoElement {
         .items_center()
         .gap_3()
         .pt(px(96.))
-        .child(picture(theme, theme.canvas, PICTURE))
+        .child(picture)
         .child(
             div()
                 .text_lg()
