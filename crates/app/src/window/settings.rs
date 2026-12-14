@@ -274,7 +274,8 @@ pub(crate) struct SettingsView {
     forward: bool,
     checking: Option<Task<()>>,
     check: Check,
-    open_chat: fn(&mut App),
+    open_chat: fn(&mut Window, &mut App),
+    chat_opening: bool,
     join: Option<onboarding::JoinScreen>,
     joiner: Joiner,
     section: Section,
@@ -1103,9 +1104,8 @@ impl SettingsView {
             forward: true,
             checking: None,
             check: check_model,
-            open_chat: |cx| {
-                crate::window::show(crate::window::Which::Chat, cx);
-            },
+            open_chat: crate::window::turn_to_chat,
+            chat_opening: false,
             join: None,
             joiner: join_in_background,
             section: Section::ALL[0],
@@ -1153,7 +1153,7 @@ impl SettingsView {
     }
 
     fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
-        if self.provider == provider || self.checking() {
+        if self.provider == provider || self.held() {
             return;
         }
         self.slid(PROVIDER, self.provider.place());
@@ -1610,7 +1610,7 @@ impl SettingsView {
         let Some(step) = self.walk else {
             return;
         };
-        if self.checking.is_some() {
+        if self.held() {
             return;
         }
         if self.join.is_some() {
@@ -1703,6 +1703,21 @@ impl SettingsView {
         self.checking.is_some()
     }
 
+    /// Whether the onboarding waits on something, a model check or the chat it turns into, and
+    /// so takes no step.
+    pub(super) fn held(&self) -> bool {
+        self.checking() || self.chat_opening
+    }
+
+    /// Ends the onboarding by turning its window into the chat. The window stays as it is, the
+    /// button showing it works, until the chat can show the conversation.
+    pub(super) fn begin_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_opening = true;
+        self.note = None;
+        cx.notify();
+        (self.open_chat)(window, cx);
+    }
+
     pub(crate) fn watch_sandbox(&mut self, setup: Entity<SandboxSetup>, cx: &mut Context<Self>) {
         cx.observe(&setup, |_, _, cx| cx.notify()).detach();
         self.sandbox = Some(setup);
@@ -1786,15 +1801,12 @@ impl SettingsView {
                     window.focus(&self.api_key.focus_handle(cx));
                 }
             }
-            None => {
-                (self.open_chat)(cx);
-                window.remove_window();
-            }
+            None => self.begin_chat(window, cx),
         }
     }
 
     fn go_back(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.checking() {
+        if self.held() {
             return;
         }
         if self.join.is_some() {

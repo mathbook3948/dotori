@@ -1284,9 +1284,19 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
     });
     assert_eq!(state, Some(SandboxState::On));
 
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
     click(cx, "next");
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
+    assert!(
+        view.read_with(cx, |view, _| view.held()),
+        "the last step stays until its window turns into the chat"
+    );
+    click(cx, "next");
+    assert_eq!(
+        walked(&view, cx),
+        Some(Step::Sandbox),
+        "nothing takes another step"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1315,7 +1325,7 @@ fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppCon
     });
     walk_to(&view, cx, Step::Elsewhere);
     view.update(cx, |view, _| {
-        view.open_chat = |_| panic!("the chat waits for the sandbox check")
+        view.open_chat = |_, _| panic!("the chat waits for the sandbox check")
     });
 
     click(cx, "next");
@@ -1364,7 +1374,7 @@ fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
         },
     );
     walk_to(&view, cx, Step::Sandbox);
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
 
     click(cx, "sandbox-later");
 
@@ -1393,7 +1403,7 @@ fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
             .read_with(cx, |view, cx| view.walked_steps(cx))
             .contains(&Step::Sandbox)
     );
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
 
     click(cx, "next");
 
@@ -1523,7 +1533,7 @@ fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
         FirstRun::At(Step::Elsewhere)
     );
 
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
     click(cx, "next");
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
@@ -1584,7 +1594,7 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
             .update(cx, |input, cx| input.set_text("xapp-1", cx));
         view.slack_bot_token
             .update(cx, |input, cx| input.set_text("xoxb-1", cx));
-        view.open_chat = |_| {};
+        view.open_chat = |_, _| {};
     });
     click(cx, "next");
 
@@ -1780,7 +1790,7 @@ fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = |_| {};
+        view.open_chat = |_, _| {};
     });
     cx.run_until_parked();
 
@@ -1909,7 +1919,7 @@ fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = |_| panic!("the chat waits for the model");
+        view.open_chat = |_, _| panic!("the chat waits for the model");
     });
     cx.run_until_parked();
     click(cx, "join-pc");
