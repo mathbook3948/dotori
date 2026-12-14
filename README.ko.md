@@ -15,11 +15,11 @@
 
 ## 시작하기
 
-[Releases](https://github.com/mathbook3948/dotori/releases)에서 운영체제에 맞는 파일을 받아 압축을 풉니다. 아직 서명하지 않은 앱이라 처음 한 번은 운영체제가 실행을 막습니다.
+[Releases](https://github.com/mathbook3948/dotori/releases)에서 운영체제에 맞는 파일을 받습니다. 아직 서명하지 않은 앱이라 처음 한 번은 운영체제가 실행을 막습니다.
 
-* **Windows:** `dotori.exe`를 실행합니다. SmartScreen이 막으면 **추가 정보**를 누른 뒤 **실행**을 누릅니다.
-* **macOS:** `dotori.app`을 응용 프로그램 폴더로 옮기고 엽니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
-* **Linux:** `./dotori`를 실행합니다. Ubuntu 22.04 이상(glibc 2.35 이상)과 Vulkan 드라이버가 필요합니다.
+* **Windows:** `-setup.exe`를 실행합니다. SmartScreen이 막으면 **추가 정보**를 누른 뒤 **실행**을 누릅니다. 관리자 권한 없이 내 계정에 설치되고 시작 메뉴에 추가됩니다.
+* **macOS:** `.dmg`를 열어 `dotori`를 응용 프로그램 폴더로 끌어 놓은 뒤 엽니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
+* **Linux:** Debian이나 Ubuntu에서는 `sudo apt install ./<파일>.deb`로 `.deb`를 설치합니다. 다른 배포판에서는 `.tar.gz`를 풀고 `./dotori`를 실행합니다. Ubuntu 22.04 이상(glibc 2.35 이상)과 Vulkan 드라이버가 필요합니다.
 
 처음 실행하면 시작하기 창이 열리고, Anthropic, OpenAI, OpenAI 호환 API 중 한 곳의 키를 넣는 것부터 안내합니다. 그다음부터는 트레이에서 dotori를 엽니다.
 
