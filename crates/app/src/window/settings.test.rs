@@ -839,6 +839,38 @@ fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppConte
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_wardrobe_lists_the_parts_from_the_top_of_the_character_down(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("dotori-wardrobe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    let home = Home { root: root.clone() };
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "avatar");
+    cx.run_until_parked();
+
+    let top = |cx: &mut VisualTestContext, selector: &'static str| {
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+            .top()
+    };
+    let rows = [
+        top(cx, "preset-0"),
+        top(cx, "kind-acorn"),
+        top(cx, "top-bark"),
+        top(cx, "body-acorn"),
+        top(cx, "texture-plain"),
+    ];
+    assert!(
+        rows.windows(2).all(|pair| pair[0] < pair[1]),
+        "whole characters, then the top's paint, then the body's paint and pattern: {rows:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_name_longer_than_allowed_is_refused() {
     let long = "가".repeat(ASSISTANT_NAME_LONGEST + 1);
