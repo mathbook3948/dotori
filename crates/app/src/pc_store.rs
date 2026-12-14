@@ -120,6 +120,7 @@ const LINKS: [(&str, Link); 8] = [
 
 const PEER_KEY: &str = "peer_key";
 const FIRST_RUN: &str = "first_run";
+const START_AT_LOGIN: &str = "start_at_login";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
 const OURS: &str = "ours";
 const THEIRS: &str = "theirs";
@@ -279,6 +280,15 @@ impl PcStore {
 
     pub(crate) fn set_first_run(&self, code: &str) -> Result<(), String> {
         self.keep(FIRST_RUN, code)
+    }
+
+    /// Whether dotori starts when the owner logs in: on until the owner turns it off.
+    pub(crate) fn starts_at_login(&self) -> Result<bool, String> {
+        Ok(self.kept(START_AT_LOGIN)?.as_deref() != Some("off"))
+    }
+
+    pub(crate) fn set_starts_at_login(&self, on: bool) -> Result<(), String> {
+        self.keep(START_AT_LOGIN, if on { "on" } else { "off" })
     }
 
     /// Where the window `window` was last left, if it was ever left anywhere.

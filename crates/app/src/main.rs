@@ -10,6 +10,7 @@
 
 mod accounts;
 mod asked;
+mod autostart;
 mod browser_route;
 mod channel_slots;
 mod channel_states;
@@ -85,7 +86,7 @@ use crate::home::Home;
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const ICON_LARGEST: u32 = 1024;
-const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
+const USAGE: &str = "usage: dotori [--version | window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
@@ -98,6 +99,10 @@ fn main() -> ExitCode {
         )
     ) {
         dotori_native::print_to_terminal();
+    }
+    if matches!(command.as_deref(), Some("--version" | "-V")) {
+        println!("{}", tray::version());
+        return ExitCode::SUCCESS;
     }
     if command.as_deref() == Some("sandbox") {
         return sandbox::run(env::args().nth(2).as_deref());

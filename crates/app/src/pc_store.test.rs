@@ -57,6 +57,18 @@ fn a_pc_keeps_the_name_and_key_it_made_first() {
 }
 
 #[test]
+fn a_pc_starts_at_login_until_the_owner_turns_it_off() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    assert!(store.starts_at_login().expect("read"));
+    store.set_starts_at_login(false).expect("kept");
+    assert!(!store.starts_at_login().expect("read"));
+    store.set_starts_at_login(true).expect("kept");
+    assert!(store.starts_at_login().expect("read"));
+}
+
+#[test]
 fn only_the_user_can_read_the_store() {
     let scratch = Scratch::new();
     scratch.store().device().expect("chosen");
