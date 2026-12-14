@@ -4014,6 +4014,40 @@ fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_ans
 }
 
 #[gpui::test]
+fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-search", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    let head = cx.debug_bounds("section-title").expect("the head is drawn");
+    let search = cx.debug_bounds("page-search").expect("the search is drawn");
+    let first = cx.debug_bounds("preset-kakao").expect("the list is drawn");
+    assert!(
+        head.top() <= search.top() && search.bottom() <= head.bottom(),
+        "the search is part of the head: {search:?} in {head:?}"
+    );
+    view.update(cx, |view, cx| {
+        view.scroll.set_offset(gpui::point(px(0.), px(-200.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("page-search").map(|moved| moved.top()),
+        Some(search.top()),
+        "scrolling the list leaves the search where it is"
+    );
+    assert!(
+        cx.debug_bounds("preset-kakao")
+            .is_none_or(|moved| moved.top() < first.top()),
+        "the list scrolled"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("presets", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

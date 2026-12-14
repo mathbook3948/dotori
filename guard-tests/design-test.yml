@@ -30,6 +30,7 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().id("list").overflow_y_scroll().flex().flex_col().children(rows()) }'
   - 'fn shown() -> Div { div().id("list").flex().flex_col().max_h(px(260.)).overflow_y_scroll() }'
+  - 'fn shown() -> Div { self.wheels.scroller("list").flex().flex_col().children(rows()) }'
 ---
 id: drag-over-is-drawn-where-the-drop-lands
 valid:
@@ -39,3 +40,11 @@ invalid:
   - 'fn shown() -> Div { div().on_drop(attach).child(div().absolute().drag_over::<ExternalPaths>(ring)) }'
   - 'fn shown() -> Div { div().absolute().drag_over::<ExternalPaths>(ring).on_drop(attach) }'
   - 'fn shown() -> Div { div().group_drag_over::<ExternalPaths>("zone", ring) }'
+---
+id: every-scroller-glides
+valid:
+  - 'fn shown() -> Div { scroller("list", &self.scroll).child(rows()) }'
+  - 'fn shown() -> Div { self.wheels.scroller("list").max_h(px(260.)) }'
+invalid:
+  - 'fn shown() -> Div { div().id("list").overflow_y_scroll().track_scroll(&self.scroll) }'
+  - 'fn shown() -> Div { div().id("list").max_h(px(260.)).overflow_y_scroll() }'

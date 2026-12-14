@@ -356,6 +356,9 @@ motion:
   glide:
     duration: 320ms
     timingFunction: ease-in-out
+  wheel:
+    duration: 160ms
+    timingFunction: ease-out
 ---
 
 # dotori
@@ -401,6 +404,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. It leaves when the welcome already shows the picture.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
+- A page's name, what it is for and the search field of its list stay at the top of the page, and only what is under them scrolls. A search field is part of the page's head, never the first row of what scrolls, so the owner can change the search at any point in a long list. `pages::searched` puts every one there.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
 - A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top as well. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
@@ -447,6 +451,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - dotori's character is alive wherever it stands for dotori: at the top of the chat window, in its welcome, on the splash, on the onboarding greeting and above the wardrobe. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
+- Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.

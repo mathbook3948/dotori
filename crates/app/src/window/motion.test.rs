@@ -45,6 +45,7 @@ fn the_motion_tokens_match_design_md() {
         ("step", STEP),
         ("switch", SWITCH),
         ("glide", GLIDE),
+        ("wheel", WHEEL),
     ] {
         assert_eq!(
             token(name),
