@@ -1331,7 +1331,7 @@ impl ChatView {
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                form_card::came_chip(theme, &came.form, &came.closed).mb(px(TURN_SPACE))
+                turn(form_card::came_chip(theme, &came.form, &came.closed))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -1345,18 +1345,20 @@ impl ChatView {
             } => self.traffic(theme, n, (channel, place, who, text), mark, &pen, cx),
         };
         Some(
-            pen.seal(row.id(("line", n)).on_hover(cx.listener(
-                move |view, hovered: &bool, _, cx| {
-                    if *hovered {
-                        view.hovered = Some(n);
-                        view.leaving.remove(&n);
-                    } else if view.hovered == Some(n) {
-                        view.hovered = None;
-                        view.let_go(n, cx);
-                    }
-                    cx.notify();
-                },
-            )))
+            pen.seal(
+                row.id(("line", n))
+                    .debug_selector(move || format!("line-{n}"))
+                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                        if *hovered {
+                            view.hovered = Some(n);
+                            view.leaving.remove(&n);
+                        } else if view.hovered == Some(n) {
+                            view.hovered = None;
+                            view.let_go(n, cx);
+                        }
+                        cx.notify();
+                    })),
+            )
             .into_any_element(),
         )
     }
@@ -2779,7 +2781,7 @@ impl ChatView {
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
             Shown::Declined { site } => chip((chat.login_declined)(&site)),
         };
-        shown.pb(px(TURN_SPACE))
+        turn(shown)
     }
 
     fn status(&self) -> Option<String> {
@@ -3463,6 +3465,10 @@ fn empty(theme: &Theme, picture: Entity<Head>) -> impl IntoElement {
                 .text_color(theme.muted)
                 .children(words().chat.one_chat.iter().copied()),
         )
+}
+
+fn turn(line: impl IntoElement) -> Div {
+    div().w_full().pb(px(TURN_SPACE)).child(line)
 }
 
 fn day_line(theme: &Theme, day: &str) -> impl IntoElement {

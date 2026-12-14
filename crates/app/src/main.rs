@@ -58,6 +58,7 @@ mod room_reading;
 mod routines;
 mod sandbox;
 mod screen_link;
+mod screen_relay;
 mod search_eval;
 mod secrets;
 mod settings;

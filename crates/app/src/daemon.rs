@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -125,6 +126,7 @@ use crate::routines;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
+use crate::screen_relay::ScreenRelay;
 use crate::settings::ModelError;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
@@ -560,6 +562,21 @@ pub(crate) async fn serve(
         token,
     };
     let (records, linked, heard) = link(peers, records, &app);
+    let screen = ScreenRelay::new(store.clone());
+    if let Some(linked) = &linked {
+        screen.link(linked.clone());
+    }
+    let screen_listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    let screen_door = Door {
+        port: screen_listener
+            .local_addr()
+            .map_err(|error| error.to_string())?
+            .port(),
+        token: door::token()?,
+    };
+    tokio::spawn(Arc::clone(&screen).serve(screen_listener, screen_door.token.clone()));
     {
         let mut typed = app.fills();
         let forms = Arc::clone(&forms);
@@ -728,6 +745,7 @@ pub(crate) async fn serve(
         let sub_sessions = Arc::clone(&sub_sessions);
         let store = store.clone();
         let forms = Arc::clone(&forms);
+        let screen = Arc::clone(&screen);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
@@ -758,7 +776,7 @@ pub(crate) async fn serve(
                 {
                     continue;
                 }
-                if browser.hear(&heard) {
+                if browser.hear(&heard) || screen.hear(&heard) {
                     continue;
                 }
                 if logins::hear(&linked, &store, &heard) {
@@ -820,6 +838,7 @@ pub(crate) async fn serve(
         tool_timeout: TOOL_TIMEOUT,
         gather_for: GATHER_FOR,
     };
+    store.open_door(door::SCREEN, &screen_door)?;
     store.open_door(door::DAEMON, &door)?;
     eprintln!("dotori: running; open the chat window from the tray");
     ready();
@@ -932,6 +951,9 @@ pub(crate) async fn serve(
     };
     if let Err(error) = store.close_door(door::DAEMON, &door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
+    }
+    if let Err(error) = store.close_door(door::SCREEN, &screen_door) {
+        eprintln!("dotori: windows may still try to reach the browser's screen: {error}");
     }
     if let Some(linked) = &linked {
         linked.keeper.release_all();
