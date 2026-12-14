@@ -3104,19 +3104,7 @@ impl Render for ChatView {
                     .relative()
                     .flex()
                     .child(conversation)
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .h(px(HEAD + TURN_SPACE))
-                            .bg(linear_gradient(
-                                180.,
-                                linear_color_stop(canvas, 0.5),
-                                linear_color_stop(canvas.opacity(0.), 1.),
-                            )),
-                    )
+                    .child(cover(canvas))
                     .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
@@ -3414,6 +3402,27 @@ impl Render for WorkingView {
             )
             .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
+}
+
+fn cover(canvas: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .debug_selector(|| String::from("cover"))
+                .h(px(HEAD))
+                .bg(canvas),
+        )
+        .child(div().h(px(TURN_SPACE)).bg(linear_gradient(
+            180.,
+            linear_color_stop(canvas, 0.),
+            linear_color_stop(canvas.opacity(0.), 1.),
+        )))
 }
 
 fn head(picture: Entity<Head>) -> Div {

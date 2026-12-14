@@ -610,6 +610,19 @@ fn the_assistant_shows_at_the_top_once_the_welcome_has_gone(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn the_name_sits_on_solid_canvas_over_the_conversation(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(reply("안녕하세요")).expect("sent");
+    cx.run_until_parked();
+
+    let head = cx.debug_bounds("head").expect("the assistant is drawn");
+    let cover = cx.debug_bounds("cover").expect("the top is covered");
+    assert_eq!(cover.top(), px(0.));
+    assert!(cover.bottom() >= head.bottom());
+}
+
+#[gpui::test]
 fn a_long_name_keeps_to_one_line_above_the_conversation(cx: &mut TestAppContext) {
     crate::window::identity::choose(crate::window::identity::Identity {
         name: Some("아주 긴 이름을 가진 비서 ".repeat(12)),

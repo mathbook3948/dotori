@@ -402,7 +402,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
-- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. It leaves when the welcome already shows the picture.
+- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. It leaves when the welcome already shows the picture.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
