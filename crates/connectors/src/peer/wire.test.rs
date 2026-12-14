@@ -155,6 +155,18 @@ fn an_outbox_nobody_empties_takes_no_more_than_its_bytes_and_then_refuses_everyt
 }
 
 #[test]
+fn an_offer_past_its_room_is_left_out_and_the_line_stays_up() {
+    let (outbox, _outgoing) = outbox();
+    let kibibyte: Arc<[u8]> = vec![b'1'; 1024].into();
+
+    assert!(outbox.offer(Arc::clone(&kibibyte), 2048));
+    assert!(outbox.offer(Arc::clone(&kibibyte), 2048));
+    assert!(!outbox.offer(Arc::clone(&kibibyte), 2048));
+
+    assert!(outbox.put(kibibyte));
+}
+
+#[test]
 fn an_outbox_nobody_empties_takes_no_more_than_its_count() {
     let (outbox, _outgoing) = outbox();
     let small: Arc<[u8]> = Arc::from(&b"1"[..]);

@@ -396,6 +396,42 @@ fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) 
     );
 }
 
+#[gpui::test]
+fn a_reply_after_a_closed_card_keeps_a_turn_of_space_below_the_card(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let closed = dotori_mcp::card::Shown::Closed {
+        title: String::from("example.com"),
+        lapsed: true,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(dotori_mcp::browser::FILL_LOGIN),
+            who: String::from("dotori"),
+            text: serde_json::to_string(&closed).expect("written"),
+            at: 0,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Reply {
+            text: String::from("The card closed."),
+            files: Vec::new(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let card = cx.debug_bounds("outcome").expect("the result is drawn");
+    let reply = cx.debug_bounds("line-1").expect("the reply is drawn");
+    assert!(
+        reply.top() - card.bottom() >= px(TURN_SPACE),
+        "the reply at {reply:?} starts a turn of space below the card at {card:?}"
+    );
+}
+
 fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown) {
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

@@ -129,9 +129,10 @@ const IN_ADDRESS: &str = "the page tried to open an address holding the password
                           in there.";
 const ASKED_AGAIN: &str = "You asked the owner again, so this ask ended; the newer one tells you \
                            when they hand the browser back.";
-const NO_WINDOW: &str = "No dotori chat window is open on the PC that holds the browser, so the \
-                         owner cannot see a card. Ask the owner to open the dotori window on their PC and to ask \
-                         you again; while it is closed no card shows on Telegram, Slack or Discord either.";
+const NO_WINDOW: &str = "No dotori chat window is open on any of the owner's PCs, so the owner \
+                         cannot see a card. Ask the owner to open the dotori window on one of their PCs \
+                         and to ask you again; while none is open no card shows on Telegram, Slack or \
+                         Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
 
 fn touched() -> String {
@@ -3409,8 +3410,8 @@ impl Tool for BrowserTool {
                  The card itself tells the owner what happens to what they type, such as that \
                  you never see a password or that a code is not kept, so leave that out of \
                  `title` and `hint`. The owner answers in \
-                 the chat window on their PC, not on Telegram, Slack or Discord; when they talk to \
-                 you there, ask them to do it on their PC. You learn which button or link they \
+                 the chat window on any of their PCs, not on Telegram, Slack or Discord; when they \
+                 talk to you there, ask them to do it on a PC. You learn which button or link they \
                  pressed, which fields were filled, and the page after."
             }
             Action::LogIn => {
