@@ -4,6 +4,9 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+/// What dotori is called, whatever the owner named the assistant.
+pub(crate) const NAME: &str = env!("CARGO_PKG_NAME");
+
 /// This build's version, such as `0.1.1`.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 

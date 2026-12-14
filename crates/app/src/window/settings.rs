@@ -4749,7 +4749,7 @@ impl SettingsView {
                             .mt_2()
                             .text_2xl()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(NAME),
+                            .child(about::NAME),
                     )
                     .child(
                         div()
@@ -5017,8 +5017,6 @@ fn vault_failed(keeping: bool, error: &str) -> String {
 const VAULT_TRUSTED: &str = "vault-trusted";
 
 const LOGIN_SWITCH: &str = "login-switch";
-
-const NAME: &str = "dotori";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
 
 fn a_name(typed: &str, longest: usize) -> Result<(), String> {
