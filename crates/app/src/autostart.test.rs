@@ -95,4 +95,5 @@ fn a_program_a_package_installed_is_listed_by_the_package() {
     assert!(listed_by_package(Path::new("/usr/bin/dotori")));
     assert!(!listed_by_package(Path::new("/home/a/dotori/dotori")));
     assert!(!listed_by_package(Path::new("/usrlocal/dotori")));
+    assert!(!listed_by_package(Path::new("/usr/local/bin/dotori")));
 }

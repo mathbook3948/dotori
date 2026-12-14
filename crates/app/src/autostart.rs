@@ -120,7 +120,7 @@ fn list_in_launcher(program: &Path) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn listed_by_package(program: &Path) -> bool {
-    program.starts_with("/usr")
+    program.starts_with("/usr") && !program.starts_with("/usr/local")
 }
 
 #[cfg(target_os = "linux")]
