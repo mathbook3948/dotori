@@ -133,6 +133,10 @@ pub fn run_tray_loop(every: Duration, tick: impl FnMut() -> bool) -> Result<(), 
 /// share. A program that writes nothing to a console, such as a browser, shows no difference.
 #[must_use]
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that makes a command, and it keeps the console window closed"
+    )]
     let mut command = std::process::Command::new(program);
     without_console(&mut command);
     command

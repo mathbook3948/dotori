@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests start programs as they are, with no window to keep closed"
+)]
+
 use std::process::Command;
 use std::process::Stdio;
 
