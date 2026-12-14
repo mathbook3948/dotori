@@ -89,7 +89,7 @@ pub(crate) struct Chat {
     /// The line under the composer when the running assistant is another build than the window,
     /// naming it.
     pub(crate) other_build: fn() -> String,
-    /// The welcome's heading, and the composer's placeholder once the welcome has gone.
+    /// The composer's placeholder.
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
@@ -97,7 +97,6 @@ pub(crate) struct Chat {
     pub(crate) take_off: &'static str,
     /// A sent file's second line once the file is not where it was.
     pub(crate) file_gone: &'static str,
-    /// The lines under the welcome, one per line.
     /// How a call the owner allowed reads once it went well, and once it did not.
     pub(crate) succeeded: &'static str,
     pub(crate) failed: &'static str,

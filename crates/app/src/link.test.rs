@@ -173,3 +173,60 @@ impl Inbox for Nobody {
         Box::pin(async { Ok(()) })
     }
 }
+
+fn reached(updates: Vec<Update>) -> Option<Update> {
+    let (sent, heard) = mpsc::unbounded_channel();
+    let (say, _said) = mpsc::unbounded_channel();
+    for update in updates {
+        sent.send(update).expect("sent");
+    }
+    drop(sent);
+    let link = Link {
+        updates: heard,
+        say,
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime")
+        .block_on(link.reached())
+        .map(|(_, update)| update)
+}
+
+#[test]
+fn a_link_is_reached_past_the_moments_dotori_starts() {
+    let starting = || Update::Down(String::from(STARTING));
+    assert_eq!(
+        reached(vec![starting(), starting(), Update::Connected]),
+        Some(Update::Connected)
+    );
+    assert_eq!(
+        reached(vec![
+            starting(),
+            Update::Down(String::from(COULD_NOT_START))
+        ]),
+        Some(Update::Down(String::from(COULD_NOT_START))),
+        "a link that stays down hands over why"
+    );
+    assert_eq!(reached(vec![starting(), Update::Gone]), None);
+    assert_eq!(reached(vec![starting()]), None, "the link ended");
+}
+
+#[test]
+fn what_follows_the_welcome_waits_in_the_reached_link() {
+    let (sent, heard) = mpsc::unbounded_channel();
+    let (say, _said) = mpsc::unbounded_channel();
+    sent.send(Update::Connected).expect("sent");
+    sent.send(Update::Down(String::from(SILENT))).expect("sent");
+    let link = Link {
+        updates: heard,
+        say,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let (mut link, _) = runtime.block_on(link.reached()).expect("reached");
+    assert_eq!(
+        link.updates.try_recv().ok(),
+        Some(Update::Down(String::from(SILENT)))
+    );
+}
