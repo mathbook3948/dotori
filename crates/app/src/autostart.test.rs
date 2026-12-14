@@ -77,3 +77,22 @@ fn a_program_macos_runs_from_a_moved_copy_is_not_written_into_login() {
 
     assert!(refused.is_err());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_run_from_its_disk_image_is_not_written_into_login() {
+    let refused = write(
+        Path::new("/Volumes/dotori/dotori.app/Contents/MacOS/dotori"),
+        true,
+    );
+
+    assert!(refused.is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_a_package_installed_is_listed_by_the_package() {
+    assert!(listed_by_package(Path::new("/usr/bin/dotori")));
+    assert!(!listed_by_package(Path::new("/home/a/dotori/dotori")));
+    assert!(!listed_by_package(Path::new("/usrlocal/dotori")));
+}
