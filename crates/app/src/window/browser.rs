@@ -11,13 +11,12 @@ use gpui::WindowDecorations;
 use gpui::WindowHandle;
 use gpui::WindowOptions;
 use gpui::div;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::size;
 
 use crate::window::Title;
+use crate::window::chrome;
 use crate::window::chrome::Frame;
-use crate::window::chrome::TRAFFIC_LIGHTS;
 use crate::window::focus::FocusExt;
 use crate::window::parts::typeface;
 use crate::window::screen::ScreenView;
@@ -78,7 +77,7 @@ pub(crate) fn show(
         titlebar: Some(TitlebarOptions {
             title: Some(SharedString::from(browser_title())),
             appears_transparent: true,
-            traffic_light_position: Some(point(pt(TRAFFIC_LIGHTS.0), pt(TRAFFIC_LIGHTS.1))),
+            traffic_light_position: Some(chrome::traffic_lights()),
         }),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(String::from("dotori")),

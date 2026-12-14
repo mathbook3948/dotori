@@ -15,6 +15,7 @@ use gpui::Tiling;
 use gpui::Window;
 use gpui::WindowControlArea;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
 
 use crate::window::focus::TabStopExt;
@@ -38,9 +39,17 @@ const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
 pub(crate) const TOP_HEIGHT: f32 =
     STRIP_RESIZE_EDGE + 2. * (BUTTON_INSET - STRIP_RESIZE_EDGE) + ICON_BUTTON_SIDE;
 const MAC_SYSTEM_BUTTON_HEIGHT: f32 = 14.;
+const TRAFFIC_LIGHTS_LEFT: f32 = 16.;
+
 /// Where macOS draws its close, minimize and zoom buttons: on the center line of the strip's
-/// buttons.
-pub(crate) const TRAFFIC_LIGHTS: (f32, f32) = (16., (TOP_HEIGHT - MAC_SYSTEM_BUTTON_HEIGHT) / 2.);
+/// buttons. The strip grows with the windows' zoom and the system's buttons keep their own size,
+/// so only the strip's height is in points.
+pub(crate) fn traffic_lights() -> Point<Pixels> {
+    point(
+        pt(TRAFFIC_LIGHTS_LEFT),
+        (pt(TOP_HEIGHT) - Pixels::from(MAC_SYSTEM_BUTTON_HEIGHT)) / 2.,
+    )
+}
 
 /// How the OS frames a window: whether dotori draws the frame itself, and which edges sit
 /// against the screen or another window.

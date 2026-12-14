@@ -343,10 +343,7 @@ impl Windows {
             titlebar: Some(TitlebarOptions {
                 title: Some(SharedString::from(title)),
                 appears_transparent: true,
-                traffic_light_position: Some(point(
-                    pt(chrome::TRAFFIC_LIGHTS.0),
-                    pt(chrome::TRAFFIC_LIGHTS.1),
-                )),
+                traffic_light_position: Some(chrome::traffic_lights()),
             }),
             window_background: WindowBackgroundAppearance::Opaque,
             window_decorations: Some(WindowDecorations::Client),
