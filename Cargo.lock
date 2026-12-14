@@ -1956,9 +1956,9 @@ dependencies = [
 
 [[package]]
 name = "docxleaf"
-version = "0.2.2"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1131f5a48d1a227e28ba99dff3e528c549afbb4ad5b948e549bd194a9d6c5cc3"
+checksum = "e9e94cb61ecbfc436de6bb8adf9c99ebe52f1b16969e0594b898e2c0391b457f"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -5386,9 +5386,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13c3b7c123545bb0b75aa789ee5fde238cdcc56bf77a542af64aa0f2da4ca1d8"
+checksum = "50652c8678c9901ca21f182514de6e09121f7dd1e5a7eb3071c0f633b83a6f16"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]

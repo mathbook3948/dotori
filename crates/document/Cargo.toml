@@ -12,8 +12,8 @@ categories.workspace = true
 publish = false
 
 [dependencies]
-docxleaf = "0.2.2"
-pdfleaf = "0.1.6"
+docxleaf = "0.2.4"
+pdfleaf = "0.1.7"
 
 [dev-dependencies]
 zip = { version = "9.8.1", default-features = false }
