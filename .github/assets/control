@@ -1,0 +1,13 @@
+Package: dotori
+Version: {version}
+Architecture: amd64
+Maintainer: mathbook3948 <mathbook3948@users.noreply.github.com>
+Depends: {depends}, libvulkan1
+Recommends: bubblewrap
+Section: utils
+Priority: optional
+Homepage: https://github.com/mathbook3948/dotori
+Description: A personal assistant that lives in your tray
+ Talk to it in its chat window or from Slack, Telegram, or Discord. It
+ remembers what you tell it, gets things done on your PC and the web, and
+ asks before anything that touches your files or other people.

@@ -15,11 +15,11 @@ Talk to it in its chat window or from Slack, Telegram, or Discord, and it picks 
 
 ## Getting started
 
-Download the file for your system from [Releases](https://github.com/mathbook3948/dotori/releases) and unpack it. dotori isn't signed yet, so your system asks once before the first run:
+Download the file for your system from [Releases](https://github.com/mathbook3948/dotori/releases). dotori isn't signed yet, so your system asks once before the first run:
 
-* **Windows:** run `dotori.exe`. If SmartScreen stops it, click **More info**, then **Run anyway**.
-* **macOS:** move `dotori.app` to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
-* **Linux:** run `./dotori`. It needs glibc 2.35 or later, as in Ubuntu 22.04, and a Vulkan driver.
+* **Windows:** run the installer (`dotori-…-setup.exe`). If SmartScreen stops it, click **More info**, then **Run anyway**. It installs for your account without admin rights and adds dotori to the Start menu.
+* **macOS:** open the `.dmg`, drag `dotori` to Applications, and open it from there. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
+* **Linux:** on Debian or Ubuntu, install the `.deb` with `sudo apt install ./<file>.deb`. Elsewhere, unpack the `.tar.gz` and run `./dotori`. It needs glibc 2.35 or later, as in Ubuntu 22.04, and a Vulkan driver.
 
 The first run walks you through setup, starting with a key for the Anthropic API, the OpenAI API, or any OpenAI-compatible API. After that, dotori is in your tray.
 

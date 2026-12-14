@@ -98,7 +98,11 @@ fn list_in_launcher(program: &Path) -> Result<(), String> {
         Some(data) => data,
         None => user_folder()?.join(".local").join("share"),
     };
-    let icon = crate::window::app_icon::icon_png(ICON_SIDE)?;
+    let packaged = listed_by_package(program);
+    let icon = (!packaged)
+        .then(|| crate::window::app_icon::icon_png(ICON_SIDE))
+        .transpose()?;
+    let entry = (!packaged).then(|| desktop_entry(program)).transpose()?;
     place(
         &data
             .join("icons")
@@ -106,12 +110,17 @@ fn list_in_launcher(program: &Path) -> Result<(), String> {
             .join(format!("{ICON_SIDE}x{ICON_SIDE}"))
             .join("apps")
             .join("dotori.png"),
-        Some(&icon),
+        icon.as_deref(),
     )?;
     place(
         &data.join("applications").join(ENTRY),
-        Some(desktop_entry(program)?.as_bytes()),
+        entry.as_deref().map(str::as_bytes),
     )
+}
+
+#[cfg(target_os = "linux")]
+fn listed_by_package(program: &Path) -> bool {
+    program.starts_with("/usr") && !program.starts_with("/usr/local")
 }
 
 #[cfg(target_os = "linux")]
@@ -160,9 +169,10 @@ const AGENT: &str = "io.github.mathbook3948.dotori";
 #[cfg(target_os = "macos")]
 fn write(program: &Path, on: bool) -> Result<(), String> {
     let text = program.to_string_lossy();
-    if on && text.contains("/AppTranslocation/") {
+    if on && (text.contains("/AppTranslocation/") || program.starts_with("/Volumes")) {
         return Err(String::from(
-            "macOS runs dotori from a copy it moves; move dotori to Applications",
+            "dotori runs from a copy or a disk image that is gone at login; move dotori to \
+             Applications",
         ));
     }
     let agent = on.then(|| launch_agent(&text));

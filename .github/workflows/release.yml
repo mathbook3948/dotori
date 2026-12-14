@@ -142,50 +142,90 @@ jobs:
         run: |
           cargo install cargo-about --version "$CARGO_ABOUT" --locked --features cli
           cargo about generate --config .github/assets/about.toml --output-file THIRD-PARTY-NOTICES.html .github/assets/about.hbs
-      - name: Package
+      - name: Gather what every package carries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir carried
+          cp README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.html carried/
+          cp crates/app/fonts/OFL.txt carried/OFL-KakaoSmallSans.txt
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ needs.tag.outputs.name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item target/release/dotori.exe carried/
+          $version = $env:TAG.Substring(1)
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" "/O$PWD" `
+            "/DVersion=$version" "/DSource=$PWD\carried" "/DOutput=dotori-$env:TAG-windows-x64-setup" `
+            .github/assets/dotori.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the macOS disk image
+        if: runner.os == 'macOS'
         shell: bash
         env:
           TAG: ${{ needs.tag.outputs.name }}
         run: |
           set -euo pipefail
-          host="$(rustc -vV | sed -n 's/^host: //p')"
-          name="dotori-$TAG-$host"
+          mkdir image
+          app="image/dotori.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp target/release/dotori "$app/MacOS/"
+          cp carried/* "$app/Resources/"
+          mkdir dotori.iconset
+          for side in 16 32 128 256 512; do
+            target/release/dotori icon "$side" "dotori.iconset/icon_${side}x${side}.png"
+            target/release/dotori icon "$((side * 2))" "dotori.iconset/icon_${side}x${side}@2x.png"
+          done
+          iconutil --convert icns --output "$app/Resources/dotori.icns" dotori.iconset
+          sed "s/{version}/${TAG#v}/g" .github/assets/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          codesign --force --sign - image/dotori.app
+          ln -s /Applications image/Applications
+          hdiutil create -volname dotori -srcfolder image -fs HFS+ -format UDZO \
+            "dotori-$TAG-macos-arm64.dmg"
+      - name: Build the Linux package and archive
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TAG: ${{ needs.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          root=deb
+          install -Dm755 target/release/dotori "$root/usr/bin/dotori"
+          install -Dm644 .github/assets/dotori.desktop "$root/usr/share/applications/dotori.desktop"
+          for side in 32 48 64 128 256 512; do
+            icon="$root/usr/share/icons/hicolor/${side}x${side}/apps/dotori.png"
+            mkdir -p "$(dirname "$icon")"
+            target/release/dotori icon "$side" "$icon"
+          done
+          mkdir -p "$root/usr/share/doc/dotori"
+          cp carried/* "$root/usr/share/doc/dotori/"
+          mkdir -p debian "$root/DEBIAN"
+          printf 'Source: dotori\n\nPackage: dotori\nArchitecture: amd64\n' > debian/control
+          depends="$(dpkg-shlibdeps -O "$root/usr/bin/dotori" | sed -n 's/^shlibs:Depends=//p')"
+          rm -r debian
+          sed -e "s/{version}/$version/" -e "s/{depends}/$depends/" .github/assets/control \
+            > "$root/DEBIAN/control"
+          cat "$root/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$root" "dotori-$TAG-linux-amd64.deb"
+          dpkg-deb --info "dotori-$TAG-linux-amd64.deb"
+          name="dotori-$TAG-linux-x86_64"
           mkdir "$name"
-          cp README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.html "$name/"
-          cp crates/app/fonts/OFL.txt "$name/OFL-KakaoSmallSans.txt"
-          case "$RUNNER_OS" in
-            Windows)
-              cp target/release/dotori.exe "$name/"
-              7z a "$name.zip" "$name"
-              ;;
-            macOS)
-              app="$name/dotori.app/Contents"
-              mkdir -p "$app/MacOS" "$app/Resources"
-              cp target/release/dotori "$app/MacOS/"
-              mkdir dotori.iconset
-              for side in 16 32 128 256 512; do
-                target/release/dotori icon "$side" "dotori.iconset/icon_${side}x${side}.png"
-                target/release/dotori icon "$((side * 2))" "dotori.iconset/icon_${side}x${side}@2x.png"
-              done
-              iconutil --convert icns --output "$app/Resources/dotori.icns" dotori.iconset
-              version="${TAG#v}"
-              sed "s/{version}/$version/g" .github/assets/Info.plist > "$app/Info.plist"
-              plutil -lint "$app/Info.plist"
-              codesign --force --sign - "$name/dotori.app"
-              ditto -c -k --keepParent "$name" "$name.zip"
-              ;;
-            *)
-              cp target/release/dotori "$name/"
-              tar -czf "$name.tar.gz" "$name"
-              ;;
-          esac
+          cp target/release/dotori carried/* "$name/"
+          tar -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: dotori-${{ matrix.os }}
           if-no-files-found: error
           path: |
+            dotori-*-setup.exe
+            dotori-*.dmg
+            dotori-*.deb
             dotori-*.tar.gz
-            dotori-*.zip
 
   checksums:
     needs: build

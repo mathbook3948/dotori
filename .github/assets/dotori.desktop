@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=dotori
+Comment=A personal assistant that lives in your tray
+Exec=dotori
+Icon=dotori
+Terminal=false
+Categories=Utility;
+StartupWMClass=dotori
