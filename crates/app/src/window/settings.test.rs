@@ -2004,6 +2004,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::Connectors => "section-connectors",
             Section::Vault => "section-vault",
             Section::Pcs => "section-pcs",
+            Section::About => "section-about",
         };
         click(cx, selector);
         assert_eq!(view.read_with(cx, |view, _| view.section), section);
@@ -6043,5 +6044,57 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
         "the runner left keeps its own open form, not the removed one's"
     );
     settle(cx);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("login", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-general");
+    assert!(view.read_with(cx, |view, _| view.starts_at_login));
+
+    click(cx, LOGIN_SWITCH);
+    assert!(!view.read_with(cx, |view, _| view.starts_at_login));
+    assert_eq!(PcStore::new(&home).starts_at_login(), Ok(false));
+
+    click(cx, LOGIN_SWITCH);
+    assert!(view.read_with(cx, |view, _| view.starts_at_login));
+    assert_eq!(PcStore::new(&home).starts_at_login(), Ok(true));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("login-elsewhere", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    PcStore::new(&home)
+        .set_starts_at_login(false)
+        .expect("kept");
+    click(cx, "section-general");
+
+    assert!(!view.read_with(cx, |view, _| view.starts_at_login));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-about");
+
+    assert_eq!(view.read_with(cx, |view, _| view.section), Section::About);
+    assert!(cx.debug_bounds("about-version").is_some());
+    assert!(cx.debug_bounds("about-source").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }

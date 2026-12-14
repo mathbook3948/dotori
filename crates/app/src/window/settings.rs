@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::env;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
@@ -49,9 +50,11 @@ use gpui::svg;
 
 use tokio::sync::oneshot;
 
+use crate::about;
 use crate::accounts;
 use crate::accounts::Site;
 use crate::accounts::Unchanged;
+use crate::autostart;
 use crate::channel_states;
 use crate::character::Character;
 use crate::connector_add;
@@ -136,7 +139,9 @@ use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
 use crate::window::parts::Copied;
+use crate::window::parts::INFO_ICON;
 use crate::window::parts::LOCK_ICON;
+use crate::window::parts::OPEN_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PERSON_ICON;
 use crate::window::parts::PI_ICON;
@@ -177,6 +182,7 @@ use crate::window::table::named;
 use crate::window::table::table;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
+use crate::window::tokens::ABOUT;
 use crate::window::tokens::AVATAR;
 use crate::window::tokens::CHOICE;
 use crate::window::tokens::FIELD_RADIUS;
@@ -293,6 +299,8 @@ pub(crate) struct SettingsView {
     glide: Option<Glide>,
     greeting_picture: Entity<Head>,
     avatar_picture: Entity<Head>,
+    about_picture: Entity<Head>,
+    starts_at_login: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -489,15 +497,17 @@ enum Group {
     Assistant,
     Ai,
     Connections,
+    About,
 }
 
 impl Group {
-    fn label(self) -> String {
+    fn label(self) -> Option<String> {
         let said = &words().settings;
         match self {
-            Self::Assistant => (said.group_assistant)(),
-            Self::Ai => said.group_ai.to_owned(),
-            Self::Connections => said.group_connections.to_owned(),
+            Self::Assistant => Some((said.group_assistant)()),
+            Self::Ai => Some(said.group_ai.to_owned()),
+            Self::Connections => Some(said.group_connections.to_owned()),
+            Self::About => None,
         }
     }
 }
@@ -512,10 +522,11 @@ enum Section {
     Connectors,
     Vault,
     Pcs,
+    About,
 }
 
 impl Section {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Profile,
         Self::General,
         Self::Model,
@@ -524,6 +535,7 @@ impl Section {
         Self::Connectors,
         Self::Vault,
         Self::Pcs,
+        Self::About,
     ];
 
     fn group(self) -> Group {
@@ -531,6 +543,7 @@ impl Section {
             Self::Profile | Self::General => Group::Assistant,
             Self::Model | Self::SubSessions => Group::Ai,
             Self::Messengers | Self::Connectors | Self::Vault | Self::Pcs => Group::Connections,
+            Self::About => Group::About,
         }
     }
 
@@ -544,6 +557,7 @@ impl Section {
             Self::Connectors => "connectors",
             Self::Pcs => "pcs",
             Self::Vault => "vault",
+            Self::About => "about",
         }
     }
 
@@ -558,6 +572,7 @@ impl Section {
             Self::Connectors => all.settings.connectors_title,
             Self::Pcs => all.pcs.title,
             Self::Vault => all.settings.vault_title,
+            Self::About => all.settings.about,
         }
     }
 
@@ -571,6 +586,7 @@ impl Section {
             Self::Connectors => PLUG_ICON,
             Self::Pcs => SCREEN_ICON,
             Self::Vault => LOCK_ICON,
+            Self::About => INFO_ICON,
         }
     }
 }
@@ -583,6 +599,7 @@ pub(crate) enum Part {
     Language,
     Zone,
     Browser,
+    Login,
     Model,
     SubSessions,
     Search,
@@ -593,16 +610,18 @@ pub(crate) enum Part {
     Instructions,
     Pcs,
     Vault,
+    About,
 }
 
 impl Part {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 17] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
         Self::Language,
         Self::Zone,
         Self::Browser,
+        Self::Login,
         Self::Model,
         Self::SubSessions,
         Self::Search,
@@ -612,6 +631,7 @@ impl Part {
         Self::Connectors,
         Self::Pcs,
         Self::Vault,
+        Self::About,
     ];
 
     fn is_rows(self) -> bool {
@@ -623,6 +643,7 @@ impl Part {
                 | Self::Language
                 | Self::Zone
                 | Self::Browser
+                | Self::Login
                 | Self::Slack
                 | Self::Telegram
                 | Self::Discord
@@ -638,19 +659,23 @@ impl Part {
                 | Self::Connectors
                 | Self::Pcs
                 | Self::Vault
+                | Self::About
         )
     }
 
     fn section(self) -> Section {
         match self {
             Self::Identity | Self::Instructions => Section::Profile,
-            Self::Look | Self::Language | Self::Zone | Self::Browser => Section::General,
+            Self::Look | Self::Language | Self::Zone | Self::Browser | Self::Login => {
+                Section::General
+            }
             Self::Model | Self::Search => Section::Model,
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Messengers,
             Self::Connectors => Section::Connectors,
             Self::Pcs => Section::Pcs,
             Self::Vault => Section::Vault,
+            Self::About => Section::About,
         }
     }
 
@@ -671,6 +696,8 @@ impl Part {
             Self::Instructions => "part-instructions",
             Self::Pcs => "part-pcs",
             Self::Vault => "part-vault",
+            Self::Login => "part-login",
+            Self::About => "part-about",
         }
     }
 }
@@ -998,6 +1025,7 @@ impl SettingsView {
             }
             input
         });
+        let starts_at_login = PcStore::new(&home).starts_at_login().unwrap_or(true);
         let mut view = Self {
             title: walk
                 .is_some()
@@ -1101,6 +1129,8 @@ impl SettingsView {
             glide: None,
             greeting_picture: cx.new(|_| Head::new(GREETING, |theme| theme.canvas)),
             avatar_picture: cx.new(|_| Head::new(AVATAR, |theme| theme.surface)),
+            about_picture: cx.new(|_| Head::new(ABOUT, |theme| theme.surface)),
+            starts_at_login,
         };
         view.show_saved_key(cx);
         view.saved = ALL_PARTS
@@ -1417,6 +1447,9 @@ impl SettingsView {
         self.connector_picking = false;
         if section == Section::General {
             self.zone = Routines::of(&self.home).zone_name().ok().flatten();
+            self.starts_at_login = PcStore::new(&self.home)
+                .starts_at_login()
+                .unwrap_or(self.starts_at_login);
         }
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
@@ -1943,6 +1976,9 @@ impl SettingsView {
 
     fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
+        if self.section == Section::About {
+            return div();
+        }
         if self.section == Section::Connectors {
             let adding = self
                 .connector_form
@@ -2024,6 +2060,7 @@ impl SettingsView {
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
+                    Part::Login => self.login_card(theme, cx).into_any_element(),
                     Part::Model => self.model_card(theme, window, cx).into_any_element(),
                     Part::SubSessions => {
                         self.sub_sessions_card(theme, window, cx).into_any_element()
@@ -2038,6 +2075,7 @@ impl SettingsView {
                     }
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
+                    Part::About => self.about_card(theme).into_any_element(),
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
@@ -2108,7 +2146,7 @@ impl SettingsView {
         for section in Section::ALL {
             if group != Some(section.group()) {
                 group = Some(section.group());
-                list = list.child(self.group_name(section.group(), theme));
+                list = list.child(group_name(section.group(), theme));
             }
             list = list.child(self.section_item(section, theme, cx));
         }
@@ -2120,18 +2158,6 @@ impl SettingsView {
             .pt_1()
             .pb_4()
             .child(list)
-    }
-
-    fn group_name(&self, group: Group, theme: &Theme) -> Div {
-        div()
-            .debug_selector(move || format!("group-{group:?}"))
-            .px_3()
-            .pt(px(12.))
-            .pb_1()
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(theme.muted)
-            .child(group.label())
     }
 
     fn section_item(
@@ -4654,6 +4680,103 @@ impl SettingsView {
         )
     }
 
+    fn login_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        form::row_beside(
+            theme,
+            words().settings.start_at_login,
+            switch(
+                theme,
+                LOGIN_SWITCH,
+                self.starts_at_login,
+                self.flipped(LOGIN_SWITCH),
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| view.flip_login(cx))),
+            [],
+        )
+    }
+
+    fn flip_login(&mut self, cx: &mut Context<Self>) {
+        let on = !self.starts_at_login;
+        match autostart::choose(&PcStore::new(&self.home), on) {
+            Ok(()) => {
+                self.slid(LOGIN_SWITCH, 0);
+                self.starts_at_login = on;
+                self.note = None;
+            }
+            Err(error) => {
+                eprintln!("dotori: the start at login stays as it was: {error}");
+                self.note = Some(Note::Failed(SharedString::new_static(
+                    words().settings.start_at_login_failed,
+                )));
+            }
+        }
+        cx.notify();
+    }
+
+    fn about_card(&self, theme: &Theme) -> Div {
+        let said = &words().settings;
+        let notices = env::current_exe()
+            .ok()
+            .and_then(|program| about::notices(&program))
+            .map(|path| {
+                form::row_beside(
+                    theme,
+                    said.notices,
+                    icon_button("about-notices", OPEN_ICON, said.notices_open, theme)
+                        .in_tab_order(theme)
+                        .on_click(move |_, _, cx| cx.open_with_system(&path)),
+                    [],
+                )
+            });
+        let rows = [
+            Some(form::row_beside(
+                theme,
+                said.license,
+                div().text_color(theme.muted).child(about::LICENSE),
+                [],
+            )),
+            notices,
+            Some(form::row_beside(
+                theme,
+                said.source,
+                link(theme, "about-source", about::source_shown(), about::SOURCE),
+                [],
+            )),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GROUP_GAP))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .pt_6()
+                    .child(self.about_picture.clone())
+                    .child(
+                        div()
+                            .mt_2()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(about::NAME),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "about-version".to_owned())
+                            .text_sm()
+                            .text_color(theme.muted)
+                            .child(about::VERSION),
+                    ),
+            )
+            .child(form::filled(
+                theme,
+                form::rows(theme, rows.into_iter().flatten()),
+            ))
+    }
+
     fn pick_browser(&mut self, cx: &mut Context<Self>) {
         if self.browsing.is_some() {
             return;
@@ -4904,6 +5027,8 @@ fn vault_failed(keeping: bool, error: &str) -> String {
 }
 
 const VAULT_TRUSTED: &str = "vault-trusted";
+
+const LOGIN_SWITCH: &str = "login-switch";
 const VAULT_LOOK_EVERY: Duration = Duration::from_secs(3);
 
 fn a_name(typed: &str, longest: usize) -> Result<(), String> {
@@ -6179,6 +6304,21 @@ fn channel_card(
             )
             .child(switch),
     )
+}
+
+fn group_name(group: Group, theme: &Theme) -> Div {
+    let named = div().debug_selector(move || format!("group-{group:?}"));
+    match group.label() {
+        Some(label) => named
+            .px_3()
+            .pt(px(12.))
+            .pb_1()
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(theme.muted)
+            .child(label),
+        None => named.mx_3().my(px(12.)).h(px(1.)).bg(theme.line),
+    }
 }
 
 pub(super) fn switch(

@@ -305,6 +305,7 @@ size:
   picture: 56px
   greeting: 72px
   avatar: 60px
+  about: 96px
   swatch: 48px
   dot: 22px
   field-tall: 96px
@@ -448,7 +449,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
 - The only motions that repeat are the thinking mark breathing with `motion.working`, dotori's character wherever it stands for dotori, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
-- dotori's character is alive wherever it stands for dotori: at the top of the chat window, on the splash, on the onboarding greeting and above the wardrobe. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
+- dotori's character is alive wherever it stands for dotori: at the top of the chat window, on the splash, on the onboarding greeting, above the wardrobe and on the about page. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
