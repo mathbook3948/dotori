@@ -184,6 +184,7 @@ use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
+use crate::words::facts;
 use crate::words::words;
 
 /// The settings window. It changes the settings, which the daemon follows while it runs.
@@ -2337,7 +2338,7 @@ impl SettingsView {
                     [(84., 12.), (128., 12.)],
                 ))
                 .into_any_element(),
-            Some((state, color)) => div()
+            Some((state, version, color)) => div()
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -2345,7 +2346,12 @@ impl SettingsView {
                 .when(!who.is_empty(), |cell| {
                     cell.child(div().text_size(px(13.)).child(line(who)))
                 })
-                .child(div().text_xs().text_color(color).child(line(state)))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(color)
+                        .child(line(facts(&state, &[version]))),
+                )
                 .into_any_element(),
         };
         let remove = table::remove(
@@ -2683,14 +2689,17 @@ impl SettingsView {
         let plan = account.and_then(|account| account.plan.clone());
         let detail = match status {
             Some(status) => account_state_line(theme, &selector, plan.as_deref(), status, active),
-            None => div().text_xs().text_color(theme.muted).child(line(in_use(
-                active,
-                match (&plan, &id) {
-                    (Some(plan), _) => plan.clone(),
-                    (None, None) => words.account_default_detail.to_owned(),
-                    (None, Some(_)) => String::new(),
-                },
-            ))),
+            None => {
+                let said = match (active, &id, &plan) {
+                    (true, _, _) => words.account_active,
+                    (false, None, None) => words.account_default_detail,
+                    (false, _, _) => "",
+                };
+                div()
+                    .text_xs()
+                    .text_color(theme.muted)
+                    .child(line(facts(said, &[plan.as_deref().unwrap_or_default()])))
+            }
         };
         let icon = |name: String, icon: &'static str| {
             let debug = name.clone();
@@ -4129,7 +4138,7 @@ impl SettingsView {
             );
             let id = site.id.as_deref().unwrap_or(said.no_id);
             let login = if site.trusted {
-                said.trusted
+                said.logs_in_alone
             } else {
                 said.login_asks
             };
@@ -6554,30 +6563,23 @@ fn account_state_line(
     status: &ProviderStatus,
     active: bool,
 ) -> Div {
-    let Some((said, color)) = provider_state_text(theme, status) else {
+    let Some((said, version, color)) = provider_state_text(theme, status) else {
         return div().flex_none().child(Skeleton::row(
             theme,
             SharedString::from(format!("provider-account-skeleton-{selector}")),
             [(36., 12.), (104., 12.)],
         ));
     };
-    let said = match plan_beside(plan, status) {
-        Some(plan) => format!("{plan}, {said}"),
-        None => said,
+    let plan = plan_beside(plan, status).unwrap_or_default();
+    let said = if active && matches!(status, ProviderStatus::Ready { .. }) {
+        words().settings.account_active
+    } else {
+        &said
     };
     div()
         .text_xs()
         .text_color(color)
-        .child(line(in_use(active, said)))
-}
-
-fn in_use(active: bool, said: String) -> String {
-    let words = &words().settings;
-    match (active, said.is_empty()) {
-        (false, _) => said,
-        (true, true) => words.account_active.to_owned(),
-        (true, false) => format!("{}, {said}", words.account_active),
-    }
+        .child(line(facts(said, &[plan, version])))
 }
 
 fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {
@@ -6594,27 +6596,20 @@ fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<
     }
 }
 
-fn provider_state_text(theme: &Theme, status: &ProviderStatus) -> Option<(String, Rgba)> {
+fn provider_state_text<'a>(
+    theme: &Theme,
+    status: &'a ProviderStatus,
+) -> Option<(String, &'a str, Rgba)> {
     let words = &words().settings;
     Some(match status {
         ProviderStatus::Checking => return None,
-        ProviderStatus::Missing => (words.account_missing.to_owned(), theme.danger),
-        ProviderStatus::SignedOut { version } => (
-            if version.is_empty() {
-                words.account_needs_login.to_owned()
-            } else {
-                format!("{}, {version}", words.account_needs_login)
-            },
-            theme.warn,
-        ),
-        ProviderStatus::Present { version } => (
-            if version.is_empty() {
-                words.account_present.to_owned()
-            } else {
-                format!("{}, {version}", words.account_present)
-            },
-            theme.muted,
-        ),
+        ProviderStatus::Missing => (words.account_missing.to_owned(), "", theme.danger),
+        ProviderStatus::SignedOut { version } => {
+            (words.account_needs_login.to_owned(), version, theme.warn)
+        }
+        ProviderStatus::Present { version } => {
+            (words.account_present.to_owned(), version, theme.muted)
+        }
         ProviderStatus::Ready {
             version,
             account,
@@ -6624,16 +6619,9 @@ fn provider_state_text(theme: &Theme, status: &ProviderStatus) -> Option<(String
                 Some(plan) if account.is_none() => (words.account_signed_in_with)(plan),
                 _ => words.account_signed_in.to_owned(),
             };
-            (
-                if version.is_empty() {
-                    said
-                } else {
-                    format!("{said}, {version}")
-                },
-                theme.muted,
-            )
+            (said, version, theme.muted)
         }
-        ProviderStatus::Failed => (words.account_failed.to_owned(), theme.warn),
+        ProviderStatus::Failed => (words.account_failed.to_owned(), "", theme.warn),
     })
 }
 

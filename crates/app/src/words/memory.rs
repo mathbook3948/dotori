@@ -32,13 +32,13 @@ pub(crate) struct Memory {
 
 pub(crate) const KOREAN: Memory = Memory {
     title: "기억",
-    about: || String::from("대화에서 알게 된 것들을 모아 뒀어요."),
+    about: || String::from("대화에서 알게 된 것들을 모아 뒀어요"),
     search: "기억 검색",
     empty: "아직 기억이 없어요",
-    empty_hint: "대화하면서 알게 된 것을 여기에 모아 둘게요.",
-    no_match: "찾는 기억이 없어요.",
-    failed: "기억을 읽지 못했어요.",
-    loading: "불러오는 중이에요.",
+    empty_hint: "대화하면서 알게 된 것을 여기에 모아 둘게요",
+    no_match: "찾는 기억이 없어요",
+    failed: "기억을 읽지 못했어요",
+    loading: "불러오는 중이에요",
     previous: "옛 기억",
     next: "새 기억",
     erase_title: "이 기억을 지울까요?",
@@ -47,12 +47,12 @@ pub(crate) const KOREAN: Memory = Memory {
     learned_column: "알게 된 날",
     overview: |records, facts| {
         if records == 0 {
-            String::from("아직 읽은 기록이 없어요.")
+            String::from("아직 읽은 기록이 없어요")
         } else if facts == 0 {
-            format!("기록 {}개를 읽었지만 아직 기억은 없어요.", count(records))
+            format!("기록 {}개를 읽었지만 아직 기억은 없어요", count(records))
         } else {
             format!(
-                "기록 {}개에서 기억 {}개를 간직하고 있어요.",
+                "기록 {}개에서 기억 {}개를 간직하고 있어요",
                 count(records),
                 count(facts)
             )
