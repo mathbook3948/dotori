@@ -84,6 +84,7 @@ use crate::home::Home;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+const ICON_LARGEST: u32 = 1024;
 const USAGE: &str = "usage: dotori [window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
@@ -151,7 +152,10 @@ fn main() -> ExitCode {
 }
 
 fn icon(side: Option<String>, path: Option<String>) -> Result<(), String> {
-    let (Some(side), Some(path)) = (side.and_then(|side| side.parse().ok()), path) else {
+    let side = side
+        .and_then(|side| side.parse::<u32>().ok())
+        .filter(|side| (1..=ICON_LARGEST).contains(side));
+    let (Some(side), Some(path)) = (side, path) else {
         return Err(String::from(USAGE));
     };
     window::app_icon::write_png(side, std::path::Path::new(&path))
