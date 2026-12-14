@@ -304,7 +304,7 @@ impl ChatView {
                     thinking(theme.muted, ("form-working", id)),
                 ),
             };
-            return Some(line.mb(px(TURN_SPACE)).into_any_element());
+            return Some(turn(line).into_any_element());
         }
         let shell = div()
             .id(("form-card", id))

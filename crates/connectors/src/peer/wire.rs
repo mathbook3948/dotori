@@ -31,7 +31,7 @@ pub(crate) const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 pub(crate) const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
@@ -186,6 +186,24 @@ impl Outbox {
         }
         self.queue.bytes.fetch_sub(length, Ordering::SeqCst);
         self.hang_up();
+        false
+    }
+
+    /// Queues `message` without waiting only while what is queued and the message come to at most
+    /// `room` bytes, and says whether it was queued. A message left out keeps the line up, so it
+    /// suits messages a newer one makes worthless, such as a picture of a screen.
+    pub fn offer(&self, message: Arc<[u8]>, room: usize) -> bool {
+        if self.queue.hung_up.load(Ordering::SeqCst) {
+            return false;
+        }
+        let length = message.len();
+        let before = self.queue.bytes.fetch_add(length, Ordering::SeqCst);
+        if before.saturating_add(length) <= room.min(QUEUE_BYTES)
+            && self.send.try_send(message).is_ok()
+        {
+            return true;
+        }
+        self.queue.bytes.fetch_sub(length, Ordering::SeqCst);
         false
     }
 

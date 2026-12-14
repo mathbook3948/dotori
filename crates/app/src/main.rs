@@ -8,6 +8,7 @@
 )]
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod about;
 mod accounts;
 mod asked;
 mod autostart;
@@ -58,6 +59,7 @@ mod room_reading;
 mod routines;
 mod sandbox;
 mod screen_link;
+mod screen_relay;
 mod search_eval;
 mod secrets;
 mod settings;
@@ -101,7 +103,7 @@ fn main() -> ExitCode {
         dotori_native::print_to_terminal();
     }
     if matches!(command.as_deref(), Some("--version" | "-V")) {
-        println!("{}", tray::version());
+        println!("dotori {}", about::VERSION);
         return ExitCode::SUCCESS;
     }
     if command.as_deref() == Some("sandbox") {

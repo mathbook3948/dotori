@@ -152,6 +152,17 @@ pub(crate) struct Settings {
     pub(crate) browser_title: &'static str,
     pub(crate) choose_path: &'static str,
     pub(crate) browser_not_a_file: &'static str,
+    /// The switch that starts dotori when the owner logs in to this PC.
+    pub(crate) start_at_login: &'static str,
+    pub(crate) start_at_login_failed: &'static str,
+    /// The section that says which dotori this is.
+    pub(crate) about: &'static str,
+    pub(crate) license: &'static str,
+    /// The notices of the open source dotori is built from.
+    pub(crate) notices: &'static str,
+    /// The tooltip of the button that opens the notices.
+    pub(crate) notices_open: &'static str,
+    pub(crate) source: &'static str,
     /// The caption at the top of the connections section, which calls the assistant by its name.
     pub(crate) elsewhere_about: fn() -> String,
     /// The caption of the Slack card, which calls the assistant by its name.
@@ -407,6 +418,13 @@ pub(crate) const KOREAN: Settings = Settings {
     browser_title: "브라우저",
     choose_path: "찾아보기",
     browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
+    start_at_login: "로그인할 때 시작하기",
+    start_at_login_failed: "로그인할 때 시작할지 바꾸지 못했어요",
+    about: "정보",
+    license: "라이선스",
+    notices: "오픈소스 라이선스",
+    notices_open: "열기",
+    source: "소스 코드",
     elsewhere_about: || {
         format!(
             "켜 둔 메신저에서도 {} 답해요",
@@ -690,6 +708,13 @@ pub(crate) const ENGLISH: Settings = Settings {
     browser_title: "Browser",
     choose_path: "Choose",
     browser_not_a_file: "There is no browser file at that path. Enter the full path of its executable.",
+    start_at_login: "Start at login",
+    start_at_login_failed: "I couldn't change whether I start at login.",
+    about: "About",
+    license: "License",
+    notices: "Open source licenses",
+    notices_open: "Open",
+    source: "Source code",
     elsewhere_about: || {
         format!(
             "{} answers in each messenger you turn on.",
