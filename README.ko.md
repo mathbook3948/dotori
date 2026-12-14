@@ -7,7 +7,7 @@
 
 트레이에 상주하는 개인 비서입니다.
 
-전용 채팅창에서 말을 걸든 Slack, Telegram, Discord에서 말을 걸든 같은 대화로 이어집니다. 들은 내용을 기억하고, PC와 웹에서 일을 대신 처리하며, 파일을 건드리거나 다른 사람과 관련된 일은 먼저 물어봅니다.
+전용 채팅창에서 말을 걸든 Slack, Telegram, Discord에서 말을 걸든 같은 대화로 이어집니다. 들은 내용은 기억해 두고 PC와 웹에서 할 일을 대신 처리합니다. 파일을 건드리거나 다른 사람이 얽힌 일은 먼저 물어봅니다.
 
 <p align="center">
   <img src=".github/assets/chat-light.png" width="49%" alt="밝은 테마의 dotori 채팅창. dotori가 알림을 맞추고, 친구가 추천한 책 제목을 찾아 주고, 셸 명령을 실행하기 전에 허락을 묻는다.">
@@ -22,7 +22,7 @@
 * **macOS:** `dotori.app`을 응용 프로그램 폴더로 옮기고 엽니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
 * **Linux:** `./dotori`를 실행합니다. Ubuntu 22.04 이상(glibc 2.35 이상)과 Vulkan 드라이버가 필요합니다.
 
-처음 실행하면 설정을 안내합니다. Anthropic API, OpenAI API, 또는 OpenAI 호환 API 키부터 넣으면 됩니다. 그 뒤로는 트레이에서 dotori를 열 수 있습니다.
+처음 실행하면 시작하기 창이 열립니다. Anthropic, OpenAI, OpenAI 호환 API 가운데 하나의 키만 넣으면 됩니다. 그다음부터는 트레이에서 dotori를 엽니다.
 
 아직 초기 단계라 디스크에 저장하는 형식이 버전마다 바뀔 수 있습니다.
 
@@ -34,10 +34,10 @@ Rust 1.100 이상이 필요합니다. Linux에서는 먼저 `libxkbcommon-dev`�
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
 
-개발에 참여하려면 [CONTRIBUTING](.github/CONTRIBUTING.md)을 보세요. 내부 동작은 [`docs/`](docs/README.md)에 정리되어 있습니다.
+개발에 참여하려면 [CONTRIBUTING](.github/CONTRIBUTING.md)을 보세요. 내부 동작은 [`docs/`](docs/README.md)에서 볼 수 있습니다.
 
 ## 라이선스
 
 [Apache License 2.0](LICENSE-APACHE) 또는 [MIT 라이선스](LICENSE-MIT) 중 하나를 골라 사용할 수 있습니다.
 
-명시적으로 달리 밝히지 않는 한, Apache-2.0 라이선스에 정의된 대로 이 프로젝트에 포함되도록 제출한 기여는 추가 조건 없이 위의 두 라이선스로 이중 라이선스됩니다.
+따로 밝히지 않으면 이 프로젝트에 보낸 기여(Apache-2.0 라이선스의 정의를 따름)도 추가 조건 없이 위 두 라이선스를 함께 따릅니다.
