@@ -586,3 +586,107 @@ fn no_string_names_how_a_routine_works_inside() {
         }
     }
 }
+
+fn last_word(text: &str) -> &str {
+    text.trim_end_matches(|c: char| !(hangul(&c.to_string()) || c.is_alphanumeric()))
+        .rsplit(' ')
+        .next()
+        .unwrap_or_default()
+}
+
+fn ends_in_a_noun_made_from_a_verb(word: &str) -> bool {
+    const ENDINGS: [&str; 7] = ["됨", "함", "짐", "뀜", "김", "음", "임"];
+    const NAMES: [&str; 4] = ["다음", "처음", "낮음", "높음"];
+    word == "중"
+        || ENDINGS.iter().any(|end| word.ends_with(end))
+            && !NAMES.iter().any(|name| word.ends_with(name))
+}
+
+#[test]
+fn a_noun_made_from_a_verb_is_caught() {
+    for said in [
+        "로그인됨",
+        "아직 연결되지 않음",
+        "바뀜",
+        "지워짐",
+        "사용 중",
+        "파일 고르는 중",
+        "3분 전 끊김",
+    ] {
+        assert!(ends_in_a_noun_made_from_a_verb(last_word(said)), "{said}");
+    }
+    for said in [
+        "이름",
+        "지침",
+        "다음",
+        "높음",
+        "로그인",
+        "지금 쓰고 있어요",
+        "새 파일",
+        "(끝부분만 보여요)",
+    ] {
+        assert!(!ends_in_a_noun_made_from_a_verb(last_word(said)), "{said}");
+    }
+}
+
+#[test]
+fn no_korean_string_says_a_state_in_a_noun_made_from_a_verb() {
+    let words = of(Language::Korean);
+    let functions = every_function(words)
+        .into_iter()
+        .filter(|(name, _)| *name != "every string")
+        .map(|(name, text)| (name.to_owned(), text));
+    for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+        for piece in text.split([',', '\n', '(', ')']) {
+            assert!(
+                !ends_in_a_noun_made_from_a_verb(last_word(piece)),
+                "{name} says a state as a noun, such as 로그인됨, where it should say it in 해요체, such as 로그인했어요: {text}"
+            );
+        }
+    }
+}
+
+fn first_sentence(text: &str) -> &str {
+    let first = text.split(". ").next().unwrap_or_default();
+    first.trim_end_matches(['.', '?', ')'])
+}
+
+#[test]
+fn every_korean_caption_note_and_failure_is_a_sentence_in_haeyo() {
+    let words = of(Language::Korean);
+    let functions = every_function(words)
+        .into_iter()
+        .map(|(name, text)| (name.rsplit('.').next().unwrap_or(name).to_owned(), text));
+    let telling: Vec<(String, String)> = fixed_strings(words)
+        .into_iter()
+        .chain(functions)
+        .filter(|(name, text)| {
+            ["_about", "_failed", "_help", "_note"]
+                .iter()
+                .any(|end| name.ends_with(end))
+                || text.starts_with('(')
+        })
+        .collect();
+    assert!(
+        telling.len() >= 10,
+        "captions, notes and failures are read by name"
+    );
+    for (name, text) in telling {
+        assert!(
+            first_sentence(&text).ends_with('요'),
+            "{name} tells the owner something, so it is a sentence that ends in 요: {text}"
+        );
+    }
+}
+
+#[test]
+fn facts_put_sentences_first_and_their_values_in_parentheses() {
+    assert_eq!(facts(&["로그인했어요"], &["2.1.0"]), "로그인했어요 (2.1.0)");
+    assert_eq!(
+        facts(&["지금 쓰고 있어요", "로그인했어요"], &["Max", "2.1.0"]),
+        "지금 쓰고 있어요. 로그인했어요 (Max, 2.1.0)"
+    );
+    assert_eq!(facts(&["", "설치돼 있어요"], &[""]), "설치돼 있어요");
+    assert_eq!(facts(&[""], &["Max"]), "Max");
+    assert_eq!(facts(&[], &[]), "");
+}

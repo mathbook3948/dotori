@@ -41,7 +41,7 @@ fn a_long_value_is_cut_until_the_whole_is_asked_for() {
     let (whole, _) = asked_fields("write_file", &input, true);
 
     assert!(shortened);
-    assert!(cut[0].1.ends_with("(전체 610자 중 앞부분)"));
+    assert!(cut[0].1.ends_with("(전체 610자 중 앞부분만 보여요)"));
     assert_eq!(whole[0].1.chars().count(), SHOWN_VALUE + 10);
 
     speak(Language::English);

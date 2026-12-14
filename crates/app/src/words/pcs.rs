@@ -59,14 +59,14 @@ pub(crate) const KOREAN: Pcs = Pcs {
     pc_column: "PC",
     state_column: "상태",
     remove: "연결 끊기",
-    connected: "연결됨",
+    connected: "연결돼 있어요",
     dropped: |passed| match passed {
-        0..60 => String::from("방금 끊김"),
-        60..3600 => format!("{}분 전 끊김", passed / 60),
-        3600..86400 => format!("{}시간 전 끊김", passed / 3600),
-        _ => format!("{}일 전 끊김", passed / 86400),
+        0..60 => String::from("방금 끊겼어요"),
+        60..3600 => format!("{}분 전에 끊겼어요", passed / 60),
+        3600..86400 => format!("{}시간 전에 끊겼어요", passed / 3600),
+        _ => format!("{}일 전에 끊겼어요", passed / 86400),
     },
-    never_connected: "아직 연결되지 않음",
+    never_connected: "아직 연결한 적이 없어요",
 };
 
 pub(crate) const ENGLISH: Pcs = Pcs {
