@@ -7,7 +7,7 @@ fn drawn(path: &str) -> resvg::tiny_skia::Pixmap {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(128, 128).expect("a pixmap");
     resvg::render(
         &tree,
-        resvg::tiny_skia::Transform::from_scale(0.25, 0.25),
+        resvg::tiny_skia::Transform::from_row(0.25, 0., 0., 0.25, -MARGIN / 4., -MARGIN / 4.),
         &mut pixmap.as_mut(),
     );
     pixmap
