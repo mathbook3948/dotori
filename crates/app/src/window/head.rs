@@ -11,16 +11,13 @@ use gpui::Div;
 use gpui::Render;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
-use gpui::radians;
-use gpui::size;
 
 use crate::window::figure;
+use crate::window::figure::Affine;
 use crate::window::figure::FEET;
 use crate::window::figure::Moves;
 use crate::window::figure::Shape;
@@ -137,9 +134,9 @@ impl Render for Head {
         let character = identity::character();
         let shape = figure::shape(character.kind);
         let moves = Moves {
-            body: pose.body().transformation(),
-            top: pose.body().then(pose.top(shape)).transformation(),
-            eyes: pose.body().then(pose.eyes(shape)).transformation(),
+            body: pose.body(),
+            top: pose.body().then(pose.top(shape)),
+            eyes: pose.body().then(pose.eyes(shape)),
         };
         div()
             .flex_none()
@@ -351,84 +348,6 @@ fn rock(t: f32) -> Pose {
     pose.lift = 5. * wave.abs();
     pose.look = 14. * wave;
     pose
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Affine {
-    a: f32,
-    b: f32,
-    c: f32,
-    d: f32,
-    e: f32,
-    f: f32,
-}
-
-impl Affine {
-    fn moved(x: f32, y: f32) -> Self {
-        Self {
-            a: 1.,
-            b: 0.,
-            c: 0.,
-            d: 1.,
-            e: x,
-            f: y,
-        }
-    }
-
-    fn turned(degrees: f32, x: f32, y: f32) -> Self {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        Self::moved(x, y)
-            .then(Self {
-                a: cos,
-                b: sin,
-                c: -sin,
-                d: cos,
-                e: 0.,
-                f: 0.,
-            })
-            .then(Self::moved(-x, -y))
-    }
-
-    fn stretched(sx: f32, sy: f32, x: f32, y: f32) -> Self {
-        Self::moved(x, y)
-            .then(Self {
-                a: sx,
-                b: 0.,
-                c: 0.,
-                d: sy,
-                e: 0.,
-                f: 0.,
-            })
-            .then(Self::moved(-x, -y))
-    }
-
-    fn then(self, inner: Self) -> Self {
-        Self {
-            a: self.a * inner.a + self.c * inner.b,
-            b: self.b * inner.a + self.d * inner.b,
-            c: self.a * inner.c + self.c * inner.d,
-            d: self.b * inner.c + self.d * inner.d,
-            e: self.a * inner.e + self.c * inner.f + self.e,
-            f: self.b * inner.e + self.d * inner.f + self.f,
-        }
-    }
-
-    fn apply(self, x: f32, y: f32) -> (f32, f32) {
-        (
-            self.a * x + self.c * y + self.e,
-            self.b * x + self.d * y + self.f,
-        )
-    }
-
-    fn transformation(self) -> Transformation {
-        let turn = self.b.atan2(self.a);
-        let sx = self.a.hypot(self.b);
-        let sy = (self.a * self.d - self.b * self.c) / sx;
-        let (x, y) = self.apply(256., 256.);
-        Transformation::rotate(radians(turn))
-            .with_scaling(size(sx, sy))
-            .with_translation(point(px((x - 256.) * UNIT), px((y - 256.) * UNIT)))
-    }
 }
 
 #[cfg(test)]

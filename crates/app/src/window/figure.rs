@@ -8,8 +8,11 @@ use gpui::Hsla;
 use gpui::Rgba;
 use gpui::Transformation;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
+use gpui::radians;
+use gpui::size;
 use gpui::svg;
 
 use crate::character::Character;
@@ -105,8 +108,22 @@ const EYE_CONTRAST: f32 = 3.;
 
 const ROOT: &str = "character";
 
+/// How far each piece's canvas reaches past the 512 square on every side. GPUI packs sprites
+/// edge to edge in its atlas and samples them with a linear filter, so a sprite that is turned,
+/// stretched or moved by a fraction of a pixel blends the sprites next to it into its outermost
+/// pixels. Each piece is drawn on a canvas this much wider than the square and clipped to where
+/// its square lands, so the canvas edges, and what bleeds along them, stay out of sight however
+/// the piece moves.
+pub(crate) const MARGIN: f32 = 256.;
+
+/// The side of each piece's canvas.
+pub(crate) const CANVAS: f32 = 512. + 2. * MARGIN;
+
 fn open(inner: &str) -> String {
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{inner}</svg>"#)
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{} {} {CANVAS} {CANVAS}">{inner}</svg>"#,
+        -MARGIN, -MARGIN
+    )
 }
 
 /// The SVG of the piece at `path`, such as `character/acorn/top.svg` or
@@ -219,19 +236,99 @@ fn shaded(color: Rgba) -> Rgba {
 /// How each piece is moved from where it is drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct Moves {
-    pub(crate) body: Transformation,
-    pub(crate) top: Transformation,
-    pub(crate) eyes: Transformation,
+    pub(crate) body: Affine,
+    pub(crate) top: Affine,
+    pub(crate) eyes: Affine,
 }
 
 impl Moves {
     /// Every piece where it is drawn.
     pub(crate) fn still() -> Self {
+        let still = Affine::moved(0., 0.);
         Self {
-            body: Transformation::default(),
-            top: Transformation::default(),
-            eyes: Transformation::default(),
+            body: still,
+            top: still,
+            eyes: still,
         }
+    }
+}
+
+/// A movement of a piece, in the units of its 512 square.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Affine {
+    pub(crate) a: f32,
+    pub(crate) b: f32,
+    pub(crate) c: f32,
+    pub(crate) d: f32,
+    pub(crate) e: f32,
+    pub(crate) f: f32,
+}
+
+impl Affine {
+    pub(crate) fn moved(x: f32, y: f32) -> Self {
+        Self {
+            a: 1.,
+            b: 0.,
+            c: 0.,
+            d: 1.,
+            e: x,
+            f: y,
+        }
+    }
+
+    pub(crate) fn turned(degrees: f32, x: f32, y: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        Self::moved(x, y)
+            .then(Self {
+                a: cos,
+                b: sin,
+                c: -sin,
+                d: cos,
+                e: 0.,
+                f: 0.,
+            })
+            .then(Self::moved(-x, -y))
+    }
+
+    pub(crate) fn stretched(sx: f32, sy: f32, x: f32, y: f32) -> Self {
+        Self::moved(x, y)
+            .then(Self {
+                a: sx,
+                b: 0.,
+                c: 0.,
+                d: sy,
+                e: 0.,
+                f: 0.,
+            })
+            .then(Self::moved(-x, -y))
+    }
+
+    pub(crate) fn then(self, inner: Self) -> Self {
+        Self {
+            a: self.a * inner.a + self.c * inner.b,
+            b: self.b * inner.a + self.d * inner.b,
+            c: self.a * inner.c + self.c * inner.d,
+            d: self.b * inner.c + self.d * inner.d,
+            e: self.a * inner.e + self.c * inner.f + self.e,
+            f: self.b * inner.e + self.d * inner.f + self.f,
+        }
+    }
+
+    pub(crate) fn apply(self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.a * x + self.c * y + self.e,
+            self.b * x + self.d * y + self.f,
+        )
+    }
+
+    fn transformation(self, unit: f32) -> Transformation {
+        let turn = self.b.atan2(self.a);
+        let sx = self.a.hypot(self.b);
+        let sy = (self.a * self.d - self.b * self.c) / sx;
+        let (x, y) = self.apply(256., 256.);
+        Transformation::rotate(radians(turn))
+            .with_scaling(size(sx, sy))
+            .with_translation(point(px((x - 256.) * unit), px((y - 256.) * unit)))
     }
 }
 
@@ -259,6 +356,17 @@ pub(crate) fn contrast(one: Rgba, other: Rgba) -> f32 {
     };
     let (one, other) = (luminance(one), luminance(other));
     (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// The upright box around where `moved` puts the 512 square, as left, top, right and bottom.
+pub(crate) fn covers(moved: Affine) -> (f32, f32, f32, f32) {
+    let corners = [(0., 0.), (512., 0.), (512., 512.), (0., 512.)].map(|(x, y)| moved.apply(x, y));
+    corners.iter().fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(left, top, right, bottom), (x, y)| {
+            (left.min(*x), top.min(*y), right.max(*x), bottom.max(*y))
+        },
+    )
 }
 
 /// `character` in the look of `theme`, `side` points square, standing on `ground`.
@@ -289,20 +397,31 @@ pub(crate) fn figure(
         }),
         Some((path_of(kind, "eyes"), eyes, moves.eyes)),
     ];
+    let unit = side / 512.;
     div()
         .absolute()
         .top_0()
         .left_0()
         .size(px(side))
         .children(pieces.into_iter().flatten().map(|(path, color, moved)| {
-            svg()
-                .path(path)
+            let (left, top, right, bottom) = covers(moved);
+            div()
                 .absolute()
-                .top_0()
-                .left_0()
-                .size(px(side))
-                .text_color(color)
-                .with_transformation(moved)
+                .left(px(left * unit))
+                .top(px(top * unit))
+                .w(px((right - left) * unit))
+                .h(px((bottom - top) * unit))
+                .overflow_hidden()
+                .child(
+                    svg()
+                        .path(path)
+                        .absolute()
+                        .left(px((-MARGIN - left) * unit))
+                        .top(px((-MARGIN - top) * unit))
+                        .size(px(CANVAS * unit))
+                        .text_color(color)
+                        .with_transformation(moved.transformation(unit)),
+                )
         }))
 }
 

@@ -176,3 +176,51 @@ fn coming_back_to_the_front_moves_on_from_where_it_stood() {
     assert!(apart(head.pose(aside), shown) < 1e-3, "no jump");
     assert!(apart(head.pose(back), REST) < 1e-3, "then rests again");
 }
+
+fn poses() -> impl Iterator<Item = Pose> {
+    let step = 1. / 60.;
+    let steps = |length: Duration| 0..(length.as_secs_f32() / step) as usize;
+    let rest = steps(IDLE.duration).map(move |at| idle(at as f32 * step));
+    let work = steps(BUSY.duration).map(move |at| busy(at as f32 * step));
+    rest.chain(work)
+}
+
+#[test]
+fn no_piece_shows_the_edge_of_its_canvas() {
+    let far = 512. + figure::MARGIN;
+    let canvas = [
+        (-figure::MARGIN, -figure::MARGIN),
+        (far, -figure::MARGIN),
+        (far, far),
+        (-figure::MARGIN, far),
+    ];
+    for kind in Kind::ALL {
+        let shape = figure::shape(kind);
+        for pose in poses() {
+            let pieces = [
+                ("body", pose.body()),
+                ("top", pose.body().then(pose.top(shape))),
+                ("eyes", pose.body().then(pose.eyes(shape))),
+            ];
+            for (piece, moved) in pieces {
+                let (left, top, right, bottom) = figure::covers(moved);
+                let shown = [(left, top), (right, top), (right, bottom), (left, bottom)];
+                let corners = canvas.map(|(x, y)| moved.apply(x, y));
+                for (at, from) in corners.iter().enumerate() {
+                    let to = corners[(at + 1) % 4];
+                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                    let length = dx.hypot(dy);
+                    for (x, y) in shown {
+                        let inside = (dx * (y - from.1) - dy * (x - from.0)) / length;
+                        assert!(
+                            inside > CLEARANCE,
+                            "{kind:?}'s {piece} shows its canvas edge {inside:.0} away in {pose:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+const CLEARANCE: f32 = 16.;
