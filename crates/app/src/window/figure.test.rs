@@ -168,3 +168,21 @@ fn dotoris_own_eyes_are_holes_on_every_ground() {
         }
     }
 }
+
+#[test]
+fn every_kind_rests_on_a_rounded_bottom() {
+    for kind in Kind::ALL {
+        let body = drawn(&path_of(kind, "body"));
+        let width = |y: u32| {
+            (0..128)
+                .filter(|x| body.pixel(*x, y).expect("in").alpha() > 127)
+                .count()
+        };
+        let lowest = (0..128).rev().find(|y| width(*y) > 0).expect("drawn");
+        assert!(
+            width(lowest - 1) >= 10,
+            "{kind:?} ends in a point {} wide",
+            width(lowest - 1)
+        );
+    }
+}
