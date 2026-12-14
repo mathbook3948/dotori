@@ -18,6 +18,7 @@ use dotori_core::BoxFuture;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -271,8 +272,8 @@ impl BasicTools {
         } else {
             self.folder.display().to_string()
         };
-        let spec = |name: &str, description: &str, schema: Value| ToolSpec {
-            name: name.to_owned(),
+        let spec = |name: &'static str, description: &str, schema: Value| ToolSpec {
+            name: ToolName::own(name),
             description: description.to_owned(),
             input_schema: schema.to_string(),
         };
@@ -958,7 +959,7 @@ impl Toolbox for WithBasic {
             self.rest
                 .specs()
                 .into_iter()
-                .filter(|spec| !self.basic.handles(&spec.name)),
+                .filter(|spec| !self.basic.handles(spec.name.as_str())),
         );
         specs
     }

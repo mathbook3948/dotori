@@ -24,6 +24,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Role;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -55,15 +56,15 @@ use crate::skills::Skills;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Web;
 
-const ADD_MEMORY: &str = "add_memory";
-const EDIT_INSTRUCTION: &str = "edit_instruction";
-const READ_ROUTINES: &str = "read_routines";
-const READ_VAULT: &str = "read_vault";
+const ADD_FACT: &str = "add_fact";
+const EDIT_INSTRUCTIONS: &str = "edit_instructions";
+const LIST_ROUTINES: &str = "list_routines";
+const LIST_VAULT: &str = "list_vault";
 const OWN_TOOLS: [&str; 7] = [
-    ADD_MEMORY,
-    EDIT_INSTRUCTION,
-    READ_ROUTINES,
-    READ_VAULT,
+    ADD_FACT,
+    EDIT_INSTRUCTIONS,
+    LIST_ROUTINES,
+    LIST_VAULT,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
@@ -277,7 +278,7 @@ pub(crate) struct MainTools {
 }
 
 impl MainTools {
-    async fn add_memory(&self, input: &Value) -> Result<String, String> {
+    async fn add_fact(&self, input: &Value) -> Result<String, String> {
         let spoke = self.turn.spoke()?;
         let (text, about) = told(input)?;
         let record = self
@@ -430,7 +431,7 @@ impl Toolbox for MainTools {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = vec![
             ToolSpec {
-                name: String::from(ADD_MEMORY),
+                name: ToolName::own(ADD_FACT),
                 description: String::from(concat!(
                     "Keeps a fact the owner just told you, such as a birthday, a preference, or \
                      who someone is. Use it right away when the owner asks you to remember \
@@ -461,7 +462,7 @@ impl Toolbox for MainTools {
                 .to_string(),
             },
             ToolSpec {
-                name: String::from(EDIT_INSTRUCTION),
+                name: ToolName::own(EDIT_INSTRUCTIONS),
                 description: String::from(
                     "Changes the owner's instructions when the owner asks for a lasting change in \
                      how you answer, or to drop something they told you to keep. Give the exact \
@@ -480,7 +481,7 @@ impl Toolbox for MainTools {
                 .to_string(),
             },
             ToolSpec {
-                name: String::from(READ_ROUTINES),
+                name: ToolName::own(LIST_ROUTINES),
                 description: String::from(
                     "Lists the routines the owner set up, with their schedules, tasks, where their \
                      results go and whether a check runs first.",
@@ -488,7 +489,7 @@ impl Toolbox for MainTools {
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
             ToolSpec {
-                name: String::from(READ_VAULT),
+                name: ToolName::own(LIST_VAULT),
                 description: String::from(
                     "Lists what the owner gave dotori to keep in the vault: the sites they \
                      linked, with the id of each account, and the secrets they gave by name, with \
@@ -545,7 +546,7 @@ impl Toolbox for MainTools {
                 detail: format!("the input is not JSON: {error}"),
             })?;
             let done = match call.name.as_str() {
-                ADD_MEMORY => self.add_memory(&input).await,
+                ADD_FACT => self.add_fact(&input).await,
                 routines::ADD | routines::EDIT => self.change_routine(&call.name, input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
@@ -554,11 +555,11 @@ impl Toolbox for MainTools {
                     let settings = self.settings.clone();
                     let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
                     tokio::task::spawn_blocking(move || match call.name.as_str() {
-                        EDIT_INSTRUCTION => turn
+                        EDIT_INSTRUCTIONS => turn
                             .spoke()
                             .and_then(|_| instructions::edit_told(&settings, &input)),
-                        READ_ROUTINES => Ok(routines.listed()),
-                        READ_VAULT => Ok(sites.map_or_else(
+                        LIST_ROUTINES => Ok(routines.listed()),
+                        LIST_VAULT => Ok(sites.map_or_else(
                             || String::from("The vault cannot be read here."),
                             |sites| sites.listed(),
                         )),
@@ -614,11 +615,11 @@ fn routine_specs() -> [ToolSpec; 3] {
         "type": "array",
         "items": { "type": "string" },
         "maxItems": 8,
-        "description": "The names in the vault the check opens with `vault(name)`, as read_vault lists them. The owner allows them on a card before the check runs, and again when the check changes."
+        "description": "The names in the vault the check opens with `vault(name)`, as list_vault lists them. The owner allows them on a card before the check runs, and again when the check changes."
     });
     [
         ToolSpec {
-            name: String::from(routines::ADD),
+            name: ToolName::own(routines::ADD),
             description: String::from(
                 "Sets up a routine when the owner asks for something to happen regularly, at a \
                  set time, or when something changes, such as a price going below a line. When \
@@ -646,7 +647,7 @@ fn routine_specs() -> [ToolSpec; 3] {
             .to_string(),
         },
         ToolSpec {
-            name: String::from(routines::EDIT),
+            name: ToolName::own(routines::EDIT),
             description: String::from(
                 "Changes a routine when the owner asks: give its `name` now and only the fields \
                  that change. `new_name` renames it, `enabled` false pauses it and true starts \
@@ -670,7 +671,7 @@ fn routine_specs() -> [ToolSpec; 3] {
             .to_string(),
         },
         ToolSpec {
-            name: String::from(routines::REMOVE),
+            name: ToolName::own(routines::REMOVE),
             description: String::from("Removes a routine by its name, when the owner asks."),
             input_schema: json!({
                 "type": "object",

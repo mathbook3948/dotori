@@ -1,4 +1,4 @@
-//! Fetches a skill from the internet for `add_skill`: one `SKILL.md` at an address, or a skill's
+//! Fetches a skill from the internet for `fetch_skill`: one `SKILL.md` at an address, or a skill's
 //! folder on GitHub. Every request goes through the web the routines' scripts use, which reaches
 //! public addresses only, so an address cannot steer it into this PC or the local network.
 

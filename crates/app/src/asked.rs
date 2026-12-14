@@ -302,10 +302,10 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
     let chat = &words().chat;
     match tool {
         FORGET => (chat.asking_to_erase)(subject),
-        skill_tools::WRITE => (chat.asking_to_write_skill)(subject),
+        skill_tools::ADD => (chat.asking_to_add_skill)(subject),
         skill_tools::EDIT => (chat.asking_to_edit_skill)(subject),
         skill_tools::REMOVE => (chat.asking_to_remove_skill)(subject),
-        skill_tools::ADD => (chat.asking_to_add_skill)(subject),
+        skill_tools::FETCH => (chat.asking_to_fetch_skill)(subject),
         UPLOAD => (chat.asking_to_upload)(subject),
         ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
         _ => (chat.asking)(subject),

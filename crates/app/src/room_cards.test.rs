@@ -407,13 +407,13 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
     desk.app.lapsed(7);
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 보세요"
+        "이제 할 수 없어요. 다시 부탁해 보세요."
     );
     desk.cards.lapse_calls();
     let (posted, _, said) = desk.settled().await;
     assert_eq!(
         (posted.message.as_str(), said.as_str()),
-        ("2", "이제 할 수 없어요. 다시 부탁해 보세요")
+        ("2", "이제 할 수 없어요. 다시 부탁해 보세요.")
     );
 }
 
@@ -445,7 +445,7 @@ async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_d
     let (posted, card, said) = desk.settled().await;
     assert_eq!(posted.message, "9");
     assert_eq!(card, None);
-    assert_eq!(said, "이제 할 수 없어요. 다시 부탁해 보세요");
+    assert_eq!(said, "이제 할 수 없어요. 다시 부탁해 보세요.");
 }
 
 struct Ran;
@@ -635,7 +635,7 @@ async fn a_log_in_card_that_waited_too_long_says_it_can_no_longer_be_done() {
 
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 보세요"
+        "이제 할 수 없어요. 다시 부탁해 보세요."
     );
 }
 
@@ -673,13 +673,13 @@ async fn a_card_that_takes_typed_values_only_tells_the_room_the_window_shows_it(
 
     assert_eq!(
         note.title,
-        "PC의 Dotori 창에 bank.example.com 입력 카드를 띄웠어요."
+        "PC의 Dotori 창에 bank.example.com 입력 카드를 띄웠어요"
     );
     assert_eq!(
         log_in.title,
-        "PC의 Dotori 창에 bank.example.com 로그인 카드를 띄웠어요."
+        "PC의 Dotori 창에 bank.example.com 로그인 카드를 띄웠어요"
     );
-    assert_eq!(plain.title, "PC의 Dotori 창에 입력 카드를 띄웠어요.");
+    assert_eq!(plain.title, "PC의 Dotori 창에 입력 카드를 띄웠어요");
     for card in [note, log_in, plain] {
         assert!(card.rows.is_empty() && card.notes.is_empty() && card.buttons.is_empty());
         let text = card.text(None, 4000);
@@ -712,7 +712,7 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
     assert_eq!(direct, Place::new("@owner"));
     assert_eq!(card.rows[0].1, "cat ~/secret");
     assert_eq!(room, Place::new("C1/10.5"));
-    assert_eq!(pointer.title, "확인할 일을 DM으로 보냈어요.");
+    assert_eq!(pointer.title, "확인할 일을 DM으로 보냈어요");
     assert!(pointer.rows.is_empty() && pointer.notes.is_empty() && pointer.buttons.is_empty());
 
     desk.press(&card, 1, "1");
@@ -830,7 +830,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
     let mut settled = [desk.settled().await, desk.settled().await];
     settled.sort_by(|one, other| one.0.message.cmp(&other.0.message));
     assert_eq!(settled[0].2, "김민지 님이 허락했어요");
-    assert_eq!(settled[1].2, "이제 할 수 없어요. 다시 부탁해 보세요");
+    assert_eq!(settled[1].2, "이제 할 수 없어요. 다시 부탁해 보세요.");
     time::sleep(Duration::from_millis(50)).await;
     assert!(
         desk.seen.settles.try_recv().is_err(),
@@ -860,7 +860,7 @@ async fn a_failure_goes_to_the_room_the_owner_spoke_in_with_a_button_to_try_agai
         card.notes,
         ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요."]
     );
-    assert_eq!(labels(&card), ["다시 시도"]);
+    assert_eq!(labels(&card), ["다시 해 보기"]);
     assert!(card.buttons[0].primary);
 }
 
@@ -907,7 +907,7 @@ async fn the_owners_press_tries_again_and_the_card_says_who_did() {
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
     assert_eq!(kept, Some(card));
-    assert_eq!(said, "김민지 님이 다시 시도했어요");
+    assert_eq!(said, "김민지 님이 다시 해 봤어요");
 }
 
 #[tokio::test]
@@ -937,7 +937,7 @@ async fn a_try_from_the_window_settles_the_rooms_card_too() {
 
     desk.app.retried();
 
-    assert_eq!(desk.settled().await.2, "김민지 님이 다시 시도했어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 다시 해 봤어요");
 }
 
 #[tokio::test]
@@ -989,7 +989,7 @@ async fn only_the_newest_failure_card_keeps_its_button() {
         ("1", Some(first), String::new())
     );
     let (_, second) = desk.posted().await;
-    assert_eq!(labels(&second), ["다시 시도"]);
+    assert_eq!(labels(&second), ["다시 해 보기"]);
 }
 
 #[tokio::test]
@@ -1008,7 +1008,7 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
     })
     .to_string();
 
-    desk.cards.ask(from("slack"), 7, "write_skill", &input);
+    desk.cards.ask(from("slack"), 7, "add_skill", &input);
 
     let (_, card) = desk.posted().await;
     assert_eq!(card.title, "Dotori가 이 스킬을 만들어도 될지 물어요");

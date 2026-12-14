@@ -1,10 +1,10 @@
-//! The main session's tools for skills: `write_skill`, `edit_skill`, `remove_skill` and
-//! `add_skill`. Each always waits for the owner's card, so the owner decides on exactly what
+//! The main session's tools for skills: `add_skill`, `edit_skill`, `remove_skill` and
+//! `fetch_skill`. Each always waits for the owner's card, so the owner decides on exactly what
 //! would be saved.
 //!
 //! Before the card, `Drafted` works out what the call would leave in the skills folder: the
 //! files of the skill as they would be, checked as a skill and against the vault's secrets, and
-//! for `add_skill` fetched now. That draft, and nothing the model sent, goes to the card and is
+//! for `fetch_skill` fetched now. That draft, and nothing the model sent, goes to the card and is
 //! what the tool saves once the owner allows it. A skill that changed since the card was shown is
 //! not saved over.
 
@@ -14,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -37,12 +38,12 @@ use crate::skills::Skills;
 use crate::vault::Vault;
 use crate::vault::now_ms;
 
-pub(crate) const WRITE: &str = "write_skill";
+pub(crate) const ADD: &str = "add_skill";
 pub(crate) const EDIT: &str = "edit_skill";
 pub(crate) const REMOVE: &str = "remove_skill";
-pub(crate) const ADD: &str = "add_skill";
+pub(crate) const FETCH: &str = "fetch_skill";
 /// The four tools, which always wait for the owner.
-pub(crate) const TOOLS: [&str; 4] = [WRITE, EDIT, REMOVE, ADD];
+pub(crate) const TOOLS: [&str; 4] = [ADD, EDIT, REMOVE, FETCH];
 const SHOWN_FILE: usize = 6000;
 
 /// Whether a file of a skill is new, changes or goes.
@@ -54,7 +55,7 @@ pub(crate) enum Shown {
     Removed,
 }
 
-/// One file `add_skill` would add, change or remove in a skill that is already there.
+/// One file `fetch_skill` would add, change or remove in a skill that is already there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Change {
     pub(crate) path: String,
@@ -336,7 +337,7 @@ impl Shelf {
         if tool != EDIT && skill.origin.is_some() {
             return Err(String::from("a skill made here cannot be bound to a site"));
         }
-        if tool == WRITE && draft.base.is_some() {
+        if tool == ADD && draft.base.is_some() {
             return Err(String::from("a new skill replaces nothing"));
         }
         self.skills.keep(&skill, draft.base.as_deref(), now)?;
@@ -370,16 +371,16 @@ pub(crate) fn tools(keeper: &Arc<Shelf>) -> Vec<Arc<dyn Tool>> {
 }
 
 impl Tool for SkillTool {
-    fn name(&self) -> &str {
-        self.name
+    fn name(&self) -> ToolName {
+        ToolName::own(self.name)
     }
 
     fn description(&self) -> &str {
         match self.name {
-            WRITE => concat!(
+            ADD => concat!(
                 "Writes a new skill: a procedure you learned or the owner gave you, such as how ",
                 "to file an expense report or set up a project. A skill is not a fact: facts ",
-                "about the owner or the world go to add_memory. Give a short lowercase `name` ",
+                "about the owner or the world go to add_fact. Give a short lowercase `name` ",
                 "(letters, digits and single hyphens), a `description` that says in one sentence ",
                 "what the skill is for and when to use it (you are shown every skill's name and ",
                 "description on each request), and the instructions as Markdown in `body`. ",
@@ -424,7 +425,7 @@ impl Tool for SkillTool {
 
     fn input_schema(&self) -> Value {
         match self.name {
-            WRITE => json!({
+            ADD => json!({
                 "type": "object",
                 "properties": {
                     "name": { "type": "string", "maxLength": 64, "description": "Lowercase letters, digits and single hyphens." },
@@ -483,7 +484,7 @@ pub(crate) struct Drafted {
 impl Drafted {
     async fn draft(&self, tool: &str, input: Value) -> Result<Draft, String> {
         let keeper = Arc::clone(&self.keeper);
-        if tool == ADD {
+        if tool == FETCH {
             let address = field(&input, "url")?.to_owned();
             let source = Source::parse(&address)?;
             let fetched = skill_import::fetch(self.web.as_ref(), &source).await?;
@@ -494,7 +495,7 @@ impl Drafted {
         }
         let tool = tool.to_owned();
         tokio::task::spawn_blocking(move || match tool.as_str() {
-            WRITE => keeper.write(&input),
+            ADD => keeper.write(&input),
             EDIT => keeper.edit(&input),
             _ => keeper.remove(&input),
         })

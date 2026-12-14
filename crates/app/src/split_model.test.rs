@@ -4,6 +4,7 @@ use dotori_core::conversation::MessageRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::llm::Branch;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 
 use super::*;
@@ -90,7 +91,7 @@ fn task_request() -> TaskRequest {
         instructions: String::from("Find the facts."),
         input: String::from("hi"),
         tool: ToolSpec {
-            name: String::from("add_facts"),
+            name: ToolName::own("add_facts"),
             description: String::new(),
             input_schema: String::from(r#"{"type":"object"}"#),
         },

@@ -5,7 +5,7 @@ use crate::words::speak;
 #[test]
 fn fields_are_named_as_the_owner_would_say() {
     speak(Language::Korean);
-    assert!(is_own("run_shell") && is_own("erase_memory"));
+    assert!(is_own("run_shell") && is_own("remove_memory"));
     assert!(!is_own("mail__send"));
     assert_eq!(field_label("command"), "명령");
     assert_eq!(field_label("records_shown"), "지울 기록");
@@ -23,7 +23,7 @@ fn fields_are_named_as_the_owner_would_say() {
 fn a_forget_card_shows_what_goes_and_not_the_numbers() {
     let input = r#"{"records":["019a"],"carriers":["019b"],"facts":["019c"],"facts_shown":"카드 번호는 1234","records_shown":"2026-11-24 09:00 유노: 카드 번호"}"#;
 
-    let (forget, _) = asked_fields("erase_memory", input, false);
+    let (forget, _) = asked_fields("remove_memory", input, false);
     let (other, _) = asked_fields("mail__send", input, false);
 
     let keys: Vec<&str> = forget.iter().map(|(key, _)| key.as_str()).collect();
@@ -41,7 +41,7 @@ fn a_long_value_is_cut_until_the_whole_is_asked_for() {
     let (whole, _) = asked_fields("write_file", &input, true);
 
     assert!(shortened);
-    assert!(cut[0].1.ends_with("(전체 610자 중 앞부분)"));
+    assert!(cut[0].1.ends_with("(전체 610자 중 앞부분만 보여요)"));
     assert_eq!(whole[0].1.chars().count(), SHOWN_VALUE + 10);
 
     speak(Language::English);
@@ -148,7 +148,7 @@ fn the_skill_tools_are_the_assistants_own_and_each_card_says_what_it_asks() {
     }
     assert!(!is_skill_tool("read_skill"));
     assert_eq!(
-        title("write_skill", "Dotori가"),
+        title("add_skill", "Dotori가"),
         "Dotori가 이 스킬을 만들어도 될지 물어요"
     );
     assert_eq!(
@@ -160,13 +160,13 @@ fn the_skill_tools_are_the_assistants_own_and_each_card_says_what_it_asks() {
         "Dotori가 이 스킬을 지워도 될지 물어요"
     );
     assert_eq!(
-        title("add_skill", "Dotori가"),
+        title("fetch_skill", "Dotori가"),
         "Dotori가 인터넷의 스킬을 가져와도 될지 물어요"
     );
     speak(Language::English);
-    assert_eq!(title("write_skill", "Dotori"), "Can I save this skill?");
+    assert_eq!(title("add_skill", "Dotori"), "Can I save this skill?");
     assert_eq!(
-        title("add_skill", "Dotori"),
+        title("fetch_skill", "Dotori"),
         "Can I add this skill from the internet?"
     );
 }
@@ -179,7 +179,7 @@ fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
     ]))
     .expect("json");
 
-    let card = skill_card("write_skill", &input).expect("a card");
+    let card = skill_card("add_skill", &input).expect("a card");
 
     assert_eq!(card.body.as_deref(), Some("# Pay\n\nOpen the portal."));
     assert_eq!(
@@ -193,7 +193,7 @@ fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
     assert!(skill_card("run_shell", &input).is_none());
     assert!(
         skill_card(
-            "write_skill",
+            "add_skill",
             r#"{"name":"pay","description":"d","body":"b"}"#
         )
         .is_none(),
@@ -210,7 +210,7 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
     shown.origin = Some(String::from("https://shop.example.com"));
     let input = serde_json::to_string(&shown).expect("json");
 
-    let (fields, cut) = asked_fields("add_skill", &input, false);
+    let (fields, cut) = asked_fields("fetch_skill", &input, false);
 
     let rows: Vec<(String, String)> = fields
         .into_iter()
@@ -288,8 +288,8 @@ fn a_long_skill_body_is_cut_for_a_chat_room_and_whole_in_the_window() {
     );
     let input = serde_json::to_string(&draft(&[("SKILL.md", &long)])).expect("json");
 
-    let (cut, shortened) = asked_fields("write_skill", &input, false);
-    let (whole, _) = asked_fields("write_skill", &input, true);
+    let (cut, shortened) = asked_fields("add_skill", &input, false);
+    let (whole, _) = asked_fields("add_skill", &input, true);
 
     assert!(shortened);
     let body = |fields: &[(String, String)]| {
@@ -313,8 +313,8 @@ fn a_script_of_a_skill_is_shown_under_its_path_and_cut_only_for_a_chat_room() {
     ]))
     .expect("json");
 
-    let (cut, was_cut) = asked_fields("add_skill", &input, false);
-    let (whole, _) = asked_fields("add_skill", &input, true);
+    let (cut, was_cut) = asked_fields("fetch_skill", &input, false);
+    let (whole, _) = asked_fields("fetch_skill", &input, true);
 
     assert!(was_cut);
     let shown = |fields: &[(String, String)]| {

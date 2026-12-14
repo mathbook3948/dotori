@@ -116,49 +116,49 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     begin_chat: "대화 시작",
     back: "이전",
     hello: || format!("안녕하세요, {}", called(Particle::Is)),
-    ask_anything: "어떤 일이든 부탁해 보세요.",
-    on_it: "대신 해드릴게요.",
+    ask_anything: "어떤 일이든 부탁해 보세요",
+    on_it: "대신 해드릴게요",
     schedule_ask: "\"매일 아침 9시에 할 일 알려 줘\"",
     web_ask: "\"이 키보드 제일 싸게 파는 곳 찾아 줘\"",
     pc_ask: "\"다운로드 폴더 좀 정리해 줘\"",
     greet_replies: [
         "알겠어요. 매일 아침 9시에 오늘 할 일을 알려 드릴게요.",
         "세 곳을 찾았어요. 가장 싼 곳은 89,000원이에요.",
-        "영수증 12개를 문서 폴더로 옮겼어요.",
+        "영수증 12개를 문서 폴더로 옮겼어요",
     ],
     connect_title: "대화 모델을 연결해 주세요",
     key_use: || {
         format!(
-            "{} Claude 모델로 생각할 때 이 키를 써요.",
+            "{} Claude 모델로 생각할 때 이 키를 써요",
             called(Particle::Subject)
         )
     },
     openai_key_use: || {
         format!(
-            "{} OpenAI 모델로 생각할 때 이 키를 써요.",
+            "{} OpenAI 모델로 생각할 때 이 키를 써요",
             called(Particle::Subject)
         )
     },
     make_key: "키 만들기 ↗",
-    server_hint: "Ollama, LM Studio 같은 서버를 연결해 보세요.",
+    server_hint: "Ollama, LM Studio 같은 서버를 연결해 보세요",
     compatible: "OpenAI 호환",
     address_label: "API 주소",
     model_label: "모델",
     key_label: "API 키",
     key_optional: "없으면 비워 둬요",
-    key_safe: "키는 PC에 암호화되어 보관돼요.",
+    key_safe: "키는 PC에 암호화되어 보관돼요",
     key_refused: "키가 맞지 않아요. 다시 확인해 보세요.",
     no_anthropic: "Anthropic에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
     no_openai: "OpenAI에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
     no_server: "서버에 연결하지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
     look_title: "뭐라고 부를까요?",
-    look_hint: "대화창과 다른 앱에서 이 이름으로 답해요.",
+    look_hint: "대화창과 다른 앱에서 이 이름으로 답해요",
     name_label: "이름",
     theme_label: "테마",
     elsewhere_title: "다른 곳에서도 이야기할까요?",
     elsewhere_hint: || {
         format!(
-            "켜 둔 곳에서 말을 걸면 {} 답해요.",
+            "켜 둔 곳에서 말을 걸면 {} 답해요",
             called(Particle::Subject)
         )
     },
@@ -169,7 +169,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     user_id: "내 사용자 ID",
     join_existing: "기존 PC에 연결하기",
     join_title: "기존 PC에 연결해 주세요",
-    join_hint: "기존 PC의 설정 → 기기 연결에서 \"코드 만들기\"를 누르고, 복사된 코드를 여기에 붙여 넣어 주세요.",
+    join_hint: "기존 PC의 설정 → 기기 연결에서 \"코드 만들기\"를 누르고, 복사된 코드를 여기에 붙여 넣어 주세요",
     code_label: "연결 코드",
     pc_address_label: "기존 PC의 주소",
     address_placeholder: "주소:포트",
@@ -187,8 +187,8 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
         )
     },
     join_here_failed: |error| format!("이 PC에서 연결을 마치지 못했어요. {error}"),
-    joined: |name| format!("{name}에 연결했어요."),
-    received: |name| format!("{name}에서 설정과 키를 받아 왔어요."),
+    joined: |name| format!("{name}에 연결했어요"),
+    received: |name| format!("{name}에서 설정과 키를 받아 왔어요"),
     receiving: "설정과 키를 받고 있어요",
     set_up_here: "여기서 직접 설정하기",
     sandbox_step: "샌드박스",
@@ -197,29 +197,29 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     sandbox_hides: "가려요",
     sandbox_open: "그 밖의 폴더와 인터넷",
     sandbox_keeps: "그대로 써요",
-    sandbox_admin: "설치할 때 관리자 확인이 한 번 떠요.",
-    sandbox_allow: "관리자 확인 창에서 허락해 주세요.",
-    sandbox_checking: "샌드박스가 도는지 확인하는 중이에요.",
+    sandbox_admin: "설치할 때 관리자 확인이 한 번 떠요",
+    sandbox_allow: "관리자 확인 창에서 허락해 주세요",
+    sandbox_checking: "샌드박스가 도는지 확인하는 중이에요",
     sandbox_install: "설치",
     sandbox_later: "나중에 할게요",
     sandbox_on: "샌드박스를 켰어요",
     sandbox_failed: "설치하지 못했어요",
     sandbox_failure: |failure| match failure {
-        Failure::Refused => String::from("관리자 확인을 받지 못했어요."),
-        Failure::NoPrompt => String::from("관리자 확인 창을 띄울 수 없었어요."),
-        Failure::NoBubblewrap => String::from("bubblewrap을 설치하지 못했어요."),
-        Failure::NoAppArmor => String::from("AppArmor에 샌드박스를 허락하는 설정을 넣지 못했어요."),
+        Failure::Refused => String::from("관리자 확인을 받지 못했어요"),
+        Failure::NoPrompt => String::from("관리자 확인 창을 띄울 수 없었어요"),
+        Failure::NoBubblewrap => String::from("bubblewrap을 설치하지 못했어요"),
+        Failure::NoAppArmor => String::from("AppArmor에 샌드박스를 허락하는 설정을 넣지 못했어요"),
         Failure::NoNamespaces => {
-            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 샌드박스를 만들 수 없어요.")
+            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 샌드박스를 만들 수 없어요")
         }
-        Failure::StillOff => String::from("설치는 끝났지만 샌드박스가 아직 돌지 않아요."),
+        Failure::StillOff => String::from("설치는 끝났지만 샌드박스가 아직 돌지 않아요"),
         Failure::UnsafePlace => format!(
-            "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요.",
+            "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요",
             identity::name()
         ),
-        Failure::Other => String::from("설치하는 중에 문제가 생겼어요."),
+        Failure::Other => String::from("설치하는 중에 문제가 생겼어요"),
     },
-    sandbox_by_hand: "다시 해 보거나, 터미널에서 아래 명령을 직접 실행해 보세요.",
+    sandbox_by_hand: "다시 해 보거나, 터미널에서 아래 명령을 직접 실행해 보세요",
     sandbox_retry: "다시 해 보기",
     sandbox_blocked: "명령을 실행하지 않고 있어요",
     sandbox_blocked_why: |blocked| match blocked {

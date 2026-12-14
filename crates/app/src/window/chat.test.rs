@@ -327,6 +327,111 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
+fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Closed;
+
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for update in [
+        ToWindow::Form {
+            id: 5,
+            form: openai_token(),
+            at: 0,
+        },
+        ToWindow::FormClosed {
+            id: 5,
+            closed: Closed::Kept,
+        },
+    ] {
+        wired.updates.send(Update::Event(update)).expect("sent");
+    }
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+#[gpui::test]
+fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    use dotori_connectors::channel::form::Came;
+    use dotori_connectors::channel::form::Closed;
+
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let came = Came {
+        id: 5,
+        form: openai_token(),
+        closed: Closed::Kept,
+    };
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(crate::forms::ADD),
+            who: String::from("dotori"),
+            text: came.told("The owner gave the secret `openai`."),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+#[gpui::test]
+fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    a_login_card_came_to(
+        cx,
+        dotori_mcp::card::Shown::Declined {
+            site: String::from("example.com"),
+        },
+    );
+}
+
+#[gpui::test]
+fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+    a_login_card_came_to(
+        cx,
+        dotori_mcp::card::Shown::Closed {
+            title: String::from("example.com"),
+            lapsed: false,
+        },
+    );
+}
+
+fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from(dotori_mcp::browser::FILL_LOGIN),
+            who: String::from("dotori"),
+            text: serde_json::to_string(&shown).expect("written"),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    spans_the_conversation(cx);
+}
+
+fn openai_token() -> dotori_connectors::channel::form::Form {
+    dotori_connectors::channel::form::Form::Secret {
+        name: String::from("openai"),
+        hosts: vec![String::from("api.openai.com")],
+        login: false,
+        replaces: None,
+    }
+}
+
+fn spans_the_conversation(cx: &mut VisualTestContext) {
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
+    assert!(
+        (composer.size.width - outcome.size.width).abs() <= px(8.),
+        "{outcome:?} spans the column the composer spans, {composer:?}"
+    );
+}
+
+#[gpui::test]
 fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     cx: &mut TestAppContext,
 ) {
@@ -607,6 +712,19 @@ fn the_assistant_shows_at_the_top_once_the_welcome_has_gone(cx: &mut TestAppCont
     let width = cx.update(|window, _| window.viewport_size().width);
     assert_eq!(head.center().x, width / 2.);
     assert_eq!(head.top(), px(HEAD_TOP));
+}
+
+#[gpui::test]
+fn the_name_sits_on_solid_canvas_over_the_conversation(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(reply("안녕하세요")).expect("sent");
+    cx.run_until_parked();
+
+    let head = cx.debug_bounds("head").expect("the assistant is drawn");
+    let cover = cx.debug_bounds("cover").expect("the top is covered");
+    assert_eq!(cover.top(), px(0.));
+    assert!(cover.bottom() >= head.bottom());
 }
 
 #[gpui::test]
@@ -1154,7 +1272,7 @@ fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: String::from(
                 r#"{"facts_shown":"민수는 부산에 살아요","records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
@@ -1187,7 +1305,7 @@ fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppCo
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: String::from(
                 r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
@@ -1226,7 +1344,7 @@ fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestApp
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 9,
-            tool: String::from("erase_memory"),
+            tool: String::from("remove_memory"),
             input: input.to_string(),
             at: 0,
         }))
@@ -2797,7 +2915,7 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 4,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: skill_input(
                 &body.join("\n"),
                 &[("references/login.md", "x"), ("scripts/run.js", &script)],
@@ -2897,7 +3015,7 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 8,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: String::from(r#"{"name":"pay","description":"d","body":"b"}"#),
             at: 0,
         }))
@@ -2916,7 +3034,7 @@ fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppC
         .updates
         .send(Update::Event(ToWindow::Ask {
             id: 7,
-            tool: String::from("write_skill"),
+            tool: String::from("add_skill"),
             input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
             at: 0,
         }))

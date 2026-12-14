@@ -137,7 +137,7 @@ impl Anthropic {
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
             &self.post(task_body(&self.config, &request)?).await?,
-            &request.tool.name,
+            request.tool.name.as_str(),
         )
     }
 
@@ -221,7 +221,7 @@ fn body_of(
             ))
         })?;
         tools.push(json!({
-            "name": spec.name,
+            "name": spec.name.as_str(),
             "description": spec.description,
             "input_schema": schema,
         }));
@@ -295,7 +295,7 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
         "system": [{ "type": "text", "text": request.instructions }],
         "messages": [{ "role": "user", "content": request.input }],
         "tools": [{
-            "name": tool.name,
+            "name": tool.name.as_str(),
             "description": tool.description,
             "input_schema": schema,
         }],

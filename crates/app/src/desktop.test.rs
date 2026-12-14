@@ -171,7 +171,11 @@ fn screenshot(input: Value) -> ToolCall {
 }
 
 fn names(tools: &WithDesktop) -> Vec<String> {
-    tools.specs().into_iter().map(|spec| spec.name).collect()
+    tools
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect()
 }
 
 #[test]
@@ -235,7 +239,11 @@ async fn a_screenshot_is_kept_in_the_attachments_folder_and_named_in_the_result(
 async fn alone_the_windows_here_are_listed_and_read_as_data() {
     let tools = tools(here("alone", Arc::default()));
 
-    let names: Vec<String> = tools.specs().into_iter().map(|spec| spec.name).collect();
+    let names: Vec<String> = tools
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
     let listed = tools.run(call(json!({}))).await.expect("listed").text;
     let read = tools
         .run(call(json!({ "window": "1" })))

@@ -3,6 +3,8 @@ use std::sync::Mutex;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 
+use dotori_core::tool::ToolName;
+
 use super::*;
 
 const TOKEN: &str = "right-token";
@@ -53,8 +55,8 @@ async fn raw(port: u16, line: &str) -> String {
 struct Local;
 
 impl Tool for Local {
-    fn name(&self) -> &str {
-        "read_page"
+    fn name(&self) -> ToolName {
+        ToolName::own("read_page")
     }
 
     fn description(&self) -> &str {

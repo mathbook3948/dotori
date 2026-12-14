@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
@@ -178,7 +179,7 @@ impl std::fmt::Debug for ThroughDaemon {
 }
 
 impl Tool for ThroughDaemon {
-    fn name(&self) -> &str {
+    fn name(&self) -> ToolName {
         self.tool.name()
     }
 
@@ -195,7 +196,7 @@ impl Tool for ThroughDaemon {
             return self.tool.call(arguments);
         }
         let browse = Browse {
-            name: self.tool.name().to_owned(),
+            name: self.tool.name().to_string(),
             arguments,
         };
         Box::pin(async move { ask(&self.channel, "the browser", Ask::Browse(browse)).await })

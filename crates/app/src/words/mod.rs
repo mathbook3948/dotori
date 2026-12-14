@@ -84,6 +84,21 @@ impl Bit {
 /// Words that name pages the owner opens from them, such as where to make a bot.
 pub(crate) type Linked = &'static [Bit];
 
+/// What one line says about a thing: the `said` sentence, then the bare `values` it goes with,
+/// such as a plan or a version, in parentheses. Empty pieces are left out.
+pub(crate) fn facts(said: &str, values: &[&str]) -> String {
+    let values: Vec<&str> = values
+        .iter()
+        .copied()
+        .filter(|value| !value.is_empty())
+        .collect();
+    match (said.is_empty(), values.is_empty()) {
+        (_, true) => said.to_owned(),
+        (true, false) => values.join(", "),
+        (false, false) => format!("{said} ({})", values.join(", ")),
+    }
+}
+
 /// The strings in `language`.
 pub(crate) fn of(language: Language) -> &'static Words {
     match language {

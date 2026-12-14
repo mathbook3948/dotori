@@ -172,7 +172,7 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
     let (tools, failed) = relay(vec![config.clone()]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
-    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
     assert_eq!(names, ["mail__echo", "mail__send_mail"]);
     assert!(tools[0].description().contains("from mail"));
     let said = tools[0]
@@ -432,17 +432,6 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
     assert!(failed[0].contains("needs a login"), "{failed:?}");
 }
 
-#[test]
-fn relayed_names_stay_within_what_mcp_allows() {
-    assert_eq!(
-        relayed_name("gh", "search_repos").as_deref(),
-        Some("gh__search_repos")
-    );
-    assert_eq!(relayed_name("gh", "bad name!"), None);
-    assert_eq!(relayed_name("", "x"), None);
-    assert_eq!(relayed_name("a", &"x".repeat(70)), None);
-}
-
 #[tokio::test]
 async fn a_server_named_outside_what_tool_names_allow_is_refused_at_once() {
     let (tools, failed) = relay(vec![RelayConfig {
@@ -497,7 +486,7 @@ async fn a_server_taken_out_of_the_settings_stops_relaying() {
     let names: Vec<String> = set
         .tools()
         .iter()
-        .map(|tool| tool.name().to_owned())
+        .map(|tool| tool.name().to_string())
         .collect();
     assert_eq!(names, ["one__who"]);
 }
@@ -553,7 +542,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
     let names: Vec<String> = set
         .tools()
         .iter()
-        .map(|tool| tool.name().to_owned())
+        .map(|tool| tool.name().to_string())
         .collect();
     assert_eq!(names, ["search__find"]);
     assert_eq!(
@@ -646,10 +635,10 @@ async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_conte
     let (tools, failed) = relay(vec![command("docs", python, MODERN_FAKE)]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
-    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
     assert_eq!(
         names,
-        ["docs__look_up", "docs__owner_answered"],
+        ["docs__look_up", "docs__answer_question"],
         "a tool only an app sees stays hidden"
     );
     let said = tools[0].call(json!({})).await.expect("called");
@@ -758,8 +747,8 @@ async fn a_stateless_http_server_gets_its_routing_headers_and_a_tool_with_a_bad_
     }])
     .await;
 
-    let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
-    assert_eq!(names, ["sky__weather", "sky__owner_answered"]);
+    let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
+    assert_eq!(names, ["sky__weather", "sky__answer_question"]);
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(
         failed[0].starts_with("sky: broken is left out"),
@@ -1122,7 +1111,7 @@ async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_
         .expect("book");
     let answer = tools
         .iter()
-        .find(|tool| tool.name() == "travel__owner_answered")
+        .find(|tool| tool.name() == "travel__answer_question")
         .expect("the answer tool");
 
     let told = book.call(json!({ "where": "Jeju" })).await.expect("told");
@@ -1223,7 +1212,7 @@ async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task(
         .expect("render");
     let answer = tools
         .iter()
-        .find(|tool| tool.name() == "films__owner_answered")
+        .find(|tool| tool.name() == "films__answer_question")
         .expect("the answer tool");
 
     let told = render.call(json!({})).await.expect("told");

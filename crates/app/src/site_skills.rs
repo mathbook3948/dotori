@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
@@ -395,7 +396,7 @@ fn input(origin: &str, current: Option<&Skill>, steps: &[Stored], signals: &[Sig
 
 fn spec() -> ToolSpec {
     ToolSpec {
-        name: String::from(TOOL),
+        name: ToolName::own(TOOL),
         description: String::from(
             "Writes, edits or keeps the skill of the site the footprints are from.",
         ),

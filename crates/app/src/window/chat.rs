@@ -125,6 +125,7 @@ use crate::window::parts::copy_button;
 use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
+use crate::window::parts::outcome;
 use crate::window::parts::picture_tile;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
@@ -1296,11 +1297,7 @@ impl ChatView {
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                div().flex().mb(px(TURN_SPACE)).child(form_card::came_chip(
-                    theme,
-                    &came.form,
-                    &came.closed,
-                ))
+                form_card::came_chip(theme, &came.form, &came.closed).mb(px(TURN_SPACE))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -2703,36 +2700,14 @@ impl ChatView {
     }
 
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
-        let chip = |words: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2p5()
-                .px_4()
-                .py_2p5()
-                .rounded_xl()
-                .bg(theme.surface)
-                .border_t_1()
-                .border_color(theme.rim)
-                .shadow_xs()
-                .child(lock(theme, 14.))
-                .child(div().flex_1().min_w_0().child(prose(&words)))
-        };
-        let aside = |words: String| {
-            div()
-                .flex()
-                .justify_end()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(words)
-        };
+        let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words));
         let chat = &words().chat;
         let shown = match shown {
             Shown::Pressed {
                 pressed: label,
                 link: true,
                 ..
-            } => aside((chat.pressed)(&label)),
+            } => chip((chat.pressed)(&label)),
             Shown::Pressed {
                 title,
                 pressed: label,
@@ -2765,10 +2740,10 @@ impl ChatView {
                     .child(chip(said))
                     .children(unlink)
             }
-            Shown::Closed { lapsed: false, .. } => aside(String::from(chat.chose_later)),
-            Shown::Closed { title, .. } => aside((chat.lapsed)(&title)),
+            Shown::Closed { lapsed: false, .. } => chip(String::from(chat.chose_later)),
+            Shown::Closed { title, .. } => chip((chat.lapsed)(&title)),
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
-            Shown::Declined { site } => aside((chat.login_declined)(&site)),
+            Shown::Declined { site } => chip((chat.login_declined)(&site)),
         };
         shown.pb(px(TURN_SPACE))
     }
@@ -3104,19 +3079,7 @@ impl Render for ChatView {
                     .relative()
                     .flex()
                     .child(conversation)
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .h(px(HEAD + TURN_SPACE))
-                            .bg(linear_gradient(
-                                180.,
-                                linear_color_stop(canvas, 0.5),
-                                linear_color_stop(canvas.opacity(0.), 1.),
-                            )),
-                    )
+                    .child(cover(canvas))
                     .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
@@ -3125,10 +3088,12 @@ impl Render for ChatView {
                             .is_some()
                             .then(|| side::panel(&self.held, &theme, frame, cx)),
                     )
-                    .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
-                        view.attach(dropped.paths().to_vec(), cx)
-                    }))
-                    .child(drop_frame(&theme)),
+                    .child(drop_frame(
+                        &theme,
+                        cx.listener(|view, dropped: &ExternalPaths, _, cx| {
+                            view.attach(dropped.paths().to_vec(), cx)
+                        }),
+                    )),
             ),
         };
         let root = div()
@@ -3165,7 +3130,10 @@ impl Render for ChatView {
     }
 }
 
-fn drop_frame(theme: &Theme) -> Stateful<Div> {
+fn drop_frame(
+    theme: &Theme,
+    dropped: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let ring = theme.primary;
     div()
         .id("drop-frame")
@@ -3177,6 +3145,7 @@ fn drop_frame(theme: &Theme) -> Stateful<Div> {
         .rounded(px(GROUP_RADIUS))
         .border(px(RING))
         .border_color(gpui::transparent_black())
+        .on_drop(dropped)
         .drag_over::<ExternalPaths>(move |frame, _, _, _| frame.border_color(ring))
 }
 
@@ -3408,6 +3377,27 @@ impl Render for WorkingView {
             )
             .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
+}
+
+fn cover(canvas: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .debug_selector(|| String::from("cover"))
+                .h(px(HEAD))
+                .bg(canvas),
+        )
+        .child(div().h(px(TURN_SPACE)).bg(linear_gradient(
+            180.,
+            linear_color_stop(canvas, 0.),
+            linear_color_stop(canvas.opacity(0.), 1.),
+        )))
 }
 
 fn head(picture: Entity<Head>) -> Div {

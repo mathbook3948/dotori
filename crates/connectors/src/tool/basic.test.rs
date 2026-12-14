@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 
 use super::*;
@@ -13,7 +14,7 @@ struct Nothing;
 impl Toolbox for Nothing {
     fn specs(&self) -> Vec<ToolSpec> {
         vec![ToolSpec {
-            name: String::from("fetch_url"),
+            name: ToolName::own("fetch_url"),
             description: String::new(),
             input_schema: String::from("{}"),
         }]
@@ -259,7 +260,11 @@ async fn a_command_does_not_inherit_the_hidden_variables() {
 async fn other_tools_pass_through_and_the_basic_ones_come_first() {
     let (tools, folder) = tools();
 
-    let names: Vec<String> = tools.specs().into_iter().map(|spec| spec.name).collect();
+    let names: Vec<String> = tools
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
     assert_eq!(
         names,
         [READ_FILE, WRITE_FILE, EDIT_FILE, RUN_SHELL, "fetch_url"]

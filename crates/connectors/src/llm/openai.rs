@@ -132,7 +132,7 @@ impl OpenAi {
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
             &self.post(task_body(&self.config, &request)?).await?,
-            &request.tool.name,
+            request.tool.name.as_str(),
         )
     }
 
@@ -225,7 +225,7 @@ fn body_of(
 ) -> Result<Value, ModelError> {
     let tools = reply::tools(&request.tools)
         .into_iter()
-        .map(|spec| function(&spec.name, &spec.description, &spec.input_schema))
+        .map(|spec| function(spec.name.as_str(), &spec.description, &spec.input_schema))
         .collect::<Result<Vec<_>, _>>()?;
     let input: Vec<Value> = turns.into_iter().flat_map(turn_items).collect();
     let mut body = shared(
@@ -275,8 +275,12 @@ fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, Mod
         &request.instructions,
         vec![json!({ "role": "user", "content": request.input })],
     );
-    body["tools"] = json!([function(&tool.name, &tool.description, &tool.input_schema)?]);
-    body["tool_choice"] = json!({ "type": "function", "name": tool.name });
+    body["tools"] = json!([function(
+        tool.name.as_str(),
+        &tool.description,
+        &tool.input_schema
+    )?]);
+    body["tool_choice"] = json!({ "type": "function", "name": tool.name.as_str() });
     Ok(body.to_string())
 }
 

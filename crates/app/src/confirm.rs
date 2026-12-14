@@ -31,6 +31,7 @@ use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
@@ -69,10 +70,10 @@ const RUN_FOR: Duration = Duration::from_secs(120);
 /// The tools that always wait for the owner, whatever the settings name.
 pub(crate) const ALWAYS: [&str; 8] = [
     crate::forget::FORGET,
-    crate::skill_tools::WRITE,
+    crate::skill_tools::ADD,
     crate::skill_tools::EDIT,
     crate::skill_tools::REMOVE,
-    crate::skill_tools::ADD,
+    crate::skill_tools::FETCH,
     dotori_connectors::tool::basic::RUN_SHELL,
     dotori_connectors::tool::basic::WRITE_FILE,
     dotori_connectors::tool::basic::EDIT_FILE,
@@ -143,15 +144,15 @@ impl Guarded {
 impl Toolbox for Guarded {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.rest.specs();
-        let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
+        let taken: Vec<ToolName> = specs.iter().map(|spec| spec.name.clone()).collect();
         specs.extend(
             self.tools
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .iter()
-                .filter(|tool| !taken.iter().any(|name| name == tool.name()))
+                .filter(|tool| !taken.contains(&tool.name()))
                 .map(|tool| ToolSpec {
-                    name: tool.name().to_owned(),
+                    name: tool.name(),
                     description: tool.description().to_owned(),
                     input_schema: tool.input_schema().to_string(),
                 }),
