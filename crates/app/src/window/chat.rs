@@ -1217,7 +1217,8 @@ impl ChatView {
             | ToWindow::Lapsed { .. }
             | ToWindow::Ran { .. }
             | ToWindow::Retried
-            | ToWindow::FormClosed { .. } => {
+            | ToWindow::FormClosed { .. }
+            | ToWindow::Again => {
                 return None;
             }
             ToWindow::Form { id, .. } => return self.form_card(theme, *id, window, cx),
