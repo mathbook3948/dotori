@@ -1,7 +1,8 @@
 //! The wardrobe under the assistant's character, where the owner first picks a finished character
-//! and then changes its kind, its pattern and its paints one at a time. Every choice is drawn as
-//! what it makes, so no row needs words beyond its name, and each one takes effect as it is
-//! pressed.
+//! and then changes its kind, its paints and its pattern one at a time. Rows that change the whole
+//! character come first, then the rows of each part in the order the parts stand on the character,
+//! top before body. Every choice is drawn as what it makes, so no row needs words beyond its name,
+//! and each one takes effect as it is pressed.
 
 use gpui::Context;
 use gpui::Div;
@@ -84,6 +85,14 @@ impl SettingsView {
                 self.choice(theme, id, Character { kind, ..worn }, cx)
             })
             .collect();
+        let tops = Paint::TOPS
+            .into_iter()
+            .map(|top| self.dot(theme, "top", top, Character { top, ..worn }, cx))
+            .collect();
+        let bodies = Paint::BODIES
+            .into_iter()
+            .map(|body| self.dot(theme, "body", body, Character { body, ..worn }, cx))
+            .collect();
         let textures = Texture::ALL
             .into_iter()
             .map(|texture| {
@@ -91,23 +100,15 @@ impl SettingsView {
                 self.choice(theme, id, Character { texture, ..worn }, cx)
             })
             .collect();
-        let bodies = Paint::BODIES
-            .into_iter()
-            .map(|body| self.dot(theme, "body", body, Character { body, ..worn }, cx))
-            .collect();
-        let tops = Paint::TOPS
-            .into_iter()
-            .map(|top| self.dot(theme, "top", top, Character { top, ..worn }, cx))
-            .collect();
         vec![
             (
                 said.presets,
                 line(presets).max_w(px(PRESETS_IN_A_ROW * (TILE + GAP) - GAP)),
             ),
             (said.kind, line(kinds)),
-            (said.texture, line(textures)),
-            (said.body_paint, line(bodies)),
             (said.top_paint, line(tops)),
+            (said.body_paint, line(bodies)),
+            (said.texture, line(textures)),
         ]
     }
 

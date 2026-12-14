@@ -184,7 +184,7 @@ fn which_pcs_are_linked_reads_back_as_kept() {
     seen.peers.insert(
         String::from("bb"),
         SeenPeer {
-            linked: true,
+            state: LinkState::OtherVersion,
             at: 1_700_000_000,
         },
     );
@@ -408,153 +408,6 @@ fn a_site_whose_footprints_all_aged_out_starts_fresh_when_it_is_visited_again() 
 }
 
 #[test]
-fn a_store_from_before_footprints_gains_them_and_keeps_its_rows() {
-    let scratch = Scratch::new();
-    let path = scratch.home.pc();
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
-         INSERT INTO jobs VALUES ('browser', 1);
-         PRAGMA user_version = 2;",
-    )
-    .expect("written");
-    drop(old);
-
-    let store = scratch.store();
-    store
-        .step(&footprint("https://a.example", 1000, "read_page"))
-        .expect("kept");
-    assert_eq!(
-        store.footprints("https://a.example").expect("read").len(),
-        1
-    );
-    let held: i64 = Connection::open(&path)
-        .expect("opened")
-        .query_row("SELECT held FROM jobs WHERE name = 'browser'", [], |row| {
-            row.get(0)
-        })
-        .expect("kept");
-    assert_eq!(held, 1);
-}
-
-#[test]
-fn a_store_from_before_trouble_kinds_starts_its_connector_states_over() {
-    let scratch = Scratch::new();
-    let path = scratch.home.pc();
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE connector_states (
-             relay TEXT NOT NULL,
-             name TEXT NOT NULL,
-             state TEXT NOT NULL,
-             tools INTEGER,
-             why TEXT,
-             PRIMARY KEY (relay, name)
-         );
-         INSERT INTO connector_states VALUES ('daemon', 'notes', 'failed', NULL, 'answered 403');
-         PRAGMA user_version = 1;",
-    )
-    .expect("written");
-    drop(old);
-
-    let store = scratch.store();
-    assert!(store.connector_states().expect("read").is_empty());
-    store
-        .keep_connector_states(
-            Relayer::Daemon,
-            &[(String::from("notes"), State::Failed(Trouble::Refused(403)))],
-        )
-        .expect("kept");
-    assert_eq!(
-        store.connector_states().expect("read")["notes"],
-        State::Failed(Trouble::Refused(403))
-    );
-}
-
-#[test]
-fn a_store_at_format_three_without_icons_gets_them() {
-    let scratch = Scratch::new();
-    let path = scratch.home.pc();
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE connector_states (
-             relay TEXT NOT NULL,
-             name TEXT NOT NULL,
-             state TEXT NOT NULL,
-             tools INTEGER,
-             status INTEGER,
-             PRIMARY KEY (relay, name)
-         );
-         CREATE TABLE footprints (
-             seq INTEGER PRIMARY KEY AUTOINCREMENT,
-             origin TEXT NOT NULL,
-             at_ms INTEGER NOT NULL,
-             tool TEXT NOT NULL,
-             input TEXT,
-             ok INTEGER NOT NULL,
-             result TEXT,
-             skilled INTEGER NOT NULL
-         );
-         INSERT INTO footprints (origin, at_ms, tool, ok, skilled)
-             VALUES ('https://a.example', 1000, 'read_page', 1, 0);
-         PRAGMA user_version = 3;",
-    )
-    .expect("written");
-    drop(old);
-
-    let store = scratch.store();
-    let connected = State::Connected {
-        tools: 1,
-        icon: Some(String::from("https://docs.example/icon.png")),
-    };
-    store
-        .keep_connector_states(
-            Relayer::Daemon,
-            &[(String::from("docs"), connected.clone())],
-        )
-        .expect("kept");
-    assert_eq!(store.connector_states().expect("read")["docs"], connected);
-    assert_eq!(
-        store.footprints("https://a.example").expect("read").len(),
-        1
-    );
-}
-
-#[test]
-fn a_store_at_format_three_without_footprints_gets_them() {
-    let scratch = Scratch::new();
-    let path = scratch.home.pc();
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE connector_states (
-             relay TEXT NOT NULL,
-             name TEXT NOT NULL,
-             state TEXT NOT NULL,
-             tools INTEGER,
-             status INTEGER,
-             icon TEXT,
-             PRIMARY KEY (relay, name)
-         );
-         PRAGMA user_version = 3;",
-    )
-    .expect("written");
-    drop(old);
-
-    let store = scratch.store();
-    store
-        .step(&footprint("https://a.example", 1000, "read_page"))
-        .expect("kept");
-    assert_eq!(
-        store.footprints("https://a.example").expect("read").len(),
-        1
-    );
-}
-
-#[test]
 fn a_connector_icon_reads_back_as_kept() {
     let scratch = Scratch::new();
     let store = scratch.store();
@@ -607,33 +460,6 @@ fn each_window_reads_back_where_it_was_left() {
         scratch.store().window_place("onboarding").expect("read"),
         None
     );
-}
-
-#[test]
-fn a_store_at_format_four_gains_window_places_and_keeps_its_rows() {
-    let scratch = Scratch::new();
-    let path = scratch.home.pc();
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    let old = Connection::open(&path).expect("opened");
-    old.execute_batch(
-        "CREATE TABLE jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
-         INSERT INTO jobs VALUES ('browser', 1);
-         PRAGMA user_version = 4;",
-    )
-    .expect("written");
-    drop(old);
-
-    let store = scratch.store();
-    let place = WindowPlace {
-        x: 0.,
-        y: 0.,
-        width: 900.,
-        height: 600.,
-        maximized: false,
-    };
-    store.keep_window_place("chat", place).expect("kept");
-    assert_eq!(store.window_place("chat").expect("read"), Some(place));
-    assert_eq!(store.job("browser").expect("read"), Some(true));
 }
 
 fn on_disk(path: &Path) -> Vec<u8> {

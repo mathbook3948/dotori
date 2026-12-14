@@ -29,7 +29,9 @@ use crate::peer::SECRET;
 
 pub(crate) const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
-const PROLOGUE: &[u8] = b"dotori peers 1";
+pub(crate) const PROLOGUE: &[u8] = b"dotori peers";
+/// The version of what PCs say to each other. Two PCs link only when theirs is the same.
+pub const PROTOCOL: u32 = 1;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
@@ -58,6 +60,62 @@ pub struct Hello {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Said<'a> {
+    protocol: u32,
+    #[serde(flatten)]
+    hello: &'a Hello,
+}
+
+#[derive(Deserialize)]
+struct NamedProtocol {
+    protocol: Option<u32>,
+}
+
+/// Why a line did not open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The other PC, with the key `public_key`, speaks protocol `theirs`, another than [`PROTOCOL`], as
+    /// a PC with another version of dotori does.
+    OtherVersion {
+        public_key: [u8; KEY],
+        theirs: Option<u32>,
+    },
+    /// Anything else, said in words.
+    Failed(String),
+}
+
+impl From<String> for Refused {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(error: &str) -> Self {
+        Self::Failed(error.to_owned())
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OtherVersion {
+                theirs: Some(theirs),
+                ..
+            } => write!(
+                formatter,
+                "the other PC runs another version of dotori (protocol {theirs}, here {PROTOCOL})"
+            ),
+            Self::OtherVersion { theirs: None, .. } => write!(
+                formatter,
+                "the other PC runs another version of dotori (no protocol, here {PROTOCOL})"
+            ),
+            Self::Failed(error) => formatter.write_str(error),
+        }
+    }
 }
 
 /// An open line, before it starts carrying messages.
@@ -153,13 +211,13 @@ pub async fn dial(
     key: &[u8; KEY],
     start: Start,
     hello: &Hello,
-) -> Result<Line, String> {
+) -> Result<Line, Refused> {
     time::timeout(
         HANDSHAKE_WAIT,
         dial_now(stream, identity, key, start, hello),
     )
     .await
-    .map_err(|_| String::from("the other PC did not answer in time"))?
+    .map_err(|_| Refused::from("the other PC did not answer in time"))?
 }
 
 async fn dial_now(
@@ -168,7 +226,7 @@ async fn dial_now(
     key: &[u8; KEY],
     start: Start,
     hello: &Hello,
-) -> Result<Line, String> {
+) -> Result<Line, Refused> {
     let (mut read, mut write) = stream.into_split();
     let psk = start_psk(start);
     let mut handshake = builder(start, identity, psk.as_ref())?
@@ -183,8 +241,7 @@ async fn dial_now(
         }])
         .await
         .map_err(io)?;
-    let said = serde_json::to_vec(hello).map_err(|error| error.to_string())?;
-    send_handshake(&mut handshake, &mut write, &said).await?;
+    send_handshake(&mut handshake, &mut write, &said(hello)?).await?;
     let heard = read_handshake(&mut handshake, &mut read).await?;
     finish(read, write, handshake, &heard)
 }
@@ -197,13 +254,13 @@ pub async fn answer(
     approved: impl Fn(&[u8; KEY]) -> bool,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
-) -> Result<(Line, Start), String> {
+) -> Result<(Line, Start), Refused> {
     time::timeout(
         HANDSHAKE_WAIT,
         answer_now(stream, identity, approved, invite, hello),
     )
     .await
-    .map_err(|_| String::from("the other PC did not finish in time"))?
+    .map_err(|_| Refused::from("the other PC did not finish in time"))?
 }
 
 async fn answer_now(
@@ -212,14 +269,14 @@ async fn answer_now(
     approved: impl Fn(&[u8; KEY]) -> bool,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
-) -> Result<(Line, Start), String> {
+) -> Result<(Line, Start), Refused> {
     let (mut read, mut write) = stream.into_split();
     let mut kind = [0u8];
     read.read_exact(&mut kind).await.map_err(io)?;
     let start = match kind[0] {
         b'L' => Start::Link,
         b'J' => Start::Join(invite().ok_or("no invite is open")?),
-        _ => return Err(String::from("not a dotori PC")),
+        _ => return Err(Refused::from("not a dotori PC")),
     };
     let psk = start_psk(start);
     let mut handshake = builder(start, identity, psk.as_ref())?
@@ -228,10 +285,9 @@ async fn answer_now(
     let heard = read_handshake(&mut handshake, &mut read).await?;
     let key = remote(&handshake)?;
     if start == Start::Link && !approved(&key) {
-        return Err(String::from("a PC the owner has not approved"));
+        return Err(Refused::from("a PC the owner has not approved"));
     }
-    let said = serde_json::to_vec(hello).map_err(|error| error.to_string())?;
-    send_handshake(&mut handshake, &mut write, &said).await?;
+    send_handshake(&mut handshake, &mut write, &said(hello)?).await?;
     Ok((finish(read, write, handshake, &heard)?, start))
 }
 
@@ -273,14 +329,34 @@ fn remote(handshake: &HandshakeState) -> Result<[u8; KEY], String> {
         .ok_or_else(|| String::from("the other PC gave no key"))
 }
 
+fn said(hello: &Hello) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&Said {
+        protocol: PROTOCOL,
+        hello,
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn heard_hello(key: [u8; KEY], heard: &[u8]) -> Result<Hello, Refused> {
+    let NamedProtocol { protocol } =
+        serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
+    if protocol != Some(PROTOCOL) {
+        return Err(Refused::OtherVersion {
+            public_key: key,
+            theirs: protocol,
+        });
+    }
+    Ok(serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?)
+}
+
 fn finish(
     read: OwnedReadHalf,
     write: OwnedWriteHalf,
     handshake: HandshakeState,
     heard: &[u8],
-) -> Result<Line, String> {
+) -> Result<Line, Refused> {
     let key = remote(&handshake)?;
-    let hello: Hello = serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
+    let hello = heard_hello(key, heard)?;
     Ok(Line {
         read,
         write,

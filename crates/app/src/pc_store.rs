@@ -19,6 +19,7 @@ use dotori_connectors::peer::Invite;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::Removed;
 use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::SeenPeer;
 use dotori_mcp::browser::LoginCopy;
@@ -39,7 +40,7 @@ use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 1;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS invite (
 );
 CREATE TABLE IF NOT EXISTS links (
     key TEXT PRIMARY KEY,
-    linked INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('linked', 'dropped', 'other_version')),
     changed_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS doors (name TEXT PRIMARY KEY, port INTEGER NOT NULL, token TEXT NOT NULL);
@@ -118,23 +119,6 @@ const LINKS: [(&str, Link); 8] = [
     ("refused", Link::Blocked(Block::Refused)),
 ];
 
-fn upgrade(connection: &Connection, found: i64) -> rusqlite::Result<()> {
-    if found < 4 {
-        connection.execute_batch(
-            "DROP TABLE connector_states;
-             CREATE TABLE connector_states (
-                 relay TEXT NOT NULL,
-                 name TEXT NOT NULL,
-                 state TEXT NOT NULL,
-                 tools INTEGER,
-                 status INTEGER,
-                 icon TEXT,
-                 PRIMARY KEY (relay, name)
-             );",
-        )?;
-    }
-    Ok(())
-}
 const PEER_KEY: &str = "peer_key";
 const FIRST_RUN: &str = "first_run";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -223,8 +207,8 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::Scrubbing::new(versioned::upgrading(
-                &self.path, PRAGMAS, SCHEMA, VERSION, upgrade,
+            *connection = Some(versioned::Scrubbing::new(versioned::open(
+                &self.path, PRAGMAS, SCHEMA, VERSION,
             )?));
         }
         let opened = connection.as_mut().expect("opened");
@@ -836,13 +820,14 @@ impl Keep for PcStore {
 
     fn seen(&self) -> Seen {
         self.with(|connection| {
-            let mut select = connection.prepare("SELECT key, linked, changed_ms FROM links")?;
+            let mut select = connection.prepare("SELECT key, state, changed_ms FROM links")?;
             let peers = select
                 .query_map([], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         SeenPeer {
-                            linked: row.get(1)?,
+                            state: LinkState::from_code(&row.get::<_, String>(1)?)
+                                .unwrap_or_default(),
                             at: seconds(row.get(2)?),
                         },
                     ))
@@ -858,9 +843,9 @@ impl Keep for PcStore {
             immediate(connection, |connection| {
                 connection.execute("DELETE FROM links", [])?;
                 let mut insert = connection
-                    .prepare("INSERT INTO links (key, linked, changed_ms) VALUES (?1, ?2, ?3)")?;
+                    .prepare("INSERT INTO links (key, state, changed_ms) VALUES (?1, ?2, ?3)")?;
                 for (key, peer) in &seen.peers {
-                    insert.execute(params![key, peer.linked, ms(peer.at)])?;
+                    insert.execute(params![key, peer.state.code(), ms(peer.at)])?;
                 }
                 Ok(())
             })
