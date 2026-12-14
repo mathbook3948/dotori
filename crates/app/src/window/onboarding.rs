@@ -706,6 +706,9 @@ impl SettingsView {
                     eprintln!("dotori: joining another PC failed: {error}");
                     let there = matches!(error, JoinError::There(_));
                     let failure = match error {
+                        JoinError::OtherVersion => {
+                            SharedString::from(words().onboarding.join_other_version)
+                        }
                         JoinError::There(_) => {
                             SharedString::from((words().onboarding.join_failed)())
                         }

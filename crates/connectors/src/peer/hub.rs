@@ -37,6 +37,7 @@ use crate::peer::wire;
 use crate::peer::wire::Hello;
 use crate::peer::wire::Line;
 use crate::peer::wire::Outbox;
+use crate::peer::wire::Refused;
 use crate::peer::wire::Start;
 
 const DIAL_TICK: Duration = Duration::from_millis(500);
@@ -151,8 +152,43 @@ pub struct Seen {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenPeer {
-    pub linked: bool,
+    pub state: LinkState,
     pub at: u64,
+}
+
+/// How the line to a PC last stood.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    Linked,
+    #[default]
+    Dropped,
+    /// The PC answered but runs another version of dotori, so they do not link.
+    OtherVersion,
+}
+
+const LINK_STATES: [(LinkState, &str); 3] = [
+    (LinkState::Linked, "linked"),
+    (LinkState::Dropped, "dropped"),
+    (LinkState::OtherVersion, "other_version"),
+];
+
+impl LinkState {
+    /// The word a store keeps for the state.
+    pub fn code(self) -> &'static str {
+        LINK_STATES
+            .iter()
+            .find(|(state, _)| *state == self)
+            .map_or("dropped", |(_, code)| code)
+    }
+
+    /// The state a store kept as `code`.
+    pub fn from_code(code: &str) -> Option<Self> {
+        LINK_STATES
+            .iter()
+            .find(|(_, known)| *known == code)
+            .map(|(state, _)| *state)
+    }
 }
 
 #[derive(Debug)]
@@ -218,7 +254,9 @@ impl Hub {
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
         let mut seen = config.keep.seen();
         for peer in seen.peers.values_mut() {
-            peer.linked = false;
+            if peer.state == LinkState::Linked {
+                peer.state = LinkState::Dropped;
+            }
         }
         let (heard, hearing) = mpsc::unbounded_channel();
         let hub = Arc::new(Self {
@@ -569,7 +607,7 @@ impl Hub {
         let Ok(Ok(stream)) = time::timeout(DIAL_WAIT, TcpStream::connect(address)).await else {
             return false;
         };
-        let Ok(line) = wire::dial(
+        let line = match wire::dial(
             stream,
             &self.config.identity,
             &their,
@@ -577,8 +615,13 @@ impl Hub {
             &self.hello(),
         )
         .await
-        else {
-            return false;
+        {
+            Ok(line) => line,
+            Err(Refused::OtherVersion { .. }) => {
+                self.mark(key, LinkState::OtherVersion);
+                return false;
+            }
+            Err(Refused::Failed(_)) => return false,
         };
         let dialer = self.config.identity.public;
         Arc::clone(self).take(line, dialer).await;
@@ -626,7 +669,7 @@ impl Hub {
             outbox.put(message);
         }
         drop(outbox);
-        self.mark(&key, true);
+        self.mark(&key, LinkState::Linked);
         let device = line.hello.device.clone();
         let _ = self.heard.send(Heard {
             public_key: key.clone(),
@@ -657,7 +700,7 @@ impl Hub {
             }
         };
         if !still {
-            self.mark(&key, false);
+            self.mark(&key, LinkState::Dropped);
         }
         if began.elapsed() >= STEADY {
             self.redials
@@ -691,12 +734,12 @@ impl Hub {
         self.share_changed(&book, Some(from));
     }
 
-    fn mark(&self, key: &str, linked: bool) {
+    fn mark(&self, key: &str, state: LinkState) {
         self.seen
             .lock()
             .expect("unpoisoned")
             .peers
-            .insert(key.to_owned(), SeenPeer { linked, at: now() });
+            .insert(key.to_owned(), SeenPeer { state, at: now() });
         let _ = self.write_seen();
     }
 
@@ -721,14 +764,20 @@ fn random_or_zero() -> u64 {
 pub enum JoinError {
     /// The other PC was not reached or refused the code.
     There(String),
+    /// The other PC runs another version of dotori.
+    OtherVersion,
     /// This PC could not prepare or keep the join.
     Here(String),
 }
 
 impl std::fmt::Display for JoinError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::There(error) | Self::Here(error)) = self;
-        formatter.write_str(error)
+        match self {
+            Self::There(error) | Self::Here(error) => formatter.write_str(error),
+            Self::OtherVersion => {
+                formatter.write_str("the other PC runs another version of dotori")
+            }
+        }
     }
 }
 
@@ -752,12 +801,12 @@ pub async fn join(
         hello,
     )
     .await
-    .map_err(|error| {
-        JoinError::There(if error.contains("broke") {
-            String::from("the other PC refused the code; make a new one there")
-        } else {
-            error
-        })
+    .map_err(|refused| match refused {
+        Refused::OtherVersion { .. } => JoinError::OtherVersion,
+        Refused::Failed(error) if error.contains("broke") => JoinError::There(String::from(
+            "the other PC refused the code; make a new one there",
+        )),
+        Refused::Failed(error) => JoinError::There(error),
     })?;
     let peer = Peer {
         device: line.hello.device.clone(),

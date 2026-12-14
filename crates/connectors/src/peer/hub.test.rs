@@ -89,7 +89,10 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
     assert_eq!(heard.device, "a");
     assert_eq!(heard.message["kind"], "hi");
     let seen = b.config.keep.seen();
-    assert!(seen.peers[&hex(&a.config.identity.public)].linked);
+    assert_eq!(
+        seen.peers[&hex(&a.config.identity.public)].state,
+        LinkState::Linked
+    );
 }
 
 #[tokio::test]
@@ -296,7 +299,7 @@ async fn a_pc_that_stops_reading_is_unlinked_and_sending_to_it_says_false() {
             .seen()
             .peers
             .get(&b_key)
-            .is_some_and(|peer| !peer.linked)
+            .is_some_and(|peer| peer.state == LinkState::Dropped)
     })
     .await;
 }
