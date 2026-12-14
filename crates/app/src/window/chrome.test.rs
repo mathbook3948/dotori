@@ -6,6 +6,7 @@ use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::canvas;
 use gpui::point;
+use gpui::px;
 
 use super::*;
 use crate::window::theme::Theme;
