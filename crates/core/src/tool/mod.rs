@@ -172,8 +172,19 @@ impl From<Told> for ToolError {
 }
 
 fn untagged(text: &str) -> String {
-    text.replace("</next", "&lt;/next")
-        .replace("<next", "&lt;next")
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let after = rest[at + 1..].trim_start_matches(|c: char| c == '/' || c.is_whitespace());
+        let tag = after
+            .get(..4)
+            .is_some_and(|word| word.eq_ignore_ascii_case("next"));
+        out.push_str(if tag { "&lt;" } else { "<" });
+        rest = &rest[at + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

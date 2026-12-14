@@ -1421,13 +1421,15 @@ impl Browser {
             })
             .collect();
         if kept.is_empty() {
-            return Err(format!(
-                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled; to link one, show the owner a login card with ask_owner_to_fill",
+            return Err(Told::happened(format!(
+                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled",
                 spec.account
                     .as_deref()
                     .map(|id| format!(" with the id {id}"))
                     .unwrap_or_default()
-            ));
+            ))
+            .next("To link one, show the owner a login card with ask_owner_to_fill.")
+            .text());
         }
         let Some(password) = spec.password else {
             return self.type_id(&card, &spec, &kept).await;

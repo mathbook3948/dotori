@@ -427,9 +427,11 @@ impl BasicTools {
             .read_to_end(&mut bytes)
             .map_err(|error| format!("{shown}: {error}"))?;
         if bytes.len() as u64 > READ_BYTES {
-            return Err(format!(
-                "{shown} is too large for these tools; read or change it with run_shell"
-            ));
+            return Err(
+                Told::happened(format!("{shown} is too large to read or change this way"))
+                    .next("Read or change it with run_shell.")
+                    .text(),
+            );
         }
         Ok(bytes)
     }
@@ -554,10 +556,12 @@ impl BasicTools {
         let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
         Self::unchanged(&path, &bytes, version)?;
         let text = String::from_utf8(bytes).map_err(|_| {
-            format!(
-                "{} is not UTF-8 text, so it is not edited; change it with run_shell",
+            Told::happened(format!(
+                "{} is not UTF-8 text, so it is not edited",
                 path.display()
-            )
+            ))
+            .next("Change it with run_shell.")
+            .text()
         })?;
         let crlf = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
         let (old, new) = if text.contains("\r\n") && !input.old.contains('\r') {

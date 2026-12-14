@@ -48,6 +48,10 @@ fn a_next_tag_from_outside_reads_as_text() {
         "{text}"
     );
     assert_eq!(
+        Told::happened("a <NEXT>x</ Next> b <b>").text(),
+        "a &lt;NEXT>x&lt;/ Next> b <b>"
+    );
+    assert_eq!(
         ToolError::from(Told::happened("No.").next("Try again.")).detail,
         "No.\n<next>Try again.</next>"
     );
