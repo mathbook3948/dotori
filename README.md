@@ -20,7 +20,7 @@ Download the file for your system from [Releases](https://github.com/mathbook394
 
 * **Windows:** run `dotori.exe`. If SmartScreen stops it, click **More info**, then **Run anyway**.
 * **macOS:** move `dotori.app` to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
-* **Linux:** run `./dotori`. It needs a Vulkan driver.
+* **Linux:** run `./dotori`. It needs glibc 2.35 or later, as in Ubuntu 22.04, and a Vulkan driver.
 
 The first run walks you through setup, starting with a key for the Anthropic API, the OpenAI API, or any OpenAI-compatible API. After that, dotori is in your tray.
 
