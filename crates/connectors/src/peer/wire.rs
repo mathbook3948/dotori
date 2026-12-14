@@ -62,7 +62,6 @@ pub struct Hello {
     pub address: Option<String>,
 }
 
-/// A hello as it goes on a line, with the protocol of the PC that says it.
 #[derive(Serialize)]
 struct Said<'a> {
     protocol: u32,
@@ -70,10 +69,8 @@ struct Said<'a> {
     hello: &'a Hello,
 }
 
-/// The protocol a heard hello names, read apart from the rest so a hello of any other version
-/// still names it.
 #[derive(Deserialize)]
-struct Protocol {
+struct NamedProtocol {
     protocol: Option<u32>,
 }
 
@@ -337,7 +334,7 @@ fn said(hello: &Hello) -> Result<Vec<u8>, String> {
 }
 
 fn heard_hello(heard: &[u8]) -> Result<Hello, Refused> {
-    let Protocol { protocol } =
+    let NamedProtocol { protocol } =
         serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
     if protocol != Some(PROTOCOL) {
         return Err(Refused::OtherVersion { theirs: protocol });
