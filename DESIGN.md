@@ -520,7 +520,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
 - **Assistant picture**: the character standing still right on what holds it, with no tile or shadow under it, the same in every window. At the top of the chat window it moves.
-- **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters `size.swatch` wide standing on the card and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed.
+- **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters `size.swatch` wide standing on the card and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed. Rows that change the whole character come first, then each part's rows in the order the parts stand on the character from top to bottom: the top's paint, then the body's paint and pattern.
 
 ## Do's and Don'ts
 
