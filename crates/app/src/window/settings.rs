@@ -2350,7 +2350,7 @@ impl SettingsView {
                     div()
                         .text_xs()
                         .text_color(color)
-                        .child(line(facts(&[&state], &[version]))),
+                        .child(line(facts(&state, &[version]))),
                 )
                 .into_any_element(),
         };
@@ -2690,15 +2690,15 @@ impl SettingsView {
         let detail = match status {
             Some(status) => account_state_line(theme, &selector, plan.as_deref(), status, active),
             None => {
-                let default = if id.is_none() && plan.is_none() {
-                    words.account_default_detail
-                } else {
-                    ""
+                let said = match (active, &id, &plan) {
+                    (true, _, _) => words.account_active,
+                    (false, None, None) => words.account_default_detail,
+                    (false, _, _) => "",
                 };
-                div().text_xs().text_color(theme.muted).child(line(facts(
-                    &[in_use(active), default],
-                    &[plan.as_deref().unwrap_or_default()],
-                )))
+                div()
+                    .text_xs()
+                    .text_color(theme.muted)
+                    .child(line(facts(said, &[plan.as_deref().unwrap_or_default()])))
             }
         };
         let icon = |name: String, icon: &'static str| {
@@ -6571,18 +6571,15 @@ fn account_state_line(
         ));
     };
     let plan = plan_beside(plan, status).unwrap_or_default();
+    let said = if active && matches!(status, ProviderStatus::Ready { .. }) {
+        words().settings.account_active
+    } else {
+        &said
+    };
     div()
         .text_xs()
         .text_color(color)
-        .child(line(facts(&[in_use(active), &said], &[plan, version])))
-}
-
-fn in_use(active: bool) -> &'static str {
-    if active {
-        words().settings.account_active
-    } else {
-        ""
-    }
+        .child(line(facts(said, &[plan, version])))
 }
 
 fn plan_beside<'a>(kept: Option<&'a str>, status: &'a ProviderStatus) -> Option<&'a str> {

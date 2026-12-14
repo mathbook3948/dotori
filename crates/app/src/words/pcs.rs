@@ -40,18 +40,18 @@ pub(crate) struct Pcs {
 pub(crate) const KOREAN: Pcs = Pcs {
     title: "기기",
     name_title: "이름",
-    name_hint: "다른 PC에는 이 이름으로 보여요.",
+    name_hint: "다른 PC에는 이 이름으로 보여요",
     reach_title: "다른 PC의 연결 받기",
     tailscale_route: "Tailscale",
     local_route: "같은 네트워크",
-    tailscale_about: "새 PC도 같은 Tailscale에 있으면 어디서든 연결돼요.",
-    local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결돼요.",
+    tailscale_about: "새 PC도 같은 Tailscale에 있으면 어디서든 연결돼요",
+    local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결돼요",
     make_invite: "새 PC 연결",
     invite_left: |minutes| {
         format!("새 PC의 시작 화면에 붙여 넣어 주세요. {minutes}분 동안 한 번만 쓸 수 있어요.")
     },
     cancel_invite: "연결 취소",
-    joined: |name| format!("{} 연결했어요.", followed(name, Particle::With)),
+    joined: |name| format!("{} 연결했어요", followed(name, Particle::With)),
     invite_without_address: "주소 없이 만들었어요. 새 PC에서 이 PC의 주소와 포트를 함께 적어 주세요.",
     linked_section: "연결된 PC",
     this_pc_section: "이 PC",

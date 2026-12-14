@@ -239,7 +239,7 @@ pub(crate) struct Chat {
 pub(crate) const KOREAN: Chat = Chat {
     back: "대화",
     declined: "거절했어요",
-    expired: "이제 할 수 없어요. 다시 부탁해 보세요",
+    expired: "이제 할 수 없어요. 다시 부탁해 보세요.",
     decline: "거절",
     allow: "허락",
     asking: |subject| format!("{subject} 이 일을 해도 될지 물어요"),
@@ -287,7 +287,7 @@ pub(crate) const KOREAN: Chat = Chat {
     login_name: "아이디",
     login_secret: "비밀번호",
     login_wrong: "아이디나 비밀번호가 맞지 않았어요. 다시 넣어 주세요.",
-    login_kept: "이 페이지에만 넘기고 대화 기록에는 남기지 않아요.",
+    login_kept: "이 페이지에만 넘기고 대화 기록에는 남기지 않아요",
     login_in_browser: "브라우저 창에서 할게요",
     cancel: "취소",
     log_in: "로그인",
@@ -299,20 +299,25 @@ pub(crate) const KOREAN: Chat = Chat {
     open_again: "앱을 다시 열어 보세요",
     closed: || {
         format!(
-            "{} 연결을 끊었어요. 다시 연결하고 있어요",
+            "{} 연결을 끊었어요. 다시 연결하고 있어요.",
             called(Particle::Subject)
         )
     },
-    unreachable: || format!("{} 닿지 않아요. 다시 연결하고 있어요", called(Particle::To)),
+    unreachable: || {
+        format!(
+            "{} 닿지 않아요. 다시 연결하고 있어요.",
+            called(Particle::To)
+        )
+    },
     not_connected: || {
         format!(
-            "{} 연결하지 못했어요. 다시 해 보고 있어요",
+            "{} 연결하지 못했어요. 다시 해 보고 있어요.",
             called(Particle::With)
         )
     },
     other_build: || {
         format!(
-            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 보세요",
+            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 보세요.",
             called(Particle::Subject)
         )
     },
@@ -320,7 +325,7 @@ pub(crate) const KOREAN: Chat = Chat {
     attach: "파일 첨부",
     take_off: "빼기",
     file_gone: "옮겼거나 지운 파일",
-    one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요."],
+    one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요"],
     succeeded: "성공했어요",
     failed: "실패했어요",
     declined_not_run: "거절해서 실행하지 않았어요",
@@ -360,7 +365,7 @@ pub(crate) const KOREAN: Chat = Chat {
             format!("{owner} 님이 거절했어요")
         }
     },
-    sent_by_dm: "확인할 일을 DM으로 보냈어요.",
+    sent_by_dm: "확인할 일을 DM으로 보냈어요",
     no_answer: "답하지 못했어요",
     retry: "다시 시도",
     open_settings: "설정 열기",
@@ -373,8 +378,8 @@ pub(crate) const KOREAN: Chat = Chat {
         }
         Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요.",
         Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 보세요.",
-        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요.",
-        Failure::Other => "모델 서버가 요청을 받지 않았어요.",
+        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요",
+        Failure::Other => "모델 서버가 요청을 받지 않았어요",
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => {
@@ -391,11 +396,11 @@ pub(crate) const KOREAN: Chat = Chat {
     card_on_pc: |host, log_in| {
         let kind = if log_in { "로그인" } else { "입력" };
         format!(
-            "PC의 {} 창에 {host} {kind} 카드를 띄웠어요.",
+            "PC의 {} 창에 {host} {kind} 카드를 띄웠어요",
             identity::name()
         )
     },
-    input_card_on_pc: || format!("PC의 {} 창에 입력 카드를 띄웠어요.", identity::name()),
+    input_card_on_pc: || format!("PC의 {} 창에 입력 카드를 띄웠어요", identity::name()),
     log_in_with_kept: |host, site| format!("금고의 {host} ({site}) 계정으로 로그인해도 될까요?"),
     log_in_note: |subject, host, path| {
         format!(
@@ -443,7 +448,7 @@ pub(crate) const KOREAN: Chat = Chat {
             format!("{name} 토큰을 금고에 맡겼어요")
         }
     },
-    form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요",
+    form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요.",
     grant_title: |routine| format!("{routine} 루틴이 금고의 값을 써도 될까요?"),
     grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
     grant_kept: |routine| format!("{routine} 루틴이 금고의 값을 쓰도록 허락했어요"),
@@ -451,7 +456,7 @@ pub(crate) const KOREAN: Chat = Chat {
     connector_title: |name| format!("{name} 커넥터를 연결할까요?"),
     connect: "연결",
     connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
-    connector_failed: "커넥터를 추가하지 못했어요. 다시 부탁해 보세요",
+    connector_failed: "커넥터를 추가하지 못했어요. 다시 부탁해 보세요.",
     connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 설정의 커넥터에서 클라이언트 ID를 넣고 추가해 주세요.",
 };
 

@@ -307,7 +307,7 @@ pub(crate) struct Settings {
 }
 
 pub(crate) const KOREAN: Settings = Settings {
-    key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요.",
+    key_needed: "키를 붙여 넣어야 다음으로 넘어갈 수 있어요",
     group_assistant: identity::name,
     group_ai: "AI",
     group_connections: "연결",
@@ -322,18 +322,18 @@ pub(crate) const KOREAN: Settings = Settings {
     openai_compatible: "OpenAI 호환",
     sub_sessions: "서브 세션",
     sub_sessions_title: "서브 세션 실행기",
-    sub_sessions_about: "긴 일을 맡길 실행기를 등록해요.",
+    sub_sessions_about: "긴 일을 맡길 실행기를 등록해요",
     claude_code: "Claude Code",
     codex: "Codex",
     opencode: "OpenCode",
     pi: "Pi",
-    runner_about_claude: "이 PC에 설치한 Claude Code로 일해요.",
-    runner_about_codex: "이 PC에 설치한 Codex로 일해요.",
-    runner_about_opencode: "이 PC에 설치한 OpenCode로 일해요.",
-    runner_about_pi: "이 PC에 설치한 Pi로 일해요.",
+    runner_about_claude: "이 PC에 설치한 Claude Code로 일해요",
+    runner_about_codex: "이 PC에 설치한 Codex로 일해요",
+    runner_about_opencode: "이 PC에 설치한 OpenCode로 일해요",
+    runner_about_pi: "이 PC에 설치한 Pi로 일해요",
     provider_name: "이름",
     provider_name_example: "예: 내 Claude",
-    provider_label_problem: "실행기 이름은 비우지 말고 서로 다르게 적어 주세요.",
+    provider_label_problem: "실행기 이름은 비우지 말고 서로 다르게 적어 주세요",
     provider_new: "새 실행기",
     provider_cancel: "취소",
     provider_add: "실행기 추가",
@@ -367,29 +367,29 @@ pub(crate) const KOREAN: Settings = Settings {
     no_match: "맞는 항목이 없어요",
     search: "찾기",
     zone_title: "시간대",
-    zone_about: "루틴의 시간을 이 시간대로 읽어요.",
-    models_need_address: "주소를 넣으면 서버의 모델을 불러와요.",
-    models_need_key: "키를 넣으면 모델을 불러와요.",
-    models_asking: "서버에서 모델을 불러오고 있어요.",
-    models_none: "서버에 쓸 수 있는 모델이 없어요.",
+    zone_about: "루틴의 시간을 이 시간대로 읽어요",
+    models_need_address: "주소를 넣으면 서버의 모델을 불러와요",
+    models_need_key: "키를 넣으면 모델을 불러와요",
+    models_asking: "서버에서 모델을 불러오고 있어요",
+    models_none: "서버에 쓸 수 있는 모델이 없어요",
     models_failed: "서버에서 모델을 불러오지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
     base_url: "API 주소",
     api_key: "API 키",
     effort: "생각하는 정도",
-    effort_hint: "높을수록 더 깊이 생각하지만 답이 느려지고 비용이 늘어요.",
+    effort_hint: "높을수록 더 깊이 생각하지만 답이 느려지고 비용이 늘어요",
     efforts: ["낮음", "보통", "높음", "아주 높음", "최대"],
     context_window: "문맥 크기",
     max_tokens: "답 길이 한도",
     default_size: "기본값",
     server_chooses: "서버가 정해요",
-    capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요."),
-    reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요.",
+    capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요"),
+    reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요",
     key_kept: "암호화되어 보관돼 있어요",
     vault_mismatch_keep: "이 PC의 금고 키가 금고와 맞지 않아서 키를 넣지 못했어요",
-    vault_failed_keep: "키를 금고에 넣지 못했어요. 잠시 뒤에 다시 해 보세요",
+    vault_failed_keep: "키를 금고에 넣지 못했어요. 잠시 뒤에 다시 해 보세요.",
     vault_mismatch_remove: "이 PC의 금고 키가 금고와 맞지 않아서 키를 지우지 못했어요",
-    vault_failed_remove: "키를 금고에서 지우지 못했어요. 잠시 뒤에 다시 해 보세요",
-    identity_about: "채팅창과 답에서 이 이름과 캐릭터로 보여요.",
+    vault_failed_remove: "키를 금고에서 지우지 못했어요. 잠시 뒤에 다시 해 보세요.",
+    identity_about: "채팅창과 답에서 이 이름과 캐릭터로 보여요",
     back: "뒤로",
     look: "화면 모드",
     provider: "공급자",
@@ -411,7 +411,7 @@ pub(crate) const KOREAN: Settings = Settings {
     browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
     elsewhere_about: || {
         format!(
-            "켜 둔 메신저에서도 {} 답해요.",
+            "켜 둔 메신저에서도 {} 답해요",
             identity::called(Particle::Subject)
         )
     },
@@ -424,9 +424,9 @@ pub(crate) const KOREAN: Settings = Settings {
             ),
         ],
         &[Said(
-            "봇 권한 app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요.",
+            "봇 권한 app_mentions:read, chat:write, users:read, im:write, channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history를 주고, app_mention과 message.im 이벤트를 구독한 뒤 설치해서 봇 토큰(xoxb-)을 받아 주세요",
         )],
-        &[Said("두 토큰을 아래에 붙여 넣어 주세요.")],
+        &[Said("두 토큰을 아래에 붙여 넣어 주세요")],
     ],
     app_token: "앱 토큰",
     bot_token: "봇 토큰",
@@ -438,11 +438,11 @@ pub(crate) const KOREAN: Settings = Settings {
         &[
             Said("Telegram에서 "),
             BOT_FATHER,
-            Said("에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요."),
+            Said("에게 /newbot을 보내 봇을 만들고 토큰을 받아 주세요"),
         ],
-        &[Said("토큰을 아래에 붙여 넣어 주세요.")],
+        &[Said("토큰을 아래에 붙여 넣어 주세요")],
         &[Said(
-            "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 보세요.",
+            "그룹에서도 쓰려면 봇을 그룹에 넣고 @봇이름으로 불러 보세요",
         )],
     ],
     telegram_owner: "내 Telegram 사용자 ID",
@@ -455,15 +455,13 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_steps: &[
         &[
             Address("discord.com/developers/applications"),
-            Said("에서 앱을 만들고 Bot 메뉴에서 토큰을 받아 주세요."),
+            Said("에서 앱을 만들고 Bot 메뉴에서 토큰을 받아 주세요"),
         ],
+        &[Said("같은 Bot 메뉴에서 Message Content Intent를 켜 주세요")],
         &[Said(
-            "같은 Bot 메뉴에서 Message Content Intent를 켜 주세요.",
+            "같은 앱의 OAuth2 메뉴에 있는 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요",
         )],
-        &[Said(
-            "같은 앱의 OAuth2 메뉴에 있는 URL Generator에서 bot 범위와 View Channels, Send Messages, Read Message History 권한을 골라 내 서버에 봇을 초대해 주세요.",
-        )],
-        &[Said("토큰을 아래에 붙여 넣어 주세요.")],
+        &[Said("토큰을 아래에 붙여 넣어 주세요")],
     ],
     discord_owner: "내 Discord 사용자 ID",
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 내 말에만 답해요.",
@@ -473,16 +471,16 @@ pub(crate) const KOREAN: Settings = Settings {
     search_title: "임베딩 모델",
     search_about: || {
         format!(
-            "{} 지난 대화를 뜻으로 찾을 때 쓰는 모델이에요.",
+            "{} 지난 대화를 뜻으로 찾을 때 쓰는 모델이에요",
             identity::called(Particle::Subject)
         )
     },
     search_local: "이 PC에서",
     search_for_korean: "한국어에 맞춘 모델이에요",
     search_for_english: "영어에 맞춘 모델이에요",
-    search_api_about: "기록한 대화의 글이 이 서버로 나가요.",
+    search_api_about: "기록한 대화의 글이 이 서버로 나가요",
     dimensions: "벡터 길이",
-    whole_number: "1 이상의 정수를 적어 주세요.",
+    whole_number: "1 이상의 정수를 적어 주세요",
     instructions_title: "지침",
     instructions_about: || {
         format!(
@@ -495,7 +493,7 @@ pub(crate) const KOREAN: Settings = Settings {
     channel_missing: |channel, missing| {
         let last = missing.last().copied().unwrap_or_default();
         format!(
-            "{channel}{} 쓰려면 {}{} 넣어 주세요.",
+            "{channel}{} 쓰려면 {}{} 넣어 주세요",
             object(channel),
             missing.join(", "),
             object(last)
@@ -506,19 +504,19 @@ pub(crate) const KOREAN: Settings = Settings {
     missing_member_id: "내 멤버 ID",
     missing_user_id: "내 사용자 ID",
     connectors_title: "커넥터",
-    connectors_about: "다른 앱의 기능을 도구로 더해요.",
+    connectors_about: "다른 앱의 기능을 도구로 더해요",
     connectors_known: "추천",
     add_connector: "커넥터 추가",
     connector_search: "커넥터 찾기",
     connector_own: "직접 추가",
-    connector_own_about: "주소나 프로그램으로 붙여요.",
+    connector_own_about: "주소나 프로그램으로 붙여요",
     connector_add_named: |name| format!("{name} 추가"),
     connector_kind: "연결 방식",
     connector_address: "주소",
     connector_program: "프로그램",
     connector_args: "인자",
     connector_token: "토큰",
-    connector_name_hint: "영문 소문자, 숫자, -와 _를 쓸 수 있어요.",
+    connector_name_hint: "영문 소문자, 숫자, -와 _를 쓸 수 있어요",
     connector_ask: "사용할 때마다 물어보기",
     connector_needs_name: "이름을 넣어 주세요",
     connector_name_shape: "이름은 영문 소문자, 숫자, -와 _로 32자까지 써요",
@@ -541,7 +539,7 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_remove: "커넥터 삭제",
     channel_link: |link| match link {
         Link::Starting | Link::Up => None,
-        Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요."),
+        Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요"),
         Link::Blocked(Block::Token) => Some("토큰이 통하지 않아요. 토큰을 확인해 보세요."),
         Link::Blocked(Block::Permission) => {
             Some("토큰에 필요한 권한이 없어요. 앱의 권한을 확인해 보세요.")
@@ -549,7 +547,7 @@ pub(crate) const KOREAN: Settings = Settings {
         Link::Blocked(Block::ContentIntent) => {
             Some("Message Content Intent가 꺼져 있어요. 켜면 바로 다시 연결해요.")
         }
-        Link::Blocked(Block::Elsewhere) => Some("다른 곳에서 이 봇의 메시지를 받고 있어요."),
+        Link::Blocked(Block::Elsewhere) => Some("다른 곳에서 이 봇의 메시지를 받고 있어요"),
         Link::Blocked(Block::Refused) => Some("연결을 받아 주지 않아요. 봇 설정을 확인해 보세요."),
     },
     connector_failed: |trouble| match trouble {
@@ -557,9 +555,9 @@ pub(crate) const KOREAN: Settings = Settings {
             String::from("서버에 닿지 못했어요. 주소나 프로그램을 확인해 보세요.")
         }
         Trouble::Refused(status) => format!("서버가 연결을 거절했어요 (HTTP {status})."),
-        Trouble::Late => String::from("서버가 제때 답하지 않았어요."),
-        Trouble::Unspoken => String::from("이 서버는 지원하지 않는 MCP 버전을 써요."),
-        Trouble::Other => String::from("서버와 연결하지 못했어요."),
+        Trouble::Late => String::from("서버가 제때 답하지 않았어요"),
+        Trouble::Unspoken => String::from("이 서버는 지원하지 않는 MCP 버전을 써요"),
+        Trouble::Other => String::from("서버와 연결하지 못했어요"),
     },
     connector_login: "로그인",
     connector_logging_in: "브라우저에서 로그인을 마쳐 주세요",
@@ -574,11 +572,11 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_not_added: |snag| format!("로그인하지 못해서 추가하지 않았어요. {}", snag_ko(snag)),
     connector_add_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 그 앱의 클라이언트 ID를 넣고 다시 추가해 주세요.",
     sign_in_page_done: "로그인했어요",
-    sign_in_page_done_more: "이 탭을 닫고 앱으로 돌아가 보세요.",
+    sign_in_page_done_more: "이 탭을 닫고 앱으로 돌아가 보세요",
     sign_in_page_failed: "로그인을 마치지 못했어요",
-    sign_in_page_failed_more: "앱으로 돌아가 다시 해 보세요.",
+    sign_in_page_failed_more: "앱으로 돌아가 다시 해 보세요",
     vault_title: "금고",
-    vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요.",
+    vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요",
     vault_empty: "아직 금고에 맡긴 것이 없어요",
     no_id: "아이디 없는 계정",
     vault_site: "사이트",
@@ -893,7 +891,7 @@ fn object(word: &str) -> &'static str {
 }
 
 fn channel_about_ko(place: &str) -> String {
-    format!("DM을 보내거나 {place}에서 부르면 같은 대화로 이어져요.")
+    format!("DM을 보내거나 {place}에서 부르면 같은 대화로 이어져요")
 }
 
 fn channel_about_en(place: &str) -> String {

@@ -114,14 +114,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "chat.decided_by",
             [true, false]
                 .map(|allowed| (chat.decided_by)("Minji", allowed))
-                .join(" "),
+                .join("\n"),
         ),
         ("chat.retried_by", (chat.retried_by)("Minji")),
         (
             "chat.failure_reason",
             FAILURES
                 .map(|failure| (chat.failure_reason)(failure))
-                .join(" "),
+                .join("\n"),
         ),
         (
             "chat.failure_reason_away",
@@ -129,13 +129,13 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .into_iter()
                 .filter_map(|failure| (chat.failure_reason_away)(failure))
                 .collect::<Vec<_>>()
-                .join(" "),
+                .join("\n"),
         ),
         (
             "chat.card_on_pc",
             [true, false]
                 .map(|log_in| (chat.card_on_pc)("example.com", log_in))
-                .join(" "),
+                .join("\n"),
         ),
         (
             "chat.log_in_with_kept",
@@ -150,7 +150,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("common.browser_title", (common.browser_title)()),
         (
             "common.theme",
-            THEMES.map(|name| (common.theme)(name)).join(" "),
+            THEMES.map(|name| (common.theme)(name)).join("\n"),
         ),
         ("onboarding.hello", (onboarding.hello)()),
         ("onboarding.key_use", (onboarding.key_use)()),
@@ -179,7 +179,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 Weekday::Sunday,
             ]
             .map(|day| (routines.weekday_short)(day))
-            .join(" "),
+            .join("\n"),
         ),
         ("routines.once", (routines.once)(date(2026, 12, 24), "8:00")),
         ("routines.month_days", (routines.month_days)(&[1, 15, -1])),
@@ -192,7 +192,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "routines.every_minutes",
             [1, 15, 60, 120]
                 .map(|minutes| (routines.every_minutes)(minutes))
-                .join(" "),
+                .join("\n"),
         ),
         ("routines.between", (routines.between)("9:00", "15:30")),
         ("routines.until", (routines.until)(date(2027, 1, 31))),
@@ -215,7 +215,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "routines.clock",
             [(0, 5), (12, 0), (15, 7)]
                 .map(|(hour, minute)| (routines.clock)(hour, minute))
-                .join(" "),
+                .join("\n"),
         ),
         (
             "routines.clock_apart",
@@ -224,7 +224,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                     let apart = (routines.clock_apart)(hour, minute);
                     format!("{}|{}|{}", apart.before, apart.face, apart.after)
                 })
-                .join(" "),
+                .join("\n"),
         ),
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
@@ -286,7 +286,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
-            .join(" "),
+            .join("\n"),
         ),
         (
             "settings.connector_failed",
@@ -298,7 +298,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 Trouble::Other,
             ]
             .map(settings.connector_failed)
-            .join(" "),
+            .join("\n"),
         ),
         (
             "settings.connector_login_failed",
@@ -311,7 +311,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 Snag::Other,
             ]
             .map(settings.connector_login_failed)
-            .join(" "),
+            .join("\n"),
         ),
         (
             "settings.connector_not_added",
@@ -324,7 +324,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 Snag::Other,
             ]
             .map(settings.connector_not_added)
-            .join(" "),
+            .join("\n"),
         ),
         (
             "onboarding.sandbox_failure",
@@ -339,13 +339,13 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 SandboxFailure::Other,
             ]
             .map(|failure| (onboarding.sandbox_failure)(failure))
-            .join(" "),
+            .join("\n"),
         ),
         (
             "onboarding.sandbox_blocked_why",
             [Blocked::WorkNotPlain, Blocked::Failed]
                 .map(|blocked| (onboarding.sandbox_blocked_why)(blocked))
-                .join(" "),
+                .join("\n"),
         ),
     ];
     said.push(("skills.files", (skills.files)(3)));
@@ -358,11 +358,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     ];
     said.push((
         "skills.save_failed",
-        kinds.map(skills.save_failed).join(" "),
+        kinds.map(skills.save_failed).join("\n"),
     ));
     said.push((
         "skills.remove_failed",
-        kinds.map(skills.remove_failed).join(" "),
+        kinds.map(skills.remove_failed).join("\n"),
     ));
     said.push(("every string", format!("{words:?}")));
     said
@@ -545,11 +545,11 @@ fn a_channel_names_every_missing_field_with_the_right_particles() {
     let said = &crate::words::settings::KOREAN;
     assert_eq!(
         (said.channel_missing)("Slack", &[said.missing_app_token, said.missing_member_id]),
-        "Slack을 쓰려면 앱 토큰, 내 멤버 ID를 넣어 주세요."
+        "Slack을 쓰려면 앱 토큰, 내 멤버 ID를 넣어 주세요"
     );
     assert_eq!(
         (said.channel_missing)("Discord", &[said.missing_bot_token]),
-        "Discord를 쓰려면 봇 토큰을 넣어 주세요."
+        "Discord를 쓰려면 봇 토큰을 넣어 주세요"
     );
     let said = &crate::words::settings::ENGLISH;
     assert_eq!(
@@ -680,13 +680,46 @@ fn every_korean_caption_note_and_failure_is_a_sentence_in_haeyo() {
 }
 
 #[test]
-fn facts_put_sentences_first_and_their_values_in_parentheses() {
-    assert_eq!(facts(&["로그인했어요"], &["2.1.0"]), "로그인했어요 (2.1.0)");
+fn facts_say_the_sentence_first_and_its_values_in_parentheses() {
+    assert_eq!(facts("로그인했어요", &["2.1.0"]), "로그인했어요 (2.1.0)");
     assert_eq!(
-        facts(&["지금 쓰고 있어요", "로그인했어요"], &["Max", "2.1.0"]),
-        "지금 쓰고 있어요. 로그인했어요 (Max, 2.1.0)"
+        facts("지금 쓰고 있어요", &["max", "", "2.1.0"]),
+        "지금 쓰고 있어요 (max, 2.1.0)"
     );
-    assert_eq!(facts(&["", "설치돼 있어요"], &[""]), "설치돼 있어요");
-    assert_eq!(facts(&[""], &["Max"]), "Max");
-    assert_eq!(facts(&[], &[]), "");
+    assert_eq!(facts("설치돼 있어요", &[""]), "설치돼 있어요");
+    assert_eq!(facts("", &["max"]), "max");
+    assert_eq!(facts("", &[]), "");
+}
+
+fn sentence_ends_inside(text: &str) -> bool {
+    ["요. ", "요? "].iter().any(|end| text.contains(end))
+}
+
+#[test]
+fn a_korean_string_of_one_sentence_has_no_period_and_one_of_several_ends_each() {
+    let words = of(Language::Korean);
+    let functions = every_function(words)
+        .into_iter()
+        .filter(|(name, _)| *name != "every string")
+        .map(|(name, text)| (name.to_owned(), text));
+    let wrong: Vec<String> = fixed_strings(words)
+        .into_iter()
+        .chain(functions)
+        .filter(|(_, text)| {
+            text.lines().any(|text| {
+                let text = text.trim_end();
+                if sentence_ends_inside(text) {
+                    text.ends_with('요') || text.ends_with("요)")
+                } else {
+                    text.ends_with("요.")
+                }
+            })
+        })
+        .map(|(name, text)| format!("{name}: {text}"))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "a lone sentence ends without a period, and every sentence of several ends with one:\n{}",
+        wrong.join("\n")
+    );
 }

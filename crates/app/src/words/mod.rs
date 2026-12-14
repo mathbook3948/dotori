@@ -84,21 +84,18 @@ impl Bit {
 /// Words that name pages the owner opens from them, such as where to make a bot.
 pub(crate) type Linked = &'static [Bit];
 
-/// What one line says about a thing: its `sentences` one after another, then the bare `values`
-/// they go with, such as a plan or a version, in parentheses. Empty pieces are left out.
-pub(crate) fn facts(sentences: &[&str], values: &[&str]) -> String {
-    let kept = |pieces: &[&str]| -> Vec<String> {
-        pieces
-            .iter()
-            .filter(|piece| !piece.is_empty())
-            .map(|piece| (*piece).to_owned())
-            .collect()
-    };
-    let (sentences, values) = (kept(sentences).join(". "), kept(values).join(", "));
-    match (sentences.is_empty(), values.is_empty()) {
-        (_, true) => sentences,
-        (true, false) => values,
-        (false, false) => format!("{sentences} ({values})"),
+/// What one line says about a thing: the `said` sentence, then the bare `values` it goes with,
+/// such as a plan or a version, in parentheses. Empty pieces are left out.
+pub(crate) fn facts(said: &str, values: &[&str]) -> String {
+    let values: Vec<&str> = values
+        .iter()
+        .copied()
+        .filter(|value| !value.is_empty())
+        .collect();
+    match (said.is_empty(), values.is_empty()) {
+        (_, true) => said.to_owned(),
+        (true, false) => values.join(", "),
+        (false, false) => format!("{said} ({})", values.join(", ")),
     }
 }
 

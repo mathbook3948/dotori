@@ -487,7 +487,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The tone is soft and friendly: every sentence ends in 요.
 - Every string is a name or a sentence, by what it does, never by how short it must be. A name calls a thing or an action: a title, a label, a column, a button, a choice, a tag such as 새 파일. It is a noun phrase without 요, and a switch names what turning it on does with ~기, such as 묻지 않고 로그인하기. A sentence tells the owner something: a state, a caption, a hint, a failure, what is going on. It is in 해요체 however short: 로그인했어요, not 로그인됨; 연결돼 있어요, not 연결됨; 로그인을 시작하고 있어요, not 로그인을 시작하는 중.
 - One string does one job. A switch's label is never reused as the state its row shows.
-- A line that says several things about one thing puts its sentences first and the bare values they go with, such as a plan or a version, after them in parentheses: 로그인했어요 (Max, 2.1.0).
+- A line about one thing says one sentence, with the bare values it goes with, such as a plan or a version, after it in parentheses: 로그인했어요 (max, 2.1.0).
+- A string of one sentence ends without a period wherever it stands, a caption too, as in "긴 일을 맡길 실행기를 등록해요". A string of several sentences ends each of them with one, the last too.
 - A way to start, a place to go, or a fix that may work is suggested with ~해 보세요: "채팅창에서 부탁해 보세요", "인터넷 연결을 확인해 보세요". Never told as enough with ~하면 돼요, and never as a bare order with ~하세요.
 - A step dotori waits on to go on is asked with ~해 주세요: "브라우저에서 로그인을 마쳐 주세요".
 - ~할 수 있어요 stays for a limit or for where something can be undone later, such as "이름은 20자까지 쓸 수 있어요", never to invite an action.

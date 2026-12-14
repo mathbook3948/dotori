@@ -57,7 +57,7 @@ pub(crate) const KOREAN: Skills = Skills {
         )
     },
     empty: "아직 스킬이 없어요",
-    empty_hint: "채팅창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요.",
+    empty_hint: "채팅창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요",
     skill_column: "스킬",
     files_column: "파일",
     files: |count| format!("{count}개"),
