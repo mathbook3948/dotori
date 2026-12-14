@@ -363,12 +363,7 @@ fn detach(command: &mut Command) {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(unix))]
     let _ = command;
 }
 
@@ -432,11 +427,11 @@ impl Drop for Login {
 
 fn signal_group(id: u32, force: bool) {
     let mut kill = if cfg!(windows) {
-        let mut kill = Command::new("taskkill");
+        let mut kill = dotori_native::command("taskkill");
         kill.args(["/T", "/F", "/PID", &id.to_string()]);
         kill
     } else {
-        let mut kill = Command::new("kill");
+        let mut kill = dotori_native::command("kill");
         kill.args([
             if force { "-KILL" } else { "-TERM" },
             "--",
@@ -917,7 +912,7 @@ fn account_command(
     account: Option<&Path>,
     hidden: &[String],
 ) -> Command {
-    let mut command = Command::new(program);
+    let mut command = dotori_native::command(program);
     for name in hidden {
         command.env_remove(name);
     }

@@ -852,14 +852,14 @@ fn local_text(_: &[u8]) -> Option<String> {
 
 #[cfg(windows)]
 fn shell_command(line: &str) -> Command {
-    let mut command = Command::new("cmd");
+    let mut command = Command::from(dotori_native::command("cmd"));
     command.raw_arg(format!("/S /C \"{line}\""));
     command
 }
 
 #[cfg(not(windows))]
 fn shell_command(line: &str) -> Command {
-    let mut command = Command::new("sh");
+    let mut command = Command::from(dotori_native::command("sh"));
     command.arg("-c").arg(line);
     command
 }

@@ -10,6 +10,13 @@
 //! read.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "tests start programs as they are, with no window to keep closed"
+    )
+)]
 
 mod act;
 #[cfg(target_os = "linux")]

@@ -164,7 +164,7 @@ impl CliRunner {
             .open(&last)
             .map_err(|error| format!("cannot make {}: {error}", last.display()))?;
         let last = Removed(last);
-        let mut command = Command::new(&self.program);
+        let mut command = Command::from(dotori_native::command(&self.program));
         command
             .current_dir(&folder)
             .stdin(Stdio::piped())

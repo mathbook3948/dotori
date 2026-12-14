@@ -5,7 +5,6 @@
 
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::process::ExitCode;
 use std::process::Stdio;
 
@@ -102,11 +101,11 @@ pub(crate) fn set_up() -> Result<(), Failure> {
         return Err(Failure::UnsafePlace);
     }
     let mut command = if needs_admin() {
-        let mut command = Command::new("pkexec");
+        let mut command = dotori_native::command("pkexec");
         command.arg(program);
         command
     } else {
-        Command::new(program)
+        dotori_native::command(program)
     };
     let ended = command
         .args(["sandbox", "install"])
@@ -188,7 +187,7 @@ fn install() -> Result<String, (Failure, String)> {
         .map_err(|error| apparmor(format!("{PROFILE_PATH}: {error}")))?;
     let parser = program("apparmor_parser")
         .ok_or_else(|| apparmor(String::from("apparmor_parser is not there")))?;
-    let loaded = Command::new(parser)
+    let loaded = dotori_native::command(parser)
         .args(["-r", PROFILE_PATH])
         .stdin(Stdio::null())
         .status()
@@ -211,7 +210,7 @@ fn install_bubblewrap() -> Result<(), (Failure, String)> {
             String::from("no package manager dotori knows is here; install bubblewrap"),
         ));
     };
-    let installed = Command::new(&manager)
+    let installed = dotori_native::command(&manager)
         .args(args)
         .env("DEBIAN_FRONTEND", "noninteractive")
         .stdin(Stdio::null())
@@ -266,7 +265,7 @@ fn owner_group() -> Result<u32, String> {
     else {
         return Ok(0);
     };
-    let found = Command::new("id")
+    let found = dotori_native::command("id")
         .args(["-g", owner.trim()])
         .stdin(Stdio::null())
         .output()
