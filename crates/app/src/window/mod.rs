@@ -80,6 +80,7 @@ use tokio::sync::mpsc;
 use crate::home::Home;
 use crate::language;
 use crate::link;
+use crate::link::Link;
 use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 use crate::screen_link;
@@ -354,16 +355,7 @@ impl Windows {
             Which::Chat | Which::Settings => cx
                 .open_window(options, |window, cx| {
                     let view = cx.new(|cx| {
-                        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                            .detach();
-                        ChatView::new(
-                            link::open(home.clone()),
-                            screen_link::open(home.clone()),
-                            Some(home),
-                            which == Which::Settings,
-                            window,
-                            cx,
-                        )
+                        chat_view(home, link::open, which == Which::Settings, window, cx)
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
                     follow_place(which, unseen, maximized, &view, window, cx);
@@ -398,6 +390,90 @@ impl Windows {
         };
         opened.map_err(|error| error.to_string())
     }
+}
+
+fn chat_view(
+    home: Home,
+    link: impl FnOnce(Home) -> Link,
+    settings_first: bool,
+    window: &mut Window,
+    cx: &mut gpui::Context<ChatView>,
+) -> ChatView {
+    cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+        .detach();
+    ChatView::new(
+        link(home.clone()),
+        screen_link::open(home.clone()),
+        Some(home),
+        settings_first,
+        window,
+        cx,
+    )
+}
+
+/// Turns the onboarding `window`, just finished, into the chat window. The window keeps its
+/// place and shows the onboarding until the daemon, which only starts once onboarding is done,
+/// welcomes the chat's link, so nothing such as a splash or a second window comes between the
+/// two. When a chat window is already open, that one comes to the front and this one closes.
+pub(crate) fn turn_to_chat(window: &mut Window, cx: &mut App) {
+    if !cx.has_global::<Windows>() {
+        window.remove_window();
+        return;
+    }
+    if cx.global::<Windows>().open.contains_key(&Which::Chat) {
+        show(Which::Chat, cx);
+        window.remove_window();
+        return;
+    }
+    let handle = window.window_handle();
+    let home = cx.global::<Windows>().home.clone();
+    let link = link::open(home);
+    cx.spawn(async move |cx| {
+        let Some(reached) = link.reached().await else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| swap_to_chat(reached, window, cx));
+    })
+    .detach();
+}
+
+fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
+    let swap = cx.update_global(|windows: &mut Windows, _| {
+        if windows.open.get(&Which::Onboarding) != Some(&handle) {
+            return None;
+        }
+        if windows.open.contains_key(&Which::Chat) {
+            return Some(false);
+        }
+        windows.open.remove(&Which::Onboarding);
+        windows.places.closed(Which::Onboarding);
+        Some(true)
+    });
+    match swap {
+        None => return,
+        Some(false) => {
+            show(Which::Chat, cx);
+            window.remove_window();
+            return;
+        }
+        Some(true) => {}
+    }
+    let home = cx.global::<Windows>().home.clone();
+    let (link, heard) = reached;
+    let view = window.replace_root(cx, |window, cx| {
+        let mut view = chat_view(home, |_| link, false, window, cx);
+        view.apply(heard, cx);
+        view
+    });
+    window.set_window_title(&identity::name());
+    window.focus(&view.read(cx).focus_handle(cx));
+    let bounds = window.window_bounds();
+    cx.update_global(|windows: &mut Windows, _| {
+        windows.places.moved(Which::Chat, bounds);
+        windows.open.insert(Which::Chat, handle);
+    });
+    follow_place(Which::Chat, false, false, &view, window, cx);
 }
 
 fn follow_place<V: 'static>(

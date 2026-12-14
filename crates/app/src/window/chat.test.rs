@@ -676,7 +676,7 @@ fn the_line_under_the_composer_shows_only_what_keeps_dotori_out_of_reach(cx: &mu
 }
 
 #[gpui::test]
-fn the_composer_asks_only_once_the_welcome_has_gone(cx: &mut TestAppContext) {
+fn an_empty_conversation_is_the_conversation_with_nothing_in_it_yet(cx: &mut TestAppContext) {
     speak(Language::Korean);
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -684,32 +684,23 @@ fn the_composer_asks_only_once_the_welcome_has_gone(cx: &mut TestAppContext) {
     let placeholder = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| view.input.read(cx).placeholder().to_owned())
     };
-    assert!(cx.debug_bounds("welcome").is_some());
-    assert_eq!(placeholder(cx), "", "the welcome already asks");
-
-    wired.updates.send(reply("안녕하세요")).expect("sent");
-    cx.run_until_parked();
-    assert_eq!(
-        placeholder(cx),
-        of(Language::Korean).chat.welcome,
-        "the composer asks once the conversation began"
-    );
-}
-
-#[gpui::test]
-fn the_assistant_shows_at_the_top_once_the_welcome_has_gone(cx: &mut TestAppContext) {
-    let (_view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    cx.run_until_parked();
+    let empty = (cx.debug_bounds("head"), placeholder(cx));
     assert!(
-        cx.debug_bounds("head").is_none(),
-        "the welcome already shows the picture"
+        empty.0.is_some(),
+        "the assistant is drawn before anyone spoke"
     );
+    assert_eq!(empty.1, of(Language::Korean).chat.welcome);
 
     wired.updates.send(reply("안녕하세요")).expect("sent");
     cx.run_until_parked();
 
     let head = cx.debug_bounds("head").expect("the assistant is drawn");
+    assert_eq!(
+        Some(head),
+        empty.0,
+        "the first line moves nothing already drawn"
+    );
+    assert_eq!(placeholder(cx), empty.1);
     let width = cx.update(|window, _| window.viewport_size().width);
     assert_eq!(head.center().x, width / 2.);
     assert_eq!(head.top(), px(HEAD_TOP));
@@ -1842,10 +1833,6 @@ fn an_empty_conversation_gives_way_to_a_waiting_card(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert_eq!(asks(&view, cx), "card");
-    assert!(
-        cx.debug_bounds("welcome").is_none(),
-        "the greeting for a new conversation stays away while a card waits"
-    );
 }
 
 #[gpui::test]

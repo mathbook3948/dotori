@@ -91,6 +91,21 @@ pub(crate) struct Link {
     pub(crate) say: mpsc::UnboundedSender<FromWindow>,
 }
 
+impl Link {
+    /// Waits while the daemon is still starting, then gives the link back with what it heard
+    /// next: `Connected`, or why it stays down. A window that takes the link then shows that at
+    /// once, never the moments before. `None` once dotori is gone.
+    pub(crate) async fn reached(mut self) -> Option<(Self, Update)> {
+        loop {
+            match self.updates.recv().await? {
+                Update::Down(reason) if reason == STARTING => {}
+                Update::Gone => return None,
+                update => return Some((self, update)),
+            }
+        }
+    }
+}
+
 /// Starts the link on a thread of its own, so any UI loop can read `updates`.
 pub(crate) fn open(home: Home) -> Link {
     let (updates_tx, updates) = mpsc::unbounded_channel();

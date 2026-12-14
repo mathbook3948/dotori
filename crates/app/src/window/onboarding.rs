@@ -654,8 +654,7 @@ impl SettingsView {
                     cx.notify();
                     return;
                 }
-                (self.open_chat)(cx);
-                window.remove_window();
+                self.begin_chat(window, cx);
                 return;
             }
             Joining::Waiting | Joining::Joined { .. } => return,
@@ -770,6 +769,7 @@ impl SettingsView {
         fresh.slides = mem::take(&mut self.slides);
         fresh.check = self.check;
         fresh.open_chat = self.open_chat;
+        fresh.chat_opening = self.chat_opening;
         fresh.joiner = self.joiner;
         fresh.sandbox = self.sandbox.take();
         *self = fresh;
@@ -1367,12 +1367,13 @@ impl SettingsView {
             (Some(Note::Failed(error)), _, Some(Joining::Joined { .. })) => Some(error.clone()),
             _ => None,
         };
-        let backs = match joining {
-            Some(state) => matches!(state, Joining::Typing(_)),
-            None => step.previous().is_some(),
-        };
+        let backs = !self.chat_opening
+            && match joining {
+                Some(state) => matches!(state, Joining::Typing(_)),
+                None => step.previous().is_some(),
+            };
         let (action, moves_on) = match joining {
-            None if self.checking() => (None, false),
+            _ if self.held() => (None, false),
             None => {
                 let action = self.walk_action(step, cx);
                 (action, action.is_some())
@@ -1394,6 +1395,7 @@ impl SettingsView {
             Some(Joining::Joined { ready: true, .. }) => (Some(words.begin_chat), true),
         };
         let under = match joining {
+            _ if self.chat_opening => None,
             None if step == Step::Welcome => Some(("join-pc", words.join_existing, Under::Join)),
             None if step == Step::Sandbox && self.sandbox_can_wait(cx) => {
                 Some(("sandbox-later", words.sandbox_later, Under::Later))
@@ -1433,7 +1435,7 @@ impl SettingsView {
                                 .py_3()
                                 .rounded(px(14.))
                                 .text_color(theme.muted)
-                                .when(!self.checking(), |back| {
+                                .when(!self.held(), |back| {
                                     back.cursor_pointer().hover(|back| back.bg(theme.bubble))
                                 })
                                 .child(words.back)

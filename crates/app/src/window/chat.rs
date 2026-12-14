@@ -599,7 +599,7 @@ impl ChatView {
         }
     }
 
-    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+    pub(super) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
@@ -1003,17 +1003,6 @@ impl ChatView {
     }
 
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let welcomes = self.welcomes();
-        self.input.update(cx, |input, cx| {
-            input.set_placeholder(
-                if welcomes {
-                    SharedString::default()
-                } else {
-                    SharedString::new_static(words().chat.welcome)
-                },
-                cx,
-            )
-        });
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
@@ -1031,13 +1020,6 @@ impl ChatView {
                     cx.notify();
                 }
             }));
-        if welcomes {
-            return pane
-                .px(px(EDGE))
-                .pt(px(TOP_HEIGHT + TOP_GAP))
-                .child(empty(theme))
-                .into_any_element();
-        }
         let today = today(&self.zone);
         if self.marked != Some((self.lines.len(), today)) {
             self.marks = marks(&self.lines, &self.zone, today);
@@ -1053,13 +1035,6 @@ impl ChatView {
             .size_full(),
         )
         .into_any_element()
-    }
-
-    fn welcomes(&self) -> bool {
-        self.lines.is_empty()
-            && self.link == LinkState::Connected
-            && !self.busy
-            && self.card.kind.is_none()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -3099,7 +3074,7 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
+                    .child(head(self.head.clone()))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
@@ -3438,31 +3413,6 @@ fn head(picture: Entity<Head>) -> Div {
                 .line_height(px(NAME_LINE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(line(identity::name())),
-        )
-}
-
-fn empty(theme: &Theme) -> impl IntoElement {
-    div()
-        .debug_selector(|| String::from("welcome"))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .pt(px(96.))
-        .child(picture(theme, theme.canvas, PICTURE))
-        .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(words().chat.welcome),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(theme.muted)
-                .children(words().chat.one_chat.iter().copied()),
         )
 }
 
