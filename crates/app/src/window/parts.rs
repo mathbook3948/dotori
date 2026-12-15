@@ -452,6 +452,7 @@ impl AssetSource for Assets {
             SharedString::new_static(THINKING_ICON),
             SharedString::new_static(SPINNER_ICON),
             SharedString::new_static(PLUS_ICON),
+            SharedString::new_static(MENU_ICON),
         ])
     }
 }
@@ -585,7 +586,13 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 /// An open book, for the skills dotori kept.
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
-const ICONS: [(&str, &str); 59] = [
+/// Two bars, for the chat window's menu.
+pub(crate) const MENU_ICON: &str = "icons/menu.svg";
+const ICONS: [(&str, &str); 60] = [
+    (
+        MENU_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M6 9h12M6 15h12"/></svg>"#,
+    ),
     (
         INFO_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.75" r=".6" fill="black"/></svg>"#,

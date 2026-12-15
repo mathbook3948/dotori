@@ -59,6 +59,7 @@ fn the_sizes_match_design_md() {
         ("swatch", SWATCH),
         ("dot", DOT),
         ("sidebar", SIDEBAR),
+        ("drawer", DRAWER),
         ("tooltip", TOOLTIP),
         ("form", FORM),
         ("label", LABEL),

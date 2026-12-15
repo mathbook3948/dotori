@@ -4,6 +4,7 @@ use gpui::Rgba;
 use gpui::Window;
 use gpui::WindowAppearance;
 
+use crate::window::figure::contrast;
 use crate::window::themes::THEMES;
 
 /// The colors every window draws with, named as the color tokens of DESIGN.md.
@@ -160,6 +161,16 @@ impl Theme {
     /// Whether these are the colors of a dark look, judged by the canvas.
     pub(crate) fn is_dark(&self) -> bool {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
+    }
+
+    /// The words on the owner's message, which is filled with `primary`: `text` or `surface`,
+    /// whichever stands further from it.
+    pub(crate) fn on_primary(&self) -> Rgba {
+        if contrast(self.text, self.primary) >= contrast(self.surface, self.primary) {
+            self.text
+        } else {
+            self.surface
+        }
     }
 }
 

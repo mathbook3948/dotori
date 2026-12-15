@@ -1,5 +1,3 @@
-use gpui::px;
-
 use super::*;
 
 fn home(name: &str) -> (Home, std::path::PathBuf) {
@@ -18,13 +16,6 @@ fn add(home: &Home, name: &str, at: &str) {
         )
         .expect("a routine");
     routines.save(&draft, 0).expect("saved");
-}
-
-#[test]
-fn the_panel_shows_only_where_the_centered_column_leaves_room_for_it() {
-    assert!(!fits(px(1239.)));
-    assert!(fits(px(1240.)));
-    assert!(!fits(px(980.)));
 }
 
 #[gpui::test]

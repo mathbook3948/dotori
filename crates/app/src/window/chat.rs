@@ -102,6 +102,7 @@ use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
 use crate::window::line::line;
 use crate::window::motion::FOLLOW;
+use crate::window::motion::Fold;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
@@ -113,11 +114,9 @@ use crate::window::parts::Copied;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::MONO;
-use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
-use crate::window::parts::SKILL_ICON;
 use crate::window::parts::channel_icon;
 use crate::window::parts::copy_button;
 use crate::window::parts::glyph_button;
@@ -149,6 +148,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::themes::LOGO;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
 use crate::window::tokens::FORM;
@@ -180,13 +180,14 @@ const STATUS_HEIGHT: f32 = 20.;
 const SEND_SIDE: f32 = 34.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
-pub(super) const TOP_GAP: f32 = 4.;
 const BOTTOM_GAP: f32 = 4.;
 const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
-const NAME_GAP: f32 = 4.;
 const NAME_LINE: f32 = 18.;
-const HEAD: f32 = HEAD_TOP + PICTURE + NAME_GAP + NAME_LINE;
+const NAME_OVER: f32 = 12.;
+const NAME_PAD: (f32, f32) = (4., 8.);
+const TILE_PAD: f32 = 4.;
+const HEAD: f32 = HEAD_TOP + PICTURE - NAME_OVER + NAME_LINE + 2. * NAME_PAD.0;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// The keys of the chat window: copying what the owner selected in the conversation.
@@ -199,6 +200,8 @@ pub(crate) struct ChatView {
     keeper: Option<Keeper>,
     held: Held,
     glancing: Option<Task<()>>,
+    drawer: Option<Fold>,
+    drawer_focus: FocusHandle,
     lines: Vec<ToWindow>,
     screen: Entity<ScreenView>,
     link: LinkState,
@@ -432,6 +435,9 @@ impl ChatView {
             self.keep_settings(cx);
         }
         self.showing = showing;
+        if showing != Showing::Chat {
+            self.drawer = None;
+        }
         if let Some(kept) = &self.kept {
             kept.update(cx, |kept, cx| {
                 kept.set_visible(showing == Showing::Kept, cx)
@@ -451,48 +457,51 @@ impl ChatView {
             || self.showing != Showing::Chat
     }
 
-    fn strip_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let button = |id: &'static str, icon: &'static str, name: &'static str, theme: &Theme| {
-            icon_button(id, icon, name, theme)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        };
-        let kept = self.home.is_some() && self.showing == Showing::Chat && !self.link.splash();
-        div()
-            .flex()
-            .gap_1()
-            .when(kept, |strip| {
-                strip
-                    .child(
-                        button("routines", CLOCK_ICON, words().routines.title, theme)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_kept(Kept::Routines, window, cx)
-                            })),
-                    )
-                    .child(
-                        button("memory", NOTEBOOK_ICON, words().memory.title, theme)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_kept(Kept::Memory, window, cx)
-                            })),
-                    )
-                    .child(
-                        button("skills", SKILL_ICON, words().skills.title, theme)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_kept(Kept::Skills, window, cx)
-                            })),
-                    )
-            })
-            .when(self.showing == Showing::Chat, |strip| {
-                strip.child(
-                    button("settings", SETTINGS_ICON, words().common.settings, theme)
-                        .in_tab_order(theme)
-                        .on_click(
-                            cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)),
-                        ),
-                )
-            })
+    fn settings_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        div().when(self.showing == Showing::Chat, |strip| {
+            strip.child(
+                icon_button("settings", SETTINGS_ICON, words().common.settings, theme)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .in_tab_order(theme)
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)),
+                    ),
+            )
+        })
+    }
+
+    /// Opens the drawer, or closes it where it is open, from where it is now.
+    pub(crate) fn turn_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        match &mut self.drawer {
+            Some(drawer) if drawer.opens() => return self.shut_drawer(cx),
+            Some(drawer) => drawer.turn(true, now),
+            None => self.drawer = Some(Fold::opening(now)),
+        }
+        window.focus(&self.drawer_focus);
+        cx.notify();
+    }
+
+    /// Closes the drawer from where it is now and gives the composer its focus back.
+    pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
+        if let Some(drawer) = &mut self.drawer {
+            drawer.turn(false, Instant::now());
+            self.focus_composer = true;
+            cx.notify();
+        }
+    }
+
+    fn drawer_shown(&mut self, window: &mut Window, now: Instant) -> Option<f32> {
+        let drawer = self.drawer?;
+        if drawer.shut(now) {
+            self.drawer = None;
+            return None;
+        }
+        if drawer.moving(now) {
+            drawer.seen(now);
+            window.request_animation_frame();
+        }
+        Some(drawer.shown_at(now))
     }
 
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
@@ -523,7 +532,7 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        let head = cx.new(|_| Head::new(PICTURE - 2. * TILE_PAD, |_| LOGO.0.tile));
         let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
@@ -550,6 +559,8 @@ impl ChatView {
             keeper: None,
             held: Held::default(),
             glancing: None,
+            drawer: None,
+            drawer_focus: cx.focus_handle(),
             lines: Vec::new(),
             screen,
             link: LinkState::Opening,
@@ -1263,9 +1274,14 @@ impl ChatView {
                                 .px_3p5()
                                 .py_2()
                                 .rounded_2xl()
-                                .bg(theme.bubble)
-                                .text_color(theme.text)
-                                .child(prose_in(text, Some(&pen))),
+                                .bg(theme.primary)
+                                .text_color(theme.on_primary())
+                                .child({
+                                    pen.mark_with(
+                                        Hsla::from(theme.on_primary()).opacity(theme.selection.a),
+                                    );
+                                    prose_in(text, Some(&pen))
+                                }),
                         )
                         .max_w(relative(0.8)),
                     )
@@ -2980,15 +2996,18 @@ impl Render for ChatView {
             window.request_animation_frame();
         }
         let frame = Frame::of(window);
+        if self.link.splash() {
+            self.drawer = None;
+        }
         self.show_side(
             !self.link.splash()
                 && self.showing == Showing::Chat
-                && side::fits(window.viewport_size().width),
+                && self.drawer.is_some_and(|drawer| drawer.opens()),
             cx,
         );
         if self.link.splash() {
             let strip = if self.shows_buttons() {
-                frame.strip(&theme, self.strip_buttons(&theme, cx), div())
+                frame.strip(&theme, self.settings_button(&theme, cx), div())
             } else {
                 frame.bare().strip(&theme, div(), div())
             };
@@ -3064,10 +3083,14 @@ impl Render for ChatView {
                 ),
             );
         let settings = self.page();
-        let strip = match self.glancing {
-            Some(_) => frame.strip(&theme, div(), div()),
-            None => frame.strip(&theme, self.strip_buttons(&theme, cx), div()),
+        let strip = if self.showing != Showing::Chat {
+            frame.strip(&theme, div(), div())
+        } else {
+            frame
+                .leading()
+                .strip(&theme, side::menu_button("menu", &theme, cx), div())
         };
+        let drawer = self.drawer_shown(window, Instant::now());
         let canvas = Hsla::from(theme.canvas);
         let (strip, body) = match settings {
             Some(settings) => (Some(strip), settings),
@@ -3080,14 +3103,20 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone()))
+                    .child(head(self.head.clone(), &theme))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
-                    .children(
-                        self.glancing
-                            .is_some()
-                            .then(|| side::panel(&self.held, &self.wheels, &theme, frame, cx)),
-                    )
+                    .children(drawer.map(|shown| {
+                        side::drawer(
+                            &self.held,
+                            &self.wheels,
+                            &theme,
+                            frame,
+                            shown,
+                            &self.drawer_focus,
+                            cx,
+                        )
+                    }))
                     .child(drop_frame(
                         &theme,
                         cx.listener(|view, dropped: &ExternalPaths, _, cx| {
@@ -3400,7 +3429,7 @@ fn cover(canvas: Hsla) -> Div {
         )))
 }
 
-fn head(picture: Entity<Head>) -> Div {
+fn head(picture: Entity<Head>, theme: &Theme) -> Div {
     div()
         .debug_selector(|| String::from("head"))
         .absolute()
@@ -3410,11 +3439,26 @@ fn head(picture: Entity<Head>) -> Div {
         .flex()
         .flex_col()
         .items_center()
-        .gap(pt(NAME_GAP))
-        .child(picture)
         .child(
             div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(pt(PICTURE))
+                .rounded_full()
+                .bg(LOGO.0.tile)
+                .lifted(theme)
+                .child(picture),
+        )
+        .child(
+            div()
+                .debug_selector(|| String::from("head-name"))
+                .mt(pt(-NAME_OVER))
                 .max_w(pt(COLUMN - 2. * EDGE))
+                .py(pt(NAME_PAD.0))
+                .px(pt(NAME_PAD.1))
+                .rounded_full()
+                .bg(theme.bubble)
                 .text_size(pt(13.))
                 .line_height(pt(NAME_LINE))
                 .font_weight(FontWeight::SEMIBOLD)

@@ -1,6 +1,6 @@
 //! What dotori keeps, each on a wide card over the conversation in the chat window: the facts it
 //! remembers, the routines it runs and the skills it learned. They are not settings, so they have no list of sections:
-//! the side panel and the strip open each one directly, and the card closes back to the
+//! the chat window's drawer opens each one directly, and the card closes back to the
 //! conversation by its close button, a click outside it or Escape.
 
 use std::rc::Rc;

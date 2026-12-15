@@ -28,3 +28,13 @@ fn looks_read_back_as_they_are_written() {
     }
     assert_eq!(Look::named("sepia"), Look::System);
 }
+
+#[test]
+fn the_owner_message_words_read_on_primary_in_every_theme_and_look() {
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            let ratio = crate::window::figure::contrast(theme.on_primary(), theme.primary);
+            assert!(ratio >= 4.5, "{name} {look}: {ratio}");
+        }
+    }
+}

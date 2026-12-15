@@ -26,9 +26,10 @@ pub(crate) const PICKER: f32 = 280.;
 pub(crate) const LABEL: f32 = 160.;
 /// `size.greet-text`: the column of the greeting on the left of the first screen.
 pub(crate) const GREET_TEXT: f32 = 380.;
-/// `size.sidebar`: the width of the settings window's list of sections and of the chat window's
-/// side panel.
+/// `size.sidebar`: the width of the settings window's list of sections.
 pub(crate) const SIDEBAR: f32 = 220.;
+/// `size.drawer`: the width of the chat window's drawer.
+pub(crate) const DRAWER: f32 = 260.;
 /// `size.settings`: the widest the settings grow, their list of sections and their pane as one
 /// group centered in the window.
 pub(crate) const SETTINGS: f32 = 1200.;
@@ -58,7 +59,7 @@ pub(crate) const ATTACHMENT: f32 = 56.;
 pub(crate) const ATTACHMENT_FILE: f32 = 200.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
-pub(crate) const COMPOSER_RADIUS: f32 = 18.;
+pub(crate) const COMPOSER_RADIUS: f32 = 23.;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
 /// `rounded.field`: the corners of a field.

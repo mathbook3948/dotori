@@ -270,7 +270,7 @@ rounded:
   lg: 12px
   xl: 16px
   field: 14px
-  composer: 18px
+  composer: 23px
   group: 20px
   full: 999px
 spacing:
@@ -302,6 +302,7 @@ size:
   picker: 280px
   greet-text: 380px
   sidebar: 220px
+  drawer: 260px
   tooltip: 320px
   picture: 56px
   greeting: 72px
@@ -381,9 +382,10 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner.
 - The themes are acorn, graphite, paper, forest and indigo. Acorn is the default: a warm off-white or a warm charcoal canvas, white or dark cards, and an amber `primary`.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
-- `bubble` is the owner's message. It is a neutral shade of the canvas, never `primary`.
+- The owner's message is filled with `primary`, its words in `text` or `surface`, whichever stands further from it, so the owner's side reads apart from dotori's at a glance. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
+- `bubble` is a neutral shade of the canvas for quiet fills, such as the pill under the assistant's name and the menu button.
 - The main button is the `text` color filled in, with `canvas` words: warm black in the light look and warm white in the dark. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
+- `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
@@ -407,17 +409,16 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - On a main screen at least `size.wide-screen` wide, every part of every window, words included, draws `zoom.wide` times its size, and the windows open that much larger. At their own size the parts would fill a small share of a window that fills such a screen. Lengths in the window code are points, which `pt` in `window/zoom.rs` turns into pixels at the zoom; only a width measured in pixels or a line one display pixel wide stays in pixels.
-- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
-- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
+- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. The chat window's menu is the exception: a round `bubble` button with its icon in `text`, right after macOS's own buttons, or at the left where the window draws its own. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
+- The chat window alone shows who it is: the assistant's picture on a round tile of `logo.light.tile` in both looks, centered at the top over the conversation, with its name on one line in `small` semibold on a `bubble` pill that rises `spacing.md` over the foot of the tile. The character stands `spacing.xs` in from the tile's edge, and the tile takes a soft shade all around it. The conversation passes under them on solid `canvas` down to the foot of the pill, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A page's name, what it is for and the search field of its list stay at the top of the page, and only what is under them scrolls. A search field is part of the page's head, never the first row of what scrolls, so the owner can change the search at any point in a long list. `pages::searched` puts every one there.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right, rounded on every corner and `spacing.xl` from the window's right and bottom edges. The list and the pane are one group at most `size.settings` wide, centered in the window, so on a wide window the list stays next to what it opens instead of at the window's far edge.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
-- A side panel is a `surface` card, `size.sidebar` wide, standing right beside the conversation column: `spacing.xl` from the column's words, the column's own edge. The two read as one group however wide the window is, never a card at the window's far edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
-- The way to the settings is the last row of the chat window's side panel, and each of the panel's headings opens its own card. Where the panel is not drawn, buttons in the top strip lead to the same cards and the settings.
+- What the chat window holds besides the conversation, the next routines, the newest facts, the newest skills and the way to the settings, sits in a drawer. The menu button slides it in from the window's left edge with `motion.expand`, over a `scrim` that fades in with it: a `surface` sheet `size.drawer` wide and as tall as the window, rounded `rounded.xl` on its right corners, with the soft shadow and no `rim`. Its own strip carries the menu button where the window's strip has it, so the button stays put. The settings are its last row, at its foot, and each heading opens its own card. A press on the scrim, the menu button or Escape closes it, and opening a card or the settings closes it at once. The drawer reads what it lists only while it is open, and it is the same in a window of any width, so nothing beside the conversation pulls it off center.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a wide `surface` card over the conversation, on a `scrim`, with no list of sections. Its name and its close button sit the same distance from the card's left and right edges, and the close button, a press outside the card or Escape closes it. The settings hold only what the owner sets, under group names in `caption` `muted` in their list of sections.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
-- The owner's message is a `bubble` on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
+- The owner's message is on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
 - Everything on dotori's side of the conversation, replies, cards, results and other channels' lines, starts at the left edge of the conversation column.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
 - The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
@@ -443,7 +444,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Shapes
 
-- Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. The composer uses `rounded.composer`.
+- Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. The composer uses `rounded.composer`, half its height on one line, so a single line reads as a pill.
 - The send button is round. The onboarding window's buttons and switches are pills (`rounded.full`), and its fields and rows use `rounded.field`.
 - A rounded box clips what is inside it to a square, so what fills it to its edge rounds its own corners to match. Nothing is drawn past its own box, not even a badge on a corner: the box keeps room for the badge, since whatever is drawn after it paints over the part that pokes out.
 
