@@ -76,7 +76,6 @@ pub(crate) const fn hex(value: u32) -> Rgba {
     }
 }
 
-/// The contrast under which two colors read as one.
 const SAME: f32 = 1.1;
 
 const THEME_VARIABLE: &str = "DOTORI_THEME";
