@@ -26,6 +26,10 @@ fn the_input_method_box_sits_at_the_caret_of_a_scrolled_field(cx: &mut TestAppCo
             cx,
         )
     });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&input.focus_handle(cx));
+    });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -44,6 +48,25 @@ fn the_input_method_box_sits_at_the_caret_of_a_scrolled_field(cx: &mut TestAppCo
         caret.left() <= field.right() && caret.left() >= field.left(),
         "{caret:?} lies in {field:?}"
     );
+}
+
+#[gpui::test]
+fn a_field_without_the_focus_shows_its_start_instead_of_scrolling(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Narrow {
+        input: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    input.update(cx, |input, cx| {
+        input.set_text(
+            "a long line that runs well past the edge of a narrow field",
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert_eq!(input.read_with(cx, |input, _| input.shift), Pixels::ZERO);
 }
 
 fn focused_field(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut gpui::VisualTestContext) {

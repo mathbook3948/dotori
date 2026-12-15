@@ -60,6 +60,8 @@ use gpui::size;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::window::line::Elide;
+use crate::window::line::fitted;
 use crate::window::parts::EYE_ICON;
 use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
@@ -188,6 +190,7 @@ pub(crate) struct TextInput {
     run: Option<(Change, usize)>,
     killed: String,
     pictures: bool,
+    elide: Elide,
 }
 
 /// A picture the owner pasted into a field that takes pictures, instead of any text that came
@@ -680,7 +683,14 @@ impl TextInput {
             run: None,
             killed: String::new(),
             pictures: false,
+            elide: Elide::End,
         }
+    }
+
+    /// Where a field of one line loses letters to "…" while it does not hold the focus and its
+    /// text is wider than the field. Holding the focus, it scrolls to the caret instead.
+    pub(crate) fn eliding(self, elide: Elide) -> Self {
+        Self { elide, ..self }
     }
 
     /// A field of one line that shows a dot for each character, for a password, with an eye that
@@ -735,7 +745,6 @@ impl TextInput {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn placeholder(&self) -> &str {
         &self.placeholder
     }
@@ -1133,6 +1142,7 @@ struct PrepaintState {
     cursor: Option<PaintQuad>,
     selection: Vec<PaintQuad>,
     shift: Pixels,
+    cut: Option<Shaped>,
 }
 
 impl IntoElement for TextElement {
@@ -1250,6 +1260,25 @@ impl Element for TextElement {
         let (text, runs, font_size) = input.display(window);
         let wrap = input.multiline.then_some(bounds.size.width);
         let shaped = Shaped::new(&text, &runs, font_size, wrap, window.line_height(), window);
+        let held = input.focus_handle.is_focused(window) && window.is_window_active();
+        let cut = match runs.first() {
+            Some(run) if !input.multiline && !held => fitted(
+                &text,
+                run,
+                font_size,
+                bounds.size.width,
+                input.elide,
+                window,
+            )
+            .map(|cut| {
+                let run = TextRun {
+                    len: cut.len(),
+                    ..run.clone()
+                };
+                Shaped::new(&cut, &[run], font_size, None, window.line_height(), window)
+            }),
+            _ => None,
+        };
         let theme = Theme::of(window);
         let end = input.selected_range.end.min(input.content.len());
         let start = input.selected_range.start.min(end);
@@ -1260,7 +1289,7 @@ impl Element for TextElement {
         } else {
             shaped.position(input.shown(cursor), input.lean_at(cursor))
         };
-        let shift = if input.multiline {
+        let shift = if input.multiline || cut.is_some() {
             Pixels::ZERO
         } else {
             let room = bounds.size.width - pt(2.);
@@ -1280,7 +1309,9 @@ impl Element for TextElement {
                 .max(Pixels::ZERO)
         };
         let origin = bounds.origin - point(shift, Pixels::ZERO);
-        let (selection, cursor) = if selected.is_empty() || input.content.is_empty() {
+        let (selection, cursor) = if cut.is_some() {
+            (Vec::new(), None)
+        } else if selected.is_empty() || input.content.is_empty() {
             (
                 Vec::new(),
                 Some(fill(
@@ -1307,6 +1338,7 @@ impl Element for TextElement {
             cursor,
             selection,
             shift,
+            cut,
         }
     }
 
@@ -1341,7 +1373,7 @@ impl Element for TextElement {
                 window.paint_quad(selection)
             }
             let mut top = bounds.top();
-            for line in &shaped.lines {
+            for line in &prepaint.cut.as_ref().unwrap_or(&shaped).lines {
                 let _ = line.paint(
                     point(bounds.left() - prepaint.shift, top),
                     shaped.line_height,

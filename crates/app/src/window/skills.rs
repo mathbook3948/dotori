@@ -46,6 +46,7 @@ use crate::window::input::Cancel;
 use crate::window::input::Save;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::line::Elide;
 use crate::window::line::line;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -883,7 +884,7 @@ impl SkillsView {
                             .min_w_0()
                             .font_family(MONO)
                             .text_size(pt(12.5))
-                            .child(line(SharedString::from(path.clone())))
+                            .child(line(SharedString::from(path.clone())).elide(Elide::Path))
                             .into_any_element(),
                     ],
                 )

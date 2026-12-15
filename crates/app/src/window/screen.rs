@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
+use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::Bounds;
 use gpui::ClickEvent;
@@ -29,7 +30,6 @@ use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
-use gpui::PathPromptOptions;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::RenderImage;
@@ -61,6 +61,8 @@ use crate::window::line::line;
 use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
+use crate::window::pick;
+use crate::window::pick::Ask;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
@@ -140,6 +142,7 @@ pub(crate) struct ScreenView {
     send: mpsc::UnboundedSender<Value>,
     focus: FocusHandle,
     stale: Vec<Arc<RenderImage>>,
+    drawn_in: Option<AnyWindowHandle>,
     wheels: Wheels,
     _pump: Task<()>,
 }
@@ -184,6 +187,7 @@ impl ScreenView {
             send,
             focus: cx.focus_handle(),
             stale: Vec::new(),
+            drawn_in: None,
             wheels: Wheels::default(),
             _pump: pump,
         }
@@ -648,20 +652,22 @@ impl ScreenView {
                     .get("multiple")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let chosen = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple,
-                    prompt: Some(SharedString::new_static(words().screen.upload_prompt)),
+                let ask = || Ask {
+                    title: Some(words().screen.upload_prompt),
+                    near: None,
+                    many: multiple,
+                };
+                let over = self.drawn_in.and_then(|drawn_in| {
+                    cx.update_window(drawn_in, |_, window, _| pick::files(ask(), Some(window)))
+                        .ok()
                 });
+                let chosen = over.unwrap_or_else(|| pick::files(ask(), None));
                 cx.spawn(async move |view, cx| {
-                    let files: Vec<String> = match chosen.await {
-                        Ok(Ok(Some(paths))) => paths
-                            .iter()
-                            .map(|path| path.display().to_string())
-                            .collect(),
-                        _ => Vec::new(),
-                    };
+                    let files: Vec<String> = chosen
+                        .await
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
                     let _ = view.update(cx, |view, _| {
                         if files.is_empty() {
                             view.say(json!({ "kind": "pick", "cancel": true }));
@@ -1459,6 +1465,7 @@ impl Render for ScreenView {
         for old in self.stale.drain(..) {
             let _ = window.drop_image(old);
         }
+        self.drawn_in = Some(window.window_handle());
         let theme = Theme::of(window);
         let area = Rc::clone(&self.area);
         let fit = Rc::clone(&self.fit);

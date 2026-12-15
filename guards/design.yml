@@ -140,3 +140,17 @@ ignores:
   - crates/app/src/window/wheel.rs
 rule:
   pattern: $X.overflow_y_scroll()
+---
+id: files-are-picked-through-pick
+language: rust
+severity: error
+message: Ask the owner for files with `pick::files` from window/pick.rs, never with GPUI's path prompt.
+note: |
+  GPUI's prompt cannot say which folder to open in, so it opens wherever the system opened
+  last. `pick::files` opens next to the path a field already holds, over the window that asked.
+files:
+  - crates/app/src/**/*.rs
+rule:
+  any:
+    - pattern: $CX.prompt_for_paths($$$)
+    - pattern: $CX.prompt_for_new_path($$$)

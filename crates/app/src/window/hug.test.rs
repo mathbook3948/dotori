@@ -160,3 +160,39 @@ fn a_wrapped_bubble_ends_at_its_longest_line_and_keeps_to_its_edge(cx: &mut Test
     cx.simulate_click(last.center(), Modifiers::none());
     assert!(pressed.get());
 }
+
+struct Short;
+
+impl Render for Short {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let piece = |width: f32| div().flex_none().w(px(width)).h(px(20.));
+        div().w(px(400.)).flex().flex_col().items_end().child(
+            hug(
+                "short",
+                "fractions",
+                Edge::End,
+                div()
+                    .px(px(10.))
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(SPACE))
+                    .child(placed(piece(20.2).debug_selector(|| String::from("first"))))
+                    .child(placed(piece(31.2)))
+                    .child(placed(piece(12.2).debug_selector(|| String::from("end")))),
+            )
+            .max_w(relative(0.75)),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_line_whose_width_falls_between_display_pixels_stays_one_line(cx: &mut TestAppContext) {
+    let (_view, cx) = cx.add_window_view(|_, _| Short);
+    cx.run_until_parked();
+    let first = cx.debug_bounds("first").expect("the first piece is drawn");
+    let end = cx.debug_bounds("end").expect("the last piece is drawn");
+    assert_eq!(
+        end.origin.y, first.origin.y,
+        "the last piece stays on the line"
+    );
+}
