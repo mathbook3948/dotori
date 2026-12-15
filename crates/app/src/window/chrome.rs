@@ -34,8 +34,6 @@ const MAC: bool = cfg!(target_os = "macos");
 const BUTTON_INSET: f32 = 8.;
 const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
 const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
-/// How much further a leading button stands from macOS's buttons, `spacing.md`, so the round
-/// menu reads apart from them.
 const LEADING_GAP: f32 = 12.;
 /// The height of the strip at the top of a window, with its buttons as far from the window's top
 /// as from its side.
