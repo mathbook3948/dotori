@@ -12,7 +12,10 @@
 - Path fields open their picker at the current path, and long paths are cut in the middle.
 - A PC that links later shows the conversation from its start, and the browser's screen and cards show on every linked PC.
 - Remembered facts and kept instructions are written in the language dotori speaks.
-- Windows close as soon as dotori quits.
+- dotori's windows close as soon as it quits.
+- The setup window turns into the chat in place, without flashing.
+- List search fields stay on top while the list scrolls, and the mouse wheel scrolls smoothly.
+- At a fractional display scale such as 125%, a bubble's last word no longer drops to its own line.
 - Reading another app's window says the app is busy, instead of saying the window closed, when the app does not answer in time.
 
 ## 0.1.1
