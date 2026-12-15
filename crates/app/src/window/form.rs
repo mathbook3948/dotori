@@ -21,7 +21,7 @@ pub(super) const LINE: f32 = 21.;
 /// The space above and below a settings field's text.
 pub(super) const FIELD_PADDING: f32 = 8.;
 
-const FIELD_HEIGHT: f32 = LINE + 2. * FIELD_PADDING;
+pub(super) const FIELD_HEIGHT: f32 = LINE + 2. * FIELD_PADDING;
 
 /// A form row for a field: `label` on the left, on the line of the field's text, and the field
 /// filling the rest, with `notes` on their own lines under the row.

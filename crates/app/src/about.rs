@@ -16,6 +16,9 @@ pub(crate) const LICENSE: &str = env!("CARGO_PKG_LICENSE");
 /// Where dotori's source is.
 pub(crate) const SOURCE: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// Where to tell dotori's makers about a problem.
+pub(crate) const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+
 const NOTICES: &str = "THIRD-PARTY-NOTICES.html";
 
 /// The notices file the package that holds `program` carries: beside the program in the Windows

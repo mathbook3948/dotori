@@ -150,6 +150,11 @@ impl Home {
         self.cache().join("connectors")
     }
 
+    /// The installer of a newer dotori, fetched when the owner asks to update.
+    pub(crate) fn updates(&self) -> PathBuf {
+        self.cache().join("updates")
+    }
+
     /// dotori's own Chrome for Testing, downloaded on first use.
     pub(crate) fn chrome(&self) -> PathBuf {
         self.cache().join("chrome")

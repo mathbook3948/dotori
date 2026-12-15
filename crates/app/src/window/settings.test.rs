@@ -6099,5 +6099,155 @@ fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |view, _| view.section), Section::About);
     assert!(cx.debug_bounds("about-version").is_some());
     assert!(cx.debug_bounds("about-source").is_some());
+    assert!(cx.debug_bounds("about-issues").is_some());
+    assert!(cx.debug_bounds("about-home").is_some());
+    assert!(cx.debug_bounds("about-home-open").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn newer_release(installer: bool) -> Release {
+    Release {
+        version: String::from("9.0.0"),
+        page: String::from("https://github.com/acme/dotori/releases/tag/v9.0.0"),
+        installer: installer.then(|| Installer {
+            name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
+            url: String::from("https://example.com/dotori.dmg"),
+            sums: String::from("https://example.com/SHA256SUMS"),
+        }),
+    }
+}
+
+#[gpui::test]
+fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about-newer", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(true));
+        view.fetch_installer = |folder, installer| Ok(folder.join(&installer.name));
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Ready)
+    );
+    assert!(cx.debug_bounds("about-changes").is_some());
+    click(cx, "about-update");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Opened)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
+    static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let (home, root) = onboarding_home("about-once", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| {
+            ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            None
+        };
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "section-profile");
+    click(cx, "section-about");
+    cx.run_until_parked();
+
+    assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Latest
+    );
+    assert!(cx.debug_bounds("about-update").is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about-failed", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(true));
+        view.fetch_installer = |_, _| Err(Unfetched::Failed(String::from("offline")));
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "about-update");
+    cx.run_until_parked();
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Failed)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about-unverified", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(true));
+        view.fetch_installer = |_, _| Err(Unfetched::Unverified);
+        view.open_file = |_, _| panic!("an unverified installer is never opened");
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "about-update");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/acme/dotori/releases/tag/v9.0.0")
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Failed)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about-page", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(false));
+        view.fetch_installer = |_, _| panic!("no installer is fetched");
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "about-update");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/acme/dotori/releases/tag/v9.0.0")
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(false), Fetch::Ready)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

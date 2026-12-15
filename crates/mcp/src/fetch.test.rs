@@ -60,6 +60,39 @@ fn only_http_to_hosts_not_written_as_private_is_allowed() {
 }
 
 #[test]
+fn only_https_to_hosts_not_written_as_private_is_streamed() {
+    let url = |text: &str| Url::parse(text).expect("a URL");
+    assert!(
+        https(&url(
+            "https://github.com/acme/dotori/releases/download/v1/a.dmg"
+        ))
+        .is_ok()
+    );
+    for refused in [
+        "http://github.com/acme/dotori/releases/download/v1/a.dmg",
+        "https://127.0.0.1/a.dmg",
+        "https://localhost/a.dmg",
+        "ftp://example.com/a.dmg",
+    ] {
+        assert!(https(&url(refused)).is_err(), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn a_stream_refuses_a_plain_http_address_before_asking() {
+    let stream = HttpsStream::new(Duration::from_secs(1)).expect("a reader");
+    let mut took = 0;
+    let read = stream
+        .each_chunk("http://example.com/a.dmg", 10, &mut |chunk| {
+            took += chunk.len();
+            Ok(())
+        })
+        .await;
+    assert!(read.is_err());
+    assert_eq!(took, 0);
+}
+
+#[test]
 fn html_becomes_markdown_and_other_text_stays() {
     let html =
         b"<html><body><h1>Title</h1><p>See <a href=\"https://x.io\">this</a>.</p></body></html>";

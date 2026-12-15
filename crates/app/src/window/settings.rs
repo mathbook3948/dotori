@@ -72,6 +72,10 @@ use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Login;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
+use crate::releases;
+use crate::releases::Installer;
+use crate::releases::Release;
+use crate::releases::Unfetched;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
@@ -140,6 +144,7 @@ use crate::window::parts::CLAUDE_ICON;
 use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
 use crate::window::parts::Copied;
+use crate::window::parts::FOLDER_ICON;
 use crate::window::parts::INFO_ICON;
 use crate::window::parts::LOCK_ICON;
 use crate::window::parts::OPEN_ICON;
@@ -306,7 +311,52 @@ pub(crate) struct SettingsView {
     avatar_picture: Entity<Head>,
     about_picture: Entity<Head>,
     starts_at_login: bool,
+    newer: Newer,
+    updating: Option<Task<()>>,
+    ask_releases: AskReleases,
+    fetch_installer: FetchInstaller,
+    open_file: OpenFile,
 }
+
+/// What the About page knows of a newer dotori.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Newer {
+    /// GitHub was not asked yet.
+    Unasked,
+    Asking,
+    /// No newer dotori is out, or GitHub could not be reached.
+    Latest,
+    Out(Release, Fetch),
+}
+
+/// How far the owner got with the newer dotori's installer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fetch {
+    Ready,
+    Fetching,
+    Opened,
+    Failed,
+}
+
+type AskReleases = fn(&Path) -> Option<Release>;
+type FetchInstaller = fn(&Path, &Installer) -> Result<PathBuf, Unfetched>;
+type OpenFile = fn(&Path, &mut App);
+
+const ASK_RELEASES: AskReleases = if cfg!(test) {
+    |_| None
+} else {
+    releases::check
+};
+const FETCH_INSTALLER: FetchInstaller = if cfg!(test) {
+    |_, _| Err(Unfetched::Failed(String::from("tests fetch nothing")))
+} else {
+    releases::fetch
+};
+const OPEN_FILE: OpenFile = if cfg!(test) {
+    |_, _| {}
+} else {
+    |path, cx| cx.open_with_system(path)
+};
 
 #[derive(Clone, Copy)]
 struct Glide {
@@ -1136,6 +1186,11 @@ impl SettingsView {
             avatar_picture: cx.new(|_| Head::new(AVATAR, |theme| theme.surface)),
             about_picture: cx.new(|_| Head::new(ABOUT, |theme| theme.surface)),
             starts_at_login,
+            newer: Newer::Unasked,
+            updating: None,
+            ask_releases: ASK_RELEASES,
+            fetch_installer: FETCH_INSTALLER,
+            open_file: OPEN_FILE,
         };
         view.show_saved_key(cx);
         view.saved = ALL_PARTS
@@ -1458,6 +1513,9 @@ impl SettingsView {
         }
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
+        }
+        if section == Section::About && self.newer == Newer::Unasked {
+            self.ask_for_update(cx);
         }
         self.look_up_site_icons(cx);
         self.slides.clear();
@@ -2085,7 +2143,7 @@ impl SettingsView {
                     }
                     Part::Pcs => self.pcs.clone().into_any_element(),
                     Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
-                    Part::About => self.about_card(theme).into_any_element(),
+                    Part::About => self.about_card(theme, cx).into_any_element(),
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())
@@ -4708,7 +4766,130 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn about_card(&self, theme: &Theme) -> Div {
+    fn ask_for_update(&mut self, cx: &mut Context<Self>) {
+        self.newer = Newer::Asking;
+        let ask = self.ask_releases;
+        self.updating = Some(cx.spawn(async move |view, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    env::current_exe().ok().and_then(|program| ask(&program))
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.newer = match found {
+                    Some(release) => Newer::Out(release, Fetch::Ready),
+                    None => Newer::Latest,
+                };
+                cx.notify();
+            });
+        }));
+    }
+
+    fn update_now(&mut self, cx: &mut Context<Self>) {
+        let Newer::Out(release, fetch) = &mut self.newer else {
+            return;
+        };
+        if *fetch == Fetch::Fetching {
+            return;
+        }
+        let Some(installer) = release.installer.clone() else {
+            cx.open_url(&release.page);
+            return;
+        };
+        *fetch = Fetch::Fetching;
+        cx.notify();
+        let (folder, fetch_installer) = (self.home.updates(), self.fetch_installer);
+        self.updating = Some(cx.spawn(async move |view, cx| {
+            let fetched = cx
+                .background_spawn(async move { fetch_installer(&folder, &installer) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                let Newer::Out(release, fetch) = &mut view.newer else {
+                    return;
+                };
+                *fetch = match fetched {
+                    Ok(path) => {
+                        (view.open_file)(&path, cx);
+                        Fetch::Opened
+                    }
+                    Err(Unfetched::Unverified) => {
+                        eprintln!("dotori: the release's checksums do not vouch for the installer");
+                        cx.open_url(&release.page);
+                        Fetch::Failed
+                    }
+                    Err(Unfetched::Failed(error)) => {
+                        eprintln!("dotori: the new version was not downloaded: {error}");
+                        Fetch::Failed
+                    }
+                };
+                cx.notify();
+            });
+        }));
+    }
+
+    fn update_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let Newer::Out(release, fetch) = &self.newer else {
+            return None;
+        };
+        let said = &words().settings;
+        let button = div()
+            .id("about-update")
+            .debug_selector(|| "about-update".to_owned())
+            .flex_none()
+            .px_4()
+            .py_2()
+            .rounded_md()
+            .main_button(theme)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(said.update)
+            .cursor_pointer()
+            .hover(|button| button.opacity(0.9))
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| view.update_now(cx)));
+        let state = |words: &'static str, color| {
+            div()
+                .debug_selector(|| "about-update-state".to_owned())
+                .flex_none()
+                .text_color(color)
+                .child(words)
+        };
+        let end = match fetch {
+            Fetch::Ready => button.into_any_element(),
+            Fetch::Fetching => state(said.update_fetching, theme.muted).into_any_element(),
+            Fetch::Opened => state(said.update_opened, theme.muted).into_any_element(),
+            Fetch::Failed => div()
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(state(said.update_failed, theme.danger))
+                .child(button)
+                .into_any_element(),
+        };
+        Some(form::filled(
+            theme,
+            div()
+                .flex()
+                .items_center()
+                .min_h(pt(form::FIELD_HEIGHT))
+                .gap_5()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(facts(said.update_out, &[&release.version])),
+                )
+                .child(link(
+                    theme,
+                    "about-changes",
+                    said.update_changes,
+                    release.page.clone(),
+                ))
+                .child(end),
+        ))
+    }
+
+    fn about_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         let notices = env::current_exe()
             .ok()
@@ -4723,7 +4904,35 @@ impl SettingsView {
                     [],
                 )
             });
+        let root = self.home.root.clone();
+        let home_folder = form::row_beside(
+            theme,
+            said.home_folder,
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .debug_selector(|| "about-home".to_owned())
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .justify_end()
+                        .text_color(theme.muted)
+                        .child(line(root.display().to_string()).elide(Elide::Path)),
+                )
+                .child(
+                    icon_button("about-home-open", FOLDER_ICON, said.home_folder_open, theme)
+                        .in_tab_order(theme)
+                        .on_click(move |_, _, cx| cx.open_with_system(&root)),
+                ),
+            [],
+        );
         let rows = [
+            Some(home_folder),
             Some(form::row_beside(
                 theme,
                 said.license,
@@ -4735,6 +4944,14 @@ impl SettingsView {
                 theme,
                 said.source,
                 link(theme, "about-source", about::source_shown(), about::SOURCE),
+                [],
+            )),
+            Some(form::row_beside(
+                theme,
+                said.issues,
+                icon_button("about-issues", OPEN_ICON, said.issues_open, theme)
+                    .in_tab_order(theme)
+                    .on_click(|_, _, cx| cx.open_url(about::ISSUES)),
                 [],
             )),
         ];
@@ -4765,6 +4982,7 @@ impl SettingsView {
                             .child(about::VERSION),
                     ),
             )
+            .children(self.update_card(theme, cx))
             .child(form::filled(
                 theme,
                 form::rows(theme, rows.into_iter().flatten()),

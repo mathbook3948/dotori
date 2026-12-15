@@ -163,6 +163,23 @@ pub(crate) struct Settings {
     /// The tooltip of the button that opens the notices.
     pub(crate) notices_open: &'static str,
     pub(crate) source: &'static str,
+    /// Where to tell dotori's makers about a problem.
+    pub(crate) issues: &'static str,
+    /// The tooltip of the button that opens the issues.
+    pub(crate) issues_open: &'static str,
+    /// The folder that holds every dotori file on this PC.
+    pub(crate) home_folder: &'static str,
+    /// The tooltip of the button that opens the data folder.
+    pub(crate) home_folder_open: &'static str,
+    /// The line that says a newer dotori is out, before its version.
+    pub(crate) update_out: &'static str,
+    /// The link to the page that says what changed in the newer dotori.
+    pub(crate) update_changes: &'static str,
+    /// The button that fetches and opens the newer dotori's installer.
+    pub(crate) update: &'static str,
+    pub(crate) update_fetching: &'static str,
+    pub(crate) update_opened: &'static str,
+    pub(crate) update_failed: &'static str,
     /// The caption at the top of the connections section, which calls the assistant by its name.
     pub(crate) elsewhere_about: fn() -> String,
     /// The caption of the Slack card, which calls the assistant by its name.
@@ -425,6 +442,16 @@ pub(crate) const KOREAN: Settings = Settings {
     notices: "오픈소스 라이선스",
     notices_open: "열기",
     source: "소스 코드",
+    issues: "문제 알리기",
+    issues_open: "열기",
+    home_folder: "데이터 폴더",
+    home_folder_open: "열기",
+    update_out: "새 버전이 나왔어요",
+    update_changes: "변경점",
+    update: "업데이트",
+    update_fetching: "받고 있어요",
+    update_opened: "설치 파일을 열었어요",
+    update_failed: "새 버전을 받지 못했어요",
     elsewhere_about: || {
         format!(
             "켜 둔 메신저에서도 {} 답해요",
@@ -715,6 +742,16 @@ pub(crate) const ENGLISH: Settings = Settings {
     notices: "Open source licenses",
     notices_open: "Open",
     source: "Source code",
+    issues: "Report a problem",
+    issues_open: "Open",
+    home_folder: "Data folder",
+    home_folder_open: "Open",
+    update_out: "A new version is out",
+    update_changes: "What's new",
+    update: "Update",
+    update_fetching: "Downloading",
+    update_opened: "Opened the installer",
+    update_failed: "Couldn't download the new version",
     elsewhere_about: || {
         format!(
             "{} answers in each messenger you turn on.",
