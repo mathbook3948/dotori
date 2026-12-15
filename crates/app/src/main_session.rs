@@ -404,19 +404,26 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
                 && let (Some(run), Some(seq)) = (run, seq)
                 && app.show_line(line, &heard.public_key, run, seq) == Followed::Behind
-                && !linked
-                    .hub
-                    .send(&heard.public_key, json!({ "kind": BACKLOG_ASK }))
+                && !linked.hub.send(&heard.public_key, backlog_ask(app))
             {
                 app.ask_failed();
             }
             true
         }
         Some(BACKLOG_ASK) => {
-            linked.hub.send(
-                &heard.public_key,
-                json!({ "kind": BACKLOG, "backlog": app.backlog() }),
-            );
+            let lines = heard
+                .message
+                .get("lines")
+                .cloned()
+                .and_then(|lines| serde_json::from_value::<Vec<String>>(lines).ok())
+                .unwrap_or_default();
+            let added = app.add_lines(lines);
+            let backlog = json!({ "kind": BACKLOG, "backlog": app.backlog() });
+            if added {
+                linked.hub.broadcast(&backlog);
+            } else {
+                linked.hub.send(&heard.public_key, backlog);
+            }
             true
         }
         Some(BACKLOG) => {
@@ -442,22 +449,28 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
 
 /// Asks the PC that runs the main session for what its windows show, so the windows here show
 /// the conversation from its start and not only from when the PCs linked. Ask it whenever that
-/// PC changes or links again.
-pub(crate) fn ask_backlog(linked: &Linked) {
+/// PC changes or links again. The ask carries what this PC showed while it answered, as while
+/// the PCs were apart and each ran the main session, so that PC shows it too and no window
+/// loses it.
+pub(crate) fn ask_backlog(linked: &Linked, app: &AppChannel) {
     if let Some(main) = linked.main_pc()
         && main != linked.own
     {
-        linked.hub.send(&main, json!({ "kind": BACKLOG_ASK }));
+        linked.hub.send(&main, backlog_ask(app));
     }
+}
+
+fn backlog_ask(app: &AppChannel) -> Value {
+    json!({ "kind": BACKLOG_ASK, "lines": app.own_lines() })
 }
 
 /// Asks for the backlog again when the PC that runs the main session links again, since lines
 /// it showed while the PCs were apart never came here.
-pub(crate) fn hear_link(linked: &Linked, heard: &Heard) {
+pub(crate) fn hear_link(linked: &Linked, app: &AppChannel, heard: &Heard) {
     if heard.message.get("kind").and_then(Value::as_str) == Some("linked")
         && linked.main_pc().as_deref() == Some(heard.public_key.as_str())
     {
-        ask_backlog(linked);
+        ask_backlog(linked, app);
     }
 }
 

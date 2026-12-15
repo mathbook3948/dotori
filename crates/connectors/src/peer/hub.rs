@@ -411,6 +411,14 @@ impl Hub {
             .collect()
     }
 
+    /// Ends every line now, so each PC links again. A line from before a sleep can look alive
+    /// here long after the other PC gave up on it.
+    pub fn hang_up_all(&self) {
+        for line in self.lines.lock().expect("unpoisoned").values() {
+            line.outbox.hang_up();
+        }
+    }
+
     /// The number of the link to the PC with `key` while it is linked. A PC that links again gets
     /// a new number, so a caller can tell a link that dropped and came back from one that held.
     pub fn line_of(&self, key: &str) -> Option<u64> {

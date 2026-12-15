@@ -712,6 +712,7 @@ pub(crate) async fn serve(
         {
             let linked = linked.clone();
             let route = Arc::clone(&route);
+            let app = Arc::clone(&app);
             tokio::spawn(async move {
                 while let Some(heard) = words.recv().await {
                     main_session::hear(&linked, &app, &route, &heard).await;
@@ -751,7 +752,7 @@ pub(crate) async fn serve(
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
-                main_session::hear_link(&linked, &heard);
+                main_session::hear_link(&linked, &app, &heard);
                 if fleet.hear(&heard) || desktops.hear(&heard) || sub_sessions.hear(&heard) {
                     continue;
                 }
@@ -812,11 +813,15 @@ pub(crate) async fn serve(
         let route = Arc::clone(&route);
         let app = Arc::clone(&app);
         tokio::spawn(async move {
-            main_session::ask_backlog(&linked);
-            while holder.changed().await.is_ok() {
+            loop {
+                let answering = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+                app.answering(answering);
+                main_session::ask_backlog(&linked, &app);
+                if holder.changed().await.is_err() {
+                    return;
+                }
                 route.flush();
                 app.answerer_changed();
-                main_session::ask_backlog(&linked);
             }
         });
     }

@@ -205,19 +205,26 @@ mod two_pcs {
             tokio::spawn(async move {
                 while let Some(heard) = heard.recv().await {
                     linked.keeper.hear(&heard);
-                    hear_link(&linked, &heard);
                     let app = Arc::clone(&apps.borrow());
+                    hear_link(&linked, &app, &heard);
                     hear(&linked, &app, &route, &heard).await;
                 }
             });
         }
         {
             let linked = linked.clone();
+            let apps = apps.clone();
             let mut holder = linked.keeper.watch(MAIN_JOB).expect("watched");
             tokio::spawn(async move {
-                ask_backlog(&linked);
-                while holder.changed().await.is_ok() {
-                    ask_backlog(&linked);
+                loop {
+                    let app = Arc::clone(&apps.borrow());
+                    let answering =
+                        holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+                    app.answering(answering);
+                    ask_backlog(&linked, &app);
+                    if holder.changed().await.is_err() {
+                        return;
+                    }
                 }
             });
         }
@@ -327,6 +334,38 @@ mod two_pcs {
             ["hello", "what should I call you?", "nice to meet you"]
         );
         assert_eq!(replies(&main_app), replies(&pcs.later_app));
+    }
+
+    #[tokio::test]
+    async fn lines_a_pc_showed_while_it_answered_apart_reach_every_window() {
+        let main_app = app();
+        let later_app = app();
+        reply(&main_app, "before they parted").await;
+        time::sleep(Duration::from_millis(5)).await;
+        later_app.answering(true);
+        reply(&later_app, "answered while apart").await;
+        later_app.answering(false);
+        time::sleep(Duration::from_millis(5)).await;
+        reply(&main_app, "the main PC went on").await;
+
+        let pcs = two_pcs(Arc::clone(&main_app), later_app, &[]).await;
+
+        let all = [
+            "before they parted",
+            "answered while apart",
+            "the main PC went on",
+        ];
+        until("both PCs show every line in order", || {
+            replies(&main_app) == all && replies(&pcs.later_app) == all
+        })
+        .await;
+        reply(&main_app, "after they met").await;
+        until("the next line follows", || {
+            replies(&pcs.later_app).len() == 4
+        })
+        .await;
+        assert_eq!(replies(&main_app), replies(&pcs.later_app));
+        assert!(pcs.later_app.own_lines().is_empty());
     }
 
     #[tokio::test]

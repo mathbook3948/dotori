@@ -261,6 +261,8 @@ struct Shown {
     seq: u64,
     taken: Option<Taken>,
     behind: bool,
+    answering: bool,
+    apart: VecDeque<String>,
 }
 
 #[derive(Debug)]
@@ -417,10 +419,39 @@ impl AppChannel {
         }
     }
 
+    /// Says whether this PC answers the owner now. The lines its windows are shown while it
+    /// does are its own, and another PC may never have seen them, as when the two PCs could not
+    /// reach each other and each answered.
+    pub fn answering(&self, answering: bool) {
+        self.hub.held().answering = answering;
+    }
+
+    /// The lines shown here while this PC answered that no backlog taken since has held, for
+    /// the PC that answers now to add to its own.
+    pub fn own_lines(&self) -> Vec<String> {
+        self.hub.held().apart.iter().cloned().collect()
+    }
+
+    /// Adds the lines another PC showed that the windows here lack, each after the lines here
+    /// shown at or before it, and shows every window the result. A line that carries no time,
+    /// such as a card's outcome, goes with the line before it. Says whether any was added.
+    pub fn add_lines(&self, lines: Vec<String>) -> bool {
+        let mut held = self.hub.held();
+        let added = merged(&held.lines, lines);
+        if added == held.lines {
+            return false;
+        }
+        held.lines = added;
+        drop(held);
+        self.hub.again.send_modify(|again| *again += 1);
+        true
+    }
+
     /// Shows every window the backlog of the PC `pc` in place of what it showed, so windows on
     /// every PC show the same conversation even when this PC linked after it began.
     pub fn take_backlog(&self, pc: &str, backlog: Backlog) {
         let mut held = self.hub.held();
+        held.apart.retain(|line| !backlog.lines.contains(line));
         let skip = backlog.lines.len().saturating_sub(BACKLOG);
         held.lines = backlog.lines.into_iter().skip(skip).collect();
         held.taken = Some(Taken {
@@ -684,6 +715,12 @@ impl Hub {
 
     fn publish_line(&self, line: String, origin: Option<String>) {
         let mut held = self.held();
+        if held.answering && origin.is_none() {
+            if held.apart.len() == BACKLOG {
+                held.apart.pop_front();
+            }
+            held.apart.push_back(line.clone());
+        }
         self.publish_held(&mut held, line, origin);
     }
 
@@ -980,6 +1017,40 @@ async fn catch_up(
         send(write, &line).await?;
     }
     Ok(live)
+}
+
+fn merged(ours: &VecDeque<String>, theirs: Vec<String>) -> VecDeque<String> {
+    let known: HashSet<&str> = ours.iter().map(String::as_str).collect();
+    let mut when = i64::MIN;
+    let mut missing = Vec::new();
+    for line in theirs {
+        when = at_of(&line).unwrap_or(when);
+        if !known.contains(line.as_str()) {
+            missing.push((when, line));
+        }
+    }
+    let mut missing = missing.into_iter().peekable();
+    let mut lines = VecDeque::with_capacity(ours.len() + missing.len());
+    for line in ours {
+        if let Some(at) = at_of(line) {
+            while let Some((_, earlier)) = missing.next_if(|(when, _)| *when < at) {
+                lines.push_back(earlier);
+            }
+        }
+        lines.push_back(line.clone());
+    }
+    lines.extend(missing.map(|(_, line)| line));
+    let skip = lines.len().saturating_sub(BACKLOG);
+    lines.drain(..skip);
+    lines
+}
+
+fn at_of(line: &str) -> Option<i64> {
+    serde_json::from_str::<serde_json::Value>(line)
+        .ok()?
+        .get("at")?
+        .as_i64()
+        .filter(|at| *at > 0)
 }
 
 fn places(lines: &VecDeque<String>) -> HashSet<(String, String)> {
