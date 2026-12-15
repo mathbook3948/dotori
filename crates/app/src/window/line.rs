@@ -11,15 +11,29 @@ use gpui::Pixels;
 use gpui::ShapedLine;
 use gpui::SharedString;
 use gpui::Style;
+use gpui::TextRun;
 use gpui::TextStyle;
 use gpui::Window;
 use gpui::px;
 use gpui::size;
+use unicode_segmentation::UnicodeSegmentation;
 
 const ELLIPSIS: &str = "…";
 
+/// Where a line too wide for its room loses its letters to "…".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Elide {
+    /// From the end, for words read from the start.
+    #[default]
+    End,
+    /// From the middle, for a path: its last part, the file or folder it names, stays whole
+    /// while it fits, and the start keeps what room is left.
+    Path,
+}
+
 /// The text on one line, with its line breaks read as spaces, in the text style around it.
-/// It ends in "…" when it is wider than the width it is laid out at. The line is cut when it is
+/// It loses letters to "…" when it is wider than the width it is laid out at, from the end
+/// unless [`Line::elide`] says otherwise. The line is cut when it is
 /// painted, at its final width, so it never shows a glyph cut in half however often the layout
 /// measured it before. It asks for its width rounded up to whole device pixels, because the
 /// layout rounds each box's edges to them and would otherwise make the box a fraction of a pixel
@@ -32,12 +46,23 @@ pub(crate) fn line(text: impl Into<SharedString>) -> Line {
     } else {
         text
     };
-    Line { text }
+    Line {
+        text,
+        elide: Elide::End,
+    }
 }
 
 /// See [`line`].
 pub(crate) struct Line {
     text: SharedString,
+    elide: Elide,
+}
+
+impl Line {
+    /// Where the line loses letters when it is too wide.
+    pub(crate) fn elide(self, elide: Elide) -> Self {
+        Self { elide, ..self }
+    }
 }
 
 impl IntoElement for Line {
@@ -98,25 +123,17 @@ impl Element for Line {
     ) -> Self::PrepaintState {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let whole = shape(self.text.clone(), &style, font_size, window);
-        let ellipsis = shape(
-            SharedString::new_static(ELLIPSIS),
-            &style,
+        let run = style.to_run(self.text.len());
+        let shown = fitted(
+            &self.text,
+            &run,
             font_size,
+            bounds.size.width,
+            self.elide,
             window,
         )
-        .width;
-        let shown = match kept(&self.text, whole.width, bounds.size.width, ellipsis, |x| {
-            whole.index_for_x(x).unwrap_or(whole.len())
-        }) {
-            None => whole,
-            Some(kept) => shape(
-                format!("{kept}{ELLIPSIS}").into(),
-                &style,
-                font_size,
-                window,
-            ),
-        };
+        .unwrap_or_else(|| self.text.clone());
+        let shown = shape(shown, &style, font_size, window);
         Some((shown, window.line_height()))
     }
 
@@ -147,22 +164,81 @@ fn shape(text: SharedString, style: &TextStyle, font_size: Pixels, window: &Wind
         .shape_line(text, font_size, &[run], None)
 }
 
+/// The text as it fits in `room` when shaped in `run` at `font_size`: `None` when it fits
+/// whole, else what `elide` keeps of it around "…".
+pub(crate) fn fitted(
+    text: &SharedString,
+    run: &TextRun,
+    font_size: Pixels,
+    room: Pixels,
+    elide: Elide,
+    window: &Window,
+) -> Option<SharedString> {
+    let system = window.text_system();
+    let whole = system.shape_line(
+        text.clone(),
+        font_size,
+        &[TextRun {
+            len: text.len(),
+            ..run.clone()
+        }],
+        None,
+    );
+    let ellipsis = system
+        .shape_line(
+            SharedString::new_static(ELLIPSIS),
+            font_size,
+            &[TextRun {
+                len: ELLIPSIS.len(),
+                ..run.clone()
+            }],
+            None,
+        )
+        .width;
+    kept(text, whole.width, room, ellipsis, elide, |at| {
+        whole.x_for_index(at)
+    })
+    .map(|(head, tail)| SharedString::from(format!("{head}{ELLIPSIS}{tail}")))
+}
+
 fn kept(
     text: &str,
     width: Pixels,
     room: Pixels,
     ellipsis: Pixels,
-    index_at: impl Fn(Pixels) -> usize,
-) -> Option<&str> {
+    elide: Elide,
+    x_at: impl Fn(usize) -> Pixels,
+) -> Option<(&str, &str)> {
     if width <= room {
         return None;
     }
-    let at = index_at((room - ellipsis).max(px(0.)));
-    let at = (0..=at.min(text.len()))
-        .rev()
-        .find(|at| text.is_char_boundary(*at))
-        .unwrap_or(0);
-    Some(text[..at].trim_end())
+    let left = (room - ellipsis).max(px(0.));
+    let tail_room = match elide {
+        Elide::End => px(0.),
+        Elide::Path => {
+            let name = text
+                .trim_end_matches(['/', '\\'])
+                .rfind(['/', '\\'])
+                .map_or(0, |at| at + 1);
+            (width - x_at(name)).max(left / 2.).min(left)
+        }
+    };
+    let starts: Vec<usize> = text
+        .grapheme_indices(true)
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .collect();
+    let tail_at = match elide {
+        Elide::End => text.len(),
+        Elide::Path => starts
+            .get(starts.partition_point(|at| width - x_at(*at) > tail_room))
+            .copied()
+            .unwrap_or(text.len()),
+    };
+    let head_room = left - (width - x_at(tail_at));
+    let below = starts.partition_point(|at| *at <= tail_at && x_at(*at) <= head_room);
+    let head_at = below.checked_sub(1).map_or(0, |last| starts[last]);
+    Some((text[..head_at].trim_end(), text[tail_at..].trim_start()))
 }
 
 #[cfg(test)]

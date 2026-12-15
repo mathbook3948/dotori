@@ -32,7 +32,6 @@ use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
-use gpui::PathPromptOptions;
 use gpui::Pixels;
 use gpui::Rgba;
 use gpui::ScrollHandle;
@@ -118,6 +117,7 @@ use crate::window::head::Head;
 use crate::window::identity;
 use crate::window::identity::Identity;
 use crate::window::input::TextInput;
+use crate::window::line::Elide;
 use crate::window::line::line;
 use crate::window::modal::Modal;
 use crate::window::motion::GLIDE;
@@ -165,6 +165,8 @@ use crate::window::parts::value_field;
 use crate::window::pcs::Joiner;
 use crate::window::pcs::PcsView;
 use crate::window::pcs::join_in_background;
+use crate::window::pick;
+use crate::window::pick::Ask;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::sandbox::State as SandboxState;
 use crate::window::sign_in;
@@ -1015,7 +1017,7 @@ impl SettingsView {
             let placeholder = dotori_mcp::browser::automatic(&home.chrome())
                 .map(|path| path.display().to_string())
                 .unwrap_or_default();
-            let mut input = TextInput::new(placeholder, cx);
+            let mut input = TextInput::new(placeholder, cx).eliding(Elide::Path);
             if let Some(path) = settings
                 .browser
                 .as_ref()
@@ -4648,34 +4650,18 @@ impl SettingsView {
         form::row(
             theme,
             said.browser_title,
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(div().flex_1().min_w_0().child(field_box(
-                    theme,
-                    window,
-                    cx,
-                    &self.browser_path,
-                    self.alarmed(&self.browser_path),
-                )))
-                .child(
-                    div()
-                        .id("browser-choose")
-                        .debug_selector(|| "browser-choose".to_owned())
-                        .flex_none()
-                        .px_4()
-                        .py_1p5()
-                        .rounded_lg()
-                        .cursor_pointer()
-                        .font_weight(FontWeight::MEDIUM)
-                        .bg(theme.canvas)
-                        .text_color(theme.text)
-                        .hover(|button| button.bg(theme.bubble))
-                        .child(said.browser_choose)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.pick_browser(cx))),
-                ),
+            path_field(
+                theme,
+                window,
+                cx,
+                &self.browser_path,
+                self.alarmed(&self.browser_path),
+                "browser-choose",
+                cx.listener(|view, _, window, cx| {
+                    let input = view.browser_path.clone();
+                    view.pick_path(input, "browser", browser_file, window, cx);
+                }),
+            ),
             self.missing_note("browser"),
         )
     }
@@ -4777,40 +4763,45 @@ impl SettingsView {
             ))
     }
 
-    fn pick_browser(&mut self, cx: &mut Context<Self>) {
+    fn pick_path(
+        &mut self,
+        input: Entity<TextInput>,
+        part: &'static str,
+        fit: fn(&str) -> String,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.browsing.is_some() {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::new_static(words().settings.browser_choose)),
-        });
+        let near = {
+            let field = input.read(cx);
+            let typed = fit(field.text());
+            if typed.is_empty() {
+                field.placeholder().to_owned()
+            } else {
+                typed
+            }
+        };
+        let picked = pick::files(
+            Ask {
+                title: Some(words().settings.choose_path),
+                near: Some(&near),
+                many: false,
+            },
+            Some(window),
+        );
         self.browsing = Some(cx.spawn(async move |view, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Ok(None)) | Err(_) => None,
-                Ok(Err(error)) => {
-                    eprintln!("dotori: no file picker: {error}");
-                    let _ = view.update(cx, |view, cx| {
-                        view.note = Some(Note::Failed(SharedString::new_static(
-                            words().settings.no_picker,
-                        )));
-                        cx.notify();
-                    });
-                    None
-                }
-            };
+            let path = picked.await.into_iter().next();
             let _ = view.update(cx, |view, cx| {
                 view.browsing = None;
                 let Some(path) = path else {
                     return;
                 };
-                view.browser_path.update(cx, |input, cx| {
-                    input.set_text(&browser_file(&path.display().to_string()), cx)
+                input.update(cx, |input, cx| {
+                    input.set_text(&fit(&path.display().to_string()), cx)
                 });
-                view.save_part("browser", false, cx);
+                view.save_part(part, false, cx);
             });
         }));
     }
@@ -6538,6 +6529,44 @@ fn field_box(
             })
             .child(input.clone()),
     )
+}
+
+fn path_field(
+    theme: &Theme,
+    window: &Window,
+    cx: &App,
+    input: &Entity<TextInput>,
+    alarm: bool,
+    id: &'static str,
+    choose: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(field_box(theme, window, cx, input, alarm)),
+        )
+        .child(
+            div()
+                .id(id)
+                .debug_selector(move || id.to_owned())
+                .flex_none()
+                .px_4()
+                .py_1p5()
+                .rounded_lg()
+                .cursor_pointer()
+                .font_weight(FontWeight::MEDIUM)
+                .bg(theme.canvas)
+                .text_color(theme.text)
+                .hover(|button| button.bg(theme.bubble))
+                .child(words().settings.choose_path)
+                .in_tab_order(theme)
+                .on_click(choose),
+        )
 }
 
 type TypedKey = Option<(String, Secret<String>)>;
