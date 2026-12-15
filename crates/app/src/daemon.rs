@@ -846,8 +846,14 @@ pub(crate) async fn serve(
     let stopped = loop {
         tokio::select! {
             () = gained(linked.as_ref()) => {}
-            stopped = &mut stop => break stopped,
-            () = &mut quit => break Ok(()),
+            stopped = &mut stop => {
+                close_windows(&app).await;
+                break stopped;
+            }
+            () = &mut quit => {
+                close_windows(&app).await;
+                break Ok(());
+            }
         }
         if let Some(linked) = &linked {
             time::sleep(SETTLE).await;
@@ -951,7 +957,6 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
-    close_windows(&app).await;
     if let Err(error) = store.close_door(door::DAEMON, &door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
     }
