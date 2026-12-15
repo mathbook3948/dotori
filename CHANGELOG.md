@@ -4,7 +4,8 @@
 
 - Clicking the tray icon opens the chat. The menu comes up on a right click.
 - Start at login moved from the tray menu to Settings > General.
-- Settings has an About page with the version, the license, and the open source notices.
+- Settings has an About page with the version, the license, the open source notices, the data folder, and a link to report a problem.
+- The About page says when a new version is out, links to what's new, and downloads and opens the installer for your PC.
 
 ## 0.1.1
 
