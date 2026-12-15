@@ -148,7 +148,6 @@ use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
-use crate::window::themes::LOGO;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::COMPOSER_RADIUS;
 use crate::window::tokens::FORM;
@@ -184,9 +183,8 @@ const BOTTOM_GAP: f32 = 4.;
 const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
 const NAME_LINE: f32 = 18.;
-const NAME_OVER: f32 = 12.;
+const NAME_OVER: f32 = 4.;
 const NAME_PAD: (f32, f32) = (4., 8.);
-const TILE_PAD: f32 = 4.;
 const HEAD: f32 = HEAD_TOP + PICTURE - NAME_OVER + NAME_LINE + 2. * NAME_PAD.0;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
@@ -532,7 +530,7 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new(PICTURE - 2. * TILE_PAD, |_| LOGO.0.tile));
+        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
         let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
@@ -3422,17 +3420,7 @@ fn head(picture: Entity<Head>, theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .items_center()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(pt(PICTURE))
-                .rounded_full()
-                .bg(LOGO.0.tile)
-                .lifted(theme)
-                .child(picture),
-        )
+        .child(picture)
         .child(
             div()
                 .debug_selector(|| String::from("head-name"))
