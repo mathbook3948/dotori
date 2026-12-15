@@ -1134,6 +1134,17 @@ pub(crate) fn icon_button(
     name: &'static str,
     theme: &Theme,
 ) -> Stateful<Div> {
+    inked_icon_button(id, icon, name, theme.muted, theme)
+}
+
+/// An icon button like [`icon_button`] whose icon is drawn in `ink`.
+pub(crate) fn inked_icon_button(
+    id: &'static str,
+    icon: &'static str,
+    name: &'static str,
+    ink: Rgba,
+    theme: &Theme,
+) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -1146,12 +1157,7 @@ pub(crate) fn icon_button(
         .cursor_pointer()
         .hover(|button| button.bg(theme.bubble))
         .tooltip(tip(vec![SharedString::new_static(name)]))
-        .child(
-            svg()
-                .path(icon)
-                .size(pt(ICON_BUTTON_ICON))
-                .text_color(theme.muted),
-        )
+        .child(svg().path(icon).size(pt(ICON_BUTTON_ICON)).text_color(ink))
 }
 
 /// An icon button with no fill: its `muted` icon takes the text color under the pointer, for
