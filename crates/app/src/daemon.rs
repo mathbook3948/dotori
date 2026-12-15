@@ -182,6 +182,7 @@ pub(crate) async fn serve(
     ready: impl FnOnce(),
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
+    let stop = stop_signal();
     keep_to_itself();
     dotori_connectors::attachment::attachments_in(
         home.work().join(dotori_mcp::downloads::ATTACHMENTS_FOLDER),
@@ -209,7 +210,7 @@ pub(crate) async fn serve(
         seen,
         peers.as_ref().map(|(hub, _)| Arc::clone(hub)),
     )));
-    let mut stop = std::pin::pin!(stop_signal());
+    let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
     let (settings, model) =
         match model_when_set_up(&home, &vault, onboard, &mut stop, &mut quit).await? {
@@ -1350,21 +1351,28 @@ fn chosen_sub_sessions(
 }
 
 #[cfg(unix)]
-async fn stop_signal() -> Result<(), String> {
+fn stop_signal() -> impl Future<Output = Result<(), String>> {
     use tokio::signal::unix::SignalKind;
     use tokio::signal::unix::signal;
-    let mut terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
-    tokio::select! {
-        stopped = tokio::signal::ctrl_c() => stopped.map_err(|error| error.to_string()),
-        _ = terminate.recv() => Ok(()),
+    let listening = signal(SignalKind::interrupt()).and_then(|interrupt| {
+        signal(SignalKind::terminate()).map(|terminate| (interrupt, terminate))
+    });
+    async move {
+        let (mut interrupt, mut terminate) = listening.map_err(|error| error.to_string())?;
+        tokio::select! {
+            _ = interrupt.recv() => Ok(()),
+            _ = terminate.recv() => Ok(()),
+        }
     }
 }
 
 #[cfg(not(unix))]
-async fn stop_signal() -> Result<(), String> {
-    tokio::signal::ctrl_c()
-        .await
-        .map_err(|error| error.to_string())
+fn stop_signal() -> impl Future<Output = Result<(), String>> {
+    let listening = tokio::signal::windows::ctrl_c();
+    async move {
+        listening.map_err(|error| error.to_string())?.recv().await;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
