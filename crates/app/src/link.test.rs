@@ -235,9 +235,63 @@ fn what_follows_the_welcome_waits_in_the_reached_link() {
 fn a_backlog_starting_over_reads_as_connecting_again() {
     let (updates, mut read) = mpsc::unbounded_channel();
 
-    assert!(forward(&updates, r#"{"kind":"again"}"#));
-    assert!(forward(&updates, r#"{"kind":"live"}"#));
+    assert!(matches!(
+        forward(&updates, r#"{"kind":"again"}"#),
+        Heard::Passed
+    ));
+    assert!(matches!(
+        forward(&updates, r#"{"kind":"live"}"#),
+        Heard::Passed
+    ));
 
     assert_eq!(read.try_recv().ok(), Some(Update::Connected));
     assert_eq!(read.try_recv().ok(), Some(Update::Event(ToWindow::Live)));
+}
+
+#[tokio::test]
+async fn a_quitting_dotori_closes_the_window_at_once_while_it_still_holds_the_lock() {
+    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let running = running("quitting", address.port());
+    let channel = Arc::new(channel);
+    let serving = Arc::clone(&channel);
+    tokio::spawn(async move {
+        let _ = serving.run(Arc::new(Nobody)).await;
+    });
+    let (updates, mut heard) = mpsc::unbounded_channel();
+    let (_say, said) = mpsc::unbounded_channel();
+    let kept = tokio::spawn(keep(running.home.clone(), build(), updates, said));
+    assert_eq!(heard.recv().await, Some(Update::Connected));
+
+    channel.quit().await;
+
+    let mut after = Vec::new();
+    while let Some(update) = heard.recv().await {
+        after.push(update);
+    }
+    assert_eq!(
+        after.last(),
+        Some(&Update::Gone),
+        "the window closes rather than show the link down: {after:?}"
+    );
+    assert!(
+        !after.iter().any(|update| matches!(update, Update::Down(_))),
+        "{after:?}"
+    );
+    kept.await.expect("the link ended");
+    assert!(Exclusive::held(&running.home.lock()).expect("looked"));
+}
+
+#[tokio::test]
+async fn a_window_whose_first_word_is_that_dotori_quits_closes() {
+    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let running = running("quit-first", address.port());
+    tokio::spawn(async move {
+        let _ = channel.quit().await;
+        let _ = channel.run(Arc::new(Nobody)).await;
+    });
+
+    let (ended, got) = reach(&running.home, build()).await;
+
+    assert!(matches!(ended, Ok(Ended::Quitting)), "{ended:?}");
+    assert!(got.is_empty(), "{got:?}");
 }

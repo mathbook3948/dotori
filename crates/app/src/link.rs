@@ -43,7 +43,8 @@ pub(crate) enum Update {
     Down(String),
     Event(ToWindow),
     /// dotori stopped after this window saw it running, as when the owner quits from the tray, so
-    /// the window closes too. dotori never restarts itself, so there is nothing to wait for.
+    /// the window closes too. A quitting dotori says so first, so the window closes at once.
+    /// dotori never restarts itself, so there is nothing to wait for.
     Gone,
 }
 
@@ -136,6 +137,10 @@ async fn keep(
     loop {
         let reason = match session(&home, build, &updates, &mut said, &mut daemon).await {
             Ok(Ended::WindowClosed) => return,
+            Ok(Ended::Quitting) => {
+                let _ = updates.send(Update::Gone);
+                return;
+            }
             Ok(Ended::HungUp) => String::from("dotori closed the connection"),
             Err(error) => error,
         };
@@ -165,9 +170,11 @@ async fn keep(
     }
 }
 
+#[derive(Debug)]
 enum Ended {
     WindowClosed,
     HungUp,
+    Quitting,
 }
 
 async fn session(
@@ -203,6 +210,9 @@ async fn session(
         Ok(Ok(None)) => return Ok(Ended::HungUp),
         Ok(Err(error)) => return Err(format!("dotori is not reachable: {error}")),
     };
+    if let Ok(ToWindow::Quitting) = serde_json::from_str(&first) {
+        return Ok(Ended::Quitting);
+    }
     match serde_json::from_str::<Welcome>(&first) {
         Ok(welcome) if welcome.build == build => {}
         _ => return Err(String::from(OTHER_BUILD)),
@@ -217,8 +227,10 @@ async fn session(
         tokio::select! {
             event = events.next_line() => match event {
                 Ok(Some(text)) => {
-                    if !forward(updates, &text) {
-                        return Ok(Ended::WindowClosed);
+                    match forward(updates, &text) {
+                        Heard::Passed => {}
+                        Heard::WindowClosed => return Ok(Ended::WindowClosed),
+                        Heard::Quitting => return Ok(Ended::Quitting),
                     }
                     quiet.as_mut().reset(time::Instant::now() + QUIET);
                 }
@@ -237,14 +249,25 @@ async fn session(
     }
 }
 
-fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> bool {
-    match serde_json::from_str::<ToWindow>(text) {
-        Ok(ToWindow::Again) => updates.send(Update::Connected).is_ok(),
-        Ok(event) => updates.send(Update::Event(event)).is_ok(),
+enum Heard {
+    Passed,
+    WindowClosed,
+    Quitting,
+}
+
+fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> Heard {
+    let sent = match serde_json::from_str::<ToWindow>(text) {
+        Ok(ToWindow::Quitting) => return Heard::Quitting,
+        Ok(ToWindow::Again) => updates.send(Update::Connected),
+        Ok(event) => updates.send(Update::Event(event)),
         Err(error) => {
             eprintln!("dotori: link: passed over a line from dotori it cannot read: {error}");
-            true
+            Ok(())
         }
+    };
+    match sent {
+        Ok(()) => Heard::Passed,
+        Err(_) => Heard::WindowClosed,
     }
 }
 

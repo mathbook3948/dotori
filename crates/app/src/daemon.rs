@@ -153,6 +153,7 @@ const SUB_SESSION_LIMIT: Duration = Duration::from_secs(60 * 60);
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
+const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
@@ -181,6 +182,7 @@ pub(crate) async fn serve(
     ready: impl FnOnce(),
     quit: impl Future<Output = ()>,
 ) -> Result<(), String> {
+    let stop = stop_signal();
     keep_to_itself();
     dotori_connectors::attachment::attachments_in(
         home.work().join(dotori_mcp::downloads::ATTACHMENTS_FOLDER),
@@ -208,7 +210,7 @@ pub(crate) async fn serve(
         seen,
         peers.as_ref().map(|(hub, _)| Arc::clone(hub)),
     )));
-    let mut stop = std::pin::pin!(stop_signal());
+    let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
     let (settings, model) =
         match model_when_set_up(&home, &vault, onboard, &mut stop, &mut quit).await? {
@@ -845,8 +847,14 @@ pub(crate) async fn serve(
     let stopped = loop {
         tokio::select! {
             () = gained(linked.as_ref()) => {}
-            stopped = &mut stop => break stopped,
-            () = &mut quit => break Ok(()),
+            stopped = &mut stop => {
+                close_windows(&app).await;
+                break stopped;
+            }
+            () = &mut quit => {
+                close_windows(&app).await;
+                break Ok(());
+            }
         }
         if let Some(linked) = &linked {
             time::sleep(SETTLE).await;
@@ -936,6 +944,7 @@ pub(crate) async fn serve(
         *forget_agent.lock().expect("unpoisoned") = None;
         match &ended {
             Ended::Stopped(_) => {
+                close_windows(&app).await;
                 handoff.quit();
                 agent.shutdown().await;
                 handoff.stop_all();
@@ -960,6 +969,12 @@ pub(crate) async fn serve(
         time::sleep(RELEASE_SENT).await;
     }
     stopped
+}
+
+async fn close_windows(app: &AppChannel) {
+    if time::timeout(WINDOWS_TOLD, app.quit()).await.is_err() {
+        eprintln!("dotori: a window did not take the word that dotori quits");
+    }
 }
 
 async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
@@ -1336,21 +1351,28 @@ fn chosen_sub_sessions(
 }
 
 #[cfg(unix)]
-async fn stop_signal() -> Result<(), String> {
+fn stop_signal() -> impl Future<Output = Result<(), String>> {
     use tokio::signal::unix::SignalKind;
     use tokio::signal::unix::signal;
-    let mut terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
-    tokio::select! {
-        stopped = tokio::signal::ctrl_c() => stopped.map_err(|error| error.to_string()),
-        _ = terminate.recv() => Ok(()),
+    let listening = signal(SignalKind::interrupt()).and_then(|interrupt| {
+        signal(SignalKind::terminate()).map(|terminate| (interrupt, terminate))
+    });
+    async move {
+        let (mut interrupt, mut terminate) = listening.map_err(|error| error.to_string())?;
+        tokio::select! {
+            _ = interrupt.recv() => Ok(()),
+            _ = terminate.recv() => Ok(()),
+        }
     }
 }
 
 #[cfg(not(unix))]
-async fn stop_signal() -> Result<(), String> {
-    tokio::signal::ctrl_c()
-        .await
-        .map_err(|error| error.to_string())
+fn stop_signal() -> impl Future<Output = Result<(), String>> {
+    let listening = tokio::signal::windows::ctrl_c();
+    async move {
+        listening.map_err(|error| error.to_string())?.recv().await;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

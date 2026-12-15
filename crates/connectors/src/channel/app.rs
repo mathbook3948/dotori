@@ -220,6 +220,9 @@ pub enum ToWindow {
     /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
     /// the conversation from the PC that runs the main session.
     Again,
+    /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
+    /// line a window hears, never kept in the conversation.
+    Quitting,
 }
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
@@ -248,6 +251,7 @@ struct Hub {
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
     again: watch::Sender<u64>,
+    quitting: watch::Sender<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -325,6 +329,7 @@ impl AppChannel {
                 fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
                 again: watch::channel(0).0,
+                quitting: watch::channel(false).0,
             }),
         };
         Ok((channel, address))
@@ -523,6 +528,13 @@ impl AppChannel {
     /// room's card, as if they asked in a window.
     pub fn retry(&self) {
         self.hub.retry();
+    }
+
+    /// Tells every window that dotori is quitting, and every window that connects from now on,
+    /// so each closes at once. Done once every window connection has ended.
+    pub async fn quit(&self) {
+        self.hub.quitting.send_replace(true);
+        self.hub.quitting.closed().await;
     }
 
     /// Tells every window what the place of `channel`'s lines at `place` is called now.
@@ -802,7 +814,15 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut line = Vec::new();
-    let greeted = time::timeout(HELLO_WAIT, next_line(&mut reader, &mut line)).await;
+    let mut quitting = hub.quitting.subscribe();
+    let greeted = tokio::select! {
+        biased;
+        () = quits(&mut quitting) => {
+            say_quitting(&mut write).await;
+            return;
+        }
+        greeted = time::timeout(HELLO_WAIT, next_line(&mut reader, &mut line)) => greeted,
+    };
     let hello = match greeted {
         Ok(Ok(true)) => serde_json::from_slice::<Hello>(&line).ok(),
         _ => None,
@@ -840,6 +860,11 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
         let mut live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
         loop {
             tokio::select! {
+                biased;
+                () = quits(&mut quitting) => {
+                    say_quitting(&mut write).await;
+                    return Ok(());
+                }
                 changed = again.changed() => {
                     if changed.is_err() {
                         return Ok(());
@@ -920,6 +945,16 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     tokio::select! {
         _ = sending => {}
         () = receiving => {}
+    }
+}
+
+async fn quits(quitting: &mut watch::Receiver<bool>) {
+    let _ = quitting.wait_for(|quitting| *quitting).await;
+}
+
+async fn say_quitting(write: &mut OwnedWriteHalf) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Quitting) {
+        let _ = send(write, &line).await;
     }
 }
 
