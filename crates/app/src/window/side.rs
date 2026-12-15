@@ -160,9 +160,8 @@ impl Keeper {
 }
 
 /// The drawer: what dotori holds, then the way to the settings, on a `surface` sheet that slides
-/// in from the window's left edge over a `scrim`, `shown` of the way out. Its own strip carries
-/// the menu button where the window's strip does, so the button stays put while it opens. A press
-/// on the scrim, the menu button or Escape closes it.
+/// in from the window's left edge over a `scrim`, `shown` of the way out. A press on the scrim or
+/// Escape closes it.
 pub(crate) fn drawer(
     held: &Held,
     wheels: &Wheels,
@@ -299,12 +298,7 @@ pub(crate) fn drawer(
                 cx.stop_propagation();
             }
         }))
-        .child(
-            frame
-                .bare()
-                .leading()
-                .strip(theme, menu_button("menu-shut", theme, cx), div()),
-        )
+        .child(frame.bare().strip(theme, div(), div()))
         .child(
             wheels
                 .scroller("side-parts")
@@ -334,17 +328,13 @@ pub(crate) fn drawer(
         .child(sheet)
 }
 
-/// The button that opens the drawer and, on the drawer, closes it again: an icon button whose
-/// icon is in `text`, so it reads as the window's one way to what dotori holds.
-pub(crate) fn menu_button(
-    id: &'static str,
-    theme: &Theme,
-    cx: &mut Context<ChatView>,
-) -> impl IntoElement {
-    inked_icon_button(id, MENU_ICON, words().chat.menu, theme.text, theme)
+/// The button that opens the drawer: an icon button whose icon is in `text`, so it reads as the
+/// window's one way to what dotori holds.
+pub(crate) fn menu_button(theme: &Theme, cx: &mut Context<ChatView>) -> impl IntoElement {
+    inked_icon_button("menu", MENU_ICON, words().chat.menu, theme.text, theme)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .in_tab_order(theme)
-        .on_click(cx.listener(|view, _, window, cx| view.turn_drawer(window, cx)))
+        .on_click(cx.listener(|view, _, window, cx| view.open_drawer(window, cx)))
 }
 
 fn quiet(day: String, theme: &Theme) -> Div {
