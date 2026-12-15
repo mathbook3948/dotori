@@ -305,6 +305,7 @@ size:
   picture: 56px
   greeting: 72px
   avatar: 60px
+  about: 96px
   swatch: 48px
   dot: 22px
   field-tall: 96px
@@ -339,10 +340,10 @@ motion:
     duration: 12000ms
     timingFunction: ease-in-out
   busy:
-    duration: 8000ms
+    duration: 11000ms
     timingFunction: ease-in-out
   settle:
-    duration: 320ms
+    duration: 700ms
     timingFunction: ease-in-out
   greet:
     duration: 260ms
@@ -356,6 +357,9 @@ motion:
   glide:
     duration: 320ms
     timingFunction: ease-in-out
+  wheel:
+    duration: 160ms
+    timingFunction: ease-out
 ---
 
 # dotori
@@ -399,8 +403,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 ## Layout
 
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
-- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. It leaves when the welcome already shows the picture.
+- The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
+- A page's name, what it is for and the search field of its list stay at the top of the page, and only what is under them scrolls. A search field is part of the page's head, never the first row of what scrolls, so the owner can change the search at any point in a long list. `pages::searched` puts every one there.
 - A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
 - A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top as well. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
@@ -443,13 +448,15 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
 - When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
-- The only motions that repeat are the thinking mark and the splash's picture breathing with `motion.working`, dotori's character at the top of the chat window, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
-- dotori's character at the top of the chat window is alive. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
+- The only motions that repeat are the thinking mark breathing with `motion.working`, dotori's character wherever it stands for dotori, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
+- dotori's character is alive wherever it stands for dotori: at the top of the chat window, on the splash, on the onboarding greeting, above the wardrobe and on the about page. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn over a faint shadow, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
+- Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
-- Nothing bounces, overshoots or spins without a label, apart from dotori's character at the top of the chat window. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Finishing onboarding turns its window into the chat in place once dotori answers. Until then the step stays as it is and its button shows a spinner, so no splash, empty chat or second window comes between.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
@@ -519,7 +526,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Result line**: what came of a card, such as a token kept in the vault, a login made with a kept account, or a card put off or left unanswered, takes the card's place as one `surface` line as wide as the conversation column, its mark at the left. `parts::outcome` draws every one.
 - **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
 - **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: the character standing still right on what holds it, with no tile or shadow under it, the same in every window. At the top of the chat window it moves.
+- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window, and alive as Motion says. The splash shows it alone, with no name under it.
 - **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters `size.swatch` wide standing on the card and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed. Rows that change the whole character come first, then each part's rows in the order the parts stand on the character from top to bottom: the top's paint, then the body's paint and pattern.
 
 ## Do's and Don'ts

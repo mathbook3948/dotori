@@ -35,6 +35,8 @@ pub(crate) const TOOLTIP: f32 = 320.;
 pub(crate) const PICTURE: f32 = 56.;
 /// `size.greeting`: the assistant's picture in the greeting.
 pub(crate) const GREETING: f32 = 72.;
+/// `size.about`: the character on the about page.
+pub(crate) const ABOUT: f32 = 96.;
 /// `size.avatar`: the assistant's picture in the name and theme step.
 pub(crate) const AVATAR: f32 = 60.;
 /// `size.swatch`: a character the owner can pick.
@@ -52,6 +54,8 @@ pub(crate) const ATTACHMENT_FILE: f32 = 200.;
 pub(crate) const COMPOSER_RADIUS: f32 = 18.;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
+/// `rounded.field`: the corners of a field.
+pub(crate) const FIELD_RADIUS: f32 = 14.;
 /// `rounded.lg`: the corners of a group card in the settings.
 pub(crate) const GROUP_RADIUS: f32 = 12.;
 /// `spacing.xl`: how far a group card's rows sit in from its edges.

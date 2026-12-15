@@ -32,6 +32,7 @@ use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::page_head;
+use crate::window::pages::searched;
 use crate::window::pages::tucked;
 use crate::window::parts::BACK_ICON;
 use crate::window::parts::CLOSE_ICON;
@@ -50,6 +51,8 @@ use crate::window::skills::ForgetSkill;
 use crate::window::skills::SkillsView;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::scroller;
 use crate::words::words;
 
 const CARD_WIDTH: f32 = 960.;
@@ -77,7 +80,7 @@ pub(crate) struct KeptView {
     routines: Option<Entity<RoutinesView>>,
     skills: Option<Entity<SkillsView>>,
     ask: Option<Modal>,
-    scroll: ScrollHandle,
+    scroll: Wheel<ScrollHandle>,
     focus: FocusHandle,
 }
 
@@ -100,7 +103,7 @@ impl KeptView {
             routines: None,
             skills: None,
             ask: None,
-            scroll: ScrollHandle::new(),
+            scroll: Wheel::new(),
             focus: cx.focus_handle(),
         };
         view.open(page, cx);
@@ -131,7 +134,7 @@ impl KeptView {
                 self.routines = Some(cx.new(|cx| RoutinesView::new(&home, cx)));
             }
             Kept::Skills if self.skills.is_none() => {
-                let page = self.scroll.clone();
+                let page = ScrollHandle::clone(&self.scroll);
                 let skills = cx.new(|cx| SkillsView::new(&self.home, page, cx));
                 cx.observe(&skills, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&skills, |view, _, event: &DiscardEdit, cx| {
@@ -279,7 +282,22 @@ impl KeptView {
         cx.notify();
     }
 
-    fn head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let head = self.named_head(theme, cx);
+        let search = self
+            .memory
+            .as_ref()
+            .filter(|_| self.page == Kept::Memory)
+            .and_then(|memory| {
+                memory.update(cx, |memory, cx| memory.search_box(theme, window, cx))
+            });
+        match search {
+            Some(search) => searched(head, search),
+            None => head,
+        }
+    }
+
+    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let close = div()
             .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
             .child(
@@ -402,15 +420,12 @@ impl Render for KeptView {
                 MouseButton::Left,
                 cx.listener(|view, _, window, _| window.focus(&view.focus)),
             )
-            .child(self.head(&theme, cx))
+            .child(self.head(&theme, window, cx))
             .child(
-                div()
-                    .id("kept")
+                scroller("kept", &self.scroll)
                     .debug_selector(move || page.to_owned())
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
                     .px(px(PANE_EDGE))
                     .pt(px(PANE_TOP))
                     .pb(px(PANE_EDGE))

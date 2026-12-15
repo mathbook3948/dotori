@@ -77,7 +77,7 @@ pub(crate) struct Chat {
     pub(crate) preview_hint: &'static str,
     pub(crate) later: &'static str,
     pub(crate) open_browser: &'static str,
-    /// The splash's first line, under the assistant's name, when it did not come up.
+    /// The splash's first line, under the assistant's picture, when it did not come up.
     pub(crate) could_not_start: &'static str,
     pub(crate) open_again: &'static str,
     /// The line under the composer when the assistant hung up, naming it.
@@ -89,7 +89,7 @@ pub(crate) struct Chat {
     /// The line under the composer when the running assistant is another build than the window,
     /// naming it.
     pub(crate) other_build: fn() -> String,
-    /// The welcome's heading, and the composer's placeholder once the welcome has gone.
+    /// The composer's placeholder.
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
@@ -97,8 +97,6 @@ pub(crate) struct Chat {
     pub(crate) take_off: &'static str,
     /// A sent file's second line once the file is not where it was.
     pub(crate) file_gone: &'static str,
-    /// The lines under the welcome, one per line.
-    pub(crate) one_chat: &'static [&'static str],
     /// How a call the owner allowed reads once it went well, and once it did not.
     pub(crate) succeeded: &'static str,
     pub(crate) failed: &'static str,
@@ -325,7 +323,6 @@ pub(crate) const KOREAN: Chat = Chat {
     attach: "파일 첨부",
     take_off: "빼기",
     file_gone: "옮겼거나 지운 파일",
-    one_chat: &["여기서 말해도, Slack에서 말해도", "같은 대화로 이어져요"],
     succeeded: "성공했어요",
     failed: "실패했어요",
     declined_not_run: "거절해서 실행하지 않았어요",
@@ -539,7 +536,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     attach: "Attach files",
     take_off: "Remove",
     file_gone: "Moved or deleted",
-    one_chat: &["Talk here or in Slack,", "it's the same conversation."],
     succeeded: "Succeeded",
     failed: "Failed",
     declined_not_run: "Declined, so I didn't run it",

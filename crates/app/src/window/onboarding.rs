@@ -62,7 +62,6 @@ use crate::window::parts::LOCK_ICON;
 use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::link;
-use crate::window::parts::picture;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
@@ -77,10 +76,8 @@ use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
-use crate::window::tokens::AVATAR;
 use crate::window::tokens::FEATURE;
 use crate::window::tokens::GREET_TEXT;
-use crate::window::tokens::GREETING;
 use crate::window::tokens::SIDEBAR;
 use crate::window::tokens::WALK;
 use crate::words::Linked;
@@ -190,10 +187,9 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .child(
-                            div()
-                                .id(("onboarding", step.position()))
+                            self.wheels
+                                .scroller(("onboarding", step.position()))
                                 .flex_1()
-                                .overflow_y_scroll()
                                 .px_6()
                                 .pt_5()
                                 .child(moving),
@@ -274,10 +270,9 @@ impl SettingsView {
                     .rounded_tl(px(16.))
                     .bg(theme.surface)
                     .child(
-                        div()
-                            .id(("onboarding", step.position()))
+                        self.wheels
+                            .scroller(("onboarding", step.position()))
                             .flex_1()
-                            .overflow_y_scroll()
                             .px(px(40.))
                             .pt(px(28.))
                             .child(div().max_w(px(WALK)).child(body)),
@@ -543,7 +538,7 @@ impl SettingsView {
                     .justify_center()
                     .pl(px(64.))
                     .pr(px(24.))
-                    .child(picture(theme, theme.canvas, GREETING).with_animation(
+                    .child(div().child(self.greeting_picture.clone()).with_animation(
                         "greet-picture",
                         GREET.animation(),
                         |tile, shown| tile.opacity(shown).relative().top(px(-14. * (1. - shown))),
@@ -654,8 +649,7 @@ impl SettingsView {
                     cx.notify();
                     return;
                 }
-                (self.open_chat)(cx);
-                window.remove_window();
+                self.begin_chat(window, cx);
                 return;
             }
             Joining::Waiting | Joining::Joined { .. } => return,
@@ -770,6 +764,7 @@ impl SettingsView {
         fresh.slides = mem::take(&mut self.slides);
         fresh.check = self.check;
         fresh.open_chat = self.open_chat;
+        fresh.chat_opening = self.chat_opening;
         fresh.joiner = self.joiner;
         fresh.sandbox = self.sandbox.take();
         *self = fresh;
@@ -1025,7 +1020,7 @@ impl SettingsView {
             .pr(px(BADGE_OUT))
             .pb(px(BADGE_OUT))
             .cursor_pointer()
-            .child(picture(theme, theme.surface, AVATAR))
+            .child(self.avatar_picture.clone())
             .child(
                 div()
                     .absolute()
@@ -1367,12 +1362,13 @@ impl SettingsView {
             (Some(Note::Failed(error)), _, Some(Joining::Joined { .. })) => Some(error.clone()),
             _ => None,
         };
-        let backs = match joining {
-            Some(state) => matches!(state, Joining::Typing(_)),
-            None => step.previous().is_some(),
-        };
+        let backs = !self.chat_opening
+            && match joining {
+                Some(state) => matches!(state, Joining::Typing(_)),
+                None => step.previous().is_some(),
+            };
         let (action, moves_on) = match joining {
-            None if self.checking() => (None, false),
+            _ if self.held() => (None, false),
             None => {
                 let action = self.walk_action(step, cx);
                 (action, action.is_some())
@@ -1394,6 +1390,7 @@ impl SettingsView {
             Some(Joining::Joined { ready: true, .. }) => (Some(words.begin_chat), true),
         };
         let under = match joining {
+            _ if self.chat_opening => None,
             None if step == Step::Welcome => Some(("join-pc", words.join_existing, Under::Join)),
             None if step == Step::Sandbox && self.sandbox_can_wait(cx) => {
                 Some(("sandbox-later", words.sandbox_later, Under::Later))
@@ -1433,7 +1430,7 @@ impl SettingsView {
                                 .py_3()
                                 .rounded(px(14.))
                                 .text_color(theme.muted)
-                                .when(!self.checking(), |back| {
+                                .when(!self.held(), |back| {
                                     back.cursor_pointer().hover(|back| back.bg(theme.bubble))
                                 })
                                 .child(words.back)

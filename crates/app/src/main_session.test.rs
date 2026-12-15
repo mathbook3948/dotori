@@ -138,3 +138,250 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
 
     let _ = std::fs::remove_dir_all(folder);
 }
+
+mod two_pcs {
+    use dotori_connectors::channel::app::ToWindow;
+    use dotori_connectors::peer::Code;
+    use dotori_connectors::peer::Identity;
+    use dotori_connectors::peer::hub::HubConfig;
+    use dotori_connectors::peer::hub::KeptInMemory;
+    use dotori_connectors::peer::hub::join;
+    use dotori_connectors::peer::now;
+    use dotori_connectors::peer::wire::Hello;
+    use dotori_secret::Secret;
+    use tokio::sync::watch;
+    use tokio::time;
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(30);
+
+    fn config(name: &str, listen: bool) -> HubConfig {
+        HubConfig {
+            identity: Identity::generate().expect("key"),
+            device: name.to_owned(),
+            name: name.to_owned(),
+            address: None,
+            listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
+            keep: Arc::new(KeptInMemory::default()),
+        }
+    }
+
+    fn app() -> Arc<AppChannel> {
+        let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+        Arc::new(app)
+    }
+
+    async fn reply(app: &AppChannel, text: &str) {
+        app.deliver(Place::new("main"), Content::parse(text).expect("words"))
+            .await
+            .expect("delivered");
+    }
+
+    fn replies(app: &AppChannel) -> Vec<String> {
+        app.backlog()
+            .lines
+            .iter()
+            .filter_map(|line| match serde_json::from_str(line) {
+                Ok(ToWindow::Reply { text, .. }) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn start(
+        config: HubConfig,
+        wanted: &[&str],
+        mut apps: watch::Receiver<Arc<AppChannel>>,
+    ) -> Linked {
+        let (hub, mut heard) = Hub::start(config).await.expect("started");
+        let own = hub.own().to_owned();
+        let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
+        let linked = Linked { hub, keeper, own };
+        let route = Route::new(Some(linked.clone()));
+        {
+            let linked = linked.clone();
+            let apps = apps.clone();
+            tokio::spawn(async move {
+                while let Some(heard) = heard.recv().await {
+                    linked.keeper.hear(&heard);
+                    hear_link(&linked, &heard);
+                    let app = Arc::clone(&apps.borrow());
+                    hear(&linked, &app, &route, &heard).await;
+                }
+            });
+        }
+        {
+            let linked = linked.clone();
+            let mut holder = linked.keeper.watch(MAIN_JOB).expect("watched");
+            tokio::spawn(async move {
+                ask_backlog(&linked);
+                while holder.changed().await.is_ok() {
+                    ask_backlog(&linked);
+                }
+            });
+        }
+        {
+            let linked = linked.clone();
+            tokio::spawn(async move {
+                loop {
+                    let app = Arc::clone(&apps.borrow_and_update());
+                    let mirroring = tokio::spawn(mirror(linked.clone(), app));
+                    let changed = apps.changed().await;
+                    mirroring.abort();
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        linked
+    }
+
+    struct Pcs {
+        main: Linked,
+        later: Linked,
+        main_apps: watch::Sender<Arc<AppChannel>>,
+        _later_apps: watch::Sender<Arc<AppChannel>>,
+        later_app: Arc<AppChannel>,
+    }
+
+    async fn two_pcs(
+        main_app: Arc<AppChannel>,
+        later_app: Arc<AppChannel>,
+        later_wants: &[&str],
+    ) -> Pcs {
+        let later_config = config("later", true);
+        let main_config = config("main", false);
+        let secret = later_config.keep.open_invite(now() + 600).expect("invite");
+        let (later_apps, later_watch) = watch::channel(Arc::clone(&later_app));
+        let later = start(later_config.clone(), later_wants, later_watch).await;
+        let code = Code {
+            public_key: later_config.identity.public,
+            secret,
+            addresses: Vec::new(),
+        };
+        let address = later.hub.listening().expect("listening").to_string();
+        join(
+            &main_config.identity,
+            &Hello {
+                device: String::from("main"),
+                name: String::from("main"),
+                address: None,
+            },
+            &code,
+            std::slice::from_ref(&address),
+            main_config.keep.as_ref(),
+        )
+        .await
+        .expect("joined");
+        let (main_apps, main_watch) = watch::channel(main_app);
+        let main = start(main_config, &[MAIN_JOB], main_watch).await;
+        until("both PCs agree which PC runs the main session", || {
+            later.main_pc().is_some() && later.main_pc() == main.main_pc()
+        })
+        .await;
+        Pcs {
+            main,
+            later,
+            main_apps,
+            _later_apps: later_apps,
+            later_app,
+        }
+    }
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        time::timeout(WAIT, async {
+            while !done() {
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what} in time"));
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_links_later_shows_the_conversation_from_its_start_once() {
+        let main_app = app();
+        reply(&main_app, "hello").await;
+        reply(&main_app, "what should I call you?").await;
+        let later_app = app();
+        reply(&later_app, "a line only the later PC showed").await;
+
+        let pcs = two_pcs(Arc::clone(&main_app), later_app, &[]).await;
+
+        until(
+            "the later PC shows what the main PC showed before they linked",
+            || replies(&pcs.later_app) == ["hello", "what should I call you?"],
+        )
+        .await;
+        reply(&main_app, "nice to meet you").await;
+        until("a new line reaches the later PC", || {
+            replies(&pcs.later_app).len() == 3
+        })
+        .await;
+        time::sleep(Duration::from_millis(200)).await;
+
+        assert_eq!(
+            replies(&pcs.later_app),
+            ["hello", "what should I call you?", "nice to meet you"]
+        );
+        assert_eq!(replies(&main_app), replies(&pcs.later_app));
+    }
+
+    #[tokio::test]
+    async fn after_the_main_pc_restarts_its_new_lines_still_show() {
+        let main_app = app();
+        for n in 0..5 {
+            reply(&main_app, &format!("line {n}")).await;
+        }
+        let pcs = two_pcs(main_app, app(), &[]).await;
+        until("the later PC shows the first run", || {
+            replies(&pcs.later_app).len() == 5
+        })
+        .await;
+
+        let restarted = app();
+        reply(&restarted, "kept from the record").await;
+        pcs.main_apps.send_replace(Arc::clone(&restarted));
+        time::sleep(Duration::from_millis(100)).await;
+        reply(&restarted, "after the restart").await;
+
+        until("the later PC shows the restarted run", || {
+            replies(&pcs.later_app) == ["kept from the record", "after the restart"]
+        })
+        .await;
+        reply(&restarted, "and on").await;
+        until("the next line follows", || {
+            replies(&pcs.later_app).len() == 3
+        })
+        .await;
+        assert_eq!(replies(&restarted), replies(&pcs.later_app));
+    }
+
+    #[tokio::test]
+    async fn after_another_pc_takes_the_main_session_the_first_one_shows_its_lines() {
+        let main_app = app();
+        let later_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), Arc::clone(&later_app), &[MAIN_JOB]).await;
+        let (held, held_app, other, other_app) = if pcs.main.runs_main() {
+            (&pcs.main, &main_app, &pcs.later, &later_app)
+        } else {
+            (&pcs.later, &later_app, &pcs.main, &main_app)
+        };
+        reply(held_app, "before the move").await;
+        until("the other PC follows", || replies(other_app).len() == 1).await;
+
+        held.keeper.release_all();
+        until("the other PC takes the main session", || {
+            other.runs_main() && held.main_pc().as_deref() == Some(other.own.as_str())
+        })
+        .await;
+        reply(other_app, "after the move").await;
+
+        until("the first PC shows the new main PC's lines", || {
+            replies(held_app) == ["before the move", "after the move"]
+        })
+        .await;
+    }
+}

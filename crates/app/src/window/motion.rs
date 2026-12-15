@@ -87,19 +87,21 @@ pub(crate) const STEP: Motion = Motion::new("step", 240, Curve::EaseOut);
 pub(crate) const SWITCH: Motion = Motion::new("switch", 180, Curve::EaseOut);
 /// The settings pane gliding down to the part a link names.
 pub(crate) const GLIDE: Motion = Motion::new("glide", 320, Curve::EaseInOut);
+/// A scrolled part gliding to where a turn of the mouse wheel sends it.
+pub(crate) const WHEEL: Motion = Motion::new("wheel", 160, Curve::EaseOut);
 /// One mark giving way to another in its place, such as the copy icon turning into a check.
 pub(crate) const CROSS_FADE: Motion = Motion::new("cross-fade", 180, Curve::EaseInOut);
 /// The conversation following new text.
 pub(crate) const FOLLOW: Motion = Motion::new("follow", 180, Curve::EaseOut);
 /// One breath of the logo while dotori works or starts. It repeats.
 pub(crate) const WORKING: Motion = Motion::new("working", 1600, Curve::EaseInOut);
-/// One round of dotori's character at rest at the top of the chat window: a few blinks and a
+/// One round of dotori's character at rest: a few blinks and a
 /// look to each side. It repeats.
 pub(crate) const IDLE: Motion = Motion::new("idle", 12000, Curve::EaseInOut);
 /// One round of dotori's character at work: hops, sways and rocks in turn. It repeats.
-pub(crate) const BUSY: Motion = Motion::new("busy", 8000, Curve::EaseInOut);
+pub(crate) const BUSY: Motion = Motion::new("busy", 11000, Curve::EaseInOut);
 /// dotori's character moving from rest into work or back.
-pub(crate) const SETTLE: Motion = Motion::new("settle", 320, Curve::EaseInOut);
+pub(crate) const SETTLE: Motion = Motion::new("settle", 700, Curve::EaseInOut);
 /// One turn of a spinner while dotori checks something. It repeats without a seam.
 pub(crate) const SPIN: Motion = Motion::new("spin", 800, Curve::Linear);
 /// One breath of a skeleton while a list waits for what it will show. It repeats.

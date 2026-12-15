@@ -42,8 +42,12 @@ pub(crate) fn settle(store: &PcStore) {
 }
 
 /// Writes into the OS whether dotori starts at login, and keeps that as the owner's choice once
-/// the OS took it. When the choice cannot be kept, the OS is put back as it was.
+/// the OS took it. When the choice cannot be kept, the OS is put back as it was. A development
+/// build only keeps the choice.
 pub(crate) fn choose(store: &PcStore, on: bool) -> Result<(), String> {
+    if !REGISTERS {
+        return store.set_starts_at_login(on);
+    }
     let program = env::current_exe().map_err(|error| error.to_string())?;
     write(&program, on)?;
     store.set_starts_at_login(on).inspect_err(|_| {

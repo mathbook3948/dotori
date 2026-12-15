@@ -36,8 +36,9 @@ const START_RETRIES: u32 = 7;
 /// What a window learns from its link to the daemon, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Update {
-    /// The daemon welcomed the window, so it took the token and runs the same build. The backlog
-    /// follows, so a window drops what it showed before.
+    /// The daemon welcomed the window, so it took the token and runs the same build, or the
+    /// daemon starts the backlog over. The backlog follows, so a window drops what it showed
+    /// before.
     Connected,
     Down(String),
     Event(ToWindow),
@@ -89,6 +90,21 @@ fn step(daemon: Daemon, free: bool) -> (Step, Daemon) {
 pub(crate) struct Link {
     pub(crate) updates: mpsc::UnboundedReceiver<Update>,
     pub(crate) say: mpsc::UnboundedSender<FromWindow>,
+}
+
+impl Link {
+    /// Waits while the daemon is still starting, then gives the link back with what it heard
+    /// next: `Connected`, or why it stays down. A window that takes the link then shows that at
+    /// once, never the moments before. `None` once dotori is gone.
+    pub(crate) async fn reached(mut self) -> Option<(Self, Update)> {
+        loop {
+            match self.updates.recv().await? {
+                Update::Down(reason) if reason == STARTING => {}
+                Update::Gone => return None,
+                update => return Some((self, update)),
+            }
+        }
+    }
 }
 
 /// Starts the link on a thread of its own, so any UI loop can read `updates`.
@@ -223,6 +239,7 @@ async fn session(
 
 fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> bool {
     match serde_json::from_str::<ToWindow>(text) {
+        Ok(ToWindow::Again) => updates.send(Update::Connected).is_ok(),
         Ok(event) => updates.send(Update::Event(event)).is_ok(),
         Err(error) => {
             eprintln!("dotori: link: passed over a line from dotori it cannot read: {error}");

@@ -33,6 +33,7 @@ use gpui::Hsla;
 use gpui::Image;
 use gpui::ImageSource;
 use gpui::KeyBinding;
+use gpui::ListState;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
@@ -105,8 +106,6 @@ use crate::window::motion::FOLLOW;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::motion::WORKING;
-use crate::window::motion::breath;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
@@ -126,7 +125,6 @@ use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::outcome;
-use crate::window::parts::picture;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
@@ -156,6 +154,8 @@ use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::Wheels;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
@@ -205,6 +205,8 @@ pub(crate) struct ChatView {
     input: Entity<TextInput>,
     say: mpsc::UnboundedSender<FromWindow>,
     scroll: Feed,
+    wheel: Wheel<ListState>,
+    wheels: Wheels,
     zone: TimeZone,
     marks: Vec<Mark>,
     marked: Option<(usize, Date)>,
@@ -230,6 +232,7 @@ pub(crate) struct ChatView {
     rows: Entity<Rows>,
     working: Entity<WorkingView>,
     head: Entity<Head>,
+    loading: Entity<Head>,
     browser: Option<WindowHandle<BrowserWindow>>,
     card: CardKey,
     card_picture: Option<usize>,
@@ -493,6 +496,8 @@ impl ChatView {
     fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
         let Link { mut updates, say } = link;
         let screen = cx.new(|cx| ScreenView::new(screen, cx));
+        let scroll = Feed::new();
+        let wheel = Wheel::over(scroll.list());
         cx.observe(&screen, |view, _, cx| view.screen_changed(cx))
             .detach();
         let input = cx.new(|cx| TextInput::multiline(words().chat.welcome, cx).taking_pictures());
@@ -516,7 +521,8 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new());
+        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
             async {}
@@ -549,7 +555,9 @@ impl ChatView {
             rooms: HashMap::new(),
             input,
             say,
-            scroll: Feed::new(),
+            scroll,
+            wheel,
+            wheels: Wheels::default(),
             marks: Vec::new(),
             marked: None,
             zone: TimeZone::system(),
@@ -575,6 +583,7 @@ impl ChatView {
             rows,
             working,
             head,
+            loading,
             browser: None,
             card: CardKey::default(),
             card_picture: None,
@@ -599,7 +608,7 @@ impl ChatView {
         }
     }
 
-    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+    pub(super) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
@@ -713,6 +722,10 @@ impl ChatView {
         let Some((at, done)) = self.follow else {
             return false;
         };
+        if self.wheel.gliding() {
+            self.follow = None;
+            return false;
+        }
         let elapsed = at.elapsed();
         if !FOLLOW.moving(elapsed) {
             self.follow = None;
@@ -1003,17 +1016,6 @@ impl ChatView {
     }
 
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let welcomes = self.welcomes();
-        self.input.update(cx, |input, cx| {
-            input.set_placeholder(
-                if welcomes {
-                    SharedString::default()
-                } else {
-                    SharedString::new_static(words().chat.welcome)
-                },
-                cx,
-            )
-        });
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
@@ -1031,13 +1033,6 @@ impl ChatView {
                     cx.notify();
                 }
             }));
-        if welcomes {
-            return pane
-                .px(px(EDGE))
-                .pt(px(TOP_HEIGHT + TOP_GAP))
-                .child(empty(theme))
-                .into_any_element();
-        }
         let today = today(&self.zone);
         if self.marked != Some((self.lines.len(), today)) {
             self.marks = marks(&self.lines, &self.zone, today);
@@ -1052,14 +1047,8 @@ impl ChatView {
             })
             .size_full(),
         )
+        .child(self.wheel.watch())
         .into_any_element()
-    }
-
-    fn welcomes(&self) -> bool {
-        self.lines.is_empty()
-            && self.link == LinkState::Connected
-            && !self.busy
-            && self.card.kind.is_none()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1217,7 +1206,8 @@ impl ChatView {
             | ToWindow::Lapsed { .. }
             | ToWindow::Ran { .. }
             | ToWindow::Retried
-            | ToWindow::FormClosed { .. } => {
+            | ToWindow::FormClosed { .. }
+            | ToWindow::Again => {
                 return None;
             }
             ToWindow::Form { id, .. } => return self.form_card(theme, *id, window, cx),
@@ -1316,7 +1306,7 @@ impl ChatView {
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                form_card::came_chip(theme, &came.form, &came.closed).mb(px(TURN_SPACE))
+                turn(form_card::came_chip(theme, &came.form, &came.closed))
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -1330,18 +1320,20 @@ impl ChatView {
             } => self.traffic(theme, n, (channel, place, who, text), mark, &pen, cx),
         };
         Some(
-            pen.seal(row.id(("line", n)).on_hover(cx.listener(
-                move |view, hovered: &bool, _, cx| {
-                    if *hovered {
-                        view.hovered = Some(n);
-                        view.leaving.remove(&n);
-                    } else if view.hovered == Some(n) {
-                        view.hovered = None;
-                        view.let_go(n, cx);
-                    }
-                    cx.notify();
-                },
-            )))
+            pen.seal(
+                row.id(("line", n))
+                    .debug_selector(move || format!("line-{n}"))
+                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                        if *hovered {
+                            view.hovered = Some(n);
+                            view.leaving.remove(&n);
+                        } else if view.hovered == Some(n) {
+                            view.hovered = None;
+                            view.let_go(n, cx);
+                        }
+                        cx.notify();
+                    })),
+            )
             .into_any_element(),
         )
     }
@@ -1710,7 +1702,7 @@ impl ChatView {
                     )
                 })
                 .child(if let Some(card) = &skill {
-                    skill_view(theme, id, card, pen)
+                    skill_view(theme, &self.wheels, id, card, pen)
                 } else {
                     let field = |(key, value): &(String, String)| {
                         let code = matches!(key.as_str(), "command" | "content" | "old" | "new");
@@ -2764,7 +2756,7 @@ impl ChatView {
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
             Shown::Declined { site } => chip((chat.login_declined)(&site)),
         };
-        shown.pb(px(TURN_SPACE))
+        turn(shown)
     }
 
     fn status(&self) -> Option<String> {
@@ -2783,12 +2775,13 @@ impl ChatView {
         })
     }
 
-    fn splash(&self, theme: &Theme) -> AnyElement {
+    fn splash(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.link == LinkState::Opening {
             return div().flex_1().into_any_element();
         }
         let failed = self.link == LinkState::CouldNotStart;
-        let picture = picture(theme, theme.canvas, PICTURE);
+        self.loading
+            .update(cx, |head, _| head.work(!failed, Instant::now()));
         div()
             .id("splash")
             .debug_selector(|| String::from("splash"))
@@ -2801,24 +2794,7 @@ impl ChatView {
             .gap_3()
             .px(px(EDGE))
             .pb(px(PICTURE))
-            .map(|splash| {
-                if failed {
-                    splash.child(picture)
-                } else {
-                    splash.child(picture.with_animation(
-                        "splash-logo",
-                        WORKING.animation().repeat().with_easing(|t| t),
-                        |logo, progress| logo.opacity(breath(progress)),
-                    ))
-                }
-            })
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .line_height(px(24.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(identity::name()),
-            )
+            .child(self.loading.clone())
             .when(failed, |splash| {
                 splash.child(
                     div()
@@ -3023,7 +2999,7 @@ impl Render for ChatView {
                     root.children(self.page())
                 })
                 .when(self.showing != Showing::Settings, |root| {
-                    root.child(self.splash(&theme))
+                    root.child(self.splash(cx))
                 })
                 .children(self.kept_card())
                 .child(div().absolute().top_0().left_0().right_0().child(strip));
@@ -3099,13 +3075,13 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .when(!self.welcomes(), |body| body.child(head(self.head.clone())))
+                    .child(head(self.head.clone()))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(
                         self.glancing
                             .is_some()
-                            .then(|| side::panel(&self.held, &theme, frame, cx)),
+                            .then(|| side::panel(&self.held, &self.wheels, &theme, frame, cx)),
                     )
                     .child(drop_frame(
                         &theme,
@@ -3441,29 +3417,8 @@ fn head(picture: Entity<Head>) -> Div {
         )
 }
 
-fn empty(theme: &Theme) -> impl IntoElement {
-    div()
-        .debug_selector(|| String::from("welcome"))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .pt(px(96.))
-        .child(picture(theme, theme.canvas, PICTURE))
-        .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(words().chat.welcome),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_color(theme.muted)
-                .children(words().chat.one_chat.iter().copied()),
-        )
+fn turn(line: impl IntoElement) -> Div {
+    div().w_full().pb(px(TURN_SPACE)).child(line)
 }
 
 fn day_line(theme: &Theme, day: &str) -> impl IntoElement {

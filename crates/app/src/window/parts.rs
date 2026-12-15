@@ -12,13 +12,10 @@ use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
 use gpui::ElementId;
-use gpui::Entity;
-use gpui::Focusable;
 use gpui::Font;
 use gpui::FontFeatures;
 use gpui::FontStyle;
 use gpui::FontWeight;
-use gpui::MouseButton;
 use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Stateful;
@@ -37,8 +34,6 @@ use crate::window::figure::Moves;
 use crate::window::figure::figure;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
-use crate::window::identity;
-use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::modal;
 use crate::window::motion::CROSS_FADE;
@@ -46,12 +41,9 @@ use crate::window::motion::WORKING;
 use crate::window::motion::breath;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
-use crate::window::settings::FIELD_RADIUS;
 use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
-use crate::window::surface::framed;
-use crate::window::surface::hairline;
 use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
@@ -59,12 +51,6 @@ use crate::window::tokens::TOOLTIP;
 use crate::words::Bit;
 use crate::words::Linked;
 use crate::words::words;
-
-/// The assistant's character standing still on `ground`, the fill of what holds it. Every window
-/// but the chat's top, where it moves, shows the assistant this way.
-pub(crate) fn picture(theme: &Theme, ground: Rgba, size: f32) -> Div {
-    standing(theme, identity::character(), ground, size)
-}
 
 /// `character` standing still on `ground`, as the owner picks among characters.
 pub(crate) fn standing(theme: &Theme, character: Character, ground: Rgba, size: f32) -> Div {
@@ -442,6 +428,7 @@ impl AssetSource for Assets {
             SharedString::new_static(GLOBE_ICON),
             SharedString::new_static(FOLDER_ICON),
             SharedString::new_static(SLIDERS_ICON),
+            SharedString::new_static(INFO_ICON),
             SharedString::new_static(CHIP_ICON),
             SharedString::new_static(BUBBLE_ICON),
             SharedString::new_static(RUNNER_ICON),
@@ -568,6 +555,8 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const FILE_ICON: &str = "icons/file.svg";
 /// A box with an arrow leaving it, on a button that opens an address in the browser.
 pub(crate) const OPEN_ICON: &str = "icons/open.svg";
+/// A circle with an i in it, for the about page.
+pub(crate) const INFO_ICON: &str = "icons/info.svg";
 /// An open eye, on a password field that shows dots, to show what was typed.
 pub(crate) const EYE_ICON: &str = "icons/eye.svg";
 /// A struck-out eye, on a password field that shows what was typed, to hide it again.
@@ -596,7 +585,11 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 /// An open book, for the skills dotori kept.
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
-const ICONS: [(&str, &str); 58] = [
+const ICONS: [(&str, &str); 59] = [
+    (
+        INFO_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.75" r=".6" fill="black"/></svg>"#,
+    ),
     (
         FILE_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>"#,
@@ -1190,43 +1183,4 @@ pub(crate) fn tip(lines: Vec<SharedString>) -> impl Fn(&mut Window, &mut App) ->
             lines: lines.clone(),
         }))
     }
-}
-
-/// A one-line search field with a magnifying glass, for a long list.
-pub(crate) fn search_field(
-    theme: &Theme,
-    window: &Window,
-    cx: &App,
-    input: &Entity<TextInput>,
-) -> Div {
-    let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
-    let width = hairline(window);
-    framed(
-        ring,
-        FIELD_RADIUS - width,
-        width,
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .rounded(px(FIELD_RADIUS - width))
-            .bg(theme.canvas)
-            .text_size(px(13.))
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .child(
-                svg()
-                    .path(SEARCH_ICON)
-                    .size(px(15.))
-                    .text_color(theme.muted),
-            )
-            .child(div().flex_1().min_w_0().child(input.clone())),
-    )
 }

@@ -39,10 +39,11 @@ use crate::window::fold::Folding;
 use crate::window::fold::measured;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::pages::SearchField;
+use crate::window::pages::search_field;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
-use crate::window::parts::search_field;
 use crate::window::table;
 use crate::window::table::Column;
 use crate::window::table::Row;
@@ -349,6 +350,22 @@ impl MemoryView {
     }
 }
 
+impl MemoryView {
+    /// The field that searches what dotori remembers, for the page's head. There is none while it
+    /// remembers nothing.
+    pub(crate) fn search_box(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<SearchField> {
+        (!self.remembers_nothing()).then(|| {
+            search_field(theme, window, cx, &self.query)
+                .on(cx.listener(|view, _: &Submit, _, cx| view.search(cx)))
+        })
+    }
+}
+
 impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.open.settle(window, cx);
@@ -357,11 +374,7 @@ impl Render for MemoryView {
         if self.remembers_nothing() {
             return nothing_yet(&theme).into_any_element();
         }
-        let mut part = div().flex().flex_col().gap_5().child(
-            search_field(&theme, window, cx, &self.query)
-                .flex_1()
-                .on_action(cx.listener(|view, _: &Submit, _, cx| view.search(cx))),
-        );
+        let mut part = div().flex().flex_col().gap_5();
         if let Some(overview) = &self.overview
             && overview.records > 0
         {

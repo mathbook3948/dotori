@@ -299,6 +299,19 @@ impl Hub {
         false
     }
 
+    /// Queues `message` for the PC with `key` only while that PC's queue has `room` bytes for it,
+    /// and says whether it was queued. A message left out never unlinks the PC.
+    pub fn offer(&self, key: &str, message: &Value, room: usize) -> bool {
+        let Some(message) = encoded(message) else {
+            return false;
+        };
+        self.lines
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .is_some_and(|line| line.outbox.offer(message, room))
+    }
+
     /// Queues `message` for every linked PC without waiting. A PC too far behind to take it is
     /// unlinked, as with `send`.
     pub fn broadcast(&self, message: &Value) {
@@ -396,6 +409,16 @@ impl Hub {
             .iter()
             .map(|(key, line)| (key.clone(), line.device.clone()))
             .collect()
+    }
+
+    /// The number of the link to the PC with `key` while it is linked. A PC that links again gets
+    /// a new number, so a caller can tell a link that dropped and came back from one that held.
+    pub fn line_of(&self, key: &str) -> Option<u64> {
+        self.lines
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .map(|line| line.id)
     }
 
     fn hello(&self) -> Hello {

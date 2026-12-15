@@ -1284,9 +1284,19 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
     });
     assert_eq!(state, Some(SandboxState::On));
 
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
     click(cx, "next");
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
+    assert!(
+        view.read_with(cx, |view, _| view.held()),
+        "the last step stays until its window turns into the chat"
+    );
+    click(cx, "next");
+    assert_eq!(
+        walked(&view, cx),
+        Some(Step::Sandbox),
+        "nothing takes another step"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1315,7 +1325,7 @@ fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppCon
     });
     walk_to(&view, cx, Step::Elsewhere);
     view.update(cx, |view, _| {
-        view.open_chat = |_| panic!("the chat waits for the sandbox check")
+        view.open_chat = |_, _| panic!("the chat waits for the sandbox check")
     });
 
     click(cx, "next");
@@ -1364,7 +1374,7 @@ fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
         },
     );
     walk_to(&view, cx, Step::Sandbox);
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
 
     click(cx, "sandbox-later");
 
@@ -1393,7 +1403,7 @@ fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
             .read_with(cx, |view, cx| view.walked_steps(cx))
             .contains(&Step::Sandbox)
     );
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
 
     click(cx, "next");
 
@@ -1523,7 +1533,7 @@ fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
         FirstRun::At(Step::Elsewhere)
     );
 
-    view.update(cx, |view, _| view.open_chat = |_| {});
+    view.update(cx, |view, _| view.open_chat = |_, _| {});
     click(cx, "next");
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
     let _ = std::fs::remove_dir_all(&root);
@@ -1584,7 +1594,7 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
             .update(cx, |input, cx| input.set_text("xapp-1", cx));
         view.slack_bot_token
             .update(cx, |input, cx| input.set_text("xoxb-1", cx));
-        view.open_chat = |_| {};
+        view.open_chat = |_, _| {};
     });
     click(cx, "next");
 
@@ -1780,7 +1790,7 @@ fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = |_| {};
+        view.open_chat = |_, _| {};
     });
     cx.run_until_parked();
 
@@ -1909,7 +1919,7 @@ fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
     view.update(cx, |view, _| {
         view.joiner = joined_laptop;
-        view.open_chat = |_| panic!("the chat waits for the model");
+        view.open_chat = |_, _| panic!("the chat waits for the model");
     });
     cx.run_until_parked();
     click(cx, "join-pc");
@@ -1994,6 +2004,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::Connectors => "section-connectors",
             Section::Vault => "section-vault",
             Section::Pcs => "section-pcs",
+            Section::About => "section-about",
         };
         click(cx, selector);
         assert_eq!(view.read_with(cx, |view, _| view.section), section);
@@ -4014,6 +4025,40 @@ fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_ans
 }
 
 #[gpui::test]
+fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("connector-search", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    click(cx, "section-connectors");
+
+    let head = cx.debug_bounds("section-title").expect("the head is drawn");
+    let search = cx.debug_bounds("page-search").expect("the search is drawn");
+    let first = cx.debug_bounds("preset-kakao").expect("the list is drawn");
+    assert!(
+        head.top() <= search.top() && search.bottom() <= head.bottom(),
+        "the search is part of the head: {search:?} in {head:?}"
+    );
+    view.update(cx, |view, cx| {
+        view.scroll.set_offset(gpui::point(px(0.), px(-200.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("page-search").map(|moved| moved.top()),
+        Some(search.top()),
+        "scrolling the list leaves the search where it is"
+    );
+    assert!(
+        cx.debug_bounds("preset-kakao")
+            .is_none_or(|moved| moved.top() < first.top()),
+        "the list scrolled"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("presets", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -5999,5 +6044,57 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
         "the runner left keeps its own open form, not the removed one's"
     );
     settle(cx);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("login", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-general");
+    assert!(view.read_with(cx, |view, _| view.starts_at_login));
+
+    click(cx, LOGIN_SWITCH);
+    assert!(!view.read_with(cx, |view, _| view.starts_at_login));
+    assert_eq!(PcStore::new(&home).starts_at_login(), Ok(false));
+
+    click(cx, LOGIN_SWITCH);
+    assert!(view.read_with(cx, |view, _| view.starts_at_login));
+    assert_eq!(PcStore::new(&home).starts_at_login(), Ok(true));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("login-elsewhere", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    PcStore::new(&home)
+        .set_starts_at_login(false)
+        .expect("kept");
+    click(cx, "section-general");
+
+    assert!(!view.read_with(cx, |view, _| view.starts_at_login));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-about");
+
+    assert_eq!(view.read_with(cx, |view, _| view.section), Section::About);
+    assert!(cx.debug_bounds("about-version").is_some());
+    assert!(cx.debug_bounds("about-source").is_some());
     let _ = std::fs::remove_dir_all(&root);
 }

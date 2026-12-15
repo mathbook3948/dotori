@@ -1,5 +1,6 @@
 use super::*;
 use crate::character::Kind;
+use crate::window::tokens::PICTURE;
 
 fn apart(a: Pose, b: Pose) -> f32 {
     [
@@ -63,8 +64,9 @@ fn at_rest_it_sleeps_until_its_next_movement() {
     assert_eq!(idle_still_for(0.), Some(BLINKS[0]));
     assert_eq!(idle_still_for(BLINKS[0] + 0.05), None);
     assert_eq!(idle_still_for(2.8), None, "a look aside is under way");
-    let held = idle_still_for(3.0).expect("it holds the look");
-    assert!((held - 1.2).abs() < 1e-3, "{held}");
+    let (look, back) = LOOKS[0];
+    let held = idle_still_for(look + TURN + 0.1).expect("it holds the look");
+    assert!((held - (back - look - TURN - 0.1)).abs() < 1e-3, "{held}");
     let after_last = BLINKS[3] + BLINK + 0.1;
     let round = IDLE.duration.as_secs_f32();
     let wait = idle_still_for(after_last).expect("standing still");
@@ -73,15 +75,15 @@ fn at_rest_it_sleeps_until_its_next_movement() {
 
 #[test]
 fn at_work_it_hops_sways_and_rocks_in_turn() {
-    let hopping = busy(0.6 * 1.3);
+    let hopping = busy(HOP * 1.3);
     assert!(hopping.lift > 20., "{hopping:?}");
-    let swaying = busy(HOPS + 0.2 + 0.8);
+    let swaying = busy(HOPS + SWAY * 1.25);
     assert!(
-        swaying.tilt.abs() > 5. && swaying.look_down > 5.,
+        swaying.tilt.abs() > 3. && swaying.look_down > 5.,
         "{swaying:?}"
     );
-    let rocking = busy(HOPS + SWAYS + 1.6 + 0.4);
-    assert!(rocking.tilt > 10. && rocking.dx > 20., "{rocking:?}");
+    let rocking = busy(HOPS + SWAYS + ROCK * 1.25);
+    assert!(rocking.tilt > 6. && rocking.dx > 12., "{rocking:?}");
     assert_eq!(busy(0.).ground, 1., "it works over its shadow");
 }
 
@@ -98,7 +100,7 @@ fn at_work_it_moves_from_one_motion_to_the_next_without_a_jump() {
 #[test]
 fn starting_or_stopping_work_moves_on_from_where_it_is() {
     let start = Instant::now();
-    let mut head = Head::new();
+    let mut head = Head::new(PICTURE, |theme| theme.canvas);
     head.since = start;
     head.work(true, start);
     let mid_hop = start + Duration::from_millis(1400);
@@ -144,7 +146,7 @@ fn a_pieces_movement_lands_where_its_pose_puts_it() {
 #[test]
 fn a_window_not_in_front_never_wakes_the_resting_character() {
     let start = Instant::now();
-    let mut head = Head::new();
+    let mut head = Head::new(PICTURE, |theme| theme.canvas);
     head.since = start;
     let blinking = start + Duration::from_secs_f32(BLINKS[0] + 0.05);
     let still = start + Duration::from_secs(2);
@@ -164,7 +166,7 @@ fn a_window_not_in_front_never_wakes_the_resting_character() {
 #[test]
 fn coming_back_to_the_front_moves_on_from_where_it_stood() {
     let start = Instant::now();
-    let mut head = Head::new();
+    let mut head = Head::new(PICTURE, |theme| theme.canvas);
     head.since = start;
     let aside = start + Duration::from_secs(3);
     let shown = head.pose(aside);
