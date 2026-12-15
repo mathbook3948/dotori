@@ -331,6 +331,67 @@ async fn message_ids_never_repeat() {
 }
 
 #[tokio::test]
+async fn quitting_tells_every_window_last_and_ends_once_each_connection_has() {
+    let (channel, address, _inbox) = start().await;
+    let mut first = Window::open(address, "secret").await;
+    let mut second = Window::open(address, "secret").await;
+    assert_eq!(
+        first.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(
+        second.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+
+    time::timeout(WAIT, channel.quit())
+        .await
+        .expect("every window was told");
+
+    for window in [&mut first, &mut second] {
+        let mut heard = Vec::new();
+        while let Some(event) = window.next_raw().await {
+            heard.push(event);
+        }
+        assert_eq!(heard.last(), Some(&ToWindow::Quitting), "{heard:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_window_that_connects_while_dotori_quits_is_told_at_once() {
+    let (channel, address, _inbox) = start().await;
+    time::timeout(WAIT, channel.quit())
+        .await
+        .expect("no window to tell");
+
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(window.next_raw().await, Some(ToWindow::Quitting));
+    assert_eq!(window.next_raw().await, None);
+}
+
+#[tokio::test]
+async fn a_window_yet_to_say_hello_is_told_that_dotori_quits() {
+    let (channel, address, _inbox) = start().await;
+    let stream = TcpStream::connect(address).await.expect("connected");
+    let (read, _write) = stream.into_split();
+    let mut lines = BufReader::new(read).lines();
+    time::sleep(Duration::from_millis(50)).await;
+
+    time::timeout(WAIT, channel.quit()).await.expect("told");
+
+    let line = time::timeout(WAIT, lines.next_line())
+        .await
+        .expect("in time")
+        .expect("read")
+        .expect("a line");
+    assert_eq!(
+        serde_json::from_str::<ToWindow>(&line).expect("event"),
+        ToWindow::Quitting
+    );
+}
+
+#[tokio::test]
 async fn an_endless_hello_is_hung_up_on() {
     let (_channel, address, _inbox) = start().await;
     let stream = TcpStream::connect(address).await.expect("connected");

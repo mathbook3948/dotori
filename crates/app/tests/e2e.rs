@@ -710,3 +710,42 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
 
     window.reply(model::OTHER).await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(200),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let home = home("stop");
+    settings(&home, model);
+    let running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window
+        .until("the backlog to end", |event| {
+            matches!(event, ToWindow::Live).then_some(())
+        })
+        .await;
+    let pid = running.daemon.id().expect("running");
+
+    let stopped = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(pid.to_string())
+        .status()
+        .expect("kill runs");
+    assert!(stopped.success());
+
+    window
+        .until("word that dotori quits", |event| {
+            matches!(event, ToWindow::Quitting).then_some(())
+        })
+        .await;
+}

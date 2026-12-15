@@ -153,6 +153,7 @@ const SUB_SESSION_LIMIT: Duration = Duration::from_secs(60 * 60);
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
+const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
@@ -936,6 +937,7 @@ pub(crate) async fn serve(
         *forget_agent.lock().expect("unpoisoned") = None;
         match &ended {
             Ended::Stopped(_) => {
+                close_windows(&app).await;
                 handoff.quit();
                 agent.shutdown().await;
                 handoff.stop_all();
@@ -949,6 +951,7 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
+    close_windows(&app).await;
     if let Err(error) = store.close_door(door::DAEMON, &door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
     }
@@ -960,6 +963,12 @@ pub(crate) async fn serve(
         time::sleep(RELEASE_SENT).await;
     }
     stopped
+}
+
+async fn close_windows(app: &AppChannel) {
+    if time::timeout(WINDOWS_TOLD, app.quit()).await.is_err() {
+        eprintln!("dotori: a window did not take the word that dotori quits");
+    }
 }
 
 async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
