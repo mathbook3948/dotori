@@ -1,8 +1,7 @@
-//! The side panel of the chat window: the routines that run next, the facts dotori remembered
-//! lately and the way to the settings, on a card floating at the window's top right, in the
-//! margin the conversation leaves at the window's center. It shows only where that margin holds
-//! it. Each part's heading opens that part's own page, so a part with nothing in it still shows
-//! its heading, with a line under it that says it holds nothing yet.
+//! The chat window's drawer: the routines that run next, the facts dotori remembered lately, the
+//! skills it kept and the way to the settings, on a sheet the menu button slides in from the
+//! window's left edge. Each part's heading opens that part's own page, so a part with nothing in
+//! it still shows its heading, with a line under it that says it holds nothing yet.
 
 use std::sync::Arc;
 
@@ -12,13 +11,14 @@ use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
+use gpui::FocusHandle;
 use gpui::FontWeight;
-use gpui::Pixels;
+use gpui::KeyDownEvent;
+use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::relative;
 use gpui::svg;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -28,26 +28,26 @@ use crate::home::Home;
 use crate::routines::Routines;
 use crate::skills::Skills;
 use crate::window::chat::ChatView;
-use crate::window::chat::EDGE;
-use crate::window::chat::TOP_GAP;
 use crate::window::chrome::Frame;
-use crate::window::chrome::TOP_HEIGHT;
+use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::kept::Kept;
 use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CLOCK_ICON;
+use crate::window::parts::ICON_BUTTON_ICON;
+use crate::window::parts::MENU_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::prose;
+use crate::window::parts::tip;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
-use crate::window::tokens::COLUMN;
-use crate::window::tokens::SIDEBAR;
+use crate::window::tokens::DRAWER;
 use crate::window::wheel::Wheels;
 use crate::window::when::day_name;
 use crate::window::zoom::pt;
@@ -63,22 +63,23 @@ const EMPTY_PAD: f32 = 12.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
 const FACT_CHARS: usize = 30;
+const MENU: f32 = 32.;
 
-/// A routine as the panel lists it: its name and when it runs next.
+/// A routine as the drawer lists it: its name and when it runs next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Coming {
     pub(crate) name: String,
     pub(crate) at: DateTime,
 }
 
-/// A fact as the panel lists it: its text on one line and the day it was learned.
+/// A fact as the drawer lists it: its text on one line and the day it was learned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Learned {
     pub(crate) text: String,
     pub(crate) on: Date,
 }
 
-/// What the routines and the memory hold, as the panel lists it, read on `today`.
+/// What the routines and the memory hold, as the drawer lists it, read on `today`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Held {
     pub(crate) today: Date,
@@ -88,7 +89,7 @@ pub(crate) struct Held {
     pub(crate) skills: Vec<String>,
 }
 
-/// Reads what the panel lists. It holds the memory it reads, so a read only asks it.
+/// Reads what the drawer lists. It holds the memory it reads, so a read only asks it.
 #[derive(Clone)]
 pub(crate) struct Keeper {
     routines: Arc<Routines>,
@@ -160,21 +161,17 @@ impl Keeper {
     }
 }
 
-/// Whether a window `width` wide holds a whole conversation column at its center and the panel,
-/// with its edges, in the margin on each side, so the panel never moves the column off center.
-pub(crate) fn fits(width: Pixels) -> bool {
-    width >= pt(COLUMN + 2. * (SIDEBAR + 2. * EDGE))
-}
-
-/// The panel: what dotori holds, then the way to the settings. It stands beside the
-/// conversation column, its edge's width from the column's words, so the two read as one group
-/// however wide the window is. It sits below the strip where the strip has window buttons at the
-/// top right, and as far from the top as from the column where it has none.
-pub(crate) fn panel(
+/// The drawer: what dotori holds, then the way to the settings, on a `surface` sheet that slides
+/// in from the window's left edge over a `scrim`, `shown` of the way out. Its own strip carries
+/// the menu button where the window's strip does, so the button stays put while it opens. A press
+/// on the scrim, the menu button or Escape closes it.
+pub(crate) fn drawer(
     held: &Held,
     wheels: &Wheels,
     theme: &Theme,
     frame: Frame,
+    shown: f32,
+    focus: &FocusHandle,
     cx: &mut Context<ChatView>,
 ) -> Div {
     let all = &words().chat;
@@ -281,40 +278,92 @@ pub(crate) fn panel(
                 .text_color(theme.muted),
         )
         .child(words().common.settings);
-    div()
+    let sheet = div()
+        .id("side")
+        .debug_selector(|| String::from("side"))
+        .occlude()
         .absolute()
-        .top(pt(if frame.buttons_at_top_right() {
-            TOP_HEIGHT + TOP_GAP
-        } else {
-            EDGE
-        }))
-        .left(relative(0.5))
-        .ml(pt(COLUMN / 2.))
-        .bottom(pt(EDGE))
-        .w(pt(SIDEBAR))
+        .top_0()
+        .bottom_0()
+        .left(pt(-DRAWER * (1. - shown)))
+        .w(pt(DRAWER))
         .flex()
         .flex_col()
+        .rounded_tr(pt(XL))
+        .rounded_br(pt(XL))
+        .bg(theme.surface)
+        .lifted(theme)
+        .track_focus(focus)
+        .holds_tabs(focus)
+        .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
+                view.shut_drawer(cx);
+                cx.stop_propagation();
+            }
+        }))
+        .child(
+            frame
+                .bare()
+                .leading()
+                .strip(theme, menu_button("menu-shut", theme, cx), div()),
+        )
+        .child(
+            wheels
+                .scroller("side-parts")
+                .flex_1()
+                .min_h_0()
+                .px(pt(PAD))
+                .child(div().flex().flex_col().gap(pt(GAP)).children(sections)),
+        )
+        .child(div().p(pt(PAD)).child(settings));
+    div()
+        .absolute()
+        .inset_0()
         .child(
             div()
-                .id("side")
-                .debug_selector(|| String::from("side"))
+                .id("side-scrim")
+                .debug_selector(|| String::from("side-scrim"))
                 .occlude()
-                .flex_none()
-                .max_h_full()
-                .flex()
-                .flex_col()
-                .gap(pt(GAP))
-                .p(pt(PAD))
-                .rounded(pt(XL))
-                .card(theme)
-                .child(
-                    wheels
-                        .scroller("side-parts")
-                        .flex_shrink()
-                        .min_h_0()
-                        .child(div().flex().flex_col().gap(pt(GAP)).children(sections)),
-                )
-                .child(settings),
+                .absolute()
+                .inset_0()
+                .bg(theme.scrim)
+                .opacity(shown)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _, _, cx| view.shut_drawer(cx)),
+                ),
+        )
+        .child(sheet)
+}
+
+/// The round button that opens the drawer and, on the drawer, closes it again: a `bubble` disc
+/// with the icon in `text`, so it reads as the window's one way to what dotori holds.
+pub(crate) fn menu_button(
+    id: &'static str,
+    theme: &Theme,
+    cx: &mut Context<ChatView>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(pt(MENU))
+        .rounded_full()
+        .bg(theme.bubble)
+        .cursor_pointer()
+        .hover(|button| button.opacity(0.9))
+        .tooltip(tip(vec![SharedString::new_static(words().chat.menu)]))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, window, cx| view.turn_drawer(window, cx)))
+        .child(
+            svg()
+                .path(MENU_ICON)
+                .size(pt(ICON_BUTTON_ICON))
+                .text_color(theme.text),
         )
 }
 

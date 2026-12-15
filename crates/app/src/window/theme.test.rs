@@ -28,3 +28,26 @@ fn looks_read_back_as_they_are_written() {
     }
     assert_eq!(Look::named("sepia"), Look::System);
 }
+
+#[test]
+fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_look() {
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            let contrast = crate::window::figure::contrast;
+            let ratio = contrast(theme.on_primary(), theme.primary);
+            assert!(ratio >= 4.5, "{name} {look}: {ratio}");
+            let mark = theme.on_primary_selection();
+            let blend = |base: f32, over: f32| base * (1. - mark.a) + over * mark.a;
+            let marked = Rgba {
+                r: blend(theme.primary.r, mark.r),
+                g: blend(theme.primary.g, mark.g),
+                b: blend(theme.primary.b, mark.b),
+                a: 1.,
+            };
+            let selected = contrast(theme.on_primary(), marked);
+            assert!(selected >= 4.5, "{name} {look} selected: {selected}");
+            let shows = contrast(marked, theme.primary);
+            assert!(shows >= 1.2, "{name} {look} mark shows: {shows}");
+        }
+    }
+}

@@ -145,12 +145,19 @@ fn type_and_send(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str
 }
 
 fn open_settings(cx: &mut VisualTestContext) {
-    let width = cx.update(|window, _| window.viewport_size().width);
-    if crate::window::side::fits(width) {
-        click(cx, "side-settings");
-    } else {
-        click(cx, "settings");
-    }
+    open_drawer(cx);
+    click(cx, "side-settings");
+}
+
+fn open_drawer(cx: &mut VisualTestContext) {
+    click(cx, "menu");
+    settle_drawer(cx);
+}
+
+fn settle_drawer(cx: &mut VisualTestContext) {
+    std::thread::sleep(crate::window::motion::EXPAND.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -2644,95 +2651,93 @@ fn a_morning_routine(home: &Home) {
     routines.save(&draft, 0).expect("saved");
 }
 
-fn wide(cx: &mut VisualTestContext) {
-    cx.simulate_resize(gpui::size(px(1400.), px(800.)));
-    cx.run_until_parked();
-}
-
 #[gpui::test]
-fn the_side_panel_stays_out_of_a_window_too_narrow_for_it_and_the_conversation(
+fn the_menu_slides_the_drawer_in_and_reads_what_it_lists_only_while_it_is_open(
     cx: &mut TestAppContext,
 ) {
-    let root = std::env::temp_dir().join(format!("dotori-chat-narrow-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
+    let (home, _, root) = crate::window::memory::tests::seeded("drawer-open");
     a_morning_routine(&home);
-    let AtHome {
-        view,
-        cx,
-        updates: _updates,
-        ..
-    } = wired_in(cx, home, root.clone());
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
 
     view.read_with(cx, |view, _| {
-        assert!(
-            view.held.routines.is_empty(),
-            "a window too narrow for the panel reads nothing for it"
-        );
+        assert!(view.glancing.is_none(), "a shut drawer reads nothing");
+        assert!(view.drawer.is_none());
     });
-    assert!(cx.debug_bounds("side").is_none(), "and draws no panel");
+    let moved = moved_while(cx, |cx| click(cx, "menu"));
+    assert_eq!(moved, vec!["expand"], "only the drawer moves");
+    settle_drawer(cx);
 
-    let centered = |cx: &mut VisualTestContext| {
-        let composer = cx.debug_bounds("composer").expect("the composer");
-        let width = cx.update(|window, _| window.viewport_size().width);
-        ((composer.left() + composer.right()) / 2. - width / 2.).abs() < px(1.)
-    };
-    assert!(centered(cx), "the conversation sits at the window's center");
-
-    wide(cx);
-    assert!(cx.debug_bounds("side").is_some(), "a wide window draws it");
-    assert!(centered(cx), "and the panel leaves the conversation there");
-
-    cx.simulate_resize(gpui::size(px(1240.), px(800.)));
-    cx.run_until_parked();
-    let side = cx
-        .debug_bounds("side")
-        .expect("the narrowest window draws it");
-    let composer = cx.debug_bounds("composer").expect("the composer");
-    assert_eq!(
-        side.left(),
-        px(1240. / 2. + COLUMN / 2.),
-        "beside the conversation column"
-    );
-    assert!(side.right() <= px(1240. - 20.), "inside the window's edge");
+    let sheet = cx.debug_bounds("side").expect("the drawer is drawn");
+    assert_eq!(sheet.left(), px(0.), "against the window's left edge");
+    assert_eq!(sheet.top(), px(0.));
+    assert_eq!(sheet.size.width, px(crate::window::tokens::DRAWER));
     assert!(
-        side.left() >= composer.right(),
-        "clear of the composer in the narrowest window that draws it"
+        cx.debug_bounds("side-routines-0").is_some(),
+        "it lists the routine it read"
     );
-    assert!(centered(cx), "which keeps the conversation centered too");
+    view.read_with(cx, |view, _| assert!(view.glancing.is_some()));
 
-    cx.simulate_resize(gpui::size(px(1239.), px(800.)));
-    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    settle_drawer(cx);
     view.read_with(cx, |view, _| {
-        assert!(
-            view.glancing.is_none(),
-            "a narrower window hides the panel and stops reading"
-        );
+        assert!(view.drawer.is_none(), "Escape closes it");
+        assert!(view.glancing.is_none(), "and stops its reading");
     });
-    click(cx, "settings");
     assert!(
-        view.read_with(cx, |view, _| view.showing == Showing::Settings),
-        "and keeps the way to the settings in the strip"
+        cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
+        "the composer has the focus back"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
+fn a_press_on_the_scrim_or_the_menu_closes_the_drawer(cx: &mut TestAppContext) {
+    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-shut");
+
+    open_drawer(cx);
+    let sheet = cx.debug_bounds("side").expect("the drawer is drawn");
+    cx.simulate_click(point(sheet.right() + px(200.), px(300.)), Modifiers::none());
+    settle_drawer(cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.drawer.is_none(), "the scrim closes it")
+    });
+
+    open_drawer(cx);
+    click(cx, "menu-shut");
+    settle_drawer(cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.drawer.is_none(), "so does the menu")
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_menu_sits_right_after_the_system_buttons_on_every_os(cx: &mut TestAppContext) {
+    let AtHome { cx, root, .. } = wired_at_home(cx, "drawer-menu");
+    let menu = cx.debug_bounds("menu").expect("the menu");
+    let width = cx.update(|window, _| window.viewport_size().width);
+    assert!(menu.right() < width / 2., "on the window's left");
+    open_drawer(cx);
+    let shut = cx.debug_bounds("menu-shut").expect("the drawer's menu");
+    assert_eq!(shut.origin, menu.origin, "the button stays where it was");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_drawer_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
     cx: &mut TestAppContext,
 ) {
     let AtHome { view, cx, root, .. } = wired_at_home(cx, "side-empty");
-    wide(cx);
+    open_drawer(cx);
 
     view.read_with(cx, |view, _| {
         assert!(view.held.routines.is_empty() && view.held.remembered.is_empty());
     });
-    let side = cx.debug_bounds("side").expect("the panel is drawn");
+    let sheet = cx.debug_bounds("side").expect("the drawer is drawn");
     let settings = cx.debug_bounds("side-settings").expect("the settings row");
     assert!(
-        side.contains(&settings.center()),
-        "the settings are reached from the panel, not the strip"
+        sheet.contains(&settings.center()),
+        "the settings are reached from the drawer"
     );
     assert!(
         cx.debug_bounds("side-routines").is_some() && cx.debug_bounds("side-memory").is_some(),
@@ -2748,64 +2753,21 @@ fn the_side_panel_keeps_its_headings_and_the_settings_while_dotori_holds_nothing
 
     click(cx, "side-settings");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
+    view.read_with(cx, |view, _| {
+        assert!(view.drawer.is_none(), "the settings close it")
+    });
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn the_side_panel_rises_to_the_top_where_no_window_buttons_sit_at_the_right(
-    cx: &mut TestAppContext,
-) {
-    let root = std::env::temp_dir().join(format!("dotori-chat-side-top-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
-    let AtHome { cx, .. } = wired_in(cx, home, root.clone());
-    wide(cx);
-
-    let side = cx.debug_bounds("side").expect("the panel is drawn");
-    let buttons =
-        cx.update(|window, _| crate::window::chrome::Frame::of(window).buttons_at_top_right());
-    let top = if buttons {
-        crate::window::chrome::TOP_HEIGHT + TOP_GAP
-    } else {
-        EDGE
-    };
-    assert_eq!(side.top(), px(top));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_press_on_the_top_of_the_first_heading_opens_it_and_not_the_strip(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("side-heading-top");
-    a_morning_routine(&home);
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
-    wide(cx);
-
-    let heading = cx
-        .debug_bounds("side-routines")
-        .expect("the heading is drawn");
-    cx.simulate_click(
-        point(heading.center().x, heading.top() + px(3.)),
-        Modifiers::none(),
-    );
-    cx.run_until_parked();
-
-    assert!(
-        view.read_with(cx, |view, _| view.showing == Showing::Kept),
-        "the panel lies over the strip, so its heading takes the press"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn the_side_panel_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
+fn the_drawer_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-chat-side-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
     a_morning_routine(&home);
     let AtHome { cx, .. } = wired_in(cx, home, root.clone());
-    wide(cx);
+    open_drawer(cx);
 
     assert!(cx.debug_bounds("side-routines").is_some());
     assert!(cx.debug_bounds("side-routines-0").is_some());
@@ -2815,18 +2777,19 @@ fn the_side_panel_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_heading_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
+fn a_heading_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
     let (home, _, root) = crate::window::memory::tests::seeded("side-memory");
     a_morning_routine(&home);
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
-    wide(cx);
+    open_drawer(cx);
     assert!(cx.debug_bounds("side-memory-0").is_some());
 
     click(cx, "side-routines");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
-        view.read_with(cx, |view, _| view.glancing.is_none()),
-        "the page hides the panel and stops its reading"
+        view.read_with(cx, |view, _| view.drawer.is_none()
+            && view.glancing.is_none()),
+        "the page closes the drawer and stops its reading"
     );
     assert!(
         cx.debug_bounds("page-routines").is_some(),
@@ -2838,51 +2801,10 @@ fn a_heading_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
     );
 
     click(cx, "kept-close");
+    open_drawer(cx);
     click(cx, "side-memory");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(cx.debug_bounds("page-memory").is_some(), "the memory opens");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_row_of_the_side_panel_opens_its_own_page(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
-    a_morning_routine(&home);
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
-    wide(cx);
-
-    click(cx, "side-routines-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
-    assert!(
-        cx.debug_bounds("page-routines").is_some(),
-        "a routine opens the routines"
-    );
-
-    click(cx, "kept-close");
-    click(cx, "side-memory-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
-    assert!(
-        cx.debug_bounds("page-memory").is_some(),
-        "a fact opens the memory"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_narrow_window_reaches_the_routines_and_the_memory_from_the_strip(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("strip-kept");
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
-    cx.simulate_resize(gpui::size(px(880.), px(640.)));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("side").is_none(), "the panel does not fit");
-
-    click(cx, "routines");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
-    assert!(cx.debug_bounds("page-routines").is_some());
-
-    click(cx, "kept-close");
-    click(cx, "memory");
-    assert!(cx.debug_bounds("page-memory").is_some());
 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -2894,13 +2816,39 @@ fn a_narrow_window_reaches_the_routines_and_the_memory_from_the_strip(cx: &mut T
 }
 
 #[gpui::test]
+fn a_row_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
+    let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
+    a_morning_routine(&home);
+    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    open_drawer(cx);
+
+    click(cx, "side-routines-0");
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    assert!(
+        cx.debug_bounds("page-routines").is_some(),
+        "a routine opens the routines"
+    );
+
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-memory-0");
+    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    assert!(
+        cx.debug_bounds("page-memory").is_some(),
+        "a fact opens the memory"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_time_zone_link_on_the_routines_opens_it_in_the_settings(cx: &mut TestAppContext) {
     let (home, _, root) = crate::window::memory::tests::seeded("zone-from-routines");
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
 
-    click(cx, "routines");
+    open_drawer(cx);
+    click(cx, "side-routines");
     click(cx, "zone-general");
 
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
@@ -3445,4 +3393,17 @@ fn a_place_is_said_in_the_names_its_app_shows() {
         ),
         (words().chat.thread)("Slack #general")
     );
+}
+
+#[gpui::test]
+fn the_composer_on_one_line_is_a_pill(cx: &mut TestAppContext) {
+    let AtHome { cx, root, .. } = wired_at_home(cx, "composer-pill");
+    let composer = cx.debug_bounds("composer").expect("the composer");
+    let radius = px(crate::window::tokens::COMPOSER_RADIUS);
+    assert!(
+        (composer.size.height - radius * 2.).abs() < px(1.),
+        "rounded.composer is half the composer's one-line height: {:?}",
+        composer.size.height
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

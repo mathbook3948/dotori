@@ -178,11 +178,13 @@ pub(crate) struct Chat {
     pub(crate) keep_account: fn(&str) -> String,
     /// The field for the id a login card with no id field keeps its account under.
     pub(crate) keep_id: &'static str,
-    /// The heading of the side panel's routines that run next.
+    /// The button that opens the drawer of routines, memory, skills and the settings.
+    pub(crate) menu: &'static str,
+    /// The heading of the drawer's routines that run next.
     pub(crate) side_routines: &'static str,
-    /// The heading of the side panel's newest remembered facts.
+    /// The heading of the drawer's newest remembered facts.
     pub(crate) side_remembered: &'static str,
-    /// The heading of the side panel's part that lists the skills dotori kept.
+    /// The heading of the drawer's part that lists the skills dotori kept.
     pub(crate) side_skills: &'static str,
     /// What an answered card says the owner pressed, given the button's label.
     pub(crate) pressed: fn(&str) -> String,
@@ -414,6 +416,7 @@ pub(crate) const KOREAN: Chat = Chat {
     rest_on_pc: || format!("나머지는 PC의 {} 창에서 골라 주세요", identity::name()),
     keep_account: |host| format!("{host}에 이 계정 저장"),
     keep_id: "저장할 아이디",
+    menu: "메뉴",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
@@ -639,6 +642,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     keep_account: |host| format!("Save this account for {host}"),
     keep_id: "ID to save",
+    menu: "Menu",
     side_routines: "Next routines",
     side_remembered: "Remembered lately",
     side_skills: "Recent skills",

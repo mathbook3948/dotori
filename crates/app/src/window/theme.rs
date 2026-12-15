@@ -4,6 +4,7 @@ use gpui::Rgba;
 use gpui::Window;
 use gpui::WindowAppearance;
 
+use crate::window::figure::contrast;
 use crate::window::themes::THEMES;
 
 /// The colors every window draws with, named as the color tokens of DESIGN.md.
@@ -74,6 +75,8 @@ pub(crate) const fn hex(value: u32) -> Rgba {
         a: (value & 0xFF) as f32 / 255.0,
     }
 }
+
+const SAME: f32 = 1.1;
 
 const THEME_VARIABLE: &str = "DOTORI_THEME";
 
@@ -160,6 +163,36 @@ impl Theme {
     /// Whether these are the colors of a dark look, judged by the canvas.
     pub(crate) fn is_dark(&self) -> bool {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
+    }
+
+    /// The words on the owner's message, which is filled with `primary`: `text` or `surface`,
+    /// whichever stands further from it.
+    pub(crate) fn on_primary(&self) -> Rgba {
+        self.inks().0
+    }
+
+    /// The mark under words selected in the owner's message, at the strength of `selection`:
+    /// the other of `text` and `surface`, which lifts the words further off `primary`, or the
+    /// words' own color where `primary` already is that other one, as in the paper theme.
+    pub(crate) fn on_primary_selection(&self) -> Rgba {
+        let (ink, other) = self.inks();
+        let mark = if contrast(other, self.primary) < SAME {
+            ink
+        } else {
+            other
+        };
+        Rgba {
+            a: self.selection.a,
+            ..mark
+        }
+    }
+
+    fn inks(&self) -> (Rgba, Rgba) {
+        if contrast(self.text, self.primary) >= contrast(self.surface, self.primary) {
+            (self.text, self.surface)
+        } else {
+            (self.surface, self.text)
+        }
     }
 }
 

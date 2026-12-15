@@ -59,6 +59,7 @@ pub(crate) struct Frame {
     tiling: Tiling,
     maximized: bool,
     bare: bool,
+    leading: bool,
 }
 
 impl Frame {
@@ -71,26 +72,31 @@ impl Frame {
                 tiling,
                 maximized,
                 bare: false,
+                leading: false,
             },
             Decorations::Server => Self {
                 drawn: false,
                 tiling: Tiling::default(),
                 maximized,
                 bare: false,
+                leading: false,
             },
         }
-    }
-
-    /// Whether the strip has window buttons at the window's top right: the ones dotori draws,
-    /// or the ones Windows answers for from the hit test.
-    pub(crate) fn buttons_at_top_right(self) -> bool {
-        !self.bare && (cfg!(target_os = "windows") || self.drawn)
     }
 
     /// The same frame with no buttons in its strip, as while dotori starts: the strip still
     /// moves the window.
     pub(crate) fn bare(self) -> Self {
         Self { bare: true, ..self }
+    }
+
+    /// The same frame with the strip's button right after the system's buttons on every OS, as
+    /// the chat window's menu, which opens a drawer from the left.
+    pub(crate) fn leading(self) -> Self {
+        Self {
+            leading: true,
+            ..self
+        }
     }
 
     /// Lets the window be resized from its edges when dotori draws the frame. The edges lie over
@@ -160,7 +166,7 @@ impl Frame {
 
     /// The strip at the top of a window: `button` after the system's buttons, `middle` taking the
     /// rest, and the window buttons on the right. On macOS `button` sits on the right instead,
-    /// clear of the system's buttons on the left. Dragging the strip moves the window, and a
+    /// clear of the system's buttons on the left, unless the frame is `leading`. Dragging the strip moves the window, and a
     /// double click fills the screen with it or brings it back. On Windows the system does both
     /// from the hit test, and only while no one in the window takes the press, so the strip leaves
     /// its presses alone there and nothing behind it takes them, which also keeps what scrolls
@@ -172,7 +178,7 @@ impl Frame {
         middle: impl IntoElement,
     ) -> Div {
         let (drawn, tiling, maximized) = (self.drawn, self.tiling, self.maximized);
-        let (before, after) = if MAC {
+        let (before, after) = if MAC && !self.leading {
             (None, Some(button))
         } else {
             (Some(button), None)

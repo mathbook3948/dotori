@@ -282,6 +282,7 @@ impl Selection {
         Pen {
             selection: self.clone(),
             line,
+            marked: Cell::new(None),
             next: Cell::new(0),
             drawn: RefCell::new(Vec::new()),
         }
@@ -431,11 +432,18 @@ impl Selection {
 pub(crate) struct Pen {
     selection: Selection,
     line: usize,
+    marked: Cell<Option<Hsla>>,
     next: Cell<usize>,
     drawn: RefCell<Vec<Piece>>,
 }
 
 impl Pen {
+    /// Marks the selected words this pen draws with `color` instead of the conversation's,
+    /// for words on a fill the conversation's mark would not show on.
+    pub(crate) fn mark_with(&self, color: Hsla) {
+        self.marked.set(Some(color));
+    }
+
     /// A piece of text that `joint` separates from the piece before it. When `spaced`, the row
     /// puts the gap between words after it, and a piece selected through to the next one is
     /// marked over that gap too, so a selection reads as one band and not as words apart.
@@ -451,18 +459,16 @@ impl Pen {
         let range = state.marked_in(key, len);
         let goes_on = state.ends().is_some_and(|(_, end)| end.key > key);
         let through = spaced && goes_on && range == Some(0..len);
-        let marked = range
-            .filter(|_| !through)
-            .zip(state.marked)
-            .map(|(range, color)| {
-                (
-                    range,
-                    HighlightStyle {
-                        background_color: Some(color),
-                        ..HighlightStyle::default()
-                    },
-                )
-            });
+        let color = self.marked.get().or(state.marked);
+        let marked = range.filter(|_| !through).zip(color).map(|(range, color)| {
+            (
+                range,
+                HighlightStyle {
+                    background_color: Some(color),
+                    ..HighlightStyle::default()
+                },
+            )
+        });
         let styled = StyledText::new(text.clone()).with_highlights(marked);
         state.written.entry(self.line).or_default().push(Written {
             text: text.clone(),
@@ -474,7 +480,7 @@ impl Pen {
             layout: styled.layout().clone(),
         });
         div().min_w_0().cursor_text().child(styled).when_some(
-            state.marked.filter(|_| through),
+            color.filter(|_| through),
             |word, color| {
                 word.relative().bg(color).child(
                     spaced::space()
