@@ -1270,18 +1270,7 @@ impl ChatView {
                             ("owner", n),
                             text,
                             Edge::End,
-                            div()
-                                .px_3p5()
-                                .py_2()
-                                .rounded_2xl()
-                                .bg(theme.primary)
-                                .text_color(theme.on_primary())
-                                .child({
-                                    pen.mark_with(
-                                        Hsla::from(theme.on_primary()).opacity(theme.selection.a),
-                                    );
-                                    prose_in(text, Some(&pen))
-                                }),
+                            owner_bubble(theme, text, &pen),
                         )
                         .max_w(relative(0.8)),
                     )
@@ -1428,13 +1417,7 @@ impl ChatView {
                 ("traffic", n),
                 text,
                 Edge::End,
-                div()
-                    .px_3p5()
-                    .py_2()
-                    .rounded_2xl()
-                    .bg(theme.bubble)
-                    .text_color(theme.text)
-                    .child(prose_in(text, Some(pen))),
+                owner_bubble(theme, text, pen),
             )
         } else {
             hug(
@@ -3464,6 +3447,17 @@ fn head(picture: Entity<Head>, theme: &Theme) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(line(identity::name())),
         )
+}
+
+fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
+    pen.mark_with(theme.on_primary_selection().into());
+    div()
+        .px_3p5()
+        .py_2()
+        .rounded_2xl()
+        .bg(theme.primary)
+        .text_color(theme.on_primary())
+        .child(prose_in(text, Some(pen)))
 }
 
 fn turn(line: impl IntoElement) -> Div {

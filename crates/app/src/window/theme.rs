@@ -76,6 +76,9 @@ pub(crate) const fn hex(value: u32) -> Rgba {
     }
 }
 
+/// The contrast under which two colors read as one.
+const SAME: f32 = 1.1;
+
 const THEME_VARIABLE: &str = "DOTORI_THEME";
 
 static CHOSEN: RwLock<(usize, Look)> = RwLock::new((0, Look::System));
@@ -166,10 +169,30 @@ impl Theme {
     /// The words on the owner's message, which is filled with `primary`: `text` or `surface`,
     /// whichever stands further from it.
     pub(crate) fn on_primary(&self) -> Rgba {
-        if contrast(self.text, self.primary) >= contrast(self.surface, self.primary) {
-            self.text
+        self.inks().0
+    }
+
+    /// The mark under words selected in the owner's message, at the strength of `selection`:
+    /// the other of `text` and `surface`, which lifts the words further off `primary`, or the
+    /// words' own color where `primary` already is that other one, as in the paper theme.
+    pub(crate) fn on_primary_selection(&self) -> Rgba {
+        let (ink, other) = self.inks();
+        let mark = if contrast(other, self.primary) < SAME {
+            ink
         } else {
-            self.surface
+            other
+        };
+        Rgba {
+            a: self.selection.a,
+            ..mark
+        }
+    }
+
+    fn inks(&self) -> (Rgba, Rgba) {
+        if contrast(self.text, self.primary) >= contrast(self.surface, self.primary) {
+            (self.text, self.surface)
+        } else {
+            (self.surface, self.text)
         }
     }
 }

@@ -270,7 +270,7 @@ rounded:
   lg: 12px
   xl: 16px
   field: 14px
-  composer: 23px
+  composer: 23.5px
   group: 20px
   full: 999px
 spacing:

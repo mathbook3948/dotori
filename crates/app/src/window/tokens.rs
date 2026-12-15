@@ -59,7 +59,7 @@ pub(crate) const ATTACHMENT: f32 = 56.;
 pub(crate) const ATTACHMENT_FILE: f32 = 200.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
-pub(crate) const COMPOSER_RADIUS: f32 = 23.;
+pub(crate) const COMPOSER_RADIUS: f32 = 23.5;
 /// `spacing.ring`: how wide the ring is around a control the keys brought the focus to.
 pub(crate) const RING: f32 = 2.;
 /// `rounded.field`: the corners of a field.

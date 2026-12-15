@@ -3394,3 +3394,16 @@ fn a_place_is_said_in_the_names_its_app_shows() {
         (words().chat.thread)("Slack #general")
     );
 }
+
+#[gpui::test]
+fn the_composer_on_one_line_is_a_pill(cx: &mut TestAppContext) {
+    let AtHome { cx, root, .. } = wired_at_home(cx, "composer-pill");
+    let composer = cx.debug_bounds("composer").expect("the composer");
+    let radius = px(crate::window::tokens::COMPOSER_RADIUS);
+    assert!(
+        (composer.size.height - radius * 2.).abs() < px(1.),
+        "rounded.composer is half the composer's one-line height: {:?}",
+        composer.size.height
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
