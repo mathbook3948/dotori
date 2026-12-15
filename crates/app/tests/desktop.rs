@@ -399,6 +399,15 @@ mod native {
         let mut app = fixture(&title, &["6000"]);
         let helper = helper();
         let window = listed(&helper, &title);
+        let marker = std::env::temp_dir().join(format!("{title}.stalled"));
+        let started = Instant::now();
+        while !marker.exists() {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the window stalls"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let stalled = helper.ask(&Request::Read {
             window: window.id.clone(),
             budget: Budget::MOST,

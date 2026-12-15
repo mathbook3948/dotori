@@ -207,8 +207,8 @@ impl Source for Tree {
     fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Result<Node, Failure> {
         let element = accessible(&self.bus, name, path).ok_or(Failure::Gone)?;
         let role = element.get_role().map_err(|error| missed(&error))?;
-        let states = element.get_state().unwrap_or_default();
-        let interfaces = element.get_interfaces().unwrap_or_default();
+        let states = answered(element.get_state())?.unwrap_or_default();
+        let interfaces = answered(element.get_interfaces())?.unwrap_or_default();
         let secret = role == AtspiRole::PasswordText;
         let checkable = matches!(
             role,
@@ -218,22 +218,25 @@ impl Source for Tree {
                 | AtspiRole::RadioMenuItem
                 | AtspiRole::ToggleButton
         ) || states.contains(State::Checkable);
-        let mut label = element.name().unwrap_or_default();
+        let mut label = answered(element.name())?.unwrap_or_default();
         let mut value = None;
         if !secret && interfaces.contains(Interface::Text) && holds_text(role) {
-            let text = proxy(TextProxyBlocking::builder(&self.bus), name, path)
-                .and_then(|text| ends(&text, keep))
-                .map(walk::shown)
-                .filter(|text| !text.is_empty());
+            let text = match proxy(TextProxyBlocking::builder(&self.bus), name, path) {
+                Some(text) => ends(&text, keep)?,
+                None => None,
+            }
+            .map(walk::shown)
+            .filter(|text| !text.is_empty());
             if role_of(role) == Role::Text && label.is_empty() {
                 label = text.unwrap_or_default();
             } else {
                 value = text;
             }
         } else if interfaces.contains(Interface::Value) {
-            value = proxy(ValueProxyBlocking::builder(&self.bus), name, path)
-                .and_then(|value| value.current_value().ok())
-                .map(|value| value.to_string());
+            value = match proxy(ValueProxyBlocking::builder(&self.bus), name, path) {
+                Some(value) => answered(value.current_value())?.map(|value| value.to_string()),
+                None => None,
+            };
         }
         Ok(Node {
             role: role_of(role),
@@ -261,24 +264,18 @@ impl Source for Tree {
         let Some(proxy) = accessible(&self.bus, name, path) else {
             return Ok(Vec::new());
         };
-        let count = match proxy.child_count() {
-            Ok(count) => usize::try_from(count).unwrap_or(0),
-            Err(error) if timed_out(&error) => return Err(Failure::Busy),
-            Err(_) => 0,
-        };
+        let count = answered(proxy.child_count())?
+            .and_then(|count| usize::try_from(count).ok())
+            .unwrap_or(0);
         let mut children = Vec::new();
         for index in 0..count.min(most) {
             let Ok(index) = i32::try_from(index) else {
                 break;
             };
-            match proxy.get_child_at_index(index) {
-                Ok(child) => {
-                    if let Some(name) = child.name_as_str() {
-                        children.push((name.to_owned(), child.path_as_str().to_owned()));
-                    }
-                }
-                Err(error) if timed_out(&error) => return Err(Failure::Busy),
-                Err(_) => {}
+            if let Some(child) = answered(proxy.get_child_at_index(index))?
+                && let Some(name) = child.name_as_str()
+            {
+                children.push((name.to_owned(), child.path_as_str().to_owned()));
             }
         }
         Ok(children)
@@ -306,13 +303,7 @@ impl Hands for Tree {
                     .ok_or_else(|| no_action("the element cannot be pressed"))?;
                 pressing
                     .do_action(i32::try_from(index).unwrap_or(i32::MAX))
-                    .map_err(|error| {
-                        if timed_out(&error) {
-                            Failure::Unanswered
-                        } else {
-                            failed("the press", &error)
-                        }
-                    })?
+                    .map_err(|error| failed("the press", &error))?
             }
             Action::SetText(text) => {
                 proxy(EditableTextProxyBlocking::builder(&self.bus), name, path)
@@ -355,6 +346,14 @@ fn timed_out(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
 }
 
+fn answered<T>(asked: zbus::Result<T>) -> Result<Option<T>, Failure> {
+    match asked {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if timed_out(&error) => Err(Failure::Busy),
+        Err(_) => Ok(None),
+    }
+}
+
 fn missed(error: &zbus::Error) -> Failure {
     if timed_out(error) {
         Failure::Busy
@@ -365,6 +364,7 @@ fn missed(error: &zbus::Error) -> Failure {
 
 fn failed(what: &str, error: &zbus::Error) -> Failure {
     match error {
+        error if timed_out(error) => Failure::Unanswered,
         zbus::Error::MethodError(name, ..) if name.as_str().ends_with("UnknownMethod") => {
             no_action("the element cannot take this action")
         }
@@ -372,21 +372,24 @@ fn failed(what: &str, error: &zbus::Error) -> Failure {
     }
 }
 
-fn ends(text: &TextProxyBlocking<'_>, keep: Ends) -> Option<Text> {
-    let count = text.character_count().ok()?;
-    let head = i32::try_from(keep.head).ok()?;
-    let tail = i32::try_from(keep.tail).ok()?;
-    if count <= 0 {
-        return None;
-    }
+fn ends(text: &TextProxyBlocking<'_>, keep: Ends) -> Result<Option<Text>, Failure> {
+    let (Ok(head), Ok(tail)) = (i32::try_from(keep.head), i32::try_from(keep.tail)) else {
+        return Ok(None);
+    };
+    let Some(count) = answered(text.character_count())?.filter(|count| *count > 0) else {
+        return Ok(None);
+    };
     if count <= head.saturating_add(tail) {
-        return Some(Text::Whole(text.get_text(0, count).ok()?));
+        return Ok(answered(text.get_text(0, count))?.map(Text::Whole));
     }
-    Some(Text::Ends {
-        head: text.get_text(0, head).ok()?,
+    let Some(head_text) = answered(text.get_text(0, head))? else {
+        return Ok(None);
+    };
+    Ok(Some(Text::Ends {
+        head: head_text,
         cut: usize::try_from(count - head - tail).ok(),
-        tail: text.get_text(count - tail, count).unwrap_or_default(),
-    })
+        tail: answered(text.get_text(count - tail, count))?.unwrap_or_default(),
+    }))
 }
 
 fn holds_text(role: AtspiRole) -> bool {

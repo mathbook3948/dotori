@@ -24,7 +24,11 @@ public static class DotoriWindow
         if (args.Length > 1)
         {
             var stall = int.Parse(args[1]);
-            form.Shown += (sender, e) => System.Threading.Thread.Sleep(stall);
+            form.Shown += (sender, e) =>
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), args[0] + ".stalled"), "");
+                System.Threading.Thread.Sleep(stall);
+            };
         }
         var timer = new Timer { Interval = 60000 };
         timer.Tick += (sender, e) => form.Close();
