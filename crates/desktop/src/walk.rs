@@ -64,18 +64,25 @@ pub(crate) const VALUE: Ends = Ends {
 /// Where a window's elements come from: an operating system's accessibility tree.
 pub(crate) trait Source {
     type Element;
+    /// Why an element could not be read: [`Failure::Gone`] when it is gone, [`Failure::Busy`]
+    /// when its app did not answer in time.
+    type Error;
 
-    /// The element itself without its children, or nothing when it is gone. Of a long value it
-    /// takes only what `keep` keeps, written as [`shown`] writes it.
-    fn node(&mut self, element: &Self::Element, keep: Ends) -> Option<Node>;
+    /// The element itself without its children. Of a long value it takes only what `keep`
+    /// keeps, written as [`shown`] writes it.
+    fn node(&mut self, element: &Self::Element, keep: Ends) -> Result<Node, Self::Error>;
 
     /// The first `most` elements right inside it, in the order the operating system gives, the
     /// rest never asked for.
-    fn children(&mut self, element: &Self::Element, most: usize) -> Vec<Self::Element>;
+    fn children(
+        &mut self,
+        element: &Self::Element,
+        most: usize,
+    ) -> Result<Vec<Self::Element>, Self::Error>;
 }
 
 /// A source whose elements can be acted on.
-pub(crate) trait Hands: Source {
+pub(crate) trait Hands: Source<Error = Failure> {
     /// Does `action` to the element, through the operating system's accessibility API and never
     /// through the keyboard or the mouse.
     fn act(&mut self, element: &Self::Element, action: &Action) -> Result<(), Failure>;
@@ -141,37 +148,40 @@ impl<C: Clock> Walk<'_, C> {
 }
 
 /// Reads the tree under `root` within `budget`, timed by `clock`, and the limits that cut it.
-/// Nothing when the root is gone. A tree that comes back whole but nearly empty, as Chromium
-/// gives before it builds its tree for the first reader, is read once more after a short wait,
-/// within the same time.
-pub(crate) fn read<S: Source>(
+/// A tree that comes back whole but nearly empty, as Chromium gives before it builds its tree
+/// for the first reader, is read once more after a short wait, within the same time.
+///
+/// An element that went away while it was read is left out, as the window no longer has it.
+/// When the app does not answer for any element, the reading fails rather than leave the
+/// element out, since a tree missing it puts each element after it in the wrong place.
+pub(crate) fn read<S: Source<Error = Failure>>(
     source: &mut S,
     root: &S::Element,
     budget: Budget,
     clock: &mut impl Clock,
-) -> Option<(Node, Vec<Limit>)> {
+) -> Result<(Node, Vec<Limit>), Failure> {
     let budget = budget.held();
     let until = Duration::from_millis(u64::from(budget.millis));
     let (node, cut, count) = walk_once(source, root, budget, until, clock)?;
     if count >= NEARLY_EMPTY || !cut.is_empty() || clock.elapsed() + SETTLE >= until {
-        return Some((node, cut));
+        return Ok((node, cut));
     }
     clock.wait(SETTLE);
     let (again, cut_again, count_again) = walk_once(source, root, budget, until, clock)?;
     if count_again > count {
-        Some((again, cut_again))
+        Ok((again, cut_again))
     } else {
-        Some((node, cut))
+        Ok((node, cut))
     }
 }
 
-fn walk_once<S: Source, C: Clock>(
+fn walk_once<S: Source<Error = Failure>, C: Clock>(
     source: &mut S,
     root: &S::Element,
     budget: Budget,
     until: Duration,
     clock: &mut C,
-) -> Option<(Node, Vec<Limit>, u32)> {
+) -> Result<(Node, Vec<Limit>, u32), Failure> {
     let mut walk = Walk {
         left: budget.nodes.max(1),
         depth: budget.depth,
@@ -182,24 +192,24 @@ fn walk_once<S: Source, C: Clock>(
     walk.left -= 1;
     let node = visit(source, root, 0, &mut walk)?;
     let count = budget.nodes.max(1) - walk.left;
-    Some((node, walk.cut, count))
+    Ok((node, walk.cut, count))
 }
 
-fn visit<S: Source, C: Clock>(
+fn visit<S: Source<Error = Failure>, C: Clock>(
     source: &mut S,
     element: &S::Element,
     depth: u32,
     walk: &mut Walk<'_, C>,
-) -> Option<Node> {
+) -> Result<Node, Failure> {
     let mut node = clipped(source.node(element, VALUE)?);
     if depth >= walk.depth {
-        if !source.children(element, 1).is_empty() {
+        if !source.children(element, 1)?.is_empty() {
             walk.cut(Limit::Depth);
         }
-        return Some(node);
+        return Ok(node);
     }
     let most = usize::try_from(walk.left).map_or(usize::MAX, |left| left.saturating_add(1));
-    for child in &source.children(element, most) {
+    for child in &source.children(element, most)? {
         if walk.left == 0 {
             walk.cut(Limit::Nodes);
             break;
@@ -209,11 +219,13 @@ fn visit<S: Source, C: Clock>(
             break;
         }
         walk.left -= 1;
-        if let Some(read) = visit(source, child, depth + 1, walk) {
-            node.children.push(read);
+        match visit(source, child, depth + 1, walk) {
+            Ok(read) => node.children.push(read),
+            Err(Failure::Gone) => {}
+            Err(failure) => return Err(failure),
         }
     }
-    Some(node)
+    Ok(node)
 }
 
 fn clipped(mut node: Node) -> Node {

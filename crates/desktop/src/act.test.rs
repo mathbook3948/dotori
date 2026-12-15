@@ -24,6 +24,7 @@ fn text(words: &str) -> Node {
 struct Fake {
     tree: Node,
     done: Vec<(Vec<usize>, Action)>,
+    busy: Option<Vec<usize>>,
 }
 
 impl Fake {
@@ -31,6 +32,7 @@ impl Fake {
         Self {
             tree,
             done: Vec::new(),
+            busy: None,
         }
     }
 
@@ -42,22 +44,26 @@ impl Fake {
 
 impl Source for Fake {
     type Element = Vec<usize>;
+    type Error = Failure;
 
-    fn node(&mut self, element: &Vec<usize>, _: Ends) -> Option<Node> {
-        let mut node = self.at(element)?.clone();
+    fn node(&mut self, element: &Vec<usize>, _: Ends) -> Result<Node, Failure> {
+        if self.busy.as_ref() == Some(element) {
+            return Err(Failure::Busy);
+        }
+        let mut node = self.at(element).ok_or(Failure::Gone)?.clone();
         node.children.clear();
-        Some(node)
+        Ok(node)
     }
 
-    fn children(&mut self, element: &Vec<usize>, most: usize) -> Vec<Vec<usize>> {
+    fn children(&mut self, element: &Vec<usize>, most: usize) -> Result<Vec<Vec<usize>>, Failure> {
         let count = self.at(element).map_or(0, |node| node.children.len());
-        (0..count.min(most))
+        Ok((0..count.min(most))
             .map(|index| {
                 let mut child = element.clone();
                 child.push(index);
                 child
             })
-            .collect()
+            .collect())
     }
 }
 
@@ -275,4 +281,21 @@ fn passwords_are_never_set_or_pressed_and_text_fields_never_pressed() {
     act(&mut fake, &Vec::new(), &password, &Action::Focus)
         .expect("a password field can take the keyboard");
     assert_eq!(fake.done, [(vec![1, 1], Action::Focus)]);
+}
+
+#[test]
+fn an_app_that_does_not_answer_on_the_way_down_is_busy_and_nothing_is_done() {
+    let window = sign_in();
+    let mut fake = Fake::of(window.clone());
+    fake.busy = Some(vec![1]);
+    assert_eq!(
+        act(
+            &mut fake,
+            &Vec::new(),
+            &numbered(&window, "Next"),
+            &Action::Press
+        ),
+        Err(Failure::Busy)
+    );
+    assert!(fake.done.is_empty());
 }

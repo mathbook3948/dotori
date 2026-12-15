@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use dotori_native::desktop::Ends;
@@ -258,9 +259,9 @@ pub(crate) fn own_name(node: &Node) -> String {
 
 fn near(node: &Node, above: &[&Node]) -> Option<Near> {
     let read = &mut Read(PhantomData);
-    let own = context(read, &node);
+    let Ok(own) = context(read, &node);
     above.iter().enumerate().rev().find_map(|(depth, holder)| {
-        let text = context(read, holder);
+        let Ok(text) = context(read, holder);
         (!text.is_empty() && text != own).then(|| Near {
             depth: u32::try_from(depth).unwrap_or(u32::MAX),
             text,
@@ -272,9 +273,10 @@ struct Read<'n>(PhantomData<&'n Node>);
 
 impl<'n> Source for Read<'n> {
     type Element = &'n Node;
+    type Error = Infallible;
 
-    fn node(&mut self, element: &&'n Node, _: Ends) -> Option<Node> {
-        Some(Node {
+    fn node(&mut self, element: &&'n Node, _: Ends) -> Result<Node, Infallible> {
+        Ok(Node {
             role: element.role,
             name: element.name.clone(),
             value: element.value.clone(),
@@ -283,33 +285,38 @@ impl<'n> Source for Read<'n> {
         })
     }
 
-    fn children(&mut self, element: &&'n Node, most: usize) -> Vec<&'n Node> {
-        element.children.iter().take(most).collect()
+    fn children(&mut self, element: &&'n Node, most: usize) -> Result<Vec<&'n Node>, Infallible> {
+        Ok(element.children.iter().take(most).collect())
     }
 }
 
 fn label_of(node: &Node) -> String {
-    label(&mut Read(PhantomData), &node, node)
+    let Ok(label) = label(&mut Read(PhantomData), &node, node);
+    label
 }
 
 /// What the summary calls `element`, whose node without children is `own`: its name, or the
 /// text inside it when it has none.
-pub(crate) fn label<S: Source>(source: &mut S, element: &S::Element, own: &Node) -> String {
+pub(crate) fn label<S: Source>(
+    source: &mut S,
+    element: &S::Element,
+    own: &Node,
+) -> Result<String, S::Error> {
     let name = one_line(&own.name);
     let label = if name.is_empty() {
         let mut words = Words {
             text: String::new(),
             left: GATHERED,
         };
-        inner_text(source, element, &mut words);
+        inner_text(source, element, &mut words)?;
         words.text
     } else {
         name
     };
-    match label.char_indices().nth(LABEL) {
+    Ok(match label.char_indices().nth(LABEL) {
         Some((at, _)) => format!("{}...", &label[..at]),
         None => label,
-    }
+    })
 }
 
 struct Words {
@@ -336,57 +343,74 @@ impl Words {
         usize::try_from(self.left).unwrap_or(usize::MAX)
     }
 
-    fn take<S: Source>(&mut self, source: &mut S, element: &S::Element) -> Option<Node> {
-        self.left = self.left.checked_sub(1)?;
-        source.node(element, VALUE)
+    fn take<S: Source>(
+        &mut self,
+        source: &mut S,
+        element: &S::Element,
+    ) -> Result<Option<Node>, S::Error> {
+        let Some(left) = self.left.checked_sub(1) else {
+            return Ok(None);
+        };
+        self.left = left;
+        source.node(element, VALUE).map(Some)
     }
 }
 
-fn inner_text<S: Source>(source: &mut S, element: &S::Element, words: &mut Words) {
-    for child in source.children(element, words.room()) {
+fn inner_text<S: Source>(
+    source: &mut S,
+    element: &S::Element,
+    words: &mut Words,
+) -> Result<(), S::Error> {
+    for child in source.children(element, words.room())? {
         if words.full() {
-            return;
+            return Ok(());
         }
-        let Some(node) = words.take(source, &child) else {
+        let Some(node) = words.take(source, &child)? else {
             continue;
         };
         if node.role.interactive() {
             continue;
         }
         words.add(&shown_text(&node));
-        inner_text(source, &child, words);
+        inner_text(source, &child, words)?;
     }
+    Ok(())
 }
 
 /// The text `element` and everything inside it show, the names of text fields but not what
 /// they hold, which the owner may be typing, in at most a label's length.
-pub(crate) fn context<S: Source>(source: &mut S, element: &S::Element) -> String {
+pub(crate) fn context<S: Source>(source: &mut S, element: &S::Element) -> Result<String, S::Error> {
     let mut words = Words {
         text: String::new(),
         left: GATHERED,
     };
-    gather(source, element, &mut words);
-    match words.text.char_indices().nth(LABEL) {
+    gather(source, element, &mut words)?;
+    Ok(match words.text.char_indices().nth(LABEL) {
         Some((at, _)) => words.text[..at].to_owned(),
         None => words.text,
-    }
+    })
 }
 
-fn gather<S: Source>(source: &mut S, element: &S::Element, words: &mut Words) {
-    let Some(node) = words.take(source, element) else {
-        return;
+fn gather<S: Source>(
+    source: &mut S,
+    element: &S::Element,
+    words: &mut Words,
+) -> Result<(), S::Error> {
+    let Some(node) = words.take(source, element)? else {
+        return Ok(());
     };
     if node.role == Role::TextField {
         words.add(&one_line(&node.name));
     } else {
         words.add(&shown_text(&node));
     }
-    for child in source.children(element, words.room()) {
+    for child in source.children(element, words.room())? {
         if words.full() {
-            return;
+            return Ok(());
         }
-        gather(source, &child, words);
+        gather(source, &child, words)?;
     }
+    Ok(())
 }
 
 fn one_line(text: &str) -> String {

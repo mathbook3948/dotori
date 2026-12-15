@@ -151,7 +151,7 @@ impl Desktop for Atspi {
         let at = id.find('/').ok_or(Failure::Gone)?;
         let root = (id[..at].to_owned(), id[at..].to_owned());
         let mut tree = Tree { bus };
-        walk::read(&mut tree, &root, budget, &mut clock).ok_or(Failure::Gone)
+        walk::read(&mut tree, &root, budget, &mut clock)
     }
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
@@ -202,10 +202,11 @@ struct Tree {
 
 impl Source for Tree {
     type Element = (String, String);
+    type Error = Failure;
 
-    fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Option<Node> {
-        let element = accessible(&self.bus, name, path)?;
-        let role = element.get_role().ok()?;
+    fn node(&mut self, (name, path): &Self::Element, keep: Ends) -> Result<Node, Failure> {
+        let element = accessible(&self.bus, name, path).ok_or(Failure::Gone)?;
+        let role = element.get_role().map_err(|error| missed(&error))?;
         let states = element.get_state().unwrap_or_default();
         let interfaces = element.get_interfaces().unwrap_or_default();
         let secret = role == AtspiRole::PasswordText;
@@ -234,7 +235,7 @@ impl Source for Tree {
                 .and_then(|value| value.current_value().ok())
                 .map(|value| value.to_string());
         }
-        Some(Node {
+        Ok(Node {
             role: role_of(role),
             name: label,
             value,
@@ -252,24 +253,35 @@ impl Source for Tree {
         })
     }
 
-    fn children(&mut self, (name, path): &Self::Element, most: usize) -> Vec<Self::Element> {
+    fn children(
+        &mut self,
+        (name, path): &Self::Element,
+        most: usize,
+    ) -> Result<Vec<Self::Element>, Failure> {
         let Some(proxy) = accessible(&self.bus, name, path) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let count = proxy
-            .child_count()
-            .ok()
-            .and_then(|count| usize::try_from(count).ok())
-            .unwrap_or(0);
-        (0..count.min(most))
-            .filter_map(|index| proxy.get_child_at_index(i32::try_from(index).ok()?).ok())
-            .filter_map(|child| {
-                Some((
-                    child.name_as_str()?.to_owned(),
-                    child.path_as_str().to_owned(),
-                ))
-            })
-            .collect()
+        let count = match proxy.child_count() {
+            Ok(count) => usize::try_from(count).unwrap_or(0),
+            Err(error) if timed_out(&error) => return Err(Failure::Busy),
+            Err(_) => 0,
+        };
+        let mut children = Vec::new();
+        for index in 0..count.min(most) {
+            let Ok(index) = i32::try_from(index) else {
+                break;
+            };
+            match proxy.get_child_at_index(index) {
+                Ok(child) => {
+                    if let Some(name) = child.name_as_str() {
+                        children.push((name.to_owned(), child.path_as_str().to_owned()));
+                    }
+                }
+                Err(error) if timed_out(&error) => return Err(Failure::Busy),
+                Err(_) => {}
+            }
+        }
+        Ok(children)
     }
 }
 
@@ -294,13 +306,12 @@ impl Hands for Tree {
                     .ok_or_else(|| no_action("the element cannot be pressed"))?;
                 pressing
                     .do_action(i32::try_from(index).unwrap_or(i32::MAX))
-                    .map_err(|error| match &error {
-                        zbus::Error::InputOutput(io)
-                            if io.kind() == std::io::ErrorKind::TimedOut =>
-                        {
+                    .map_err(|error| {
+                        if timed_out(&error) {
                             Failure::Unanswered
+                        } else {
+                            failed("the press", &error)
                         }
-                        _ => failed("the press", &error),
                     })?
             }
             Action::SetText(text) => {
@@ -338,6 +349,18 @@ where
 
 fn no_action(why: &str) -> Failure {
     Failure::NoAction(String::from(why))
+}
+
+fn timed_out(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
+}
+
+fn missed(error: &zbus::Error) -> Failure {
+    if timed_out(error) {
+        Failure::Busy
+    } else {
+        Failure::Gone
+    }
 }
 
 fn failed(what: &str, error: &zbus::Error) -> Failure {

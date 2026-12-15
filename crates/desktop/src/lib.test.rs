@@ -7,6 +7,7 @@ use crate::model::States;
 struct Fake {
     windows: Vec<(Window, Program)>,
     read: Vec<String>,
+    busy: bool,
 }
 
 const SHOWN: [u8; 4] = [10, 200, 30, 255];
@@ -19,6 +20,9 @@ impl Desktop for Fake {
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
         assert_eq!(budget, budget.held());
         self.read.push(id.to_owned());
+        if self.busy {
+            return Err(Failure::Busy);
+        }
         Ok((
             Node {
                 role: Role::Text,
@@ -84,6 +88,7 @@ fn desktop() -> Fake {
             (window("4", "Notes"), program("/usr/bin/gnome-text-editor")),
         ],
         read: Vec::new(),
+        busy: false,
     }
 }
 
@@ -270,6 +275,17 @@ fn an_action_is_done_and_the_window_read_again_after_it() {
     };
     assert_eq!(acted, window("4", "Notes"));
     assert_eq!(summary.text, "inside 4");
+    assert_eq!(desktop.read, ["Press Save in 4", "4"]);
+}
+
+#[test]
+fn a_window_whose_app_does_not_answer_after_an_action_may_have_taken_it() {
+    let mut desktop = desktop();
+    desktop.busy = true;
+    assert_eq!(
+        answer(&mut desktop, own(), act_on("4")),
+        Answer::Failed(Failure::Unanswered)
+    );
     assert_eq!(desktop.read, ["Press Save in 4", "4"]);
 }
 

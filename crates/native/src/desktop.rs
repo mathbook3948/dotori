@@ -101,6 +101,8 @@ pub enum Unread {
     NoAction(String),
     /// The app was asked to act but did not answer in time, so it may have acted.
     Unanswered,
+    /// The app did not answer a reading in time, as when it is busy or still starting.
+    Busy,
     /// The operating system failed, and how.
     Failed(String),
 }
@@ -243,9 +245,10 @@ impl Reader {
         self.root.clone().map(|root| Element(root, PhantomData))
     }
 
-    /// The element without its children, or nothing when it is gone. Of a long value it takes
-    /// only what `keep` keeps, and of a password field no value at all.
-    pub fn info(&self, element: &Element<'_>, keep: Ends) -> Option<ElementInfo> {
+    /// The element without its children: [`Unread::Gone`] when it is gone, and [`Unread::Busy`]
+    /// when its app did not answer in time. Of a long value it takes only what `keep` keeps, and
+    /// of a password field no value at all.
+    pub fn info(&self, element: &Element<'_>, keep: Ends) -> Result<ElementInfo, Unread> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             self.inner.info(&element.0, keep)
@@ -270,15 +273,17 @@ impl Reader {
         }
     }
 
-    /// The first `most` elements right inside `element`, the rest never asked for.
-    pub fn children(&self, element: &Element<'_>, most: usize) -> Vec<Element<'_>> {
+    /// The first `most` elements right inside `element`, the rest never asked for, or
+    /// [`Unread::Busy`] when its app did not answer in time.
+    pub fn children(&self, element: &Element<'_>, most: usize) -> Result<Vec<Element<'_>>, Unread> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            self.inner
-                .children(&element.0, most)
+            Ok(self
+                .inner
+                .children(&element.0, most)?
                 .into_iter()
                 .map(|child| Element(child, PhantomData))
-                .collect()
+                .collect())
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
@@ -400,8 +405,12 @@ mod windows_desktop {
         Unread::Failed(error.message())
     }
 
+    fn timed_out(error: &windows::core::Error) -> bool {
+        error.code().0.cast_unsigned() == UIA_E_TIMEOUT
+    }
+
     fn pressed(error: windows::core::Error) -> Unread {
-        if error.code().0.cast_unsigned() == UIA_E_TIMEOUT {
+        if timed_out(&error) {
             Unread::Unanswered
         } else {
             failed(error)
@@ -740,7 +749,13 @@ mod windows_desktop {
                 let walker = automation.ControlViewWalker().map_err(failed)?;
                 let root = automation
                     .ElementFromHandleBuildCache(window, &cache)
-                    .map_err(|_| Unread::Gone)?;
+                    .map_err(|error| {
+                        if timed_out(&error) {
+                            Unread::Busy
+                        } else {
+                            Unread::Gone
+                        }
+                    })?;
                 (cache, walker, root)
             };
             Ok((
@@ -758,12 +773,12 @@ mod windows_desktop {
             &self,
             element: &IUIAutomationElement,
             keep: Ends,
-        ) -> Option<ElementInfo> {
+        ) -> Result<ElementInfo, Unread> {
             // ast-grep-ignore
             // SAFETY: `element` is a live element built with this reader's cache, read from its cache.
             unsafe {
-                let kind = element.CachedControlType().ok()?.0;
-                let name = element.CachedName().ok()?.to_string();
+                let kind = element.CachedControlType().map_err(|_| Unread::Gone)?.0;
+                let name = element.CachedName().map_err(|_| Unread::Gone)?.to_string();
                 let secret = element
                     .CachedIsPassword()
                     .map_or(true, |secret| secret.as_bool());
@@ -808,7 +823,7 @@ mod windows_desktop {
                     )
                     .and_then(|pattern| pattern.CachedIsSelected())
                     .is_ok_and(|selected| selected.as_bool());
-                Some(ElementInfo {
+                Ok(ElementInfo {
                     kind: Kind::Uia(kind),
                     name,
                     value,
@@ -866,30 +881,41 @@ mod windows_desktop {
             &self,
             element: &IUIAutomationElement,
             most: usize,
-        ) -> Vec<IUIAutomationElement> {
+        ) -> Result<Vec<IUIAutomationElement>, Unread> {
             let mut found = Vec::new();
             if most == 0 {
-                return found;
+                return Ok(found);
             }
             // ast-grep-ignore
             // SAFETY: `element` and each child are live elements, and the walker and cache are this reader's own.
             unsafe {
-                let mut next = self
-                    .walker
-                    .GetFirstChildElementBuildCache(element, &self.cache)
-                    .ok();
+                let mut next = answered(
+                    self.walker
+                        .GetFirstChildElementBuildCache(element, &self.cache),
+                )?;
                 while let Some(child) = next {
                     next = if found.len() + 1 < most {
-                        self.walker
-                            .GetNextSiblingElementBuildCache(&child, &self.cache)
-                            .ok()
+                        answered(
+                            self.walker
+                                .GetNextSiblingElementBuildCache(&child, &self.cache),
+                        )?
                     } else {
                         None
                     };
                     found.push(child);
                 }
             }
-            found
+            Ok(found)
+        }
+    }
+
+    fn answered(
+        found: windows::core::Result<IUIAutomationElement>,
+    ) -> Result<Option<IUIAutomationElement>, Unread> {
+        match found {
+            Ok(element) => Ok(Some(element)),
+            Err(error) if timed_out(&error) => Err(Unread::Busy),
+            Err(_) => Ok(None),
         }
     }
 
@@ -1037,18 +1063,27 @@ mod macos_desktop {
         unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) }
     }
 
-    fn attribute(element: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
+    fn asked(element: &AXUIElement, name: &str) -> Result<Option<CFRetained<CFType>>, Unread> {
         let name = CFString::from_str(name);
         let mut value: *const CFType = std::ptr::null();
         // ast-grep-ignore
         // SAFETY: `value` is a live pointer the call fills with a value it retained for us, or leaves null.
         let error = unsafe { element.copy_attribute_value(&name, NonNull::from(&mut value)) };
-        if error != AXError::Success {
-            return None;
+        match error {
+            // ast-grep-ignore
+            // SAFETY: on success the value is a CF object whose one retain is ours.
+            AXError::Success => {
+                Ok(NonNull::new(value.cast_mut())
+                    .map(|value| unsafe { CFRetained::from_raw(value) }))
+            }
+            AXError::CannotComplete => Err(Unread::Busy),
+            AXError::InvalidUIElement => Err(Unread::Gone),
+            _ => Ok(None),
         }
-        // ast-grep-ignore
-        // SAFETY: on success the value is a CF object whose one retain is ours.
-        NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })
+    }
+
+    fn attribute(element: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
+        asked(element, name).ok().flatten()
     }
 
     fn ranged(element: &AXUIElement, location: usize, length: usize) -> Option<String> {
@@ -1100,9 +1135,9 @@ mod macos_desktop {
             .unwrap_or_default()
     }
 
-    fn children(element: &AXUIElement, most: usize) -> Vec<Ax> {
+    fn children(element: &AXUIElement, most: usize) -> Result<Vec<Ax>, Unread> {
         if most == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let name = CFString::from_str("AXChildren");
         let mut array: *const CFArray = std::ptr::null();
@@ -1116,14 +1151,16 @@ mod macos_desktop {
                 NonNull::from(&mut array),
             )
         };
-        if error != AXError::Success {
-            return Vec::new();
+        match error {
+            AXError::Success => {}
+            AXError::CannotComplete => return Err(Unread::Busy),
+            _ => return Ok(Vec::new()),
         }
         // ast-grep-ignore
         // SAFETY: on success the array is a CF object whose one retain is ours.
-        NonNull::new(array.cast_mut())
+        Ok(NonNull::new(array.cast_mut())
             .map(|array| listed(unsafe { CFRetained::from_raw(array) }))
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
     fn listed(array: CFRetained<CFArray>) -> Vec<Ax> {
@@ -1368,15 +1405,25 @@ mod macos_desktop {
             // ast-grep-ignore
             // SAFETY: `app` is a live element, and the value a CF boolean, as the attribute takes.
             let _ = unsafe { app.set_attribute_value(&manual, CFBoolean::new(true)) };
-            elements(&app, "AXWindows")
+            asked(&app, "AXWindows")?
+                .and_then(|value| value.downcast::<CFArray>().ok())
+                .map(listed)
+                .unwrap_or_default()
                 .into_iter()
                 .find(|window| self::number(window) == Some(number))
                 .map(|window| (Self, window))
                 .ok_or(Unread::Gone)
         }
 
-        pub(super) fn info(&self, element: &AXUIElement, keep: Ends) -> Option<ElementInfo> {
-            let role = text(element, "AXRole")?;
+        pub(super) fn info(
+            &self,
+            element: &AXUIElement,
+            keep: Ends,
+        ) -> Result<ElementInfo, Unread> {
+            let role = asked(element, "AXRole")?
+                .and_then(|role| role.downcast::<CFString>().ok())
+                .map(|role| role.to_string())
+                .ok_or(Unread::Gone)?;
             let subrole = text(element, "AXSubrole");
             let secret = subrole.as_deref() == Some(SECURE_FIELD);
             let name = text(element, "AXTitle")
@@ -1401,7 +1448,7 @@ mod macos_desktop {
                 value(element, keep)
             };
             let expanded = flag(element, "AXExpanded").or_else(|| flag(element, "AXDisclosing"));
-            Some(ElementInfo {
+            Ok(ElementInfo {
                 kind: Kind::Ax { role, subrole },
                 name,
                 value,
@@ -1414,7 +1461,11 @@ mod macos_desktop {
             })
         }
 
-        pub(super) fn children(&self, element: &AXUIElement, most: usize) -> Vec<Ax> {
+        pub(super) fn children(
+            &self,
+            element: &AXUIElement,
+            most: usize,
+        ) -> Result<Vec<Ax>, Unread> {
             children(element, most)
         }
 
@@ -1492,9 +1543,7 @@ mod macos_desktop {
             AXError::InvalidUIElement => Unread::Failed(String::from(
                 "the element went away before dotori could act on it",
             )),
-            AXError::CannotComplete => Unread::Failed(String::from(
-                "the app did not answer in time, as when it is busy",
-            )),
+            AXError::CannotComplete => Unread::Unanswered,
             error => Unread::Failed(format!(
                 "macOS refused to {what} this element ({})",
                 error.0

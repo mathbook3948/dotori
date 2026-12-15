@@ -18,7 +18,8 @@ const NO_VALUE: Ends = Ends { head: 0, tail: 0 };
 
 /// Finds the element `target` names under `root` again and does `action` to it, refusing when
 /// anything on the way down, the text around it, or the element and what it is called differ
-/// from what the reading saw.
+/// from what the reading saw, or are gone. When the app does not answer while the element is
+/// looked for, nothing is done and the answer is [`Failure::Busy`].
 pub(crate) fn act<S: Hands>(
     source: &mut S,
     root: &S::Element,
@@ -28,7 +29,10 @@ pub(crate) fn act<S: Hands>(
     if target.steps.len() != target.path.len() {
         return Err(Failure::Changed);
     }
-    at(source, root, 0, target, action)
+    at(source, root, 0, target, action).map_err(|failure| match failure {
+        Failure::Gone => Failure::Changed,
+        failure => failure,
+    })
 }
 
 fn at<S: Hands>(
@@ -40,20 +44,20 @@ fn at<S: Hands>(
 ) -> Result<(), Failure> {
     if let Some(near) = &target.near
         && usize::try_from(near.depth).ok() == Some(depth)
-        && context(source, element) != near.text
+        && context(source, element)? != near.text
     {
         return Err(Failure::Changed);
     }
     let (Some(&index), Some(step)) = (target.path.get(depth), target.steps.get(depth)) else {
         return act_on(source, element, target, action);
     };
-    let node = source.node(element, NO_VALUE).ok_or(Failure::Changed)?;
+    let node = source.node(element, NO_VALUE)?;
     if node.role != step.role || own_name(&node) != step.name {
         return Err(Failure::Changed);
     }
     let index = usize::try_from(index).map_err(|_| Failure::Changed)?;
     let child = source
-        .children(element, index.saturating_add(1))
+        .children(element, index.saturating_add(1))?
         .into_iter()
         .nth(index)
         .ok_or(Failure::Changed)?;
@@ -66,10 +70,10 @@ fn act_on<S: Hands>(
     target: &Target,
     action: &Action,
 ) -> Result<(), Failure> {
-    let node = source.node(element, NO_VALUE).ok_or(Failure::Changed)?;
+    let node = source.node(element, NO_VALUE)?;
     if node.role != target.role
         || own_name(&node) != target.name
-        || label(source, element, &node) != target.label
+        || label(source, element, &node)? != target.label
     {
         return Err(Failure::Changed);
     }
