@@ -244,6 +244,8 @@ pub(crate) struct ChatView {
     preview: Option<Arc<RenderImage>>,
     focus_card: bool,
     focus_composer: bool,
+    focus_drawer: bool,
+    drawer_behind: bool,
     keys: FocusHandle,
     _uncopy: Option<Task<()>>,
     title: Title,
@@ -425,12 +427,20 @@ impl ChatView {
 
     fn back_to_chat(&mut self, cx: &mut Context<Self>) {
         self.turn_to(Showing::Chat, cx);
-        self.focus_composer = true;
+        if std::mem::take(&mut self.drawer_behind) {
+            self.drawer = Some(Fold::open(Instant::now()));
+            self.focus_drawer = true;
+        } else {
+            self.focus_composer = true;
+        }
     }
 
     fn turn_to(&mut self, showing: Showing, cx: &mut Context<Self>) {
         if self.showing == Showing::Settings && showing != Showing::Settings {
             self.keep_settings(cx);
+        }
+        if self.showing == Showing::Chat && showing != Showing::Chat {
+            self.drawer_behind = self.drawer.is_some_and(|drawer| drawer.opens());
         }
         self.showing = showing;
         if showing != Showing::Chat {
@@ -602,6 +612,8 @@ impl ChatView {
             preview: None,
             focus_card: false,
             focus_composer: false,
+            focus_drawer: false,
+            drawer_behind: false,
             keys: cx.focus_handle(),
             _uncopy: None,
             title: Title::new(identity::name),
@@ -2960,6 +2972,10 @@ impl Render for ChatView {
         if self.focus_composer && self.showing == Showing::Chat {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
+        }
+        if self.focus_drawer && self.showing == Showing::Chat {
+            self.focus_drawer = false;
+            window.focus(&self.drawer_focus);
         }
         let theme = Theme::of(window);
         self.look_at_sent(cx);
