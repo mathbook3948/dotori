@@ -91,6 +91,9 @@ pub enum Failure {
     /// The app was asked to take the action but did not answer in time, as when a press opens a
     /// dialog that waits for the owner, so the action may have been taken.
     Unanswered,
+    /// The app did not answer in time, as when it is busy or still starting, so the window was
+    /// not read and nothing was done to it.
+    Busy,
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -138,6 +141,10 @@ impl Failure {
                 "the app was asked but did not answer in time, as when the press opened a dialog \
                  that waits for the owner, so it may have been done; read the window again before \
                  trying again",
+            ),
+            Self::Busy => String::from(
+                "the app did not answer in time, as when it is busy or still starting, so nothing \
+                 was read or done; ask again in a moment",
             ),
             Self::Other(why) => why.clone(),
         }

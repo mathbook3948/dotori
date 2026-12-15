@@ -110,7 +110,7 @@ impl Desktop for Native {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;
         let mut source = Opened(&reader);
-        walk::read(&mut source, &root, budget, &mut clock).ok_or(Failure::Gone)
+        walk::read(&mut source, &root, budget, &mut clock)
     }
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
@@ -130,13 +130,18 @@ struct Opened<'r>(&'r Reader);
 
 impl<'r> Source for Opened<'r> {
     type Element = Element<'r>;
+    type Error = Failure;
 
-    fn node(&mut self, element: &Element<'r>, keep: Ends) -> Option<Node> {
-        self.0.info(element, keep).map(node)
+    fn node(&mut self, element: &Element<'r>, keep: Ends) -> Result<Node, Failure> {
+        self.0.info(element, keep).map(node).map_err(failure)
     }
 
-    fn children(&mut self, element: &Element<'r>, most: usize) -> Vec<Element<'r>> {
-        self.0.children(element, most)
+    fn children(
+        &mut self,
+        element: &Element<'r>,
+        most: usize,
+    ) -> Result<Vec<Element<'r>>, Failure> {
+        self.0.children(element, most).map_err(failure)
     }
 }
 
@@ -160,6 +165,7 @@ fn failure(unread: Unread) -> Failure {
         Unread::NoCapture => Failure::NoCapture,
         Unread::NoAction(why) => Failure::NoAction(why),
         Unread::Unanswered => Failure::Unanswered,
+        Unread::Busy => Failure::Busy,
         Unread::Failed(why) => Failure::Other(why),
     }
 }

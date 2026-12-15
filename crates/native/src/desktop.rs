@@ -101,6 +101,8 @@ pub enum Unread {
     NoAction(String),
     /// The app was asked to act but did not answer in time, so it may have acted.
     Unanswered,
+    /// The app did not answer a reading in time, as when it is busy or still starting.
+    Busy,
     /// The operating system failed, and how.
     Failed(String),
 }
@@ -243,9 +245,10 @@ impl Reader {
         self.root.clone().map(|root| Element(root, PhantomData))
     }
 
-    /// The element without its children, or nothing when it is gone. Of a long value it takes
-    /// only what `keep` keeps, and of a password field no value at all.
-    pub fn info(&self, element: &Element<'_>, keep: Ends) -> Option<ElementInfo> {
+    /// The element without its children: [`Unread::Gone`] when it is gone, and [`Unread::Busy`]
+    /// when its app did not answer in time. Of a long value it takes only what `keep` keeps, and
+    /// of a password field no value at all.
+    pub fn info(&self, element: &Element<'_>, keep: Ends) -> Result<ElementInfo, Unread> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             self.inner.info(&element.0, keep)
@@ -270,15 +273,17 @@ impl Reader {
         }
     }
 
-    /// The first `most` elements right inside `element`, the rest never asked for.
-    pub fn children(&self, element: &Element<'_>, most: usize) -> Vec<Element<'_>> {
+    /// The first `most` elements right inside `element`, the rest never asked for, or
+    /// [`Unread::Busy`] when its app did not answer in time.
+    pub fn children(&self, element: &Element<'_>, most: usize) -> Result<Vec<Element<'_>>, Unread> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            self.inner
-                .children(&element.0, most)
+            Ok(self
+                .inner
+                .children(&element.0, most)?
                 .into_iter()
                 .map(|child| Element(child, PhantomData))
-                .collect()
+                .collect())
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
@@ -400,8 +405,12 @@ mod windows_desktop {
         Unread::Failed(error.message())
     }
 
-    fn pressed(error: windows::core::Error) -> Unread {
-        if error.code().0.cast_unsigned() == UIA_E_TIMEOUT {
+    fn timed_out(error: &windows::core::Error) -> bool {
+        error.code().0.cast_unsigned() == UIA_E_TIMEOUT
+    }
+
+    fn acting(error: windows::core::Error) -> Unread {
+        if timed_out(&error) {
             Unread::Unanswered
         } else {
             failed(error)
@@ -412,24 +421,28 @@ mod windows_desktop {
         // ast-grep-ignore
         // SAFETY: `element` is a live element, and each pattern asked of it is used only here.
         unsafe {
-            if let Ok(pattern) =
-                element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-            {
-                return pattern.Invoke().map_err(pressed);
+            if let Some(pattern) = answered(
+                element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId),
+            )? {
+                return pattern.Invoke().map_err(acting);
             }
-            if let Ok(pattern) =
-                element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
-            {
-                return pattern.Toggle().map_err(pressed);
+            if let Some(pattern) = answered(
+                element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId),
+            )? {
+                return pattern.Toggle().map_err(acting);
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
-                UIA_SelectionItemPatternId,
-            ) {
-                return pattern.Select().map_err(pressed);
+            if let Some(pattern) = answered(
+                element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                ),
+            )? {
+                return pattern.Select().map_err(acting);
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
-                UIA_ExpandCollapsePatternId,
-            ) {
+            if let Some(pattern) = answered(
+                element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                    UIA_ExpandCollapsePatternId,
+                ),
+            )? {
                 let open = pattern.CurrentExpandCollapseState().is_ok_and(|state| {
                     state == ExpandCollapseState_Expanded
                         || state == ExpandCollapseState_PartiallyExpanded
@@ -439,14 +452,14 @@ mod windows_desktop {
                 } else {
                     pattern.Expand()
                 }
-                .map_err(pressed);
+                .map_err(acting);
             }
-            if let Ok(pattern) = element
-                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            if let Some(pattern) = answered(
+                element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
                     UIA_LegacyIAccessiblePatternId,
-                )
-            {
-                return pattern.DoDefaultAction().map_err(pressed);
+                ),
+            )? {
+                return pattern.DoDefaultAction().map_err(acting);
             }
         }
         Err(Unread::NoAction(String::from(
@@ -740,7 +753,13 @@ mod windows_desktop {
                 let walker = automation.ControlViewWalker().map_err(failed)?;
                 let root = automation
                     .ElementFromHandleBuildCache(window, &cache)
-                    .map_err(|_| Unread::Gone)?;
+                    .map_err(|error| {
+                        if timed_out(&error) {
+                            Unread::Busy
+                        } else {
+                            Unread::Gone
+                        }
+                    })?;
                 (cache, walker, root)
             };
             Ok((
@@ -758,19 +777,19 @@ mod windows_desktop {
             &self,
             element: &IUIAutomationElement,
             keep: Ends,
-        ) -> Option<ElementInfo> {
+        ) -> Result<ElementInfo, Unread> {
             // ast-grep-ignore
             // SAFETY: `element` is a live element built with this reader's cache, read from its cache.
             unsafe {
-                let kind = element.CachedControlType().ok()?.0;
-                let name = element.CachedName().ok()?.to_string();
+                let kind = element.CachedControlType().map_err(|_| Unread::Gone)?.0;
+                let name = element.CachedName().map_err(|_| Unread::Gone)?.to_string();
                 let secret = element
                     .CachedIsPassword()
                     .map_or(true, |secret| secret.as_bool());
                 let value = if secret {
                     None
                 } else {
-                    value(element, kind, keep)
+                    value(element, kind, keep)?
                 };
                 let checked = element
                     .GetCachedPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
@@ -808,7 +827,7 @@ mod windows_desktop {
                     )
                     .and_then(|pattern| pattern.CachedIsSelected())
                     .is_ok_and(|selected| selected.as_bool());
-                Some(ElementInfo {
+                Ok(ElementInfo {
                     kind: Kind::Uia(kind),
                     name,
                     value,
@@ -840,11 +859,13 @@ mod windows_desktop {
                     let _ = item.ScrollIntoView();
                 }
                 match act {
-                    Act::Focus => element.SetFocus().map_err(failed),
+                    Act::Focus => element.SetFocus().map_err(acting),
                     Act::SetText(text) => {
-                        let value = element
-                            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                            .map_err(|_| {
+                        let value =
+                            answered(element.GetCurrentPatternAs::<IUIAutomationValuePattern>(
+                                UIA_ValuePatternId,
+                            ))?
+                            .ok_or_else(|| {
                                 Unread::NoAction(String::from("the element takes no text"))
                             })?;
                         if value
@@ -855,7 +876,7 @@ mod windows_desktop {
                                 "the element's text cannot be changed",
                             )));
                         }
-                        value.SetValue(&BSTR::from(text)).map_err(failed)
+                        value.SetValue(&BSTR::from(text)).map_err(acting)
                     }
                     Act::Press => press(element),
                 }
@@ -866,71 +887,95 @@ mod windows_desktop {
             &self,
             element: &IUIAutomationElement,
             most: usize,
-        ) -> Vec<IUIAutomationElement> {
+        ) -> Result<Vec<IUIAutomationElement>, Unread> {
             let mut found = Vec::new();
             if most == 0 {
-                return found;
+                return Ok(found);
             }
             // ast-grep-ignore
             // SAFETY: `element` and each child are live elements, and the walker and cache are this reader's own.
             unsafe {
-                let mut next = self
-                    .walker
-                    .GetFirstChildElementBuildCache(element, &self.cache)
-                    .ok();
+                let mut next = answered(
+                    self.walker
+                        .GetFirstChildElementBuildCache(element, &self.cache),
+                )?;
                 while let Some(child) = next {
                     next = if found.len() + 1 < most {
-                        self.walker
-                            .GetNextSiblingElementBuildCache(&child, &self.cache)
-                            .ok()
+                        answered(
+                            self.walker
+                                .GetNextSiblingElementBuildCache(&child, &self.cache),
+                        )?
                     } else {
                         None
                     };
                     found.push(child);
                 }
             }
-            found
+            Ok(found)
         }
     }
 
-    fn value(element: &IUIAutomationElement, kind: i32, keep: Ends) -> Option<Text> {
+    fn answered<T>(asked: windows::core::Result<T>) -> Result<Option<T>, Unread> {
+        match asked {
+            Ok(found) => Ok(Some(found)),
+            Err(error) if timed_out(&error) => Err(Unread::Busy),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn value(
+        element: &IUIAutomationElement,
+        kind: i32,
+        keep: Ends,
+    ) -> Result<Option<Text>, Unread> {
         if (kind == UIA_DocumentControlTypeId.0 || kind == UIA_EditControlTypeId.0)
-            && let Some(text) = document(element, keep)
+            && let Some(text) = document(element, keep)?
         {
-            return Some(text);
+            return Ok(Some(text));
         }
         // ast-grep-ignore
         // SAFETY: `element` is a live element built with a cache that holds its value pattern.
-        let value = unsafe {
+        let value = answered(unsafe {
             element
                 .GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .and_then(|pattern| pattern.CurrentValue())
-        };
-        let value = value.ok()?.to_string();
-        (!value.is_empty()).then(|| keep.of(&value))
+        })?;
+        Ok(value
+            .map(|value| value.to_string())
+            .filter(|value| !value.is_empty())
+            .map(|value| keep.of(&value)))
     }
 
-    fn document(element: &IUIAutomationElement, keep: Ends) -> Option<Text> {
+    fn document(element: &IUIAutomationElement, keep: Ends) -> Result<Option<Text>, Unread> {
         let both = keep.head + keep.tail;
-        let asked = i32::try_from(both + 1).ok()?;
-        let tail = i32::try_from(keep.tail).ok()?;
+        let (Ok(asked), Ok(tail)) = (i32::try_from(both + 1), i32::try_from(keep.tail)) else {
+            return Ok(None);
+        };
         // ast-grep-ignore
         // SAFETY: `element` is a live element built with a cache that holds its text pattern, and each range is one it gave.
         unsafe {
-            let range = element
-                .GetCachedPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
-                .and_then(|pattern| pattern.DocumentRange())
-                .ok()?;
-            let start = range.GetText(asked).ok()?;
+            let Some(range) = answered(
+                element
+                    .GetCachedPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                    .and_then(|pattern| pattern.DocumentRange()),
+            )?
+            else {
+                return Ok(None);
+            };
+            let Some(start) = answered(range.GetText(asked))? else {
+                return Ok(None);
+            };
             if start.is_empty() {
-                return None;
+                return Ok(None);
             }
             if start.len() <= both {
-                return Some(Text::Whole(start.to_string()));
+                return Ok(Some(Text::Whole(start.to_string())));
             }
-            let end = range.Clone().ok()?;
-            let tail = end
-                .MoveEndpointByRange(
+            let Some(end) = answered(range.Clone())? else {
+                return Ok(None);
+            };
+            let tail = answered(
+                end.MoveEndpointByRange(
                     TextPatternRangeEndpoint_Start,
                     &range,
                     TextPatternRangeEndpoint_End,
@@ -942,14 +987,15 @@ mod windows_desktop {
                         -tail,
                     )
                 })
-                .and_then(|_| end.GetText(tail))
-                .map(|tail| tail.to_string())
-                .unwrap_or_default();
-            Some(Text::Ends {
+                .and_then(|_| end.GetText(tail)),
+            )?
+            .map(|tail| tail.to_string())
+            .unwrap_or_default();
+            Ok(Some(Text::Ends {
                 head: start.to_string().chars().take(keep.head).collect(),
                 cut: None,
                 tail,
-            })
+            }))
         }
     }
 }
@@ -967,6 +1013,7 @@ mod macos_desktop {
     use objc2::rc::Retained;
 
     use objc2_app_kit::NSApplicationActivationPolicy;
+    use objc2_app_kit::NSRunningApplication;
     use objc2_app_kit::NSWorkspace;
     use objc2_application_services::AXError;
     use objc2_application_services::AXIsProcessTrusted;
@@ -1037,28 +1084,42 @@ mod macos_desktop {
         unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) }
     }
 
-    fn attribute(element: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
+    fn attribute(element: &AXUIElement, name: &str) -> Result<Option<CFRetained<CFType>>, Unread> {
         let name = CFString::from_str(name);
         let mut value: *const CFType = std::ptr::null();
         // ast-grep-ignore
         // SAFETY: `value` is a live pointer the call fills with a value it retained for us, or leaves null.
         let error = unsafe { element.copy_attribute_value(&name, NonNull::from(&mut value)) };
-        if error != AXError::Success {
-            return None;
+        match error {
+            // ast-grep-ignore
+            // SAFETY: on success the value is a CF object whose one retain is ours.
+            AXError::Success => {
+                Ok(NonNull::new(value.cast_mut())
+                    .map(|value| unsafe { CFRetained::from_raw(value) }))
+            }
+            AXError::CannotComplete => Err(Unread::Busy),
+            AXError::InvalidUIElement => Err(Unread::Gone),
+            _ => Ok(None),
         }
-        // ast-grep-ignore
-        // SAFETY: on success the value is a CF object whose one retain is ours.
-        NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })
     }
 
-    fn ranged(element: &AXUIElement, location: usize, length: usize) -> Option<String> {
-        let range = CFRange {
-            location: CFIndex::try_from(location).ok()?,
-            length: CFIndex::try_from(length).ok()?,
+    fn ranged(
+        element: &AXUIElement,
+        location: usize,
+        length: usize,
+    ) -> Result<Option<String>, Unread> {
+        let (Ok(location), Ok(length)) = (CFIndex::try_from(location), CFIndex::try_from(length))
+        else {
+            return Ok(None);
         };
+        let range = CFRange { location, length };
         // ast-grep-ignore
         // SAFETY: the pointer is to a live CFRange, the type the call is told it reads.
-        let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) }?;
+        let Some(range) =
+            (unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) })
+        else {
+            return Ok(None);
+        };
         let name = CFString::from_str("AXStringForRange");
         let mut value: *const CFType = std::ptr::null();
         // ast-grep-ignore
@@ -1066,43 +1127,47 @@ mod macos_desktop {
         let error = unsafe {
             element.copy_parameterized_attribute_value(&name, &range, NonNull::from(&mut value))
         };
-        if error != AXError::Success {
-            return None;
+        match error {
+            AXError::Success => {}
+            AXError::CannotComplete => return Err(Unread::Busy),
+            AXError::InvalidUIElement => return Err(Unread::Gone),
+            _ => return Ok(None),
         }
         // ast-grep-ignore
         // SAFETY: on success the value is a CF object whose one retain is ours.
-        let value =
-            NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })?;
-        value
-            .downcast::<CFString>()
-            .ok()
-            .map(|text| text.to_string())
+        Ok(NonNull::new(value.cast_mut())
+            .map(|value| unsafe { CFRetained::from_raw(value) })
+            .and_then(|value| value.downcast::<CFString>().ok())
+            .map(|text| text.to_string()))
     }
 
-    fn text(element: &AXUIElement, name: &str) -> Option<String> {
-        attribute(element, name)?
-            .downcast::<CFString>()
-            .ok()
-            .map(|text| text.to_string())
+    fn text(element: &AXUIElement, name: &str) -> Result<Option<String>, Unread> {
+        Ok(attribute(element, name)?
+            .and_then(|value| value.downcast::<CFString>().ok())
+            .map(|text| text.to_string()))
     }
 
-    fn flag(element: &AXUIElement, name: &str) -> Option<bool> {
-        attribute(element, name)?
-            .downcast::<CFBoolean>()
-            .ok()
-            .map(|flag| flag.as_bool())
+    fn flag(element: &AXUIElement, name: &str) -> Result<Option<bool>, Unread> {
+        Ok(attribute(element, name)?
+            .and_then(|value| value.downcast::<CFBoolean>().ok())
+            .map(|flag| flag.as_bool()))
     }
 
-    fn elements(element: &AXUIElement, name: &str) -> Vec<Ax> {
-        attribute(element, name)
+    fn elements(element: &AXUIElement, name: &str) -> Result<Vec<Ax>, Unread> {
+        Ok(attribute(element, name)?
             .and_then(|value| value.downcast::<CFArray>().ok())
             .map(listed)
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
-    fn children(element: &AXUIElement, most: usize) -> Vec<Ax> {
+    fn running(pid: i32) -> bool {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .is_some_and(|app| !app.isTerminated())
+    }
+
+    fn children(element: &AXUIElement, most: usize) -> Result<Vec<Ax>, Unread> {
         if most == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let name = CFString::from_str("AXChildren");
         let mut array: *const CFArray = std::ptr::null();
@@ -1116,14 +1181,16 @@ mod macos_desktop {
                 NonNull::from(&mut array),
             )
         };
-        if error != AXError::Success {
-            return Vec::new();
+        match error {
+            AXError::Success => {}
+            AXError::CannotComplete => return Err(Unread::Busy),
+            _ => return Ok(Vec::new()),
         }
         // ast-grep-ignore
         // SAFETY: on success the array is a CF object whose one retain is ours.
-        NonNull::new(array.cast_mut())
+        Ok(NonNull::new(array.cast_mut())
             .map(|array| listed(unsafe { CFRetained::from_raw(array) }))
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
     fn listed(array: CFRetained<CFArray>) -> Vec<Ax> {
@@ -1187,7 +1254,7 @@ mod macos_desktop {
                 .map(|path| PathBuf::from(path.to_string()));
             let active = app.isActive();
             let element = app_element(pid);
-            for window in elements(&element, "AXWindows") {
+            for window in elements(&element, "AXWindows").unwrap_or_default() {
                 let Some(number) = number(&window) else {
                     continue;
                 };
@@ -1195,8 +1262,8 @@ mod macos_desktop {
                     id: format!("{id}:{number}"),
                     pid: id,
                     app: name.clone(),
-                    title: text(&window, "AXTitle").unwrap_or_default(),
-                    focused: active && flag(&window, "AXMain").unwrap_or(false),
+                    title: text(&window, "AXTitle").ok().flatten().unwrap_or_default(),
+                    focused: active && flag(&window, "AXMain").ok().flatten().unwrap_or(false),
                     executable: executable.clone(),
                     bundle: bundle.clone(),
                 });
@@ -1368,53 +1435,71 @@ mod macos_desktop {
             // ast-grep-ignore
             // SAFETY: `app` is a live element, and the value a CF boolean, as the attribute takes.
             let _ = unsafe { app.set_attribute_value(&manual, CFBoolean::new(true)) };
-            elements(&app, "AXWindows")
+            let windows = elements(&app, "AXWindows").map_err(|unread| {
+                if unread == Unread::Busy && !running(pid) {
+                    Unread::Gone
+                } else {
+                    unread
+                }
+            })?;
+            windows
                 .into_iter()
                 .find(|window| self::number(window) == Some(number))
                 .map(|window| (Self, window))
                 .ok_or(Unread::Gone)
         }
 
-        pub(super) fn info(&self, element: &AXUIElement, keep: Ends) -> Option<ElementInfo> {
-            let role = text(element, "AXRole")?;
-            let subrole = text(element, "AXSubrole");
+        pub(super) fn info(
+            &self,
+            element: &AXUIElement,
+            keep: Ends,
+        ) -> Result<ElementInfo, Unread> {
+            let role = text(element, "AXRole")?.ok_or(Unread::Gone)?;
+            let subrole = text(element, "AXSubrole")?;
             let secret = subrole.as_deref() == Some(SECURE_FIELD);
-            let name = text(element, "AXTitle")
-                .filter(|title| !title.is_empty())
-                .or_else(|| text(element, "AXDescription"))
-                .unwrap_or_default();
-            let checked = (!secret && matches!(role.as_str(), "AXCheckBox" | "AXRadioButton"))
-                .then(|| {
-                    attribute(element, "AXValue")
-                        .and_then(|value| value.downcast::<CFNumber>().ok())
-                        .and_then(|value| value.as_i64())
-                        .and_then(|value| match value {
-                            0 => Some(false),
-                            1 => Some(true),
-                            _ => None,
-                        })
-                })
-                .flatten();
+            let name = match text(element, "AXTitle")?.filter(|title| !title.is_empty()) {
+                Some(title) => title,
+                None => text(element, "AXDescription")?.unwrap_or_default(),
+            };
+            let checked = if !secret && matches!(role.as_str(), "AXCheckBox" | "AXRadioButton") {
+                attribute(element, "AXValue")?
+                    .and_then(|value| value.downcast::<CFNumber>().ok())
+                    .and_then(|value| value.as_i64())
+                    .and_then(|value| match value {
+                        0 => Some(false),
+                        1 => Some(true),
+                        _ => None,
+                    })
+            } else {
+                None
+            };
             let value = if secret || checked.is_some() {
                 None
             } else {
-                value(element, keep)
+                value(element, keep)?
             };
-            let expanded = flag(element, "AXExpanded").or_else(|| flag(element, "AXDisclosing"));
-            Some(ElementInfo {
+            let expanded = match flag(element, "AXExpanded")? {
+                Some(expanded) => Some(expanded),
+                None => flag(element, "AXDisclosing")?,
+            };
+            Ok(ElementInfo {
                 kind: Kind::Ax { role, subrole },
                 name,
                 value,
-                focused: flag(element, "AXFocused").unwrap_or(false),
-                enabled: flag(element, "AXEnabled").unwrap_or(true),
-                selected: flag(element, "AXSelected").unwrap_or(false),
+                focused: flag(element, "AXFocused")?.unwrap_or(false),
+                enabled: flag(element, "AXEnabled")?.unwrap_or(true),
+                selected: flag(element, "AXSelected")?.unwrap_or(false),
                 checked,
                 expanded,
                 secret,
             })
         }
 
-        pub(super) fn children(&self, element: &AXUIElement, most: usize) -> Vec<Ax> {
+        pub(super) fn children(
+            &self,
+            element: &AXUIElement,
+            most: usize,
+        ) -> Result<Vec<Ax>, Unread> {
             children(element, most)
         }
 
@@ -1423,6 +1508,8 @@ mod macos_desktop {
             match act {
                 Act::Press => {
                     let menu_item = text(element, "AXRole")
+                        .ok()
+                        .flatten()
                         .is_some_and(|role| MENU_ITEMS.contains(&role.as_str()));
                     let presses: &[&str] = if menu_item {
                         &["AXPress", "AXPick"]
@@ -1492,9 +1579,7 @@ mod macos_desktop {
             AXError::InvalidUIElement => Unread::Failed(String::from(
                 "the element went away before dotori could act on it",
             )),
-            AXError::CannotComplete => Unread::Failed(String::from(
-                "the app did not answer in time, as when it is busy",
-            )),
+            AXError::CannotComplete => Unread::Unanswered,
             error => Unread::Failed(format!(
                 "macOS refused to {what} this element ({})",
                 error.0
@@ -1502,24 +1587,25 @@ mod macos_desktop {
         }
     }
 
-    fn value(element: &AXUIElement, keep: Ends) -> Option<Text> {
-        let count = attribute(element, "AXNumberOfCharacters")
+    fn value(element: &AXUIElement, keep: Ends) -> Result<Option<Text>, Unread> {
+        let count = attribute(element, "AXNumberOfCharacters")?
             .and_then(|count| count.downcast::<CFNumber>().ok())
             .and_then(|count| count.as_i64())
             .and_then(|count| usize::try_from(count).ok());
         if let Some(count) = count
             && count > keep.head + keep.tail
         {
-            return Some(Text::Ends {
-                head: ranged(element, 0, keep.head)?,
+            let Some(head) = ranged(element, 0, keep.head)? else {
+                return Ok(None);
+            };
+            return Ok(Some(Text::Ends {
+                head,
                 cut: Some(count - keep.head - keep.tail),
-                tail: ranged(element, count - keep.tail, keep.tail).unwrap_or_default(),
-            });
+                tail: ranged(element, count - keep.tail, keep.tail)?.unwrap_or_default(),
+            }));
         }
-        let value = attribute(element, "AXValue")?
-            .downcast::<CFString>()
-            .ok()?
-            .to_string();
-        (!value.is_empty()).then(|| keep.of(&value))
+        Ok(text(element, "AXValue")?
+            .filter(|value| !value.is_empty())
+            .map(|value| keep.of(&value)))
     }
 }

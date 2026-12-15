@@ -153,7 +153,11 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
                 return Err(Failure::ReadOnly);
             }
             desktop.act(&window.id, &target, &action)?;
-            let (window, summary) = read(desktop, window, budget.held())?;
+            let (window, summary) =
+                read(desktop, window, budget.held()).map_err(|failure| match failure {
+                    Failure::Busy => Failure::Unanswered,
+                    failure => failure,
+                })?;
             Ok(Answer::Acted { window, summary })
         }),
     };

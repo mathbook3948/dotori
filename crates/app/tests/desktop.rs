@@ -243,9 +243,8 @@ mod native {
     }
 
     #[cfg(target_os = "windows")]
-    fn fixture(title: &str) -> Child {
-        let program =
-            std::env::temp_dir().join(format!("dotori-window-{}.exe", std::process::id()));
+    fn fixture(title: &str, args: &[&str]) -> Child {
+        let program = std::env::temp_dir().join(format!("{title}.exe"));
         let built = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command"])
             .arg(format!(
@@ -258,16 +257,63 @@ mod native {
         assert!(built.success(), "the test window builds");
         Command::new(program)
             .arg(title)
+            .args(args)
             .spawn()
             .expect("the test window starts")
     }
 
     #[cfg(target_os = "macos")]
-    fn fixture(title: &str) -> Child {
+    fn fixture(title: &str, args: &[&str]) -> Child {
         Command::new("osascript")
             .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
+            .args(args)
             .spawn()
             .expect("the test window starts")
+    }
+
+    fn listed(helper: &Helper, title: &str) -> Window {
+        let started = Instant::now();
+        loop {
+            match helper.ask(&Request::List) {
+                Answer::Windows(windows) => {
+                    if let Some(window) = windows.into_iter().find(|window| window.title == title) {
+                        return window;
+                    }
+                }
+                other => panic!("the windows are not listed: {other:?}"),
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the window shows up in the list"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    fn answered(helper: &Helper, request: &Request) -> Answer {
+        let started = Instant::now();
+        loop {
+            let answer = helper.ask(request);
+            if answer != Answer::Failed(Failure::Busy)
+                || started.elapsed() > Duration::from_secs(30)
+            {
+                return answer;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    fn read(helper: &Helper, window: &Window) -> Summary {
+        match answered(
+            helper,
+            &Request::Read {
+                window: window.id.clone(),
+                budget: Budget::MOST,
+            },
+        ) {
+            Answer::Read { summary, .. } => summary,
+            other => panic!("not read: {other:?}"),
+        }
     }
 
     fn numbered(summary: &Summary, label: &str) -> Target {
@@ -280,18 +326,22 @@ mod native {
     }
 
     fn act(helper: &Helper, window: &Window, target: Target, action: Action) -> Answer {
-        helper.ask(&Request::Act {
-            window: window.id.clone(),
-            program: window.program.clone(),
-            target,
-            action,
-            budget: Budget::MOST,
-        })
+        answered(
+            helper,
+            &Request::Act {
+                window: window.id.clone(),
+                program: window.program.clone(),
+                target,
+                action,
+                budget: Budget::MOST,
+            },
+        )
     }
 
-    fn acted(answer: Answer) -> Summary {
+    fn acted(helper: &Helper, window: &Window, answer: Answer) -> Summary {
         match answer {
             Answer::Acted { summary, .. } => summary,
+            Answer::Failed(Failure::Unanswered) => read(helper, window),
             other => panic!("not acted: {other:?}"),
         }
     }
@@ -299,38 +349,22 @@ mod native {
     #[test]
     fn the_window_reader_types_into_presses_and_focuses_a_native_window() {
         let title = format!("dotori-native-act-{}", std::process::id());
-        let mut app = fixture(&title);
+        let mut app = fixture(&title, &[]);
         let helper = helper();
-        let started = Instant::now();
-        let window = loop {
-            match helper.ask(&Request::List) {
-                Answer::Windows(windows) => {
-                    if let Some(window) = windows.into_iter().find(|window| window.title == title) {
-                        break window;
-                    }
-                }
-                other => panic!("the windows are not listed: {other:?}"),
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "the window shows up in the list"
-            );
-            std::thread::sleep(Duration::from_millis(200));
-        };
-        let Answer::Read { summary, .. } = helper.ask(&Request::Read {
-            window: window.id.clone(),
-            budget: Budget::MOST,
-        }) else {
-            panic!("read");
-        };
+        let window = listed(&helper, &title);
+        let summary = read(&helper, &window);
         assert!(!summary.text.contains("hunter2"), "{}", summary.text);
 
-        let typed = acted(act(
+        let typed = acted(
             &helper,
             &window,
-            numbered(&summary, "Email"),
-            Action::SetText(String::from("주인@예시.한국")),
-        ));
+            act(
+                &helper,
+                &window,
+                numbered(&summary, "Email"),
+                Action::SetText(String::from("주인@예시.한국")),
+            ),
+        );
         assert!(typed.text.contains("주인@예시.한국"), "{}", typed.text);
         let refused = act(
             &helper,
@@ -339,23 +373,48 @@ mod native {
             Action::SetText(String::from("guess")),
         );
         assert_eq!(refused, Answer::Failed(Failure::Secret));
-        let pressed = acted(act(
+        let pressed = acted(
             &helper,
             &window,
-            numbered(&typed, "Next"),
-            Action::Press,
-        ));
+            act(&helper, &window, numbered(&typed, "Next"), Action::Press),
+        );
         assert!(
             pressed.text.contains("Next was pressed"),
             "{}",
             pressed.text
         );
-        acted(act(
+        acted(
             &helper,
             &window,
-            numbered(&pressed, "Email"),
-            Action::Focus,
-        ));
+            act(&helper, &window, numbered(&pressed, "Email"), Action::Focus),
+        );
+        let _ = app.kill();
+        let _ = app.wait();
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_native_window_whose_app_does_not_answer_reads_as_busy_until_it_does() {
+        let title = format!("dotori-native-stalled-{}", std::process::id());
+        let mut app = fixture(&title, &["6000"]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let marker = std::env::temp_dir().join(format!("{title}.stalled"));
+        let started = Instant::now();
+        while !marker.exists() {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the window stalls"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let stalled = helper.ask(&Request::Read {
+            window: window.id.clone(),
+            budget: Budget::MOST,
+        });
+        assert_eq!(stalled, Answer::Failed(Failure::Busy));
+        let summary = read(&helper, &window);
+        numbered(&summary, "Email");
         let _ = app.kill();
         let _ = app.wait();
     }

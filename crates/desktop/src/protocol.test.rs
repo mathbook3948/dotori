@@ -68,6 +68,7 @@ fn requests_and_answers_arrive_as_sent() {
         Answer::Failed(Failure::Changed),
         Answer::Failed(Failure::Gone),
         Answer::Failed(Failure::Unanswered),
+        Answer::Failed(Failure::Busy),
         Answer::Failed(Failure::Unidentified),
         Answer::Failed(Failure::Other(String::from("broken"))),
     ];

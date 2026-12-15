@@ -16,6 +16,7 @@ struct Fake {
     trees: Vec<Node>,
     walks: usize,
     fetched: usize,
+    busy: Option<Vec<usize>>,
 }
 
 impl Fake {
@@ -24,6 +25,7 @@ impl Fake {
             trees: vec![tree],
             walks: 0,
             fetched: 0,
+            busy: None,
         }
     }
 
@@ -39,10 +41,14 @@ impl Fake {
 
 impl Source for Fake {
     type Element = Vec<usize>;
+    type Error = Failure;
 
-    fn node(&mut self, element: &Vec<usize>, keep: Ends) -> Option<Node> {
-        let node = self.at(element)?;
-        Some(Node {
+    fn node(&mut self, element: &Vec<usize>, keep: Ends) -> Result<Node, Failure> {
+        if self.busy.as_ref() == Some(element) {
+            return Err(Failure::Busy);
+        }
+        let node = self.at(element).ok_or(Failure::Gone)?;
+        Ok(Node {
             role: node.role,
             name: node.name.clone(),
             value: node.value.as_deref().map(|value| shown(keep.of(value))),
@@ -51,7 +57,7 @@ impl Source for Fake {
         })
     }
 
-    fn children(&mut self, element: &Vec<usize>, most: usize) -> Vec<Vec<usize>> {
+    fn children(&mut self, element: &Vec<usize>, most: usize) -> Result<Vec<Vec<usize>>, Failure> {
         let count = self
             .at(element)
             .map_or(0, |node| node.children.len())
@@ -67,7 +73,7 @@ impl Source for Fake {
         if element.is_empty() {
             self.walks += 1;
         }
-        children
+        Ok(children)
     }
 }
 
@@ -90,7 +96,7 @@ impl Clock for Ticks {
     }
 }
 
-fn read(source: &mut Fake, budget: Budget) -> Option<(Node, Vec<Limit>)> {
+fn read(source: &mut Fake, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
     super::read(source, &Vec::new(), budget, &mut Ticks::new())
 }
 
@@ -208,21 +214,29 @@ fn a_huge_list_at_the_depth_limit_is_asked_for_one_child_only() {
 }
 
 #[test]
-fn a_gone_window_reads_as_nothing() {
+fn a_gone_window_reads_as_gone() {
     struct Gone;
     impl Source for Gone {
         type Element = ();
-        fn node(&mut self, (): &(), _: Ends) -> Option<Node> {
-            None
+        type Error = Failure;
+        fn node(&mut self, (): &(), _: Ends) -> Result<Node, Failure> {
+            Err(Failure::Gone)
         }
-        fn children(&mut self, (): &(), _: usize) -> Vec<()> {
-            Vec::new()
+        fn children(&mut self, (): &(), _: usize) -> Result<Vec<()>, Failure> {
+            Ok(Vec::new())
         }
     }
     assert_eq!(
         super::read(&mut Gone, &(), Budget::MOST, &mut Ticks::new()),
-        None
+        Err(Failure::Gone)
     );
+}
+
+#[test]
+fn an_element_whose_app_does_not_answer_fails_the_reading_rather_than_drop_out_of_it() {
+    let mut stalled = Fake::of(wide(12));
+    stalled.busy = Some(vec![4]);
+    assert_eq!(read(&mut stalled, Budget::MOST), Err(Failure::Busy));
 }
 
 #[test]
