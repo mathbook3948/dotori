@@ -6112,6 +6112,7 @@ fn newer_release(installer: bool) -> Release {
         installer: installer.then(|| Installer {
             name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
             url: String::from("https://example.com/dotori.dmg"),
+            sums: String::from("https://example.com/SHA256SUMS"),
         }),
     }
 }
@@ -6181,7 +6182,7 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.update(cx, |view, _| {
         view.ask_releases = |_| Some(newer_release(true));
-        view.fetch_installer = |_, _| Err(String::from("offline"));
+        view.fetch_installer = |_, _| Err(Unfetched::Failed(String::from("offline")));
     });
 
     click(cx, "section-about");
@@ -6189,6 +6190,34 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
     click(cx, "about-update");
     cx.run_until_parked();
 
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Failed)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("about-unverified", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(true));
+        view.fetch_installer = |_, _| Err(Unfetched::Unverified);
+        view.open_file = |_, _| panic!("an unverified installer is never opened");
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "about-update");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/acme/dotori/releases/tag/v9.0.0")
+    );
     assert_eq!(
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(true), Fetch::Failed)

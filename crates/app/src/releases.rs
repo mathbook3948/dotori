@@ -1,31 +1,57 @@
 //! Whether a newer dotori is out, and fetching its installer for this PC. dotori asks only
-//! GitHub, where its releases are published, and only when the owner opens the About page.
+//! GitHub, where its releases are published, over `https` alone, and only when the owner opens
+//! the About page. An installer is opened only when it came from the release's own download
+//! address and its hash matches the release's `SHA256SUMS`.
 
 use std::future::Future;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dotori_mcp::fetch::Got;
-use dotori_mcp::fetch::PublicGet;
+use dotori_mcp::fetch::HttpsStream;
 use serde_json::Value;
+use sha2::Digest;
+use sha2::Sha256;
 
 use crate::about;
 
-const ASK_LONGEST: Duration = Duration::from_secs(15);
-const FETCH_LONGEST: Duration = Duration::from_secs(15 * 60);
+const STALL: Duration = Duration::from_secs(30);
 const ANSWER_LONGEST: usize = 1024 * 1024;
+const SUMS_LONGEST: usize = 64 * 1024;
 const INSTALLER_LONGEST: usize = 512 * 1024 * 1024;
+const SUMS: &str = "SHA256SUMS";
 
-/// Reads one file from the web. The windows read through [`PublicGet`], tests through a stand-in.
-pub(crate) trait Read {
-    fn read(&self, url: &str, longest: usize) -> impl Future<Output = Result<Got, String>>;
+/// Reads from the web chunk by chunk. The windows read through [`HttpsStream`], tests through a
+/// stand-in.
+pub(crate) trait Web {
+    fn each_chunk(
+        &self,
+        url: &str,
+        longest: usize,
+        take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> impl Future<Output = Result<(), String>>;
 }
 
-impl Read for PublicGet {
-    fn read(&self, url: &str, longest: usize) -> impl Future<Output = Result<Got, String>> {
-        self.get(url, longest)
+impl Web for HttpsStream {
+    fn each_chunk(
+        &self,
+        url: &str,
+        longest: usize,
+        take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> impl Future<Output = Result<(), String>> {
+        HttpsStream::each_chunk(self, url, longest, take)
     }
+}
+
+async fn whole(web: &impl Web, url: &str, longest: usize) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    web.each_chunk(url, longest, &mut |chunk| {
+        body.extend_from_slice(chunk);
+        Ok(())
+    })
+    .await?;
+    Ok(body)
 }
 
 /// A published release newer than this build.
@@ -35,15 +61,26 @@ pub(crate) struct Release {
     pub(crate) version: String,
     /// The page that says what changed in it.
     pub(crate) page: String,
-    /// The installer this PC takes, when the release carries one.
+    /// The installer this PC takes, when the release carries one and its checksums.
     pub(crate) installer: Option<Installer>,
 }
 
-/// One file of a release that installs dotori.
+/// One file of a release that installs dotori, at the release's own download address, with
+/// the address of the checksums that vouch for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Installer {
     pub(crate) name: String,
     pub(crate) url: String,
+    pub(crate) sums: String,
+}
+
+/// Why an installer was not fetched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Unfetched {
+    /// The file could not be read or kept.
+    Failed(String),
+    /// The release's checksums do not vouch for the file.
+    Unverified,
 }
 
 /// Which installer a PC takes, by the end of its file name.
@@ -89,14 +126,27 @@ impl Kind {
     }
 }
 
-fn latest_address(source: &str) -> Option<String> {
+fn repository(source: &str) -> Option<(&str, &str)> {
     let path = source
         .strip_prefix("https://github.com/")?
         .trim_end_matches('/');
     let mut parts = path.split('/');
     let (owner, repo) = (parts.next()?, parts.next()?);
-    (parts.next().is_none() && !owner.is_empty() && !repo.is_empty())
-        .then(|| format!("https://api.github.com/repos/{owner}/{repo}/releases/latest"))
+    (parts.next().is_none() && !owner.is_empty() && !repo.is_empty()).then_some((owner, repo))
+}
+
+fn latest_address(source: &str) -> Option<String> {
+    let (owner, repo) = repository(source)?;
+    Some(format!(
+        "https://api.github.com/repos/{owner}/{repo}/releases/latest"
+    ))
+}
+
+fn download_address(source: &str, tag: &str, name: &str) -> Option<String> {
+    let (owner, repo) = repository(source)?;
+    Some(format!(
+        "https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
+    ))
 }
 
 fn numbers(version: &str) -> Option<Vec<u64>> {
@@ -106,23 +156,42 @@ fn numbers(version: &str) -> Option<Vec<u64>> {
 }
 
 /// The release GitHub's `answer` names when it is newer than `current`, with the installer a PC
-/// of `kind` takes.
-pub(crate) fn newer(answer: &str, current: &str, kind: Option<Kind>) -> Option<Release> {
+/// of `kind` takes. An asset counts only at the download address of `source`'s own release of
+/// that tag, and an installer only when the release also carries its checksums.
+pub(crate) fn newer(
+    answer: &str,
+    source: &str,
+    current: &str,
+    kind: Option<Kind>,
+) -> Option<Release> {
     let release: Value = serde_json::from_str(answer).ok()?;
     let tag = release.get("tag_name")?.as_str()?;
     let page = release.get("html_url")?.as_str()?;
-    if numbers(tag)? <= numbers(current)? {
+    if !plain(tag) || numbers(tag)? <= numbers(current)? {
         return None;
     }
-    let installer = kind.and_then(|kind| {
-        release.get("assets")?.as_array()?.iter().find_map(|asset| {
+    let assets: Vec<(&str, &str)> = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|asset| {
             let name = asset.get("name")?.as_str()?;
             let url = asset.get("browser_download_url")?.as_str()?;
-            (name.ends_with(kind.ending()) && plain(name)).then(|| Installer {
-                name: name.to_owned(),
-                url: url.to_owned(),
-            })
+            (plain(name) && download_address(source, tag, name).as_deref() == Some(url))
+                .then_some((name, url))
         })
+        .collect();
+    let sums = assets.iter().find(|(name, _)| *name == SUMS);
+    let installer = kind.zip(sums).and_then(|(kind, (_, sums))| {
+        assets
+            .iter()
+            .find(|(name, _)| name.ends_with(kind.ending()))
+            .map(|(name, url)| Installer {
+                name: (*name).to_owned(),
+                url: (*url).to_owned(),
+                sums: (*sums).to_owned(),
+            })
     });
     Some(Release {
         version: tag.strip_prefix('v').unwrap_or(tag).to_owned(),
@@ -132,15 +201,25 @@ pub(crate) fn newer(answer: &str, current: &str, kind: Option<Kind>) -> Option<R
 }
 
 fn plain(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':'])
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '?', '#', '%'])
+}
+
+fn sum_of<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
+    sums.lines().find_map(|line| {
+        let (hash, file) = line.split_once(char::is_whitespace)?;
+        let file = file.trim_start();
+        let file = file.strip_prefix('*').unwrap_or(file);
+        (file == name && hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then_some(hash)
+    })
 }
 
 /// Asks GitHub for the latest release and says whether it is newer than this build. Says
 /// nothing when GitHub cannot be reached. Blocks while it asks.
 pub(crate) fn check(program: &Path) -> Option<Release> {
-    let reader = PublicGet::new(ASK_LONGEST).ok()?;
+    let web = HttpsStream::new(STALL).ok()?;
     block_on(asked(
-        &reader,
+        &web,
         about::SOURCE,
         about::VERSION,
         Kind::of(program),
@@ -148,39 +227,73 @@ pub(crate) fn check(program: &Path) -> Option<Release> {
 }
 
 pub(crate) async fn asked(
-    reader: &impl Read,
+    web: &impl Web,
     source: &str,
     current: &str,
     kind: Option<Kind>,
 ) -> Option<Release> {
     let address = latest_address(source)?;
-    let got = reader.read(&address, ANSWER_LONGEST).await.ok()?;
-    newer(&String::from_utf8_lossy(&got.body), current, kind)
+    let answer = whole(web, &address, ANSWER_LONGEST).await.ok()?;
+    newer(&String::from_utf8_lossy(&answer), source, current, kind)
 }
 
-/// Fetches `installer` into `folder` and says where it is. The folder keeps only the installer
-/// fetched last, so older ones never pile up, and a file left there by an earlier fetch is
-/// fetched again, so a cut download is never opened. Blocks while it fetches.
-pub(crate) fn fetch(folder: &Path, installer: &Installer) -> Result<PathBuf, String> {
-    let reader = PublicGet::new(FETCH_LONGEST)?;
-    block_on(fetched(&reader, folder, installer)).ok_or("no runtime")?
+/// Fetches `installer` into `folder` and says where it is. Blocks while it fetches.
+pub(crate) fn fetch(folder: &Path, installer: &Installer) -> Result<PathBuf, Unfetched> {
+    let web = HttpsStream::new(STALL).map_err(Unfetched::Failed)?;
+    block_on(fetched(&web, folder, installer))
+        .ok_or_else(|| Unfetched::Failed(String::from("no runtime")))?
 }
 
+/// Reads the release's checksums first, then streams the installer into a `.part` file while
+/// hashing it, and gives it its own name only when the hash is the one the checksums give.
+/// The folder keeps only the installer fetched last, so older ones never pile up.
 pub(crate) async fn fetched(
-    reader: &impl Read,
+    web: &impl Web,
     folder: &Path,
     installer: &Installer,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, Unfetched> {
+    let failed = |error: std::io::Error| Unfetched::Failed(error.to_string());
     if !plain(&installer.name) {
-        return Err(format!("{} is not a file name", installer.name));
+        return Err(Unfetched::Failed(format!(
+            "{} is not a file name",
+            installer.name
+        )));
     }
-    let got = reader.read(&installer.url, INSTALLER_LONGEST).await?;
+    let sums = whole(web, &installer.sums, SUMS_LONGEST)
+        .await
+        .map_err(Unfetched::Failed)?;
+    let sums = String::from_utf8_lossy(&sums);
+    let expected = sum_of(&sums, &installer.name)
+        .ok_or(Unfetched::Unverified)?
+        .to_ascii_lowercase();
     let _ = std::fs::remove_dir_all(folder);
-    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    let path = folder.join(&installer.name);
+    std::fs::create_dir_all(folder).map_err(failed)?;
     let part = folder.join(format!("{}.part", installer.name));
-    std::fs::write(&part, &got.body).map_err(|error| error.to_string())?;
-    std::fs::rename(&part, &path).map_err(|error| error.to_string())?;
+    let mut file = std::fs::File::create(&part).map_err(failed)?;
+    let mut hash = Sha256::new();
+    let streamed = web
+        .each_chunk(&installer.url, INSTALLER_LONGEST, &mut |chunk| {
+            hash.update(chunk);
+            file.write_all(chunk).map_err(|error| error.to_string())
+        })
+        .await
+        .and_then(|()| file.flush().map_err(|error| error.to_string()));
+    drop(file);
+    if let Err(error) = streamed {
+        let _ = std::fs::remove_file(&part);
+        return Err(Unfetched::Failed(error));
+    }
+    let got: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if got != expected {
+        let _ = std::fs::remove_file(&part);
+        return Err(Unfetched::Unverified);
+    }
+    let path = folder.join(&installer.name);
+    std::fs::rename(&part, &path).map_err(failed)?;
     Ok(path)
 }
 

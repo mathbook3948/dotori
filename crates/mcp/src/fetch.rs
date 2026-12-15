@@ -298,6 +298,86 @@ impl PublicGet {
     }
 }
 
+/// Reads files from public `https` addresses only, chunk by chunk, so a large file never sits
+/// whole in memory. Every redirect must stay on `https` too. There is no limit on the whole
+/// read, only on how long the server may go quiet, so a slow line still finishes.
+#[derive(Debug)]
+pub struct HttpsStream {
+    client: Client,
+}
+
+impl HttpsStream {
+    /// A reader that gives up when the server sends nothing for `stall`.
+    pub fn new(stall: Duration) -> Result<Self, String> {
+        let mut builder = Client::builder()
+            .connect_timeout(stall)
+            .read_timeout(stall)
+            .user_agent(AGENT);
+        if !proxied() {
+            builder = builder.dns_resolver(PublicOnly);
+        }
+        let client = builder
+            .redirect(redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    attempt.error("too many redirects")
+                } else if let Err(error) = https(attempt.url()) {
+                    attempt.error(error)
+                } else {
+                    attempt.follow()
+                }
+            }))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self { client })
+    }
+
+    /// Hands each chunk of `url` to `take` as it comes, when the server answers with success
+    /// and sends at most `longest` bytes.
+    pub async fn each_chunk(
+        &self,
+        url: &str,
+        longest: usize,
+        take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
+        https(&url)?;
+        let mut response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("the server answered {status}"));
+        }
+        let mut read = 0;
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| format!("could not read: {}", chain(&error.without_url())))?
+        {
+            read += chunk.len();
+            if read > longest {
+                return Err(format!("the answer is larger than {longest} bytes"));
+            }
+            take(&chunk)?;
+        }
+        Ok(())
+    }
+}
+
+/// Only `https` to a host that is not written as a private address.
+pub fn https(url: &Url) -> Result<(), String> {
+    if url.scheme() != "https" {
+        return Err(format!(
+            "`{}` URLs are not read here, only https",
+            url.scheme()
+        ));
+    }
+    allowed(url)
+}
+
 fn public_client(timeout: Duration) -> Result<Client, String> {
     client(
         timeout,

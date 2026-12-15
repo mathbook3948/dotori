@@ -75,6 +75,7 @@ use crate::provider_status::Status as ProviderStatus;
 use crate::releases;
 use crate::releases::Installer;
 use crate::releases::Release;
+use crate::releases::Unfetched;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
@@ -338,7 +339,7 @@ pub(crate) enum Fetch {
 }
 
 type AskReleases = fn(&Path) -> Option<Release>;
-type FetchInstaller = fn(&Path, &Installer) -> Result<PathBuf, String>;
+type FetchInstaller = fn(&Path, &Installer) -> Result<PathBuf, Unfetched>;
 type OpenFile = fn(&Path, &mut App);
 
 const ASK_RELEASES: AskReleases = if cfg!(test) {
@@ -347,7 +348,7 @@ const ASK_RELEASES: AskReleases = if cfg!(test) {
     releases::check
 };
 const FETCH_INSTALLER: FetchInstaller = if cfg!(test) {
-    |_, _| Err(String::from("tests fetch nothing"))
+    |_, _| Err(Unfetched::Failed(String::from("tests fetch nothing")))
 } else {
     releases::fetch
 };
@@ -4803,7 +4804,7 @@ impl SettingsView {
                 .background_spawn(async move { fetch_installer(&folder, &installer) })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                let Newer::Out(_, fetch) = &mut view.newer else {
+                let Newer::Out(release, fetch) = &mut view.newer else {
                     return;
                 };
                 *fetch = match fetched {
@@ -4811,7 +4812,12 @@ impl SettingsView {
                         (view.open_file)(&path, cx);
                         Fetch::Opened
                     }
-                    Err(error) => {
+                    Err(Unfetched::Unverified) => {
+                        eprintln!("dotori: the release's checksums do not vouch for the installer");
+                        cx.open_url(&release.page);
+                        Fetch::Failed
+                    }
+                    Err(Unfetched::Failed(error)) => {
                         eprintln!("dotori: the new version was not downloaded: {error}");
                         Fetch::Failed
                     }
