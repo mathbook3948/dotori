@@ -359,4 +359,99 @@ mod native {
         let _ = app.kill();
         let _ = app.wait();
     }
+
+    #[test]
+    fn measure_native_window_reader() {
+        let helper = helper();
+        let mut log = String::new();
+        for round in 0..30 {
+            let title = format!("dotori-measure-{}-{round}", std::process::id());
+            let spawned = Instant::now();
+            let mut app = fixture(&title);
+            let started = Instant::now();
+            let mut lists = 0;
+            let window = loop {
+                lists += 1;
+                if let Answer::Windows(windows) = helper.ask(&Request::List)
+                    && let Some(window) = windows.into_iter().find(|window| window.title == title)
+                {
+                    break window;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            };
+            let listed = started.elapsed();
+            let mut line = format!(
+                "round {round}: build+spawn {:?}, listed after {listed:?} ({lists} lists), focused={}",
+                started - spawned,
+                window.focused
+            );
+            let t = Instant::now();
+            let read = helper.ask(&Request::Read {
+                window: window.id.clone(),
+                budget: Budget::MOST,
+            });
+            line.push_str(&format!(", read {:?}", t.elapsed()));
+            match read {
+                Answer::Read { summary, .. } => {
+                    line.push_str(&format!(
+                        " ok refs={:?}",
+                        summary
+                            .refs
+                            .iter()
+                            .map(|r| r.label.clone())
+                            .collect::<Vec<_>>()
+                    ));
+                    let mut last = summary;
+                    for (label, action) in [
+                        ("Email", Action::SetText(String::from("a@b.c"))),
+                        ("Next", Action::Press),
+                        ("Email", Action::Focus),
+                    ] {
+                        let Some(target) = last.refs.iter().find(|t| t.label == label).cloned()
+                        else {
+                            line.push_str(&format!("\n  no {label} in:\n{}", last.text));
+                            break;
+                        };
+                        let t = Instant::now();
+                        match act(&helper, &window, target, action) {
+                            Answer::Acted { summary, .. } => {
+                                line.push_str(&format!(", {label} ok {:?}", t.elapsed()));
+                                last = summary;
+                            }
+                            other => {
+                                line.push_str(&format!(
+                                    "\n  {label} FAILED {:?}: {other:?}\n  read text was:\n{}",
+                                    t.elapsed(),
+                                    last.text
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+                other => {
+                    line.push_str(&format!(" FAILED: {other:?}"));
+                    let t = Instant::now();
+                    let again = helper.ask(&Request::Read {
+                        window: window.id.clone(),
+                        budget: Budget::MOST,
+                    });
+                    line.push_str(&format!(
+                        "\n  read again after {:?}: {}",
+                        t.elapsed(),
+                        match again {
+                            Answer::Read { .. } => String::from("ok"),
+                            other => format!("{other:?}"),
+                        }
+                    ));
+                }
+            }
+            eprintln!("{line}");
+            log.push_str(&line);
+            log.push('\n');
+            let _ = app.kill();
+            let _ = app.wait();
+        }
+        panic!("MEASURE\n{log}");
+    }
 }

@@ -740,7 +740,13 @@ mod windows_desktop {
                 let walker = automation.ControlViewWalker().map_err(failed)?;
                 let root = automation
                     .ElementFromHandleBuildCache(window, &cache)
-                    .map_err(|_| Unread::Gone)?;
+                    .map_err(|e| {
+                        Unread::Failed(format!(
+                            "MEASURE ElementFromHandleBuildCache {:?} {}",
+                            e.code(),
+                            e.message()
+                        ))
+                    })?;
                 (cache, walker, root)
             };
             Ok((

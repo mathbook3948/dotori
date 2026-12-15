@@ -93,3 +93,70 @@ fn act_on<S: Hands>(
 #[cfg(test)]
 #[path = "act.test.rs"]
 mod tests;
+
+pub(crate) fn why<S: Hands>(source: &mut S, root: &S::Element, target: &Target) -> String {
+    let mut out = format!(
+        "target role={:?} name={:?} label={:?} path={:?} near={:?}\n",
+        target.role, target.name, target.label, target.path, target.near
+    );
+    let mut element_holder = vec![];
+    let mut depth = 0usize;
+    let mut cur: Option<S::Element> = None;
+    loop {
+        let element = match &cur {
+            Some(e) => e,
+            None => root,
+        };
+        if let Some(near) = &target.near
+            && usize::try_from(near.depth).ok() == Some(depth)
+        {
+            let got = context(source, element);
+            if got != near.text {
+                out.push_str(&format!(
+                    "near differs at {depth}: read={:?} now={:?}\n",
+                    near.text, got
+                ));
+            }
+        }
+        let node = source.node(element, NO_VALUE);
+        let Some(node) = node else {
+            out.push_str(&format!("no node at {depth}\n"));
+            return out;
+        };
+        let kids = source.children(element, 64);
+        let names: Vec<String> = kids
+            .iter()
+            .filter_map(|k| source.node(k, NO_VALUE))
+            .map(|n| format!("{:?}:{}", n.role, own_name(&n)))
+            .collect();
+        out.push_str(&format!(
+            "depth {depth}: {:?} {:?} children={names:?}\n",
+            node.role,
+            own_name(&node)
+        ));
+        match (target.path.get(depth), target.steps.get(depth)) {
+            (Some(&i), Some(step)) => {
+                if node.role != step.role || own_name(&node) != step.name {
+                    out.push_str(&format!(
+                        "step differs: want {:?} {:?}\n",
+                        step.role, step.name
+                    ));
+                }
+                let Some(child) = kids.into_iter().nth(i as usize) else {
+                    out.push_str("no child\n");
+                    return out;
+                };
+                element_holder.push(());
+                cur = Some(child);
+                depth += 1;
+            }
+            _ => {
+                out.push_str(&format!(
+                    "leaf label now={:?}\n",
+                    label(source, element, &node)
+                ));
+                return out;
+            }
+        }
+    }
+}

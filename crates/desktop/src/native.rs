@@ -25,6 +25,7 @@ use crate::model::Window;
 use crate::protocol::Failure;
 use crate::walk;
 use crate::walk::Budget;
+use crate::walk::Clock;
 use crate::walk::Hands;
 use crate::walk::Source;
 use crate::walk::Wall;
@@ -110,7 +111,8 @@ impl Desktop for Native {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;
         let mut source = Opened(&reader);
-        walk::read(&mut source, &root, budget, &mut clock).ok_or(Failure::Gone)
+        walk::read(&mut source, &root, budget, &mut clock)
+            .ok_or_else(|| Failure::Other(format!("MEASURE walk none after {:?}", clock.elapsed())))
     }
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
@@ -120,7 +122,16 @@ impl Desktop for Native {
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;
-        act::act(&mut Opened(&reader), &root, target, action)?;
+        act::act(&mut Opened(&reader), &root, target, action).map_err(|f| {
+            if f == Failure::Changed {
+                Failure::Other(format!(
+                    "MEASURE changed: {}",
+                    act::why(&mut Opened(&reader), &root, target)
+                ))
+            } else {
+                f
+            }
+        })?;
         std::thread::sleep(act::AFTER);
         Ok(())
     }
