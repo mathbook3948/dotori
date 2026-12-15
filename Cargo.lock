@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "dotori"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-connectors"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2034,14 +2034,14 @@ dependencies = [
 
 [[package]]
 name = "dotori-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "dotori-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-document"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "docxleaf",
  "pdfleaf",
@@ -2065,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-memory"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dotori-native",
  "dotori-secret",
@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-native"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "libmimalloc-sys",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-secret"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -9732,7 +9732,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "y4m"
