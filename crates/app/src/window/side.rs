@@ -36,13 +36,12 @@ use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CLOCK_ICON;
-use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::MENU_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::SKILL_ICON;
+use crate::window::parts::inked_icon_button;
 use crate::window::parts::prose;
-use crate::window::parts::tip;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
 use crate::window::surface::SurfaceExt;
@@ -63,7 +62,6 @@ const EMPTY_PAD: f32 = 12.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
 const FACT_CHARS: usize = 30;
-const MENU: f32 = 32.;
 
 /// A routine as the drawer lists it: its name and when it runs next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,35 +334,17 @@ pub(crate) fn drawer(
         .child(sheet)
 }
 
-/// The round button that opens the drawer and, on the drawer, closes it again: a `bubble` disc
-/// with the icon in `text`, so it reads as the window's one way to what dotori holds.
+/// The button that opens the drawer and, on the drawer, closes it again: an icon button whose
+/// icon is in `text`, so it reads as the window's one way to what dotori holds.
 pub(crate) fn menu_button(
     id: &'static str,
     theme: &Theme,
     cx: &mut Context<ChatView>,
 ) -> impl IntoElement {
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(pt(MENU))
-        .rounded_full()
-        .bg(theme.bubble)
-        .cursor_pointer()
-        .hover(|button| button.opacity(0.9))
-        .tooltip(tip(vec![SharedString::new_static(words().chat.menu)]))
+    inked_icon_button(id, MENU_ICON, words().chat.menu, theme.text, theme)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, window, cx| view.turn_drawer(window, cx)))
-        .child(
-            svg()
-                .path(MENU_ICON)
-                .size(pt(ICON_BUTTON_ICON))
-                .text_color(theme.text),
-        )
 }
 
 fn quiet(day: String, theme: &Theme) -> Div {
