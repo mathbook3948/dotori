@@ -34,6 +34,7 @@ const MAC: bool = cfg!(target_os = "macos");
 const BUTTON_INSET: f32 = 8.;
 const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
 const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
+const LEADING_GAP: f32 = 12.;
 /// The height of the strip at the top of a window, with its buttons as far from the window's top
 /// as from its side.
 pub(crate) const TOP_HEIGHT: f32 =
@@ -195,7 +196,8 @@ impl Frame {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pl(pt(TOP_LEFT - STRIP_RESIZE_EDGE))
+                    .pl(pt(TOP_LEFT - STRIP_RESIZE_EDGE
+                        + if MAC && self.leading { LEADING_GAP } else { 0. }))
                     .pr(pt(BUTTON_INSET - STRIP_RESIZE_EDGE))
                     .child(
                         div()
