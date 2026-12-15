@@ -16,7 +16,6 @@ use gpui::SharedString;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 use tokio::sync::mpsc;
 
 use dotori_connectors::channel::app::FromWindow;
@@ -53,6 +52,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const CARD_WIDTH: f32 = 960.;
@@ -149,7 +149,7 @@ impl KeptView {
             }
             _ => {}
         }
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.scroll.set_offset(gpui::point(pt(0.), pt(0.)));
         self.show_memory(cx);
         cx.notify();
     }
@@ -299,7 +299,7 @@ impl KeptView {
 
     fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let close = div()
-            .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
+            .mr(pt(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
             .child(
                 icon_button("kept-close", CLOSE_ICON, words().screen.close, theme)
                     .in_tab_order(theme)
@@ -320,8 +320,8 @@ impl KeptView {
                     said.zone_moved,
                     cx.listener(|_, _, _, cx| cx.emit(OpenSettings(Part::Zone))),
                 )
-                .text_size(px(13.))
-                .line_height(px(18.));
+                .text_size(pt(13.))
+                .line_height(pt(18.));
                 Some(about_line(theme, &(said.caption)()).child(zone))
             }
         };
@@ -403,8 +403,8 @@ impl Render for KeptView {
             .flex()
             .flex_col()
             .w_full()
-            .max_w(px(CARD_WIDTH))
-            .m(px(CARD_MARGIN))
+            .max_w(pt(CARD_WIDTH))
+            .m(pt(CARD_MARGIN))
             .rounded_xl()
             .card(&theme)
             .overflow_hidden()
@@ -426,9 +426,9 @@ impl Render for KeptView {
                     .debug_selector(move || page.to_owned())
                     .flex_1()
                     .min_h_0()
-                    .px(px(PANE_EDGE))
-                    .pt(px(PANE_TOP))
-                    .pb(px(PANE_EDGE))
+                    .px(pt(PANE_EDGE))
+                    .pt(pt(PANE_TOP))
+                    .pb(pt(PANE_EDGE))
                     .children(body),
             );
         div()
@@ -440,7 +440,7 @@ impl Render for KeptView {
             .font(typeface())
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(pt(21.))
             .child(
                 div()
                     .id("kept-scrim")

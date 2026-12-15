@@ -3,6 +3,8 @@ use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use serde_json::json;
 
+use gpui::px;
+
 use super::*;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {

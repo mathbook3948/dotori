@@ -11,7 +11,6 @@ use gpui::FontWeight;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::svg;
 
 use super::FIELD_RADIUS;
@@ -31,6 +30,7 @@ use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::parts::CHIP_ICON;
 use crate::window::theme::Theme;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 pub(super) const SEARCH: &str = "search";
@@ -275,13 +275,13 @@ fn model_chip(theme: &Theme, title: &'static str, made_for: &'static str) -> Div
         .gap_3()
         .px_4()
         .py_3()
-        .rounded(px(FIELD_RADIUS))
+        .rounded(pt(FIELD_RADIUS))
         .bg(theme.canvas)
         .child(
             svg()
                 .path(CHIP_ICON)
                 .flex_none()
-                .size(px(17.))
+                .size(pt(17.))
                 .text_color(theme.muted),
         )
         .child(

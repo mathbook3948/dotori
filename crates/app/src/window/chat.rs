@@ -160,6 +160,7 @@ use crate::window::wheel::Wheels;
 use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
+use crate::window::zoom::pt;
 use crate::words::words;
 use form_card::FormCard;
 use jiff::civil::Date;
@@ -716,7 +717,7 @@ impl ChatView {
 
     fn at_bottom(&self) -> bool {
         let end = self.scroll.max_offset().height;
-        -self.scroll.offset().y >= end - px(BOTTOM_SLACK)
+        -self.scroll.offset().y >= end - pt(BOTTOM_SLACK)
     }
 
     fn step_follow(&mut self) -> bool {
@@ -747,8 +748,8 @@ impl ChatView {
         let viewport = self.scroll.bounds();
         let end = self.scroll.bounds_for_item(self.scroll.items() - 1)?;
         let top = end.top() - viewport.top();
-        let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
-        (top <= lowest + px(0.5)).then_some(top.min(lowest))
+        let lowest = viewport.size.height - pt(BOTTOM_GAP + WORKING_ROW);
+        (top <= lowest + pt(0.5)).then_some(top.min(lowest))
     }
 
     fn shows_working(&self) -> bool {
@@ -1058,12 +1059,12 @@ impl ChatView {
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window);
         match self.scroll.item(n) {
-            Item::Top => div().h(px(HEAD + TURN_SPACE)),
-            Item::Line(n) => div().px(px(EDGE)).children(self.row(&theme, n, window, cx)),
+            Item::Top => div().h(pt(HEAD + TURN_SPACE)),
+            Item::Line(n) => div().px(pt(EDGE)).children(self.row(&theme, n, window, cx)),
             Item::Card => div()
-                .px(px(EDGE))
+                .px(pt(EDGE))
                 .children(self.browser_card(&theme, window, cx)),
-            Item::Bottom => div().h(px(BOTTOM_GAP
+            Item::Bottom => div().h(pt(BOTTOM_GAP
                 + if self.shows_working() {
                     WORKING_ROW
                 } else {
@@ -1120,7 +1121,7 @@ impl ChatView {
                 META_BUTTON,
                 META_ICON,
             )
-            .ml(px(-(META_BUTTON - META_ICON) / 2.))
+            .ml(pt(-(META_BUTTON - META_ICON) / 2.))
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 view.copy(n, text.clone(), cx);
@@ -1128,8 +1129,8 @@ impl ChatView {
         });
         let time = mark.time.clone().map(|time| {
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_size(pt(12.))
+                .line_height(pt(16.))
                 .text_color(theme.muted)
                 .child(time)
         });
@@ -1143,7 +1144,7 @@ impl ChatView {
             .children(time);
         Some(if shown {
             row.with_animation(("meta", n), HOVER.animation(), |meta, t| {
-                meta.opacity(t).top(px(RISE * (1. - t)))
+                meta.opacity(t).top(pt(RISE * (1. - t)))
             })
             .into_any_element()
         } else {
@@ -1185,9 +1186,9 @@ impl ChatView {
     ) -> Div {
         div()
             .flex()
-            .h(px(META_TOP + META_BUTTON + META_GAP))
+            .h(pt(META_TOP + META_BUTTON + META_GAP))
             .items_start()
-            .pt(px(META_TOP))
+            .pt(pt(META_TOP))
             .children(self.meta(theme, n, text, mark, cx))
     }
 
@@ -1282,7 +1283,7 @@ impl ChatView {
                             text,
                             Edge::Start,
                             div()
-                                .px(px(REPLY_PAD))
+                                .px(pt(REPLY_PAD))
                                 .py_2p5()
                                 .rounded_2xl()
                                 .raised(theme)
@@ -1363,14 +1364,14 @@ impl ChatView {
             svg()
                 .path(icon)
                 .flex_none()
-                .size(px(CHANNEL_ICON))
+                .size(pt(CHANNEL_ICON))
                 .text_color(theme.muted)
         };
         let mut head = div()
             .flex()
             .items_center()
             .gap_1p5()
-            .h(px(18.))
+            .h(pt(18.))
             .text_xs()
             .text_color(theme.muted);
         if routine {
@@ -1501,14 +1502,14 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .h(px(20.))
-                    .text_size(px(13.))
+                    .h(pt(20.))
+                    .text_size(pt(13.))
                     .text_color(ink)
                     .child(
                         svg()
                             .path(icon)
                             .flex_none()
-                            .size(px(ROW_ICON))
+                            .size(pt(ROW_ICON))
                             .text_color(ink),
                     )
                     .child(said),
@@ -1613,7 +1614,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .ml(px(-6.))
+                    .ml(pt(-6.))
                     .px_1p5()
                     .py_0p5()
                     .rounded_md()
@@ -1630,7 +1631,7 @@ impl ChatView {
                                 CHEVRON_ICON
                             })
                             .flex_none()
-                            .size(px(12.))
+                            .size(pt(12.))
                             .text_color(theme.muted),
                     )
                     .in_tab_order(theme)
@@ -1726,8 +1727,8 @@ impl ChatView {
                                     .when(code, |value| {
                                         value
                                             .font_family(MONO)
-                                            .text_size(px(12.5))
-                                            .line_height(px(19.))
+                                            .text_size(pt(12.5))
+                                            .line_height(pt(19.))
                                     })
                                     .child(prose_in(value, Some(pen))),
                             )
@@ -1751,8 +1752,8 @@ impl ChatView {
                             .when(folds, |list| {
                                 list.pt_3().border_t_1().border_color(theme.line)
                             })
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(pt(13.))
+                            .line_height(pt(18.))
                             .children(
                                 related
                                     .iter()
@@ -1787,7 +1788,7 @@ impl ChatView {
                                         div()
                                             .id(SharedString::from(format!("more-{id}")))
                                             .debug_selector(move || format!("more-{id}"))
-                                            .ml(px(-6.))
+                                            .ml(pt(-6.))
                                             .px_1p5()
                                             .py_0p5()
                                             .rounded_md()
@@ -1913,7 +1914,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap_1()
-            .mr(px(-6.))
+            .mr(pt(-6.))
             .px_1p5()
             .py_0p5()
             .rounded_md()
@@ -1930,7 +1931,7 @@ impl ChatView {
                         CHEVRON_ICON
                     })
                     .flex_none()
-                    .size(px(12.))
+                    .size(pt(12.))
                     .text_color(theme.muted),
             )
             .in_tab_order(theme)
@@ -1979,7 +1980,7 @@ impl ChatView {
                                 svg()
                                     .path(ERROR_ICON)
                                     .flex_none()
-                                    .size(px(ROW_ICON))
+                                    .size(pt(ROW_ICON))
                                     .text_color(theme.danger),
                             )
                             .child(chat.no_answer),
@@ -1997,7 +1998,7 @@ impl ChatView {
                     )
                     .children(raw),
             )
-            .child(div().h(px(META_TOP + META_BUTTON + META_GAP)))
+            .child(div().h(pt(META_TOP + META_BUTTON + META_GAP)))
     }
 
     fn browser_open(&self, cx: &App) -> bool {
@@ -2157,7 +2158,7 @@ impl ChatView {
                 .gap_3()
                 .px_4()
                 .py_3()
-                .mb(px(TURN_SPACE))
+                .mb(pt(TURN_SPACE))
                 .rounded_xl()
                 .bg(fill)
                 .lifted(theme)
@@ -2466,8 +2467,8 @@ impl ChatView {
                         div()
                             .id(("card-link", at))
                             .debug_selector(move || format!("card-link-{at}"))
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(pt(13.))
+                            .line_height(pt(18.))
                             .text_color(theme.muted)
                             .underline()
                             .cursor_pointer()
@@ -2483,7 +2484,7 @@ impl ChatView {
                 let later = self.screen.clone();
                 div()
                     .flex()
-                    .mb(px(TURN_SPACE))
+                    .mb(pt(TURN_SPACE))
                     .child(
                         div()
                             .id(("fill-card", id))
@@ -2491,7 +2492,7 @@ impl ChatView {
                             .flex_col()
                             .gap_3()
                             .w_full()
-                            .max_w(px(FORM))
+                            .max_w(pt(FORM))
                             .p_5()
                             .rounded_xl()
                             .bg(theme.surface)
@@ -2505,7 +2506,7 @@ impl ChatView {
                                     .child(
                                         div()
                                             .text_base()
-                                            .line_height(px(24.))
+                                            .line_height(pt(24.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(SharedString::from(title)),
                                     )
@@ -2610,7 +2611,7 @@ impl ChatView {
                     .gap_3()
                     .px_4()
                     .py_3()
-                    .mb(px(TURN_SPACE))
+                    .mb(pt(TURN_SPACE))
                     .rounded_xl()
                     .bg(theme.warn_soft)
                     .border_t_1()
@@ -2641,7 +2642,7 @@ impl ChatView {
                             .child(
                                 div()
                                     .flex_none()
-                                    .w(px(88.))
+                                    .w(pt(88.))
                                     .text_xs()
                                     .text_color(theme.muted)
                                     .child(if several {
@@ -2796,8 +2797,8 @@ impl ChatView {
             .items_center()
             .justify_center()
             .gap_3()
-            .px(px(EDGE))
-            .pb(px(PICTURE))
+            .px(pt(EDGE))
+            .pb(pt(PICTURE))
             .child(self.loading.clone())
             .when(failed, |splash| {
                 splash.child(
@@ -2805,8 +2806,8 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(pt(13.))
+                        .line_height(pt(18.))
                         .child(words().chat.could_not_start)
                         .child(words().chat.open_again),
                 )
@@ -2830,7 +2831,7 @@ impl ChatView {
                 if status.is_some() {
                     composer
                 } else {
-                    composer.pb(px(STATUS_HEIGHT))
+                    composer.pb(pt(STATUS_HEIGHT))
                 }
             })
             .child(framed(
@@ -2845,7 +2846,7 @@ impl ChatView {
                     .gap_2()
                     .px_1p5()
                     .py_1p5()
-                    .rounded(px(COMPOSER_RADIUS - width))
+                    .rounded(pt(COMPOSER_RADIUS) - px(width))
                     .card(theme)
                     .cursor_text()
                     .on_mouse_down(
@@ -2887,7 +2888,7 @@ impl ChatView {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .size(px(SEND_SIDE))
+                                    .size(pt(SEND_SIDE))
                                     .child(
                                         glyph_button(
                                             "attach",
@@ -2908,7 +2909,7 @@ impl ChatView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .py(px(6.))
+                                    .py(pt(6.))
                                     .child(self.input.clone()),
                             )
                             .child(
@@ -2919,7 +2920,7 @@ impl ChatView {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .size(px(SEND_SIDE))
+                                    .size(pt(SEND_SIDE))
                                     .rounded_full()
                                     .bg(theme.bubble)
                                     .text_color(theme.muted)
@@ -2941,10 +2942,10 @@ impl ChatView {
                 div()
                     .flex()
                     .items_center()
-                    .min_h(px(STATUS_HEIGHT))
+                    .min_h(pt(STATUS_HEIGHT))
                     .px_2()
-                    .text_size(px(11.))
-                    .line_height(px(14.))
+                    .text_size(pt(11.))
+                    .line_height(pt(14.))
                     .text_color(theme.text)
                     .child(status)
             }))
@@ -2998,7 +2999,7 @@ impl Render for ChatView {
                 .font(typeface())
                 .bg(theme.canvas)
                 .text_color(theme.text)
-                .child(div().flex_none().h(px(TOP_HEIGHT)))
+                .child(div().flex_none().h(pt(TOP_HEIGHT)))
                 .when(self.showing == Showing::Settings, |root| {
                     root.children(self.page())
                 })
@@ -3039,7 +3040,7 @@ impl Render for ChatView {
                     div()
                         .h_full()
                         .w_full()
-                        .max_w(px(column))
+                        .max_w(pt(column))
                         .relative()
                         .child(
                             AnyView::from(self.rows.clone())
@@ -3048,7 +3049,7 @@ impl Render for ChatView {
                         .children(working_at.map(|top| {
                             div()
                                 .absolute()
-                                .left(px(EDGE))
+                                .left(pt(EDGE))
                                 .top(top)
                                 .child(self.working.clone())
                         })),
@@ -3058,7 +3059,7 @@ impl Render for ChatView {
                 div().flex().justify_center().child(
                     div()
                         .w_full()
-                        .max_w(px(column))
+                        .max_w(pt(column))
                         .child(self.composer(&theme, window, cx)),
                 ),
             );
@@ -3103,7 +3104,7 @@ impl Render for ChatView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(21.))
+            .line_height(pt(21.))
             .key_context(CHAT_KEYS)
             .track_focus(&self.keys)
             .keyboard_root()
@@ -3141,8 +3142,8 @@ fn drop_frame(
         .left_2()
         .right_2()
         .bottom_2()
-        .rounded(px(GROUP_RADIUS))
-        .border(px(RING))
+        .rounded(pt(GROUP_RADIUS))
+        .border(pt(RING))
         .border_color(gpui::transparent_black())
         .on_drop(dropped)
         .drag_over::<ExternalPaths>(move |frame, _, _, _| frame.border_color(ring))
@@ -3238,8 +3239,8 @@ fn card_tick(
         .items_center()
         .gap_2()
         .cursor_pointer()
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(pt(13.))
+        .line_height(pt(18.))
         .child(tick(theme, on))
         .child(SharedString::from(label))
 }
@@ -3250,9 +3251,9 @@ fn tick(theme: &Theme, on: bool) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(16.))
+        .size(pt(16.))
         .rounded_sm()
-        .text_size(px(11.))
+        .text_size(pt(11.))
         .font_weight(FontWeight::BOLD)
         .when(on, |tick| tick.main_button(theme).child("✓"))
         .when(!on, |tick| tick.bg(theme.bubble))
@@ -3261,11 +3262,11 @@ fn tick(theme: &Theme, on: bool) -> Div {
 fn radio(theme: &Theme, on: bool) -> Div {
     div()
         .flex_none()
-        .size(px(16.))
+        .size(pt(16.))
         .rounded_full()
         .when(on, |radio| {
             radio
-                .border(px(5.))
+                .border(pt(5.))
                 .border_color(theme.primary)
                 .bg(theme.surface)
         })
@@ -3289,7 +3290,7 @@ fn record_parts(line: &str) -> (Option<&str>, &str) {
 
 fn entering(row: Div, progress: f32) -> Div {
     row.relative()
-        .top(px(RISE * (1.0 - progress)))
+        .top(pt(RISE * (1.0 - progress)))
         .opacity(progress)
 }
 
@@ -3365,7 +3366,7 @@ impl Render for WorkingView {
         div()
             .flex()
             .items_center()
-            .h(px(WORKING_ROW))
+            .h(pt(WORKING_ROW))
             .child(
                 div()
                     .px_4()
@@ -3389,10 +3390,10 @@ fn cover(canvas: Hsla) -> Div {
         .child(
             div()
                 .debug_selector(|| String::from("cover"))
-                .h(px(HEAD))
+                .h(pt(HEAD))
                 .bg(canvas),
         )
-        .child(div().h(px(TURN_SPACE)).bg(linear_gradient(
+        .child(div().h(pt(TURN_SPACE)).bg(linear_gradient(
             180.,
             linear_color_stop(canvas, 0.),
             linear_color_stop(canvas.opacity(0.), 1.),
@@ -3403,35 +3404,35 @@ fn head(picture: Entity<Head>) -> Div {
     div()
         .debug_selector(|| String::from("head"))
         .absolute()
-        .top(px(HEAD_TOP))
+        .top(pt(HEAD_TOP))
         .left_0()
         .right_0()
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(NAME_GAP))
+        .gap(pt(NAME_GAP))
         .child(picture)
         .child(
             div()
-                .max_w(px(COLUMN - 2. * EDGE))
-                .text_size(px(13.))
-                .line_height(px(NAME_LINE))
+                .max_w(pt(COLUMN - 2. * EDGE))
+                .text_size(pt(13.))
+                .line_height(pt(NAME_LINE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(line(identity::name())),
         )
 }
 
 fn turn(line: impl IntoElement) -> Div {
-    div().w_full().pb(px(TURN_SPACE)).child(line)
+    div().w_full().pb(pt(TURN_SPACE)).child(line)
 }
 
 fn day_line(theme: &Theme, day: &str) -> impl IntoElement {
     div()
         .flex()
         .justify_center()
-        .pb(px(TURN_SPACE))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .pb(pt(TURN_SPACE))
+        .text_size(pt(12.))
+        .line_height(pt(16.))
         .text_color(theme.muted)
         .font_weight(FontWeight::MEDIUM)
         .child(SharedString::from(day.to_owned()))
@@ -3542,7 +3543,7 @@ fn failure_line(theme: &Theme, mark: &Mark) -> Div {
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .h(px(20.))
+                .h(pt(20.))
                 .text_xs()
                 .child(
                     div()
@@ -3555,7 +3556,7 @@ fn failure_line(theme: &Theme, mark: &Mark) -> Div {
                             svg()
                                 .path(ERROR_ICON)
                                 .flex_none()
-                                .size(px(ROW_ICON))
+                                .size(pt(ROW_ICON))
                                 .text_color(theme.danger),
                         )
                         .child(words().chat.no_answer),
@@ -3566,7 +3567,7 @@ fn failure_line(theme: &Theme, mark: &Mark) -> Div {
                         .child(SharedString::from(format!("\u{b7} {time}")))
                 })),
         )
-        .child(div().h(px(META_TOP + META_BUTTON + META_GAP - 2.)))
+        .child(div().h(pt(META_TOP + META_BUTTON + META_GAP - 2.)))
 }
 
 fn came_view(theme: &Theme, came: Came, pen: &Pen) -> Vec<AnyElement> {
@@ -3599,7 +3600,7 @@ fn came_view(theme: &Theme, came: Came, pen: &Pen) -> Vec<AnyElement> {
                 svg()
                     .path(ERROR_ICON)
                     .flex_none()
-                    .size(px(ROW_ICON))
+                    .size(pt(ROW_ICON))
                     .text_color(theme.danger),
             )
             .child(words().chat.error)
@@ -3649,8 +3650,8 @@ fn output_box(fill: Rgba, output: &str, pen: &Pen) -> Div {
         .rounded_lg()
         .bg(fill)
         .font_family(MONO)
-        .text_size(px(12.5))
-        .line_height(px(19.))
+        .text_size(pt(12.5))
+        .line_height(pt(19.))
         .child(prose_in(output, Some(pen)))
 }
 

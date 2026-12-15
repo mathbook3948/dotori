@@ -4580,10 +4580,13 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
     let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
     let part = bounds("part-connectors");
     assert_eq!(part.size.width, px(PAGE), "the section grows to size.page");
-    let pane = (px(SIDEBAR) + px(1600.)) / 2.;
+    let group = SETTINGS.min(1600.);
+    let left = (1600. - group) / 2.;
+    let pane = px((left + SIDEBAR + left + group - PANE_GAP) / 2.);
     assert!(
         (part.center().x - pane).abs() < px(1.),
-        "the section {part:?} sits centered in its pane"
+        "the section {part:?} sits centered in its pane, which sits with the sections in a \
+         group centered in the window"
     );
     let switch = bounds("connector-ask");
     let kind = bounds("connector-kind-address");

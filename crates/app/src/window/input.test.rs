@@ -1,5 +1,7 @@
 use gpui::TestAppContext;
 
+use gpui::px;
+
 use super::*;
 
 struct Narrow {

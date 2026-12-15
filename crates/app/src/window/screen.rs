@@ -66,6 +66,7 @@ use crate::window::pick::Ask;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const ANSWERED_KEPT: usize = 16;
@@ -706,7 +707,7 @@ impl ScreenView {
                     .unwrap_or_default();
                 self.wheels
                     .scroller("options")
-                    .max_h(px(260.))
+                    .max_h(pt(260.))
                     .children(options.into_iter().enumerate().map(|(index, option)| {
                         let label = option
                             .get("label")
@@ -800,9 +801,9 @@ impl ScreenView {
                 .id("picker")
                 .occlude()
                 .absolute()
-                .top(px(16.))
-                .left(px(16.))
-                .right(px(16.))
+                .top(pt(16.))
+                .left(pt(16.))
+                .right(pt(16.))
                 .flex()
                 .flex_col()
                 .gap_2()
@@ -922,7 +923,7 @@ impl ScreenView {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .w(px(340.))
+                    .w(pt(340.))
                     .p_5()
                     .rounded_2xl()
                     .bg(theme.surface)
@@ -940,7 +941,7 @@ impl ScreenView {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .size(px(36.))
+                                    .size(pt(36.))
                                     .rounded_full()
                                     .bg(theme.selection)
                                     .child(
@@ -950,8 +951,8 @@ impl ScreenView {
                                             .items_center()
                                             .child(
                                                 div()
-                                                    .w(px(12.))
-                                                    .h(px(10.))
+                                                    .w(pt(12.))
+                                                    .h(pt(10.))
                                                     .border_2()
                                                     .border_b_0()
                                                     .border_color(theme.primary)
@@ -959,8 +960,8 @@ impl ScreenView {
                                             )
                                             .child(
                                                 div()
-                                                    .w(px(18.))
-                                                    .h(px(13.))
+                                                    .w(pt(18.))
+                                                    .h(pt(13.))
                                                     .rounded_sm()
                                                     .bg(theme.primary),
                                             ),
@@ -1252,7 +1253,7 @@ impl ScreenView {
             .items_center()
             .gap_1p5()
             .min_w_0()
-            .text_size(px(13.))
+            .text_size(pt(13.))
             .text_color(theme.muted)
             .when(
                 url.as_ref().is_some_and(|url| url.scheme() == "https"),
@@ -1274,11 +1275,11 @@ impl ScreenView {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(ICON_BUTTON_SIDE))
+            .h(pt(ICON_BUTTON_SIDE))
             .px_3()
             .rounded_full()
             .cursor_pointer()
-            .text_size(px(13.))
+            .text_size(pt(13.))
             .font_weight(FontWeight::SEMIBOLD);
         Some(if owner {
             button
@@ -1440,7 +1441,7 @@ impl EntityInputHandler for ScreenView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        Some(Bounds::new(bounds.origin, gpui::size(px(1.), px(20.))))
+        Some(Bounds::new(bounds.origin, gpui::size(pt(1.), pt(20.))))
     }
 
     fn character_index_for_point(
@@ -1507,15 +1508,15 @@ impl Render for ScreenView {
                 let local = self.area.get().origin;
                 let left = shown.origin.x - local.x
                     + px((x / self.page.0) as f32 * f32::from(shown.size.width))
-                    - px(9.);
+                    - pt(9.);
                 let top = shown.origin.y - local.y
                     + px((y / self.page.1) as f32 * f32::from(shown.size.height))
-                    - px(9.);
+                    - pt(9.);
                 div()
                     .absolute()
                     .left(left)
                     .top(top)
-                    .size(px(18.))
+                    .size(pt(18.))
                     .rounded_full()
                     .border_2()
                     .border_color(theme.primary)

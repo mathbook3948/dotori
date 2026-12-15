@@ -63,6 +63,7 @@ use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::wheel::scroller;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const CLAUDE_MODELS: [(&str, &str); 4] = [
@@ -804,7 +805,7 @@ impl SettingsView {
                 svg()
                     .path(CHEVRON_ICON)
                     .flex_none()
-                    .size(px(14.))
+                    .size(pt(14.))
                     .text_color(theme.muted),
             );
         let trigger = div()
@@ -814,7 +815,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap_2()
-            .rounded(px(radius - width))
+            .rounded(pt(radius) - px(width))
             .bg(theme.canvas)
             .when_some(
                 names_models(id)
@@ -825,7 +826,7 @@ impl SettingsView {
             )
             .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())
             .when(sits != Sits::Settings, |trigger| {
-                trigger.h(px(42. - 2. * width)).px_3p5()
+                trigger.h(pt(42.) - px(2. * width)).px_3p5()
             })
             .when(!empty && !editable, |trigger| trigger.cursor_pointer())
             .when_some(picker.prefix, |trigger, prefix| {
@@ -879,23 +880,23 @@ impl SettingsView {
             Sits::Settings => super::FIELD_RADIUS,
             Sits::Onboarding { .. } => super::onboarding::FIELD,
         };
-        let rows_tall = px(ROW * picks.len().clamp(1, ROWS_SHOWN) as f32 + 2. * MENU_EDGE);
+        let rows_tall = pt(ROW * picks.len().clamp(1, ROWS_SHOWN) as f32 + 2. * MENU_EDGE);
         let tall = if searchable {
-            rows_tall + px(ROW + 1.)
+            rows_tall + pt(ROW + 1.)
         } else {
             rows_tall
         };
         let below =
-            bounds.bottom() + px(GAP) + tall <= window.viewport_size().height - px(WINDOW_EDGE);
+            bounds.bottom() + pt(GAP) + tall <= window.viewport_size().height - pt(WINDOW_EDGE);
         let (corner, at) = if below {
             (
                 Corner::TopLeft,
-                point(bounds.left(), bounds.bottom() + px(GAP)),
+                point(bounds.left(), bounds.bottom() + pt(GAP)),
             )
         } else {
             (
                 Corner::BottomLeft,
-                point(bounds.left(), bounds.top() - px(GAP)),
+                point(bounds.left(), bounds.top() - pt(GAP)),
             )
         };
         let drawn = self.drawn.clone();
@@ -913,7 +914,7 @@ impl SettingsView {
                     .id(SharedString::from(format!("{id}-{name}")))
                     .debug_selector(move || format!("{id}-{name}"))
                     .flex_none()
-                    .h(px(ROW))
+                    .h(pt(ROW))
                     .px_3()
                     .flex()
                     .items_center()
@@ -939,7 +940,7 @@ impl SettingsView {
                                 .child(words().settings.default_pick),
                         )
                     })
-                    .child(svg().path(CHECK_ICON).flex_none().size(px(13.)).text_color(
+                    .child(svg().path(CHECK_ICON).flex_none().size(pt(13.)).text_color(
                         if is_chosen {
                             theme.text
                         } else {
@@ -953,14 +954,14 @@ impl SettingsView {
             anchored()
                 .anchor(corner)
                 .position(at)
-                .snap_to_window_with_margin(px(WINDOW_EDGE))
+                .snap_to_window_with_margin(pt(WINDOW_EDGE))
                 .child(
                     div()
                         .occlude()
                         .w(bounds.size.width)
                         .flex()
                         .flex_col()
-                        .rounded(px(radius))
+                        .rounded(pt(radius))
                         .bg(theme.canvas)
                         .lifted(theme)
                         .text_color(theme.text)
@@ -993,8 +994,8 @@ impl SettingsView {
                                     .id(SharedString::from(format!("{id}-search")))
                                     .debug_selector(move || format!("{id}-search"))
                                     .flex_none()
-                                    .h(px(ROW))
-                                    .px(px(MENU_EDGE + 12.))
+                                    .h(pt(ROW))
+                                    .px(pt(MENU_EDGE + 12.))
                                     .flex()
                                     .items_center()
                                     .gap_2()
@@ -1004,7 +1005,7 @@ impl SettingsView {
                                         svg()
                                             .path(SEARCH_ICON)
                                             .flex_none()
-                                            .size(px(14.))
+                                            .size(pt(14.))
                                             .text_color(theme.muted),
                                     )
                                     .child(div().flex_1().min_w_0().child(self.search.clone())),
@@ -1016,14 +1017,14 @@ impl SettingsView {
                                 &self.picker_scroll,
                             )
                             .max_h(rows_tall)
-                            .p(px(MENU_EDGE))
+                            .p(pt(MENU_EDGE))
                             .children(rows)
                             .when(nothing, |list| {
                                 list.child(
                                     div()
                                         .id(SharedString::from(format!("{id}-nothing")))
                                         .debug_selector(move || format!("{id}-nothing"))
-                                        .h(px(ROW))
+                                        .h(pt(ROW))
                                         .px_3()
                                         .flex()
                                         .items_center()
@@ -1062,22 +1063,22 @@ impl SettingsView {
         let detailed = actions.iter().any(|action| action.detail.is_some());
         let row = if detailed { DETAILED_ROW } else { ROW };
         let wide = if detailed {
-            bounds.size.width.max(px(DETAILED_WIDTH))
+            bounds.size.width.max(pt(DETAILED_WIDTH))
         } else {
             bounds.size.width
         };
-        let tall = px(row * actions.len() as f32 + 2. * MENU_EDGE);
+        let tall = pt(row * actions.len() as f32 + 2. * MENU_EDGE);
         let below =
-            bounds.bottom() + px(GAP) + tall <= window.viewport_size().height - px(WINDOW_EDGE);
+            bounds.bottom() + pt(GAP) + tall <= window.viewport_size().height - pt(WINDOW_EDGE);
         let (corner, at) = if below {
             (
                 Corner::TopLeft,
-                point(bounds.left(), bounds.bottom() + px(GAP)),
+                point(bounds.left(), bounds.bottom() + pt(GAP)),
             )
         } else {
             (
                 Corner::BottomLeft,
-                point(bounds.left(), bounds.top() - px(GAP)),
+                point(bounds.left(), bounds.top() - pt(GAP)),
             )
         };
         let radius = if self.walk.is_some() {
@@ -1092,7 +1093,7 @@ impl SettingsView {
                 .id(name)
                 .debug_selector(move || name.to_owned())
                 .flex_none()
-                .h(px(row))
+                .h(pt(row))
                 .px_3()
                 .flex()
                 .items_center()
@@ -1108,13 +1109,13 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(px(if detailed { 30. } else { 24. }))
+                            .size(pt(if detailed { 30. } else { 24. }))
                             .rounded_md()
                             .bg(theme.bubble)
                             .child(
                                 svg()
                                     .path(icon)
-                                    .size(px(if detailed { 18. } else { 14. }))
+                                    .size(pt(if detailed { 18. } else { 14. }))
                                     .text_color(theme.text),
                             ),
                     )
@@ -1146,15 +1147,15 @@ impl SettingsView {
                 anchored()
                     .anchor(corner)
                     .position(at)
-                    .snap_to_window_with_margin(px(WINDOW_EDGE))
+                    .snap_to_window_with_margin(pt(WINDOW_EDGE))
                     .child(
                         div()
                             .occlude()
                             .w(wide)
                             .flex()
                             .flex_col()
-                            .p(px(MENU_EDGE))
-                            .rounded(px(radius))
+                            .p(pt(MENU_EDGE))
+                            .rounded(pt(radius))
                             .bg(theme.canvas)
                             .lifted(theme)
                             .text_color(theme.text)

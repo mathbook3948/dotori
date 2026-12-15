@@ -294,6 +294,7 @@ size:
   window-min: 720x480
   column: 720px
   page: 760px
+  settings: 1200px
   walk: 560px
   form: 420px
   label: 160px
@@ -311,6 +312,9 @@ size:
   field-tall: 96px
   attachment: 56px
   attachment-file: 200px
+  wide-screen: 1800px
+zoom:
+  wide: 1.25
 motion:
   hover:
     duration: 120ms
@@ -402,13 +406,14 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Layout
 
+- On a main screen at least `size.wide-screen` wide, every part of every window, words included, draws `zoom.wide` times its size, and the windows open that much larger. At their own size the parts would fill a small share of a window that fills such a screen. Lengths in the window code are points, which `pt` in `window/zoom.rs` turns into pixels at the zoom; only a width measured in pixels or a line one display pixel wide stays in pixels.
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - The chat window alone shows who it is: the assistant's picture standing on the canvas, centered at the top over the conversation, with its name under it on one line in `small` semibold. The conversation passes under them on solid `canvas` down to the foot of the name, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
 - A page's name, what it is for and the search field of its list stay at the top of the page, and only what is under them scrolls. A search field is part of the page's head, never the first row of what scrolls, so the owner can change the search at any point in a long list. `pages::searched` puts every one there.
-- A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right.
+- A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right, rounded on every corner and `spacing.xl` from the window's right and bottom edges. The list and the pane are one group at most `size.settings` wide, centered in the window, so on a wide window the list stays next to what it opens instead of at the window's far edge.
 - The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
-- A side panel is a `surface` card, `size.sidebar` wide, floating at the window's top right: `spacing.xl` from the right edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top as well. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
+- A side panel is a `surface` card, `size.sidebar` wide, standing right beside the conversation column: `spacing.xl` from the column's words, the column's own edge. The two read as one group however wide the window is, never a card at the window's far edge. Where the top strip has window buttons at the right it sits below the strip, so it never meets them; where it has none it sits `spacing.xl` from the top. Its height follows its content. It lives in the margin the centered column leaves and shows only where that margin holds it with its `spacing.xl` on each side: a window at least `size.column` + 2 × (`size.sidebar` + 2 × `spacing.xl`) wide. In a narrower window it is not drawn, and it comes and goes without motion.
 - The way to the settings is the last row of the chat window's side panel, and each of the panel's headings opens its own card. Where the panel is not drawn, buttons in the top strip lead to the same cards and the settings.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a wide `surface` card over the conversation, on a `scrim`, with no list of sections. Its name and its close button sit the same distance from the card's left and right edges, and the close button, a press outside the card or Escape closes it. The settings hold only what the owner sets, under group names in `caption` `muted` in their list of sections.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.

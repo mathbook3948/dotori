@@ -46,6 +46,7 @@ mod themes;
 mod tokens;
 mod wheel;
 mod when;
+mod zoom;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -75,7 +76,6 @@ use gpui::WindowHandle;
 use gpui::WindowOptions;
 use gpui::actions;
 use gpui::point;
-use gpui::px;
 use gpui::size;
 use tokio::sync::mpsc;
 
@@ -97,6 +97,7 @@ use crate::window::settings::SettingsView;
 use crate::window::theme::Look;
 use crate::window::tokens::WINDOW;
 use crate::window::tokens::WINDOW_MIN;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 actions!(dotori, [Quit]);
@@ -163,6 +164,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
             if let Err(error) = cx.text_system().add_fonts(fonts) {
                 eprintln!("dotori: the windows write in the system font: {error}");
             }
+            zoom::choose(cx);
             cx.bind_keys(input::bindings());
             cx.bind_keys(chat::bindings());
             focus::install(cx);
@@ -320,7 +322,7 @@ impl Windows {
             Which::Chat | Which::Settings => identity::name(),
             Which::Onboarding => (words().common.onboarding_title)(),
         };
-        let opens_as = size(px(WINDOW.0), px(WINDOW.1));
+        let opens_as = size(pt(WINDOW.0), pt(WINDOW.1));
         let kept = if unseen {
             None
         } else {
@@ -330,7 +332,7 @@ impl Windows {
         let bounds = match kept {
             Some(kept) => kept,
             None if unseen => {
-                WindowBounds::Windowed(Bounds::new(point(px(UNSEEN_AT), px(UNSEEN_AT)), opens_as))
+                WindowBounds::Windowed(Bounds::new(point(pt(UNSEEN_AT), pt(UNSEEN_AT)), opens_as))
             }
             None => WindowBounds::Windowed(Bounds::centered(None, opens_as, cx)),
         };
@@ -338,15 +340,12 @@ impl Windows {
         let options = WindowOptions {
             window_bounds: Some(bounds),
             focus: !unseen,
-            window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
+            window_min_size: Some(size(pt(WINDOW_MIN.0), pt(WINDOW_MIN.1))),
             is_resizable: true,
             titlebar: Some(TitlebarOptions {
                 title: Some(SharedString::from(title)),
                 appears_transparent: true,
-                traffic_light_position: Some(point(
-                    px(chrome::TRAFFIC_LIGHTS.0),
-                    px(chrome::TRAFFIC_LIGHTS.1),
-                )),
+                traffic_light_position: Some(chrome::traffic_lights()),
             }),
             window_background: WindowBackgroundAppearance::Opaque,
             window_decorations: Some(WindowDecorations::Client),
@@ -356,6 +355,7 @@ impl Windows {
         let opened = match which {
             Which::Chat | Which::Settings => cx
                 .open_window(options, |window, cx| {
+                    window.set_rem_size(zoom::rem());
                     let view = cx.new(|cx| {
                         chat_view(home, link::open, which == Which::Settings, window, cx)
                     });
@@ -369,6 +369,7 @@ impl Windows {
                 let settings = crate::settings::Settings::load(&home.settings())?;
                 let home_lock = home.lock();
                 cx.open_window(options, |window, cx| {
+                    window.set_rem_size(zoom::rem());
                     let view = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                             .detach();

@@ -20,7 +20,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::img;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::svg;
 
 use crate::window::focus::TabStopExt;
@@ -31,6 +30,7 @@ use crate::window::parts::tip;
 use crate::window::theme::Theme;
 use crate::window::tokens::ATTACHMENT;
 use crate::window::tokens::ATTACHMENT_FILE;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -148,7 +148,7 @@ pub(crate) fn chip(
     let group = SharedString::from(format!("chip-{id}"));
     let body: AnyElement = match shown {
         Shown::Picture(thumb) => div()
-            .size(px(ATTACHMENT))
+            .size(pt(ATTACHMENT))
             .rounded_md()
             .bg(theme.bubble)
             .children(thumb.map(|thumb| {
@@ -176,9 +176,9 @@ pub(crate) fn chip(
                     .id("take-off")
                     .debug_selector(|| String::from("take-off"))
                     .absolute()
-                    .top(px(TAKE_OFF_INSET))
-                    .right(px(TAKE_OFF_INSET))
-                    .size(px(TAKE_OFF))
+                    .top(pt(TAKE_OFF_INSET))
+                    .right(pt(TAKE_OFF_INSET))
+                    .size(pt(TAKE_OFF))
                     .rounded_full()
                     .cursor_pointer()
                     .tooltip(tip(vec![SharedString::new_static(words().chat.take_off)]))
@@ -195,7 +195,7 @@ pub(crate) fn chip(
                             .child(
                                 svg()
                                     .path(CLOSE_ICON)
-                                    .size(px(TAKE_OFF_ICON))
+                                    .size(pt(TAKE_OFF_ICON))
                                     .text_color(theme.canvas),
                             ),
                     )
@@ -225,10 +225,10 @@ fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -
         .flex()
         .items_center()
         .gap_2p5()
-        .h(px(ATTACHMENT))
-        .w(px(ATTACHMENT_FILE))
+        .h(pt(ATTACHMENT))
+        .w(pt(ATTACHMENT_FILE))
         .pl_3()
-        .pr(px(if room_to_take_off {
+        .pr(pt(if room_to_take_off {
             TAKE_OFF + 2. * TAKE_OFF_INSET
         } else {
             12.
@@ -239,7 +239,7 @@ fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -
             svg()
                 .flex_none()
                 .path(FILE_ICON)
-                .size(px(FILE_MARK))
+                .size(pt(FILE_MARK))
                 .text_color(theme.muted),
         )
         .child(
@@ -250,15 +250,15 @@ fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -
                 .flex_1()
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(pt(13.))
+                        .line_height(pt(18.))
                         .text_color(theme.text)
                         .child(line(name)),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
+                        .text_size(pt(12.))
+                        .line_height(pt(16.))
                         .text_color(theme.muted)
                         .child(line(kind)),
                 ),

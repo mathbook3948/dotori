@@ -17,11 +17,20 @@ invalid:
 ---
 id: nothing-drawn-past-its-box
 valid:
-  - 'fn shown() -> Div { div().relative().pr(px(5.)).child(div().absolute().right_0()) }'
-  - 'fn shown(shown: f32) -> Div { div().relative().top(px(-14. * (1. - shown))) }'
+  - 'fn shown() -> Div { div().relative().pr(pt(5.)).child(div().absolute().right_0()) }'
+  - 'fn shown(shown: f32) -> Div { div().relative().top(pt(-14. * (1. - shown))) }'
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
-  - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'
+  - 'fn shown() -> Div { div().absolute().top(pt(-2.)) }'
+---
+id: window-lengths-are-points
+valid:
+  - 'fn shown() -> Div { div().p(pt(12.)).w(pt(SIDEBAR)) }'
+  - 'fn shown(width: f32) -> Div { div().w(px(width)) }'
+  - 'fn shown() -> Div { div().px(pt(12.)) }'
+invalid:
+  - 'fn shown() -> Div { div().p(px(12.)) }'
+  - 'fn shown() -> Div { div().w(px(SIDEBAR)) }'
 ---
 id: a-scroller-is-not-flex
 valid:

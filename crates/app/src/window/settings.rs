@@ -125,6 +125,7 @@ use crate::window::motion::SPIN;
 use crate::window::motion::SWITCH;
 use crate::window::pages;
 use crate::window::pages::PANE_EDGE;
+use crate::window::pages::PANE_GAP;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
@@ -192,10 +193,12 @@ use crate::window::tokens::GREETING;
 use crate::window::tokens::GROUP_GAP;
 use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
+use crate::window::tokens::SETTINGS;
 use crate::window::tokens::SIDEBAR;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
 use crate::window::wheel::scroller;
+use crate::window::zoom::pt;
 use crate::words::Linked;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
@@ -1458,7 +1461,7 @@ impl SettingsView {
         }
         self.look_up_site_icons(cx);
         self.slides.clear();
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.scroll.set_offset(gpui::point(pt(0.), pt(0.)));
         cx.notify();
     }
 
@@ -1880,7 +1883,7 @@ impl Render for SettingsView {
             let (color, soft, words) = match note {
                 Note::Failed(error) => (theme.danger, theme.danger_soft, error),
             };
-            div().flex_none().px(px(PANE_EDGE)).pb_4().pt_2().child(
+            div().flex_none().px(pt(PANE_EDGE)).pb_4().pt_2().child(
                 div()
                     .px_3()
                     .py_1p5()
@@ -1904,7 +1907,7 @@ impl Render for SettingsView {
                         if joined(n) {
                             form::seam(&theme).into_any_element()
                         } else {
-                            div().w_full().h(px(GROUP_GAP)).into_any_element()
+                            div().w_full().h(pt(GROUP_GAP)).into_any_element()
                         }
                     }),
                     Some(block),
@@ -1922,11 +1925,16 @@ impl Render for SettingsView {
             .bg(theme.canvas)
             .text_color(theme.text)
             .text_sm()
-            .line_height(px(form::LINE))
+            .line_height(pt(form::LINE))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
+                    .w_full()
+                    .max_w(pt(SETTINGS))
+                    .mx_auto()
+                    .pr(pt(PANE_GAP))
+                    .pb(pt(PANE_GAP))
                     .flex()
                     .child(self.sidebar(&theme, cx))
                     .child(
@@ -1935,21 +1943,21 @@ impl Render for SettingsView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .rounded_tl(px(16.))
+                            .rounded(pt(16.))
                             .bg(theme.surface)
                             .child(
                                 div().flex().justify_center().child(
                                     self.section_head(&theme, window, cx)
                                         .w_full()
-                                        .max_w(px(PAGE + 2. * PANE_EDGE)),
+                                        .max_w(pt(PAGE + 2. * PANE_EDGE)),
                                 ),
                             )
                             .child(
                                 scroller("settings", &self.scroll)
                                     .flex_1()
-                                    .px(px(PANE_EDGE))
-                                    .pt(px(PANE_TOP))
-                                    .pb(px(PANE_EDGE))
+                                    .px(pt(PANE_EDGE))
+                                    .pt(pt(PANE_TOP))
+                                    .pb(pt(PANE_EDGE))
                                     .children(blocks),
                             )
                             .children(note),
@@ -2082,7 +2090,7 @@ impl SettingsView {
                 div()
                     .debug_selector(move || part.id().to_owned())
                     .w_full()
-                    .max_w(px(PAGE))
+                    .max_w(pt(PAGE))
                     .mx_auto()
                     .when(!part.draws_own(), |wrap| {
                         form::group(theme, wrap, !joined(n), !joined(n + 1))
@@ -2119,8 +2127,8 @@ impl SettingsView {
             .position(|shown| *shown == glide.part)
             .and_then(|at| self.scroll.bounds_for_item(at * 2))
             .map(|part| {
-                let top = self.scroll.bounds().top() - part.top() + px(PANE_TOP);
-                top.clamp(-self.scroll.max_offset().height, px(0.))
+                let top = self.scroll.bounds().top() - part.top() + pt(PANE_TOP);
+                top.clamp(-self.scroll.max_offset().height, pt(0.))
             });
         let Some(to) = to else {
             self.glide = None;
@@ -2143,7 +2151,7 @@ impl SettingsView {
             .mb_2()
             .in_tab_order(theme)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToChat)));
-        let mut list = div().flex().flex_col().gap(px(2.)).child(back);
+        let mut list = div().flex().flex_col().gap(pt(2.)).child(back);
         let mut group = None;
         for section in Section::ALL {
             if group != Some(section.group()) {
@@ -2155,7 +2163,7 @@ impl SettingsView {
         self.wheels
             .scroller("sections")
             .flex_none()
-            .w(px(SIDEBAR))
+            .w(pt(SIDEBAR))
             .px_3()
             .pt_1()
             .pb_4()
@@ -2175,8 +2183,8 @@ impl SettingsView {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(10.))
-            .h(px(38.))
+            .gap(pt(10.))
+            .h(pt(38.))
             .px_3()
             .rounded_md()
             .cursor_pointer()
@@ -2188,7 +2196,7 @@ impl SettingsView {
                 svg()
                     .path(section.icon())
                     .flex_none()
-                    .size(px(17.))
+                    .size(pt(17.))
                     .text_color(if chosen { theme.text } else { theme.muted }),
             )
             .child(section.label())
@@ -2406,7 +2414,7 @@ impl SettingsView {
                 .flex_1()
                 .min_w_0()
                 .when(!who.is_empty(), |cell| {
-                    cell.child(div().text_size(px(13.)).child(line(who)))
+                    cell.child(div().text_size(pt(13.)).child(line(who)))
                 })
                 .child(
                     div()
@@ -2491,11 +2499,11 @@ impl SettingsView {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(px(30.))
+                    .size(pt(30.))
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|close| close.bg(theme.bubble))
-                    .child(svg().path(CLOSE_ICON).size(px(16.)).text_color(theme.muted))
+                    .child(svg().path(CLOSE_ICON).size(pt(16.)).text_color(theme.muted))
                     .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| view.close_provider(cx))),
             );
@@ -2585,14 +2593,14 @@ impl SettingsView {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(30.))
+                            .size(pt(30.))
                             .rounded_lg()
                             .bg(theme.bubble)
                             .child(
                                 svg()
                                     .path(PLUS_ICON)
                                     .flex_none()
-                                    .size(px(14.))
+                                    .size(pt(14.))
                                     .text_color(theme.muted),
                             ),
                     )
@@ -2772,11 +2780,11 @@ impl SettingsView {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(px(26.))
+                .size(pt(26.))
                 .rounded_md()
                 .cursor_pointer()
                 .hover(|button| button.bg(theme.bubble))
-                .child(svg().path(icon).size(px(14.)).text_color(theme.muted))
+                .child(svg().path(icon).size(pt(14.)).text_color(theme.muted))
         };
         let actions =
             match &id {
@@ -2821,7 +2829,7 @@ impl SettingsView {
             .gap_3()
             .px_3()
             .py_2()
-            .rounded(px(12.))
+            .rounded(pt(12.))
             .border_1()
             .border_color(if active { theme.primary } else { theme.line })
             .cursor_pointer()
@@ -2861,7 +2869,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_2()
-            .rounded(px(12.))
+            .rounded(pt(12.))
             .border_1()
             .border_color(theme.line)
             .p_3()
@@ -4486,19 +4494,19 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .justify_end()
-                    .gap(px(4.))
-                    .p(px(6.))
+                    .gap(pt(4.))
+                    .p(pt(6.))
                     .child(
                         div()
                             .w(relative(0.7))
-                            .h(px(4.))
+                            .h(pt(4.))
                             .rounded_full()
                             .bg(side.line),
                     )
                     .child(
                         div()
                             .w(relative(0.45))
-                            .h(px(4.))
+                            .h(pt(4.))
                             .rounded_full()
                             .bg(side.primary),
                     )
@@ -4512,13 +4520,13 @@ impl SettingsView {
                 .cursor_pointer()
                 .child(
                     div()
-                        .h(px(52.))
-                        .rounded(px(10.))
-                        .p(px(2.))
+                        .h(pt(52.))
+                        .rounded(pt(10.))
+                        .p(pt(2.))
                         .bg(if chosen { theme.primary } else { theme.line })
                         .flex()
-                        .child(half(light, div().rounded_l(px(8.))))
-                        .child(half(dark, div().rounded_r(px(8.)))),
+                        .child(half(light, div().rounded_l(pt(8.))))
+                        .child(half(dark, div().rounded_r(pt(8.)))),
                 )
                 .child(
                     div()
@@ -4590,7 +4598,7 @@ impl SettingsView {
             .bottom_0()
             .w(relative(1. / count))
             .left(relative(to / count))
-            .rounded(px(8.))
+            .rounded(pt(8.))
             .raised(theme);
         let thumb = match self.slides.get(switch).copied() {
             Some((from, moved)) => {
@@ -4605,11 +4613,11 @@ impl SettingsView {
         };
         div().flex().min_w_0().child(
             div()
-                .w(px(choice * count + 2. * TRACK_PADDING))
+                .w(pt(choice * count + 2. * TRACK_PADDING))
                 .max_w_full()
                 .min_w_0()
-                .p(px(TRACK_PADDING))
-                .rounded(px(11.))
+                .p(pt(TRACK_PADDING))
+                .rounded(pt(11.))
                 .bg(theme.bubble)
                 .child(
                     div()
@@ -4627,7 +4635,7 @@ impl SettingsView {
             theme,
             words().common.language,
             div()
-                .w(px(PICKER))
+                .w(pt(PICKER))
                 .child(self.language_picker(theme, window, cx)),
             [],
         )
@@ -4639,7 +4647,7 @@ impl SettingsView {
             theme,
             said.zone_title,
             div()
-                .w(px(PICKER))
+                .w(pt(PICKER))
                 .child(self.zone_picker(theme, window, cx)),
             [form::about(said.zone_about)],
         )
@@ -4733,7 +4741,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(GROUP_GAP))
+            .gap(pt(GROUP_GAP))
             .child(
                 div()
                     .flex()
@@ -5070,7 +5078,7 @@ impl SettingsView {
 
     fn begin_connector(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
         self.open_connector_form(at, None, cx);
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.scroll.set_offset(gpui::point(pt(0.), pt(0.)));
     }
 
     fn edit_connector(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -6164,7 +6172,7 @@ impl SettingsView {
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
                 .trim_end_matches('/');
-            div().flex().text_xs().line_height(px(18.)).child(link(
+            div().flex().text_xs().line_height(pt(18.)).child(link(
                 theme,
                 "connector-token-page",
                 shown.to_owned(),
@@ -6302,13 +6310,13 @@ fn group_name(group: Group, theme: &Theme) -> Div {
     match group.label() {
         Some(label) => named
             .px_3()
-            .pt(px(12.))
+            .pt(pt(12.))
             .pb_1()
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_size(pt(12.))
+            .line_height(pt(16.))
             .text_color(theme.muted)
             .child(label),
-        None => named.mx_3().my(px(12.)).h(px(1.)).bg(theme.line),
+        None => named.mx_3().my(pt(12.)).h(pt(1.)).bg(theme.line),
     }
 }
 
@@ -6333,9 +6341,9 @@ pub(super) fn switch(
             .child(
                 div()
                     .absolute()
-                    .top(px(2.))
-                    .left(px(2. + KNOB_TRAVEL * at))
-                    .size(px(18.))
+                    .top(pt(2.))
+                    .left(pt(2. + KNOB_TRAVEL * at))
+                    .size(pt(18.))
                     .rounded_full()
                     .bg(surface)
                     .shadow_sm(),
@@ -6355,8 +6363,8 @@ pub(super) fn switch(
         .id(id.clone())
         .debug_selector(move || id.to_string())
         .flex_none()
-        .w(px(40.))
-        .h(px(22.))
+        .w(pt(40.))
+        .h(pt(22.))
         .rounded_full()
         .cursor_pointer()
         .bg(theme.line)
@@ -6380,7 +6388,7 @@ fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> 
             f32::from(
                 window
                     .text_system()
-                    .shape_line(label, px(SEGMENT_TEXT), &[run], None)
+                    .shape_line(label, pt(SEGMENT_TEXT), &[run], None)
                     .width,
             )
         })
@@ -6409,12 +6417,12 @@ fn guide(theme: &Theme, key: &str, steps: &[Linked]) -> gpui::Div {
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .size(px(18.))
-                        .mt(px(1.5))
+                        .size(pt(18.))
+                        .mt(pt(1.5))
                         .rounded_full()
                         .bg(theme.selection)
                         .text_color(theme.text)
-                        .text_size(px(11.))
+                        .text_size(pt(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(SharedString::from((n + 1).to_string())),
                 )
@@ -6519,8 +6527,8 @@ fn field_box(
         div()
             .id(gpui::ElementId::View(input.entity_id()))
             .px_3()
-            .py(px(form::FIELD_PADDING))
-            .rounded(px(FIELD_RADIUS - width))
+            .py(pt(form::FIELD_PADDING))
+            .rounded(pt(FIELD_RADIUS) - px(width))
             .bg(theme.canvas)
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -6670,13 +6678,13 @@ fn provider_tile(theme: &Theme, kind: RunnerKind, side: f32) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(side))
+        .size(pt(side))
         .rounded_lg()
         .bg(theme.bubble)
         .child(
             svg()
                 .path(provider_icon(kind))
-                .size(px(side / 2.))
+                .size(pt(side / 2.))
                 .text_color(theme.text),
         )
 }
@@ -6705,9 +6713,9 @@ pub(super) fn inline_field(
             .px_3()
             .py_1p5()
             .when_some(min_height, |field, height| field.min_h(height))
-            .rounded(px(FIELD_RADIUS - width))
+            .rounded(pt(FIELD_RADIUS) - px(width))
             .bg(theme.canvas)
-            .text_size(px(13.))
+            .text_size(pt(13.))
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&focus);
@@ -6741,7 +6749,7 @@ fn text_button(
 fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
     svg()
         .path(SPINNER_ICON)
-        .size(px(14.))
+        .size(pt(14.))
         .text_color(theme.muted)
         .with_animation(
             id,
@@ -6838,12 +6846,12 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .debug_selector(move || id.clone())
         .flex_1()
         .min_w_0()
-        .px(px(SEGMENT_PADDING))
+        .px(pt(SEGMENT_PADDING))
         .py_1()
-        .rounded(px(8.))
+        .rounded(pt(8.))
         .flex()
         .justify_center()
-        .text_size(px(SEGMENT_TEXT))
+        .text_size(pt(SEGMENT_TEXT))
         .cursor_pointer()
         .when(chosen, |segment| {
             segment

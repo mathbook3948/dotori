@@ -18,7 +18,7 @@ use gpui::SharedString;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
+use gpui::relative;
 use gpui::svg;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -50,6 +50,7 @@ use crate::window::tokens::COLUMN;
 use crate::window::tokens::SIDEBAR;
 use crate::window::wheel::Wheels;
 use crate::window::when::day_name;
+use crate::window::zoom::pt;
 use crate::words::words;
 
 const LISTED: usize = 3;
@@ -162,12 +163,13 @@ impl Keeper {
 /// Whether a window `width` wide holds a whole conversation column at its center and the panel,
 /// with its edges, in the margin on each side, so the panel never moves the column off center.
 pub(crate) fn fits(width: Pixels) -> bool {
-    width >= px(COLUMN + 2. * (SIDEBAR + 2. * EDGE))
+    width >= pt(COLUMN + 2. * (SIDEBAR + 2. * EDGE))
 }
 
-/// The panel: what dotori holds, then the way to the settings. It sits below the strip where
-/// the strip has window buttons at the top right, and as far from the top as from the right
-/// where it has none.
+/// The panel: what dotori holds, then the way to the settings. It stands beside the
+/// conversation column, its edge's width from the column's words, so the two read as one group
+/// however wide the window is. It sits below the strip where the strip has window buttons at the
+/// top right, and as far from the top as from the column where it has none.
 pub(crate) fn panel(
     held: &Held,
     wheels: &Wheels,
@@ -186,7 +188,7 @@ pub(crate) fn panel(
         div()
             .flex()
             .items_start()
-            .gap(px(10.))
+            .gap(pt(10.))
             .child(
                 div()
                     .flex()
@@ -195,7 +197,7 @@ pub(crate) fn panel(
                     .min_w_0()
                     .child(
                         prose(&coming.name)
-                            .max_h(px(2. * SMALL.1))
+                            .max_h(pt(2. * SMALL.1))
                             .overflow_hidden(),
                     )
                     .children(day.map(|day| quiet(day, theme))),
@@ -205,7 +207,7 @@ pub(crate) fn panel(
                     .flex()
                     .flex_none()
                     .items_baseline()
-                    .h(px(SMALL.1))
+                    .h(pt(SMALL.1))
                     .gap_1()
                     .children(half(time.before))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(time.face))
@@ -220,7 +222,7 @@ pub(crate) fn panel(
             .min_w_0()
             .child(
                 prose(&cut_at_word(&learned.text, FACT_CHARS))
-                    .max_h(px(4. * SMALL.1))
+                    .max_h(pt(4. * SMALL.1))
                     .overflow_hidden(),
             )
             .children(day.map(|day| quiet(day, theme)))
@@ -261,13 +263,13 @@ pub(crate) fn panel(
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(6.))
-        .px(px(PAD))
-        .py(px(6.))
-        .rounded(px(MD))
+        .gap(pt(6.))
+        .px(pt(PAD))
+        .py(pt(6.))
+        .rounded(pt(MD))
         .cursor_pointer()
-        .text_size(px(SMALL.0))
-        .line_height(px(SMALL.1))
+        .text_size(pt(SMALL.0))
+        .line_height(pt(SMALL.1))
         .hover(|row| row.bg(theme.bubble))
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)))
@@ -275,20 +277,21 @@ pub(crate) fn panel(
             svg()
                 .path(SETTINGS_ICON)
                 .flex_none()
-                .size(px(13.))
+                .size(pt(13.))
                 .text_color(theme.muted),
         )
         .child(words().common.settings);
     div()
         .absolute()
-        .top(px(if frame.buttons_at_top_right() {
+        .top(pt(if frame.buttons_at_top_right() {
             TOP_HEIGHT + TOP_GAP
         } else {
             EDGE
         }))
-        .right(px(EDGE))
-        .bottom(px(EDGE))
-        .w(px(SIDEBAR))
+        .left(relative(0.5))
+        .ml(pt(COLUMN / 2.))
+        .bottom(pt(EDGE))
+        .w(pt(SIDEBAR))
         .flex()
         .flex_col()
         .child(
@@ -300,16 +303,16 @@ pub(crate) fn panel(
                 .max_h_full()
                 .flex()
                 .flex_col()
-                .gap(px(GAP))
-                .p(px(PAD))
-                .rounded(px(XL))
+                .gap(pt(GAP))
+                .p(pt(PAD))
+                .rounded(pt(XL))
                 .card(theme)
                 .child(
                     wheels
                         .scroller("side-parts")
                         .flex_shrink()
                         .min_h_0()
-                        .child(div().flex().flex_col().gap(px(GAP)).children(sections)),
+                        .child(div().flex().flex_col().gap(pt(GAP)).children(sections)),
                 )
                 .child(settings),
         )
@@ -337,10 +340,10 @@ fn section(
         .debug_selector(move || id.to_owned())
         .flex()
         .items_center()
-        .gap(px(6.))
-        .px(px(PAD))
-        .py(px(4.))
-        .rounded(px(MD))
+        .gap(pt(6.))
+        .px(pt(PAD))
+        .py(pt(4.))
+        .rounded(pt(MD))
         .cursor_pointer()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
@@ -352,7 +355,7 @@ fn section(
             svg()
                 .path(icon)
                 .flex_none()
-                .size(px(13.))
+                .size(pt(13.))
                 .text_color(theme.muted),
         )
         .child(div().flex_1().min_w_0().child(heading))
@@ -360,16 +363,16 @@ fn section(
             svg()
                 .path(CHEVRON_RIGHT_ICON)
                 .flex_none()
-                .size(px(12.))
+                .size(pt(12.))
                 .text_color(theme.muted),
         );
     let nothing = rows.is_empty().then(|| {
         div()
             .debug_selector(move || format!("{id}-empty"))
-            .px(px(PAD))
-            .py(px(EMPTY_PAD))
-            .text_size(px(SMALL.0))
-            .line_height(px(SMALL.1))
+            .px(pt(PAD))
+            .py(pt(EMPTY_PAD))
+            .text_size(pt(SMALL.0))
+            .line_height(pt(SMALL.1))
             .text_color(theme.muted)
             .child(empty)
     });
@@ -377,12 +380,12 @@ fn section(
         div()
             .id(SharedString::from(format!("{id}-{n}")))
             .debug_selector(move || format!("{id}-{n}"))
-            .px(px(PAD))
-            .py(px(4.))
-            .rounded(px(MD))
+            .px(pt(PAD))
+            .py(pt(4.))
+            .rounded(pt(MD))
             .cursor_pointer()
-            .text_size(px(SMALL.0))
-            .line_height(px(SMALL.1))
+            .text_size(pt(SMALL.0))
+            .line_height(pt(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
             .in_tab_order(theme)
             .on_click(cx.listener(open))

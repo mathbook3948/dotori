@@ -19,12 +19,12 @@ use gpui::WindowId;
 use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
 use gpui::quad;
 
 use crate::window::theme::Theme;
 use crate::window::tokens::RING;
 use crate::window::tokens::RING_RADIUS;
+use crate::window::zoom::pt;
 
 #[cfg(test)]
 #[path = "focus.test.rs"]
@@ -140,7 +140,7 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
                 .id("tab-ring")
                 .focusable()
                 .absolute()
-                .inset(px(-RING))
+                .inset(pt(-RING))
                 .invisible()
                 .in_focus(|ring| ring.visible())
                 .child(
@@ -150,9 +150,9 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
                             if keyed(window) {
                                 window.paint_quad(quad(
                                     bounds,
-                                    px(RING_RADIUS),
+                                    pt(RING_RADIUS),
                                     gpui::transparent_black(),
-                                    px(RING),
+                                    pt(RING),
                                     color,
                                     BorderStyle::Solid,
                                 ));

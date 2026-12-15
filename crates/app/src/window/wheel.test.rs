@@ -7,6 +7,8 @@ use gpui::VisualTestContext;
 use gpui::list;
 use gpui::size;
 
+use gpui::px;
+
 use super::*;
 
 const ROW: f32 = 40.;

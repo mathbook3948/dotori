@@ -33,6 +33,7 @@ use crate::window::select::Joint;
 use crate::window::select::Pen;
 use crate::window::spaced;
 use crate::window::theme::Theme;
+use crate::window::zoom::pt;
 
 /// A stretch of a word drawn one way.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -315,23 +316,23 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(3.))
+        .gap(pt(3.))
         .children(blocks(text).into_iter().enumerate().map(|(n, block)| {
             match block {
-                Block::Gap => div().h(px(6.)),
+                Block::Gap => div().h(pt(6.)),
                 Block::Line(words) => line(&words, Joint::Newline, theme, pen),
                 Block::Heading(words) => line(&words, Joint::Newline, theme, pen)
-                    .pt(px(2.))
+                    .pt(pt(2.))
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD),
                 Block::Item { depth, mark, words } => div()
                     .flex()
                     .gap_2()
-                    .pl(px(depth as f32 * INDENT))
+                    .pl(pt(depth as f32 * INDENT))
                     .child(
                         div()
                             .flex_none()
-                            .min_w(px(12.))
+                            .min_w(pt(12.))
                             .text_color(theme.primary)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(mark),
@@ -343,14 +344,14 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
                         pen,
                     ))),
                 Block::Code(lines) => div()
-                    .my(px(2.))
+                    .my(pt(2.))
                     .px_3()
                     .py_2()
                     .rounded_lg()
                     .bg(theme.surface)
                     .font_family(MONO)
-                    .text_size(px(CODE_SIZE))
-                    .line_height(px(19.))
+                    .text_size(pt(CODE_SIZE))
+                    .line_height(pt(19.))
                     .child(prose_in(&lines.join("\n"), Some(pen))),
                 Block::Table {
                     columns,
@@ -381,9 +382,9 @@ fn table(
             let shell = div()
                 .flex()
                 .when(at > 0, |row| {
-                    row.pt(px(ROW_PAD)).border_t_1().border_color(theme.line)
+                    row.pt(pt(ROW_PAD)).border_t_1().border_color(theme.line)
                 })
-                .when(at < last, |row| row.pb(px(ROW_PAD)));
+                .when(at < last, |row| row.pb(pt(ROW_PAD)));
             let cells = cells
                 .iter()
                 .zip(columns)
@@ -469,12 +470,9 @@ impl Element for Table {
         });
         let Columns { wide, least, .. } = measured;
         let pad = |column: usize| {
-            let before = if column == 0 { 0. } else { CELL_GAP / 2. };
-            let after = if column + 1 == count {
-                0.
-            } else {
-                CELL_GAP / 2.
-            };
+            let gap = f32::from(pt(CELL_GAP / 2.));
+            let before = if column == 0 { 0. } else { gap };
+            let after = if column + 1 == count { 0. } else { gap };
             (before, after)
         };
         let whole = |column: usize, width: f32| {
@@ -502,7 +500,7 @@ impl Element for Table {
                 let written = cells.len();
                 let shell = shell.children(cells.into_iter().enumerate().map(|(column, cell)| {
                     let (before, after) = pad(column);
-                    cell.flex_basis(px(0.))
+                    cell.flex_basis(pt(0.))
                         .flex_grow()
                         .min_w(px(least[column]))
                         .max_w(px(wide[column]))
@@ -512,7 +510,7 @@ impl Element for Table {
                 let missing = count - written;
                 shell.when(missing > 0, |shell| {
                     let mut rest = div()
-                        .flex_basis(px(0.))
+                        .flex_basis(pt(0.))
                         .min_w(px(least_after[written]))
                         .max_w(px(wide_after[written]));
                     rest.style().flex_grow = Some(missing as f32);
@@ -521,16 +519,16 @@ impl Element for Table {
             });
         let mut scroller = div()
             .id(("table", self.id))
-            .mx(px(-REPLY_PAD))
+            .mx(pt(-REPLY_PAD))
             .overflow_x_scroll();
         scroller.style().restrict_scroll_to_axis = Some(true);
         let rows = div()
-            .px(px(REPLY_PAD))
-            .min_w(px(least_after[0] + 2. * REPLY_PAD))
+            .px(pt(REPLY_PAD))
+            .min_w(px(least_after[0]) + pt(2. * REPLY_PAD))
             .children(rows);
         let mut shown = placed(
             div()
-                .my(px(4.))
+                .my(pt(4.))
                 .w(px(wide_after[0]))
                 .max_w(relative(1.))
                 .child(scroller.child(rows)),
@@ -625,8 +623,8 @@ fn word_width(word: &Word, window: &Window) -> f32 {
             }
             if run.code {
                 font.family = MONO.into();
-                font_size = px(CODE_SIZE);
-                pad = 2. * CODE_PAD;
+                font_size = pt(CODE_SIZE);
+                pad = f32::from(pt(2. * CODE_PAD));
             }
             let shaped = window.text_system().shape_line(
                 SharedString::from(run.text.clone()),
@@ -653,7 +651,7 @@ fn line(words: &[Word], first: Joint, theme: &Theme, pen: &Pen) -> Div {
             let first = if n == 0 { first } else { Joint::Space };
             let spaced = n < last;
             placed(match word.as_slice() {
-                [] => div().w(px(0.)),
+                [] => div().w(pt(0.)),
                 [run] => drawn(run, theme, pen, first, spaced),
                 runs => div()
                     .flex()
@@ -672,11 +670,11 @@ fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div
     if run.code {
         return pen
             .word(run.text.clone(), joint, false)
-            .px(px(CODE_PAD))
+            .px(pt(CODE_PAD))
             .rounded_sm()
             .bg(theme.surface)
             .font_family(MONO)
-            .text_size(px(CODE_SIZE));
+            .text_size(pt(CODE_SIZE));
     }
     let drawn = pen.word(run.text.clone(), joint, spaced);
     if run.bold {
