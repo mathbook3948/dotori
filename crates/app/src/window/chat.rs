@@ -468,11 +468,10 @@ impl ChatView {
         })
     }
 
-    /// Opens the drawer, or closes it where it is open, from where it is now.
-    pub(crate) fn turn_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the drawer from where it is now.
+    pub(crate) fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         match &mut self.drawer {
-            Some(drawer) if drawer.opens() => return self.shut_drawer(cx),
             Some(drawer) => drawer.turn(true, now),
             None => self.drawer = Some(Fold::opening(now)),
         }
@@ -3069,7 +3068,7 @@ impl Render for ChatView {
         } else {
             frame
                 .leading()
-                .strip(&theme, side::menu_button("menu", &theme, cx), div())
+                .strip(&theme, side::menu_button(&theme, cx), div())
         };
         let drawer = self.drawer_shown(window, Instant::now());
         let canvas = Hsla::from(theme.canvas);

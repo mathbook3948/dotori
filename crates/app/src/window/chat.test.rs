@@ -2691,7 +2691,7 @@ fn the_menu_slides_the_drawer_in_and_reads_what_it_lists_only_while_it_is_open(
 }
 
 #[gpui::test]
-fn a_press_on_the_scrim_or_the_menu_closes_the_drawer(cx: &mut TestAppContext) {
+fn a_press_on_the_scrim_closes_the_drawer(cx: &mut TestAppContext) {
     let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-shut");
 
     open_drawer(cx);
@@ -2700,13 +2700,6 @@ fn a_press_on_the_scrim_or_the_menu_closes_the_drawer(cx: &mut TestAppContext) {
     settle_drawer(cx);
     view.read_with(cx, |view, _| {
         assert!(view.drawer.is_none(), "the scrim closes it")
-    });
-
-    open_drawer(cx);
-    click(cx, "menu-shut");
-    settle_drawer(cx);
-    view.read_with(cx, |view, _| {
-        assert!(view.drawer.is_none(), "so does the menu")
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2717,9 +2710,6 @@ fn the_menu_sits_right_after_the_system_buttons_on_every_os(cx: &mut TestAppCont
     let menu = cx.debug_bounds("menu").expect("the menu");
     let width = cx.update(|window, _| window.viewport_size().width);
     assert!(menu.right() < width / 2., "on the window's left");
-    open_drawer(cx);
-    let shut = cx.debug_bounds("menu-shut").expect("the drawer's menu");
-    assert_eq!(shut.origin, menu.origin, "the button stays where it was");
     let _ = std::fs::remove_dir_all(&root);
 }
 
