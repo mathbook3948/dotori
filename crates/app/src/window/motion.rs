@@ -170,6 +170,15 @@ impl Fold {
         }
     }
 
+    /// Open all the way at `now`, with no way left to move.
+    pub(crate) fn open(now: Instant) -> Self {
+        Self {
+            from: 1.0,
+            to: 1.0,
+            since: now,
+        }
+    }
+
     /// Turns toward open or shut from where it is at `now`.
     pub(crate) fn turn(&mut self, open: bool, now: Instant) {
         self.from = self.shown_at(now);

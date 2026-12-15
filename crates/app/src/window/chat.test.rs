@@ -2275,7 +2275,8 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
     cx.simulate_input("안녕");
     cx.run_until_parked();
 
-    open_settings(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_settings(None, window, cx)));
+    cx.run_until_parked();
     click(cx, "section-model");
     cx.update(|window, cx| {
         let settings = view.read(cx).settings.clone().expect("the settings show");
@@ -2746,6 +2747,56 @@ fn the_drawer_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
     view.read_with(cx, |view, _| {
         assert!(view.drawer.is_none(), "the settings close it")
     });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_page_opened_from_the_drawer_goes_back_to_the_drawer(cx: &mut TestAppContext) {
+    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-back");
+
+    open_settings(cx);
+    click(cx, "back-to-chat");
+    view.read_with(cx, |view, _| {
+        assert!(view.showing == Showing::Chat);
+        assert!(
+            view.drawer.is_some_and(|drawer| drawer.opens()),
+            "the drawer the settings came from is open again"
+        );
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.update(|window, cx| view.read(cx).drawer_focus.is_focused(window)),
+        "and holds the focus"
+    );
+
+    click(cx, "side-routines");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.showing == Showing::Chat);
+        assert!(
+            view.drawer.is_some_and(|drawer| drawer.opens()),
+            "so does a card"
+        );
+    });
+
+    cx.simulate_keystrokes("escape");
+    settle_drawer(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_settings(None, window, cx)));
+    cx.run_until_parked();
+    click(cx, "back-to-chat");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.showing == Showing::Chat);
+        assert!(
+            view.drawer.is_none(),
+            "settings opened some other way go back to the bare conversation"
+        );
+    });
+    assert!(
+        cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
+        "with the composer focused"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
