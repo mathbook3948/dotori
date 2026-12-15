@@ -62,6 +62,22 @@ fn a_holder_that_slept_past_its_lease_lets_go() {
 }
 
 #[test]
+fn a_pc_that_slept_waits_as_if_it_just_started() {
+    let start = Moment::now();
+    let mut book = Book::new("b", start);
+    book.heard("main", "a", 1, true, start);
+    assert!(!book.woke(later(start, RENEW)));
+
+    let woke = slept(start, TTL + RENEW);
+    assert!(book.woke(woke));
+
+    assert_eq!(book.holder("main", woke), None);
+    assert_eq!(book.claim("main", woke, false), None);
+    assert!(!book.woke(later(woke, RENEW)));
+    assert_eq!(book.claim("main", later(woke, TTL), false), Some(2));
+}
+
+#[test]
 fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
     let start = Moment::now();
     let mut b = Book::new("b", start);
@@ -297,6 +313,37 @@ mod linked {
         until("b takes over", || b_keeper.holds("main")).await;
 
         for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_slept_links_again_and_leaves_the_job_with_the_pc_that_kept_it() {
+        let pair = pair("slept").await;
+        let a_key = pair.a.hub.own().to_owned();
+        let line = pair.b.hub.line_of(&a_key).expect("linked");
+
+        pair.b.step_at(slept(Moment::now(), TTL + RENEW));
+
+        until("b links again", || {
+            pair.b
+                .hub
+                .line_of(&a_key)
+                .is_some_and(|again| again != line)
+        })
+        .await;
+        let mut b_sees = pair.b.watch("main").expect("watched");
+        time::timeout(
+            Duration::from_secs(15),
+            b_sees.wait_for(|holder| holder.as_deref() == Some(a_key.as_str())),
+        )
+        .await
+        .expect("b hears a holds it again")
+        .expect("watched");
+        time::sleep(RENEW * 2).await;
+        assert!(pair.a.holds("main"), "a keeps the job");
+        assert!(!pair.b.holds("main"), "b claimed nothing on old news");
+        for folder in pair.folders {
             let _ = std::fs::remove_dir_all(folder);
         }
     }

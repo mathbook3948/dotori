@@ -77,6 +77,7 @@ impl Holding {
 pub struct Book {
     own: String,
     started: Moment,
+    awake: Moment,
     jobs: BTreeMap<String, Holding>,
     released: BTreeMap<String, u64>,
 }
@@ -86,6 +87,7 @@ impl Book {
         Self {
             own: own.into(),
             started: now,
+            awake: now,
             jobs: BTreeMap::new(),
             released: BTreeMap::new(),
         }
@@ -236,6 +238,20 @@ impl Book {
         {
             holding.heard = now;
         }
+    }
+
+    /// Notes that this PC is running at `now`, and says whether it could not run for a whole
+    /// lease before, as when it slept. What it knew then about the others is old news: the
+    /// lines it had may be long gone, and the others may hold other jobs now. So it waits to
+    /// hear them again as if it just started, and its keeper hangs up those lines so they link
+    /// again.
+    pub fn woke(&mut self, now: Moment) -> bool {
+        let slept = now.since(&self.awake) >= TTL;
+        self.awake = now;
+        if slept {
+            self.started = now;
+        }
+        slept
     }
 
     /// Lets go of every job this PC held but could not renew in time, as after a sleep. Gives
@@ -493,7 +509,14 @@ impl Keeper {
     }
 
     fn step(&self) {
-        let now = Moment::now();
+        self.step_at(Moment::now());
+    }
+
+    fn step_at(&self, now: Moment) {
+        let woke = self.book.lock().expect("unpoisoned").woke(now);
+        if woke {
+            self.hub.hang_up_all();
+        }
         let linked = self.linked();
         let everyone_told = {
             let mut told = self.told.lock().expect("unpoisoned");
@@ -503,7 +526,7 @@ impl Keeper {
         let mut said = Vec::new();
         {
             let mut book = self.book.lock().expect("unpoisoned");
-            let everyone_told = if book.lapse(now).is_empty() {
+            let everyone_told = if book.lapse(now).is_empty() && !woke {
                 everyone_told
             } else {
                 self.told.lock().expect("unpoisoned").clear();
