@@ -87,26 +87,8 @@ pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
-/// The hosts the vault sends what it keeps under `name` to, if it keeps one: a named secret's
-/// hosts, or the host of every linked account of the site the owner knows by that name.
-pub(crate) fn replaced(
-    vault: &Vault,
-    name: &str,
-    login: bool,
-) -> Result<Option<Vec<String>>, String> {
-    if login {
-        let hosts: Vec<String> = crate::accounts::sites(vault)?
-            .iter()
-            .filter(|site| site.site == name)
-            .map(|site| crate::accounts::host(&site.origin))
-            .fold(Vec::new(), |mut hosts, host| {
-                if !hosts.contains(&host) {
-                    hosts.push(host);
-                }
-                hosts
-            });
-        return Ok((!hosts.is_empty()).then_some(hosts));
-    }
+/// The hosts of the secret the vault keeps under `name`, if it keeps one.
+pub(crate) fn replaced(vault: &Vault, name: &str) -> Result<Option<Vec<String>>, String> {
     let Some(text) = vault.get(&format!("{PREFIX}{name}"))? else {
         return Ok(None);
     };
@@ -134,7 +116,7 @@ pub(crate) fn keep(vault: &Vault, name: &str, value: &str, hosts: &[String]) -> 
 }
 
 /// Keeps an id and password for the site at `host`, as a linked account the browser can log in
-/// with too.
+/// with too. A new site is called `name`; a site already linked keeps the name the owner knows.
 pub(crate) fn keep_login(
     vault: &Arc<Vault>,
     name: &str,
@@ -185,8 +167,8 @@ pub(crate) fn named(vault: &Vault) -> Result<Vec<Named>, String> {
     Ok(found)
 }
 
-/// What a routine's check opens as `vault(name)`: a named secret, or the account of a linked
-/// site the owner knows by `name`, picked by `id` when there are several.
+/// What a routine's check opens as `vault(name)`: a named secret, or the account of the linked
+/// site at the host `name`, picked by `id` when there are several.
 pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened, String> {
     if let Some(stored) = read(vault, &format!("{PREFIX}{name}")) {
         return Ok(Opened {
@@ -206,12 +188,11 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
             value: account.password.clone(),
             hosts: vec![crate::accounts::host(&account.origin)],
         }),
-        [] => Err(Told::happened(format!(
-            "the vault keeps nothing named {name}{}",
-            id.map(|id| format!(" for {id}")).unwrap_or_default()
-        ))
-        .next("Ask the owner to give it with ask_owner_to_add.")
-        .text()),
+        [] => Err(missing(
+            vault,
+            name,
+            id.map(|id| format!(" for {id}")).as_deref(),
+        )?),
         several => Err(Told::happened(format!(
             "the vault keeps {} accounts for {name}",
             several.len()
@@ -228,20 +209,37 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
     }
 }
 
+/// Why the vault opens nothing for `name`, in words the model can act on: a linked site opens by
+/// its host, never by the name the owner gave it.
+pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Result<String, String> {
+    let happened = format!(
+        "the vault keeps nothing named {name}{}",
+        account.unwrap_or_default()
+    );
+    let hosts = crate::accounts::hosts_named(vault, name)?;
+    let next = if hosts.is_empty() {
+        String::from("Ask the owner to give it with ask_owner_to_add, or to link the site.")
+    } else {
+        let opens: Vec<String> = hosts
+            .iter()
+            .map(|host| format!("vault('{host}')"))
+            .collect();
+        format!(
+            "{name} is the owner's name for a linked site, which opens by its host: change the routine to {} and list that in `secrets`.",
+            opens.join(" or ")
+        )
+    };
+    Ok(Told::happened(happened).next(next).text())
+}
+
 /// The hosts what the vault keeps under `name` goes to, if it keeps anything: a named secret's
-/// hosts, or those of the linked accounts of the site or host `name`.
+/// hosts, or the host `name` when a site there is linked.
 pub(crate) fn hosts_for(vault: &Vault, name: &str) -> Result<Option<Vec<String>>, String> {
-    if let Some(hosts) = replaced(vault, name, false)? {
+    if let Some(hosts) = replaced(vault, name)? {
         return Ok(Some(hosts));
     }
-    let mut hosts: Vec<String> = Vec::new();
-    for account in crate::accounts::logins(vault, name)? {
-        let host = crate::accounts::host(&account.origin);
-        if !hosts.contains(&host) {
-            hosts.push(host);
-        }
-    }
-    Ok((!hosts.is_empty()).then_some(hosts))
+    let linked = !crate::accounts::logins(vault, name)?.is_empty();
+    Ok(linked.then(|| vec![name.to_owned()]))
 }
 
 /// Sends the secret named `name` only to `hosts` from now on, and keeps `value` in place of its

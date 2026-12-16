@@ -163,13 +163,10 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         ]
     );
     assert!(
-        told.contains("- 쿠팡 (https://www.coupang.com): family@mail.com, minji.example@mail.com"),
+        told.contains("- www.coupang.com (쿠팡): family@mail.com, minji.example@mail.com"),
         "{told}"
     );
-    assert!(
-        told.contains("- 네이버 (https://nid.naver.com): minji_k"),
-        "{told}"
-    );
+    assert!(told.contains("- nid.naver.com (네이버): minji_k"), "{told}");
     assert!(told.contains("- todoist: api.todoist.com"), "{told}");
     for secret in ["hunter22", "other-pass", "sk-ant", "tok-xyz"] {
         assert!(!told.contains(secret), "{told}");
@@ -341,7 +338,7 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
         Some("minji.example@mail.com")
     );
 
-    change(&accounts.vault, &name, "minji@mail.com", "", true).expect("changed");
+    change(&accounts.vault, &name, "쿠팡", "minji@mail.com", "", true).expect("changed");
 
     let found = accounts.find("https://www.coupang.com").expect("found");
     let minji = found
@@ -361,7 +358,15 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
             .all(|account| account.id.as_deref() != Some("minji.example@mail.com"))
     );
 
-    change(&accounts.vault, &name, "minji@mail.com", "new-pass", false).expect("changed");
+    change(
+        &accounts.vault,
+        &name,
+        "쿠팡",
+        "minji@mail.com",
+        "new-pass",
+        false,
+    )
+    .expect("changed");
     let found = accounts.find("https://www.coupang.com").expect("found");
     assert!(
         found
@@ -370,13 +375,14 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
     );
 
     assert_eq!(
-        change(&accounts.vault, &name, "family@mail.com", "", false),
+        change(&accounts.vault, &name, "쿠팡", "family@mail.com", "", false),
         Err(Unchanged::Taken)
     );
     assert_eq!(
         change(
             &accounts.vault,
             "site:https://gone.example#00",
+            "쿠팡",
             "x",
             "",
             false
@@ -402,6 +408,7 @@ fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
     change(
         &accounts.vault,
         &site.name,
+        "쿠팡",
         "minji.example@mail.com",
         "",
         true,
@@ -409,5 +416,81 @@ fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
     .expect("changed");
 
     assert!(!sites(&accounts.vault).expect("sites")[0].trusted);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_site_renamed_on_one_account_is_renamed_on_all_and_still_opens_by_its_host() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    accounts.keep(&coupang()).expect("kept");
+    accounts.keep(&second()).expect("kept");
+    let name = sites(&accounts.vault).expect("sites")[0].name.clone();
+
+    change(
+        &accounts.vault,
+        &name,
+        "  장보기\n 쿠팡 ",
+        "family@mail.com",
+        "",
+        false,
+    )
+    .expect("changed");
+
+    let named: Vec<String> = sites(&accounts.vault)
+        .expect("sites")
+        .into_iter()
+        .map(|site| site.site)
+        .collect();
+    assert_eq!(named, ["장보기 쿠팡", "장보기 쿠팡"]);
+    assert_eq!(
+        logins(&accounts.vault, "www.coupang.com")
+            .expect("logins")
+            .len(),
+        2
+    );
+    assert!(
+        logins(&accounts.vault, "장보기 쿠팡")
+            .expect("logins")
+            .is_empty()
+    );
+
+    accounts
+        .keep(&Account {
+            site: String::from("www.coupang.com"),
+            id: Some(String::from("third@mail.com")),
+            ..coupang()
+        })
+        .expect("kept");
+    assert!(
+        sites(&accounts.vault)
+            .expect("sites")
+            .iter()
+            .all(|site| site.site == "장보기 쿠팡"),
+        "an account kept later joins the site under the name the owner gave it"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_site_name_left_empty_or_too_long_is_refused_and_nothing_changes() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    accounts.keep(&coupang()).expect("kept");
+    let name = sites(&accounts.vault).expect("sites")[0].name.clone();
+    let long = "가".repeat(LONGEST_LABEL + 1);
+
+    for label in [" \n ", long.as_str()] {
+        assert_eq!(
+            change(&accounts.vault, &name, label, "other@mail.com", "", false),
+            Err(Unchanged::Label)
+        );
+    }
+
+    let site = &sites(&accounts.vault).expect("sites")[0];
+    assert_eq!(
+        (site.site.as_str(), site.id.as_deref()),
+        ("쿠팡", Some("minji.example@mail.com"))
+    );
     let _ = std::fs::remove_dir_all(folder);
 }
