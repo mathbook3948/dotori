@@ -12,7 +12,7 @@ fn each_state_reads_back_as_it_was_written() {
     for state in Step::ALL
         .into_iter()
         .map(FirstRun::At)
-        .chain([FirstRun::Done])
+        .chain([FirstRun::Joined, FirstRun::Done])
     {
         write(&store, state).expect("written");
         assert_eq!(read(&store), state);

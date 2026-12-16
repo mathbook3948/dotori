@@ -216,15 +216,8 @@ impl PcsView {
     }
 
     fn reach(&mut self, on: bool) -> Result<(), String> {
-        let path = self.home.settings();
-        let mut on_disk = Settings::load(&path)?;
-        if on_disk.reachable().is_some() != on {
-            let mut peers = on_disk.peers.take().unwrap_or_default();
-            peers.off = !on;
-            on_disk.peers = Some(peers);
-            on_disk.save_parts(&path, &["peers"])?;
-        }
-        self.settings.peers = on_disk.peers;
+        let (_, now) = peers::let_reach(&self.home, on)?;
+        self.settings.peers = now.peers;
         self.reaches = peers::reaches();
         Ok(())
     }
@@ -271,8 +264,7 @@ impl PcsView {
 }
 
 /// Joins another PC from a window.
-pub(crate) type Joiner =
-    fn(&Home, &Settings, Code, Vec<String>) -> oneshot::Receiver<Result<Peer, JoinError>>;
+pub(crate) type Joiner = fn(&Home, Code, Vec<String>) -> oneshot::Receiver<Result<Peer, JoinError>>;
 
 /// Why typed words cannot join another PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,10 +311,11 @@ pub(crate) fn cleaned(text: &str) -> String {
 }
 
 /// Joins the PC that handed out `code` on a thread of its own, since a window runs no async
-/// runtime, and approves it in this PC's book.
+/// runtime, and approves it in this PC's book. This PC lets the others reach it first, so its
+/// hello carries its address and the other PCs can link to it directly, not only through the PC
+/// it joined. If joining fails, it stops letting them again unless it already did.
 pub(crate) fn join_in_background(
     home: &Home,
-    settings: &Settings,
     code: Code,
     addresses: Vec<String>,
 ) -> oneshot::Receiver<Result<Peer, JoinError>> {
@@ -330,17 +323,28 @@ pub(crate) fn join_in_background(
     let store = PcStore::new(home);
     let prepared = store
         .identity()
-        .and_then(|identity| Ok((identity, peers::hello(home, settings)?)))
+        .and_then(|identity| {
+            let (was, settings) = peers::let_reach(home, true)?;
+            Ok((identity, peers::hello(home, &settings)?, was))
+        })
         .map_err(JoinError::Here);
+    let home = home.clone();
     thread::spawn(move || {
-        let joined = prepared.and_then(|(identity, hello)| {
-            tokio::runtime::Builder::new_current_thread()
+        let joined = prepared.and_then(|(identity, hello, was)| {
+            let joined = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| JoinError::Here(error.to_string()))
                 .and_then(|runtime| {
                     runtime.block_on(join(&identity, &hello, &code, &addresses, &store))
-                })
+                });
+            if joined.is_err()
+                && !was
+                && let Err(error) = peers::let_reach(&home, false)
+            {
+                eprintln!("dotori: the other PCs can still reach this one: {error}");
+            }
+            joined
         });
         let _ = done.send(joined);
     });
@@ -663,3 +667,7 @@ fn input_box(
             .child(input.clone()),
     )
 }
+
+#[cfg(test)]
+#[path = "pcs.test.rs"]
+mod tests;
