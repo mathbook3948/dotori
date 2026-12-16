@@ -49,8 +49,8 @@ use crate::window::theme::Theme;
 use crate::window::tokens::DRAWER;
 use crate::window::wheel::Wheels;
 use crate::window::when::day_name;
-use crate::window::zoom::pt;
 use crate::words::words;
+use gpui::px;
 
 const LISTED: usize = 3;
 const FACTS: usize = 2;
@@ -182,7 +182,7 @@ pub(crate) fn drawer(
         div()
             .flex()
             .items_start()
-            .gap(pt(10.))
+            .gap(px(10.))
             .child(
                 div()
                     .flex()
@@ -191,7 +191,7 @@ pub(crate) fn drawer(
                     .min_w_0()
                     .child(
                         prose(&coming.name)
-                            .max_h(pt(2. * SMALL.1))
+                            .max_h(px(2. * SMALL.1))
                             .overflow_hidden(),
                     )
                     .children(day.map(|day| quiet(day, theme))),
@@ -201,7 +201,7 @@ pub(crate) fn drawer(
                     .flex()
                     .flex_none()
                     .items_baseline()
-                    .h(pt(SMALL.1))
+                    .h(px(SMALL.1))
                     .gap_1()
                     .children(half(time.before))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(time.face))
@@ -216,7 +216,7 @@ pub(crate) fn drawer(
             .min_w_0()
             .child(
                 prose(&cut_at_word(&learned.text, FACT_CHARS))
-                    .max_h(pt(4. * SMALL.1))
+                    .max_h(px(4. * SMALL.1))
                     .overflow_hidden(),
             )
             .children(day.map(|day| quiet(day, theme)))
@@ -257,24 +257,24 @@ pub(crate) fn drawer(
         .flex()
         .flex_none()
         .items_center()
-        .gap(pt(6.))
-        .px(pt(PAD))
-        .py(pt(6.))
-        .rounded(pt(MD))
+        .gap(px(6.))
+        .px(px(PAD))
+        .py(px(6.))
+        .rounded(px(MD))
         .cursor_pointer()
-        .text_size(pt(SMALL.0))
-        .line_height(pt(SMALL.1))
+        .text_size(px(SMALL.0))
+        .line_height(px(SMALL.1))
         .hover(|row| row.bg(theme.bubble))
-        .in_tab_order(theme)
-        .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)))
         .child(
             svg()
                 .path(SETTINGS_ICON)
                 .flex_none()
-                .size(pt(13.))
+                .size(px(13.))
                 .text_color(theme.muted),
         )
-        .child(words().common.settings);
+        .child(words().common.settings)
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)));
     let sheet = div()
         .id("side")
         .debug_selector(|| String::from("side"))
@@ -282,12 +282,12 @@ pub(crate) fn drawer(
         .absolute()
         .top_0()
         .bottom_0()
-        .left(pt(-DRAWER * (1. - shown)))
-        .w(pt(DRAWER))
+        .left(px(-DRAWER * (1. - shown)))
+        .w(px(DRAWER))
         .flex()
         .flex_col()
-        .rounded_tr(pt(XL))
-        .rounded_br(pt(XL))
+        .rounded_tr(px(XL))
+        .rounded_br(px(XL))
         .bg(theme.surface)
         .lifted(theme)
         .track_focus(focus)
@@ -304,10 +304,10 @@ pub(crate) fn drawer(
                 .scroller("side-parts")
                 .flex_1()
                 .min_h_0()
-                .px(pt(PAD))
-                .child(div().flex().flex_col().gap(pt(GAP)).children(sections)),
+                .px(px(PAD))
+                .child(div().flex().flex_col().gap(px(GAP)).children(sections)),
         )
-        .child(div().p(pt(PAD)).child(settings));
+        .child(div().p(px(PAD)).child(settings));
     div()
         .absolute()
         .inset_0()
@@ -359,22 +359,20 @@ fn section(
         .debug_selector(move || id.to_owned())
         .flex()
         .items_center()
-        .gap(pt(6.))
-        .px(pt(PAD))
-        .py(pt(4.))
-        .rounded(pt(MD))
+        .gap(px(6.))
+        .px(px(PAD))
+        .py(px(4.))
+        .rounded(px(MD))
         .cursor_pointer()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted)
         .hover(|title| title.bg(theme.bubble))
-        .in_tab_order(theme)
-        .on_click(cx.listener(open))
         .child(
             svg()
                 .path(icon)
                 .flex_none()
-                .size(pt(13.))
+                .size(px(13.))
                 .text_color(theme.muted),
         )
         .child(div().flex_1().min_w_0().child(heading))
@@ -382,16 +380,18 @@ fn section(
             svg()
                 .path(CHEVRON_RIGHT_ICON)
                 .flex_none()
-                .size(pt(12.))
+                .size(px(12.))
                 .text_color(theme.muted),
-        );
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(open));
     let nothing = rows.is_empty().then(|| {
         div()
             .debug_selector(move || format!("{id}-empty"))
-            .px(pt(PAD))
-            .py(pt(EMPTY_PAD))
-            .text_size(pt(SMALL.0))
-            .line_height(pt(SMALL.1))
+            .px(px(PAD))
+            .py(px(EMPTY_PAD))
+            .text_size(px(SMALL.0))
+            .line_height(px(SMALL.1))
             .text_color(theme.muted)
             .child(empty)
     });
@@ -399,16 +399,16 @@ fn section(
         div()
             .id(SharedString::from(format!("{id}-{n}")))
             .debug_selector(move || format!("{id}-{n}"))
-            .px(pt(PAD))
-            .py(pt(4.))
-            .rounded(pt(MD))
+            .px(px(PAD))
+            .py(px(4.))
+            .rounded(px(MD))
             .cursor_pointer()
-            .text_size(pt(SMALL.0))
-            .line_height(pt(SMALL.1))
+            .text_size(px(SMALL.0))
+            .line_height(px(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
+            .child(row)
             .in_tab_order(theme)
             .on_click(cx.listener(open))
-            .child(row)
     });
     div()
         .flex()

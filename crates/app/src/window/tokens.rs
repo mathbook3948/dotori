@@ -33,10 +33,6 @@ pub(crate) const DRAWER: f32 = 260.;
 /// `size.settings`: the widest the settings grow, their list of sections and their pane as one
 /// group centered in the window.
 pub(crate) const SETTINGS: f32 = 1200.;
-/// `size.wide-screen`: the least width of a main screen whose windows draw at `zoom.wide`.
-pub(crate) const WIDE_SCREEN: f32 = 1800.;
-/// `zoom.wide`: how much larger every window part draws on a wide screen.
-pub(crate) const WIDE_ZOOM: f32 = 1.25;
 /// `size.tooltip`: the widest a tooltip grows before its words wrap.
 pub(crate) const TOOLTIP: f32 = 320.;
 /// `size.picture`: the assistant's picture where a window shows it large.
@@ -49,6 +45,10 @@ pub(crate) const ABOUT: f32 = 96.;
 pub(crate) const AVATAR: f32 = 60.;
 /// `size.swatch`: a character the owner can pick.
 pub(crate) const SWATCH: f32 = 48.;
+/// `size.bar`: the width of the bar beside a part that scrolls.
+pub(crate) const BAR_WIDTH: f32 = 6.;
+/// `size.bar-least`: the shortest a scroll bar's thumb gets, however long the part.
+pub(crate) const BAR_LEAST: f32 = 32.;
 /// `size.dot`: a paint the owner can pick.
 pub(crate) const DOT: f32 = 22.;
 /// `size.field-tall`: the least height of the field that holds the instructions.
@@ -70,8 +70,9 @@ pub(crate) const GROUP_RADIUS: f32 = 12.;
 pub(crate) const GROUP_INSET: f32 = 20.;
 /// `spacing.group`: the room between two groups of a settings page.
 pub(crate) const GROUP_GAP: f32 = 32.;
-/// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
-pub(crate) const RING_RADIUS: f32 = 8.;
+/// `rounded.md`: the corners of a button or a field inside a card, and of the ring around a
+/// control the keys reached that has no corners of its own.
+pub(crate) const MD_RADIUS: f32 = 8.;
 
 /// `feature`: the tiles of what the greeting says dotori can do, and the icon drawn on them.
 pub(crate) struct Feature {

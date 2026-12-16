@@ -15,28 +15,45 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
 use gpui::DispatchPhase;
 use gpui::Div;
 use gpui::ElementId;
 use gpui::EntityId;
+use gpui::Hitbox;
+use gpui::HitboxBehavior;
+use gpui::Interactivity;
+use gpui::ListOffset;
 use gpui::ListState;
+use gpui::MouseButton;
+use gpui::MouseDownEvent;
+use gpui::MouseMoveEvent;
+use gpui::MouseUpEvent;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::ScrollDelta;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::Stateful;
+use gpui::StyleRefinement;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
+use gpui::fill;
 use gpui::point;
 use gpui::prelude::*;
 
 use crate::window::motion::WHEEL;
 use crate::window::motion::seen;
-use crate::window::zoom::pt;
+use crate::window::theme::Theme;
+use crate::window::tokens::BAR_LEAST;
+use crate::window::tokens::BAR_WIDTH;
+use gpui::px;
+
+const BAR_INSET: f32 = 4.;
+const BAR_TRACK: f32 = 14.;
 
 /// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
 /// down to minus the farthest it can go.
@@ -47,6 +64,13 @@ pub(crate) trait Scrolled: Clone + 'static {
     /// Moves the part `by` toward its top, or away from it when negative, as far as the part
     /// knows it reaches, and gives how far it moved.
     fn scroll_by(&self, by: Pixels) -> Pixels;
+
+    /// Where the view starts in the whole part and how much of it the view shows, each a share
+    /// of the whole from 0 to 1, or nothing while the whole part fits in the view.
+    fn span(&self) -> Option<(f32, f32)>;
+
+    /// Moves the part so the view starts `at` that share of the whole.
+    fn go_to(&self, at: f32);
 }
 
 impl Scrolled for ScrollHandle {
@@ -61,9 +85,25 @@ impl Scrolled for ScrollHandle {
     fn scroll_by(&self, by: Pixels) -> Pixels {
         let offset = ScrollHandle::offset(self);
         let farthest = -ScrollHandle::max_offset(self).height;
-        let y = (offset.y + by).clamp(farthest.min(pt(0.)), pt(0.));
+        let y = (offset.y + by).clamp(farthest.min(px(0.)), px(0.));
         ScrollHandle::set_offset(self, point(offset.x, y));
         y - offset.y
+    }
+
+    fn span(&self) -> Option<(f32, f32)> {
+        let shown = ScrollHandle::bounds(self).size.height;
+        let whole = ScrollHandle::max_offset(self).height + shown;
+        (whole > shown && shown > px(0.)).then(|| {
+            let start = -ScrollHandle::offset(self).y / whole;
+            (start, shown / whole)
+        })
+    }
+
+    fn go_to(&self, at: f32) {
+        let shown = ScrollHandle::bounds(self).size.height;
+        let farthest = ScrollHandle::max_offset(self).height;
+        let y = ((farthest + shown) * at).clamp(px(0.), farthest.max(px(0.)));
+        ScrollHandle::set_offset(self, point(ScrollHandle::offset(self).x, -y));
     }
 }
 
@@ -79,8 +119,48 @@ impl Scrolled for ListState {
     fn scroll_by(&self, by: Pixels) -> Pixels {
         let before = self.scroll_px_offset_for_scrollbar().y;
         let below = self.max_offset_for_scrollbar().height + before;
-        ListState::scroll_by(self, -by.max(-below.max(pt(0.))));
+        ListState::scroll_by(self, -by.max(-below.max(px(0.))));
         self.scroll_px_offset_for_scrollbar().y - before
+    }
+
+    fn span(&self) -> Option<(f32, f32)> {
+        let view = self.viewport_bounds();
+        let count = self.item_count();
+        if count == 0 || self.max_offset_for_scrollbar().height <= px(0.) {
+            return None;
+        }
+        let top = self.logical_scroll_top();
+        let mut start = top.item_ix as f32;
+        let mut shown = 0.;
+        for item in top.item_ix..count {
+            let Some(bounds) = self.bounds_for_item(item) else {
+                break;
+            };
+            if bounds.top() >= view.bottom() {
+                break;
+            }
+            let height = bounds.size.height.max(px(1.));
+            let seen = bounds.bottom().min(view.bottom()) - bounds.top().max(view.top());
+            if item == top.item_ix {
+                start += (view.top() - bounds.top()).max(px(0.)) / height;
+            }
+            shown += seen.max(px(0.)) / height;
+        }
+        let count = count as f32;
+        Some((start / count, (shown / count).min(1.)))
+    }
+
+    fn go_to(&self, at: f32) {
+        let count = self.item_count();
+        let place = (at.clamp(0., 1.) * count as f32).max(0.);
+        let item = (place.floor() as usize).min(count.saturating_sub(1));
+        self.scroll_to(ListOffset {
+            item_ix: item,
+            offset_in_item: px(0.),
+        });
+        if let Some(bounds) = self.bounds_for_item(item) {
+            ListState::scroll_by(self, bounds.size.height * (place - item as f32));
+        }
     }
 }
 
@@ -105,11 +185,28 @@ impl Glide {
     }
 }
 
-/// A scrolled part and the glide it is in, if any. Clones share both.
+/// A scrolled part, the glide it is in and where the pointer holds its bar, if anywhere. Clones
+/// share all three.
 #[derive(Clone)]
 pub(crate) struct Wheel<S: Scrolled> {
     scroll: S,
     glide: Rc<Cell<Option<Glide>>>,
+    held: Rc<Cell<Option<Pixels>>>,
+}
+
+/// Where a part's bar runs: down the bounds the bar is laid out in, or down the right edge of
+/// the part itself, for a bar that scrolls with the part's children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Track {
+    Own,
+    Part,
+}
+
+#[derive(Clone, Debug)]
+struct Bar {
+    track: Bounds<Pixels>,
+    thumb: Bounds<Pixels>,
+    hitbox: Hitbox,
 }
 
 impl Wheel<ScrollHandle> {
@@ -123,7 +220,134 @@ impl<S: Scrolled> Wheel<S> {
         Self {
             scroll,
             glide: Rc::new(Cell::new(None)),
+            held: Rc::new(Cell::new(None)),
         }
+    }
+
+    /// Whether the pointer holds the part's bar.
+    pub(crate) fn held(&self) -> bool {
+        self.held.get().is_some()
+    }
+
+    /// The bar beside the part, which shows how much of the part is in view and where, and moves
+    /// the part where the pointer drags it. A press on the bar outside its thumb moves the thumb
+    /// there first. A part that is not a [`scroller`], such as a list, puts it where the bar runs
+    /// with [`Track::Own`].
+    pub(crate) fn bar(&self, track: Track) -> impl IntoElement + use<S> {
+        let wheel = self.clone();
+        let painted = self.clone();
+        canvas(
+            move |bounds, window, _| wheel.measure(track, bounds, window),
+            move |_, bar, window, _| {
+                if let Some(bar) = bar {
+                    painted.paint(bar, window);
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .right_0()
+        .map(|bar| match track {
+            Track::Own => bar.h_full().w(px(BAR_TRACK)),
+            Track::Part => bar.size_0(),
+        })
+    }
+
+    fn measure(&self, track: Track, bounds: Bounds<Pixels>, window: &mut Window) -> Option<Bar> {
+        let track = match track {
+            Track::Own => bounds,
+            Track::Part => {
+                let part = self.scroll.bounds();
+                Bounds::new(
+                    point(part.right() - px(BAR_TRACK), part.top()),
+                    gpui::size(px(BAR_TRACK), part.size.height),
+                )
+            }
+        };
+        let (start, shown) = self.scroll.span()?;
+        let inner = track.size.height - px(BAR_INSET * 2.);
+        let length = (inner * shown).max(px(BAR_LEAST)).min(inner);
+        let top = track.top()
+            + px(BAR_INSET)
+            + (inner - length) * (start / (1. - shown).max(f32::EPSILON)).clamp(0., 1.);
+        let thumb = Bounds::new(
+            point(track.right() - px(BAR_INSET + BAR_WIDTH), top),
+            gpui::size(px(BAR_WIDTH), length),
+        );
+        let reach = Bounds::from_corners(point(thumb.left(), track.top()), track.bottom_right());
+        let hitbox = window.insert_hitbox(reach, HitboxBehavior::Normal);
+        Some(Bar {
+            track,
+            thumb,
+            hitbox,
+        })
+    }
+
+    fn paint(&self, bar: Bar, window: &mut Window) {
+        let theme = Theme::of(window);
+        let color = if self.held() || bar.hitbox.is_hovered(window) {
+            theme.text
+        } else {
+            theme.muted
+        };
+        window.paint_quad(fill(bar.thumb, color).corner_radii(px(BAR_WIDTH / 2.)));
+        let view = window.current_view();
+        let wheel = self.clone();
+        let pressed = bar.clone();
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            let bar = &pressed;
+            if phase != DispatchPhase::Capture
+                || event.button != MouseButton::Left
+                || !bar.hitbox.is_hovered(window)
+            {
+                return;
+            }
+            let grab = if bar.thumb.contains(&event.position) {
+                event.position.y - bar.thumb.top()
+            } else {
+                bar.thumb.size.height / 2.
+            };
+            wheel.held.set(Some(grab));
+            wheel.drag(bar, event.position.y);
+            cx.stop_propagation();
+            cx.notify(view);
+        });
+        let wheel = self.clone();
+        let dragged = bar;
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            let bar = &dragged;
+            if phase != DispatchPhase::Capture || !wheel.held() {
+                return;
+            }
+            if event.pressed_button != Some(MouseButton::Left) {
+                wheel.held.set(None);
+            } else {
+                wheel.drag(bar, event.position.y);
+            }
+            cx.stop_propagation();
+            cx.notify(view);
+        });
+        let wheel = self.clone();
+        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture && wheel.held.take().is_some() {
+                cx.stop_propagation();
+                cx.notify(view);
+            }
+        });
+    }
+
+    fn drag(&self, bar: &Bar, y: Pixels) {
+        let Some(grab) = self.held.get() else {
+            return;
+        };
+        let inner = bar.track.size.height - px(BAR_INSET * 2.);
+        let room = inner - bar.thumb.size.height;
+        let Some((_, shown)) = self.scroll.span() else {
+            return;
+        };
+        let moved = (y - grab - bar.track.top() - px(BAR_INSET)) / room.max(px(1.));
+        self.stop();
+        self.scroll.go_to(moved.clamp(0., 1.) * (1. - shown));
     }
 
     /// Whether the part is gliding to where a wheel sent it.
@@ -172,14 +396,14 @@ impl<S: Scrolled> Wheel<S> {
 
     fn glide_back_from(&self, before: Point<Pixels>, notch: Pixels, view: EntityId, cx: &mut App) {
         let moved = self.scroll.offset().y - before.y;
-        if moved == pt(0.) {
+        if moved == px(0.) {
             return;
         }
         self.scroll.scroll_by(-moved);
-        let left = self.glide.get().map_or(pt(0.), |glide| glide.left());
+        let left = self.glide.get().map_or(px(0.), |glide| glide.left());
         self.glide.set(Some(Glide {
             distance: left + notch,
-            gone: pt(0.),
+            gone: px(0.),
             began: Instant::now(),
         }));
         cx.notify(view);
@@ -196,11 +420,11 @@ impl<S: Scrolled> Wheel<S> {
         let step = glide.distance * t - glide.gone;
         let moved = self.scroll.scroll_by(step);
         glide.gone += moved;
-        if moved == pt(0.) && step != pt(0.) {
+        if moved == px(0.) && step != px(0.) {
             glide.distance = glide.gone;
         }
         window.request_animation_frame();
-        let arrived = glide.left().abs() < pt(0.5);
+        let arrived = glide.left() == px(0.) || moved == px(0.);
         self.glide.set((moving || !arrived).then_some(glide));
     }
 }
@@ -212,7 +436,7 @@ pub(crate) struct Wheels(Rc<RefCell<HashMap<ElementId, Wheel<ScrollHandle>>>>);
 
 impl Wheels {
     /// The scrolled part `id`, gliding with the wheel it had last time it was drawn.
-    pub(crate) fn scroller(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+    pub(crate) fn scroller(&self, id: impl Into<ElementId>) -> Scroller {
         let id = id.into();
         let wheel = self
             .0
@@ -224,13 +448,55 @@ impl Wheels {
     }
 }
 
+/// A part that scrolls up and down, gliding when a wheel turns, with its bar drawn over its
+/// children whatever they are. Every scrolled part is one.
+pub(crate) struct Scroller {
+    part: Stateful<Div>,
+    bar: AnyElement,
+}
+
+impl Styled for Scroller {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.part.style()
+    }
+}
+
+impl ParentElement for Scroller {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.part.extend(elements);
+    }
+}
+
+impl InteractiveElement for Scroller {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.part.interactivity()
+    }
+}
+
+impl StatefulInteractiveElement for Scroller {}
+
+impl IntoElement for Scroller {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Self::Element {
+        self.part.child(self.bar)
+    }
+}
+
 /// A part that scrolls up and down, gliding when a wheel turns. Every scrolled part is one.
-pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .overflow_y_scroll()
-        .track_scroll(&wheel.scroll)
-        .child(wheel.watch())
+pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) -> Scroller {
+    Scroller {
+        part: div()
+            .id(id)
+            .overflow_y_scroll()
+            .track_scroll(&wheel.scroll)
+            .child(wheel.watch()),
+        bar: div()
+            .absolute()
+            .size_0()
+            .child(wheel.bar(Track::Part))
+            .into_any_element(),
+    }
 }
 
 #[cfg(test)]

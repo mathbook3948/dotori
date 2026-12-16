@@ -310,12 +310,11 @@ size:
   about: 96px
   swatch: 48px
   dot: 22px
+  bar: 6px
+  bar-least: 32px
   field-tall: 96px
   attachment: 56px
   attachment-file: 200px
-  wide-screen: 1800px
-zoom:
-  wide: 1.25
 motion:
   hover:
     duration: 120ms
@@ -408,7 +407,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Layout
 
-- On a main screen at least `size.wide-screen` wide, every part of every window, words included, draws `zoom.wide` times its size, and the windows open that much larger. At their own size the parts would fill a small share of a window that fills such a screen. Lengths in the window code are points, which `pt` in `window/zoom.rs` turns into pixels at the zoom; only a width measured in pixels or a line one display pixel wide stays in pixels.
+- Every part draws at its own size on every screen. How large words read is the display scale the owner set in the system, which already grows every window on a dense or distant screen, so a wide screen gives the windows more room, never larger words. The room goes to the groupings below, which keep what belongs together side by side.
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. The chat window's menu is the one icon in `text`, and it sits `spacing.md` further from macOS's own buttons than the strip's other buttons do, or at the left where the window draws its own. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line.
 - The chat window alone shows who it is: the assistant's picture standing on the canvas with no tile behind it, centered at the top over the conversation, with its name on one line in `small` semibold on a `bubble` pill that rises `spacing.xs` over the foot of the picture. The conversation passes under them on solid `canvas` down to the foot of the pill, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
@@ -461,12 +460,13 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
+- Every part that scrolls shows a thin `muted` bar along its right edge while it holds more than fits, `size.bar` wide and never shorter than `size.bar-least`. It turns `text` under the pointer, and dragging it moves the part. The chat's bar runs down the window's right edge and counts lines, not pixels, because lines out of view are not measured.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Finishing onboarding turns its window into the chat in place once dotori answers. Until then the step stays as it is and its button shows a spinner, so no splash, empty chat or second window comes between.
 - Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
-- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide, and Enter or Space presses it. A click shows no ring.
+- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, on its corners, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
 - Work that waits on a disk or the network never runs on the thread that draws the window.
 - A value still being read, such as the name a model goes by, shows a skeleton in its place, never a stand-in such as the raw value it will replace. The skeleton takes the height of the words that come after it, so nothing moves when they come.

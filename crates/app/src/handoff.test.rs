@@ -389,6 +389,29 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_job_naming_no_provider_runs_on_the_one_pc_with_any_and_nowhere_once_two_have_some() {
+        let (a, b) = pair("unnamed-a", "unnamed-b").await;
+
+        let alone = a.fleet.place(None);
+        a.fleet.set_own(vec![Listed {
+            id: String::from("0192f0c8-0000-7000-8000-00000000000b"),
+            label: String::from("Home"),
+            kind: crate::settings::RunnerKind::ClaudeCode,
+        }]);
+        let both = a.fleet.place(None);
+
+        assert_eq!(alone, Place::There(b.linked.own.clone()));
+        let Place::Nowhere(why) = both else {
+            panic!(
+                "with providers on two PCs a job naming none runs nowhere, not where the main session runs"
+            );
+        };
+        assert!(why.contains("list_providers"), "{why}");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
     async fn an_offer_from_a_pc_not_running_the_main_session_is_refused() {
         let (a, b) = pair("refuse-a", "refuse-b").await;
         let job = SubSessionSpec {

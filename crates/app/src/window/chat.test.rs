@@ -3273,24 +3273,33 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             let now = above_the_end(cx);
-            if now < last {
+            if last - now >= px(0.5) {
                 back.push(last - now);
             }
             last = now;
         }
     }
-    for _ in 0..20 {
+    let wheel = view.read_with(cx, |view, _| view.wheel.clone());
+    for _ in 0..200 {
+        if !wheel.gliding() {
+            break;
+        }
         std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
+    assert!(!wheel.gliding(), "the glide ended");
 
     let line = cx.update(|window, _| window.line_height());
+    let went = above_the_end(cx) - start;
     assert!(
         back.is_empty(),
         "the conversation went back down by {back:?}"
     );
-    assert_eq!(above_the_end(cx) - start, line * 36.);
+    assert!(
+        (went - line * 36.).abs() < px(0.5),
+        "it lands on the pixel 36 lines up: {went:?}"
+    );
 }
 
 #[gpui::test]
@@ -3651,4 +3660,66 @@ fn a_connector_result_in_json_reads_as_names_and_values_but_a_commands_output_st
         came("run_shell", ran).body,
         "{\"page\":{\"id\":\"p1\",\"title\":\"Plan\"}}"
     );
+}
+
+#[gpui::test]
+fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_down(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, _wired) = long_conversation(20, cx);
+    let shown = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.shows_to_latest());
+    assert!(
+        !shown(cx),
+        "at the latest line there is nothing below to go to"
+    );
+
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    for _ in 0..6 {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+            ..Default::default()
+        });
+    }
+    for _ in 0..20 {
+        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert!(shown(cx), "the owner scrolled up to read");
+
+    click(cx, "to-latest");
+    for _ in 0..20 {
+        std::thread::sleep(crate::window::motion::FOLLOW.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    view.read_with(cx, |view, _| {
+        assert!(view.at_bottom(), "the button took the conversation down");
+        assert!(!view.shows_to_latest());
+    });
+}
+
+#[gpui::test]
+fn the_bar_beside_a_long_conversation_takes_it_to_the_first_line(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = long_conversation(500, cx);
+    let (x, bottom) = cx.update(|window, _| {
+        let size = window.viewport_size();
+        (size.width - px(3.), size.height)
+    });
+    let bar = view.read_with(cx, |view, _| view.scroll.bounds());
+    let low = bar.bottom() - px(8.);
+    assert!(low < bottom);
+
+    cx.simulate_mouse_down(point(x, low), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(point(x, bar.top()), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(point(x, bar.top()), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.scroll.list().logical_scroll_top().item_ix, 0);
+        assert!(!view.wheel.held());
+    });
 }

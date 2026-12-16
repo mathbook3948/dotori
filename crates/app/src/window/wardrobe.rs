@@ -23,14 +23,14 @@ use crate::window::identity;
 use crate::window::parts::standing;
 use crate::window::theme::Theme;
 use crate::window::tokens::DOT;
+use crate::window::tokens::MD_RADIUS;
 use crate::window::tokens::RING;
-use crate::window::tokens::RING_RADIUS;
 use crate::window::tokens::SWATCH;
-use crate::window::zoom::pt;
 use crate::words::words;
+use gpui::px;
 
 const GAP: f32 = 4.;
-const TILE: f32 = SWATCH + 4. * RING;
+const TILE: f32 = SWATCH + 6. * RING;
 const PRESETS_IN_A_ROW: f32 = 5.;
 
 impl SettingsView {
@@ -70,7 +70,7 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_wrap()
-                .gap(pt(GAP))
+                .gap(px(GAP))
                 .children(choices.into_iter().map(|choice| choice.flex_none()))
         };
         let presets: Vec<Div> = PRESETS
@@ -103,7 +103,7 @@ impl SettingsView {
         vec![
             (
                 said.presets,
-                line(presets).max_w(pt(PRESETS_IN_A_ROW * (TILE + GAP) - GAP)),
+                line(presets).max_w(px(PRESETS_IN_A_ROW * (TILE + GAP) - GAP)),
             ),
             (said.kind, line(kinds)),
             (said.top_paint, line(tops)),
@@ -120,7 +120,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let shown = standing(theme, character, theme.surface, SWATCH);
-        self.chooser(theme, id, RING_RADIUS + 2. * RING, shown, character, cx)
+        self.chooser(theme, id, MD_RADIUS + 2. * RING, shown, character, cx)
     }
 
     fn dot(
@@ -131,7 +131,7 @@ impl SettingsView {
         character: Character,
         cx: &mut Context<Self>,
     ) -> Div {
-        let dot = div().size(pt(DOT)).rounded_full().bg(paint(shown, theme));
+        let dot = div().size(px(DOT)).rounded_full().bg(paint(shown, theme));
         let id = format!("{part}-{}", shown.name());
         self.chooser(theme, id, DOT, dot, character, cx)
     }
@@ -151,16 +151,21 @@ impl SettingsView {
             div()
                 .id(SharedString::from(id))
                 .debug_selector(move || selector.clone())
-                .p(pt(RING))
-                .rounded(pt(radius))
-                .when(chosen, |ring| ring.bg(theme.primary))
+                .p(px(RING))
+                .rounded(px(radius + RING))
                 .cursor_pointer()
                 .child(
                     div()
-                        .p(pt(RING))
-                        .rounded(pt(radius - RING))
-                        .when(chosen, |gap| gap.bg(theme.surface))
-                        .child(shown),
+                        .p(px(RING))
+                        .rounded(px(radius))
+                        .when(chosen, |ring| ring.bg(theme.primary))
+                        .child(
+                            div()
+                                .p(px(RING))
+                                .rounded(px(radius - RING))
+                                .when(chosen, |gap| gap.bg(theme.surface))
+                                .child(shown),
+                        ),
                 )
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.dress(character, cx))),

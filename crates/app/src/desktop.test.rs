@@ -419,7 +419,7 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
 
     assert!(tools.waits_for_owner(&stop));
     let waited = tools.run(stop.clone()).await.expect("waits");
-    assert_eq!(waited, ToolOutput::from(waiting()));
+    assert_eq!(waited, waiting());
     assert_eq!(asked.load(Ordering::SeqCst), 1, "nothing was pressed yet");
     let ToWindow::Ask {
         id, tool, input, ..
@@ -503,10 +503,7 @@ async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
 
     assert!(tools.waits_for_owner(&send));
     assert!(!tools.waits_for_owner(&type_in), "only a press sends");
-    assert_eq!(
-        tools.run(send).await.expect("waits"),
-        ToolOutput::from(waiting())
-    );
+    assert_eq!(tools.run(send).await.expect("waits"), waiting());
     let input = loop {
         if let ToWindow::Ask { input, .. } = shown(&published.recv().await.expect("asked").line) {
             break input;
@@ -726,7 +723,11 @@ mod linked {
     async fn a_linked_pc_named_in_pc_reads_its_own_windows() {
         let pcs = two_pcs("named", None, ANSWER_WAIT).await;
 
-        let here = pcs.main.run(call(json!({}))).await.expect("listed").text;
+        let unnamed = pcs
+            .main
+            .run(call(json!({})))
+            .await
+            .expect_err("no PC named while another is linked");
         let there = pcs
             .main
             .run(call(json!({ "pc": "NAMED-OTHER" })))
@@ -746,18 +747,21 @@ mod linked {
             .expect("listed here by name")
             .text;
 
-        assert!(here.contains("claude on main"), "{here}");
         assert!(
-            here.contains("Linked PCs you can name in `pc`: named-other"),
-            "{here}"
+            unnamed.detail.contains("named-main, named-other"),
+            "{unnamed}"
         );
         assert!(there.contains("The windows on named-other"), "{there}");
         assert!(there.contains("claude on other"), "{there}");
         assert!(read.contains("on named-other"), "{read}");
         assert!(read.contains("other: all tests pass"), "{read}");
         assert!(own.contains("claude on main"), "{own}");
+        assert!(
+            own.contains("Linked PCs you can name in `pc`: named-other"),
+            "{own}"
+        );
         assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 2);
-        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 2);
+        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
