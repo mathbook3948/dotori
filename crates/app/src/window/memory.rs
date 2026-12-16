@@ -187,6 +187,9 @@ impl MemoryView {
             picked: None,
             _refresh: refresh,
         };
+        if let Some((_, words)) = asked.split_once('?') {
+            view.query.update(cx, |query, cx| query.set_text(words, cx));
+        }
         if asked.starts_with("map") {
             view.show_as(Shown::Map, cx);
         } else {

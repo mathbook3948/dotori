@@ -54,6 +54,7 @@ use crate::words::words;
 
 const LATEST: u64 = 60;
 const AROUND: u64 = 30;
+const AROUND_FOUND: u64 = 5;
 const MOST: usize = 300;
 const OWNER_RADIUS: f32 = 22.;
 const ENTITY_RADIUS: f32 = 22.;
@@ -162,6 +163,7 @@ pub(crate) struct MapView {
     settling: bool,
     changes: u64,
     latest: u64,
+    found: Option<HashSet<String>>,
 }
 
 impl EventEmitter<ChoseFact> for MapView {}
@@ -186,6 +188,7 @@ impl MapView {
             settling: false,
             changes: 0,
             latest: LATEST,
+            found: None,
         };
         view.reset();
         view.load(None, cx);
@@ -229,20 +232,31 @@ impl MapView {
                     let holding = memory.map_of(&shown)?;
                     let still: HashSet<String> =
                         holding.facts.into_iter().map(|fact| fact.id).collect();
-                    let found = match &query {
-                        Some(query) => memory
-                            .search_facts_by_words(query, latest)
-                            .map(|found| {
-                                found
-                                    .facts
-                                    .into_iter()
-                                    .map(|fact| fact.id)
-                                    .collect::<Vec<_>>()
-                            })
-                            .and_then(|ids| memory.map_of(&ids)),
-                        None => memory.latest_map(latest),
-                    }?;
-                    Ok::<_, String>((still, found))
+                    let (found, map) = match &query {
+                        Some(query) => {
+                            let ids: Vec<String> = memory
+                                .search_facts_by_words(query, latest)?
+                                .facts
+                                .into_iter()
+                                .map(|fact| fact.id)
+                                .collect();
+                            let mut map = memory.map_of(&ids)?;
+                            let named: Vec<String> = map
+                                .entities
+                                .iter()
+                                .map(|entity| entity.id.clone())
+                                .collect();
+                            for entity in named {
+                                let around = memory.map_around(&entity, AROUND_FOUND)?;
+                                map.facts.extend(around.facts);
+                                map.entities.extend(around.entities);
+                                map.links.extend(around.links);
+                            }
+                            (Some(ids.into_iter().collect::<HashSet<_>>()), map)
+                        }
+                        None => (None, memory.latest_map(latest)?),
+                    };
+                    Ok::<_, String>((still, found, map))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -250,7 +264,8 @@ impl MapView {
                     return;
                 }
                 match loaded {
-                    Ok((still, map)) => {
+                    Ok((still, found, map)) => {
+                        view.found = found;
                         if fresh {
                             view.reset();
                         } else {
@@ -676,6 +691,7 @@ impl MapView {
             let at = self.place(self.layout.at(n));
             let radius = self.layout.radius(n) * unit;
             match node {
+                Node::Owner if !self.edges.iter().any(|edge| edge.to == 0) => {}
                 Node::Owner => {
                     scene.dots.push(Dot {
                         at,
@@ -708,9 +724,14 @@ impl MapView {
                         bold: true,
                     });
                 }
-                Node::Fact { text, .. } => {
+                Node::Fact { id, text } => {
                     let chosen = Some(n) == self.chosen;
-                    let ink = if chosen { theme.primary } else { theme.muted };
+                    let found = self.found.as_ref().is_some_and(|found| found.contains(id));
+                    let ink = if chosen || found {
+                        theme.primary
+                    } else {
+                        theme.muted
+                    };
                     scene.dots.push(Dot {
                         at,
                         radius: if chosen { radius * 1.5 } else { radius },
@@ -719,6 +740,7 @@ impl MapView {
                     });
                     let shows = !chosen
                         && (read_all
+                            || (found && near.is_none())
                             || Some(n) == self.hovered
                             || near.as_ref().is_some_and(|near| near[n]));
                     if shows {
@@ -726,7 +748,7 @@ impl MapView {
                             text: clipped(text),
                             at: point(at.x + px(radius) + pt(6.), at.y),
                             place: Placing::Right,
-                            color: fade(theme.muted, n),
+                            color: fade(if found { theme.text } else { theme.muted }, n),
                             size: 12. * self.camera.scale.clamp(0.9, 1.3),
                             bold: false,
                         });

@@ -234,3 +234,29 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_search_shows_what_it_found_with_the_facts_around_it(cx: &mut TestAppContext) {
+    let (home, older, newer, root) = two_facts("map-search");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.load(Some(String::from("부산")), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let found = view.found.as_ref().expect("a search");
+        assert!(found.contains(&older));
+        assert!(!found.contains(&newer));
+        assert!(
+            view.nodes_by_id.contains_key(&fact_key(&newer)),
+            "a fact naming what the found fact is about comes along"
+        );
+    });
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert!(view.found.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
