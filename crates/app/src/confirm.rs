@@ -139,6 +139,15 @@ impl Guarded {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
     }
+
+    fn relayed(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
+        self.tools
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .find(|tool| tool.name() == call.name)
+            .cloned()
+    }
 }
 
 impl Toolbox for Guarded {
@@ -160,15 +169,15 @@ impl Toolbox for Guarded {
         specs
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        match self.relayed(call) {
+            Some(tool) => tool.only_reads(),
+            None => self.rest.only_reads(call),
+        }
+    }
+
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let tool = self
-            .tools
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .iter()
-            .find(|tool| tool.name() == call.name)
-            .cloned();
-        let Some(tool) = tool else {
+        let Some(tool) = self.relayed(&call) else {
             return self.rest.run(call);
         };
         Box::pin(async move {
@@ -338,19 +347,11 @@ impl Toolbox for Asking {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        self.asked
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .needs(&call.name)
+        self.waits(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let waits = self
-            .asked
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .needs(&call.name);
-        if !waits {
+        if !self.waits(&call) {
             return self.inner.run(call);
         }
         self.ask(call, Arc::clone(&self.inner))
@@ -358,6 +359,13 @@ impl Toolbox for Asking {
 }
 
 impl Asking {
+    fn waits(&self, call: &ToolCall) -> bool {
+        self.asked
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .needs(&call.name, self.inner.only_reads(call))
+    }
+
     /// Shows the owner a card for `call` and returns at once; when the owner allows it, `runs`
     /// runs it, and what came of it arrives on the decision channel.
     pub(crate) fn ask(

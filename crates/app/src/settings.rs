@@ -365,12 +365,15 @@ impl Asked {
         }
     }
 
-    pub(crate) fn needs(&self, tool: &str) -> bool {
+    /// Whether a call to `tool` waits for the owner. A server that asks lets through the tools
+    /// that `only_reads`, but a tool that always waits does so all the same.
+    pub(crate) fn needs(&self, tool: &str, only_reads: bool) -> bool {
         self.tools.iter().any(|asked| asked == tool)
-            || self
-                .servers
-                .iter()
-                .any(|server| tool.starts_with(server.as_str()))
+            || !only_reads
+                && self
+                    .servers
+                    .iter()
+                    .any(|server| tool.starts_with(server.as_str()))
     }
 }
 

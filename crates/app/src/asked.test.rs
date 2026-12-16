@@ -340,3 +340,41 @@ fn a_file_card_shows_the_change_and_not_the_version_it_was_made_against() {
     assert_eq!(keys, ["path", "old", "new"]);
     assert_eq!(write.len(), 3);
 }
+
+#[test]
+fn a_card_shows_no_raw_json_and_leaves_out_empty_values() {
+    let (none, _) = asked_fields("notion__get_self", "{}", true);
+    assert!(none.is_empty(), "{none:?}");
+
+    let input =
+        r#"{"parent":{"page_id":"p1"},"title":"Plan","tags":["a","b"],"icon":null,"children":[]}"#;
+    let (fields, _) = asked_fields("notion__create_page", input, true);
+    assert_eq!(
+        fields,
+        [
+            (String::from("parent"), String::from("page_id: p1")),
+            (String::from("title"), String::from("Plan")),
+            (String::from("tags"), String::from("a\nb")),
+        ]
+    );
+}
+
+#[test]
+fn a_json_result_reads_as_indented_names_and_values() {
+    let result = r#"{"workspace":{"id":"w1","name":"Notes"},"user":{"type":"person","ok":true,"seen":3},"pages":[{"id":"p1","title":"Plan"},{"id":"p2"}],"labels":["x","y"],"cursor":null}"#;
+
+    assert_eq!(
+        readable_text(result),
+        "workspace\n    id: w1\n    name: Notes\nuser\n    type: person\n    ok: true\n    seen: 3\npages\n    - id: p1\n      title: Plan\n    - id: p2\nlabels: x, y"
+    );
+    assert_eq!(readable_text("Saved the page."), "Saved the page.");
+    assert_eq!(readable_text("42"), "42");
+}
+
+#[test]
+fn a_text_over_several_lines_stays_set_in_under_its_name() {
+    assert_eq!(
+        readable_text(r#"{"pages":[{"title":"Plan","content":"- one\n- two"}]}"#),
+        "pages\n    - title: Plan\n      content: - one\n          - two"
+    );
+}

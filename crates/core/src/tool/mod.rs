@@ -315,6 +315,14 @@ pub trait Toolbox: Send + Sync + 'static {
         let _ = call;
         false
     }
+
+    /// Whether the tool `call` names only reads and changes nothing, as the server that runs it
+    /// says. A toolbox that wraps another passes this on. One that cannot tell says no, so that
+    /// a call that must wait for the owner still does.
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        let _ = call;
+        false
+    }
 }
 
 #[cfg(test)]

@@ -824,10 +824,10 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
     };
     assert_eq!(names(false), ["notes"]);
     assert_eq!(names(true), ["mail"]);
-    assert!(asked.needs("mail__send"));
-    assert!(asked.needs("mail__read"));
-    assert!(!asked.needs("notes__write"));
-    assert!(!asked.needs("send"));
+    assert!(asked.needs("mail__send", false));
+    assert!(asked.needs("mail__read", false));
+    assert!(!asked.needs("notes__write", false));
+    assert!(!asked.needs("send", false));
     assert_eq!(settings.guarded_secrets(), ["MAIL_TOKEN"]);
     let (_, wrong) = settings.relays(|_| None, false, &[], &no_logins());
     assert!(wrong[0].contains("already has this name"), "{wrong:?}");
@@ -876,9 +876,9 @@ fn a_connector_of_parts_is_one_server_per_part_under_one_login_and_one_ask() {
             .is_empty()
     );
     let asked = settings.asked();
-    assert!(asked.needs("google_gmail__send_message"));
-    assert!(asked.needs("google_calendar__create_event"));
-    assert!(!asked.needs("google__x"));
+    assert!(asked.needs("google_gmail__send_message", false));
+    assert!(asked.needs("google_calendar__create_event", false));
+    assert!(!asked.needs("google__x", false));
     assert_eq!(kept("parts", &settings), settings);
     let secrets = settings.secret_names();
     assert!(secrets.contains(&String::from("connector:google#2")));
