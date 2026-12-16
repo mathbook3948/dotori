@@ -33,10 +33,6 @@ pub(crate) const DRAWER: f32 = 260.;
 /// `size.settings`: the widest the settings grow, their list of sections and their pane as one
 /// group centered in the window.
 pub(crate) const SETTINGS: f32 = 1200.;
-/// `size.wide-screen`: the least width of a main screen whose windows draw at `zoom.wide`.
-pub(crate) const WIDE_SCREEN: f32 = 1800.;
-/// `zoom.wide`: how much larger every window part draws on a wide screen.
-pub(crate) const WIDE_ZOOM: f32 = 1.25;
 /// `size.tooltip`: the widest a tooltip grows before its words wrap.
 pub(crate) const TOOLTIP: f32 = 320.;
 /// `size.picture`: the assistant's picture where a window shows it large.

@@ -73,7 +73,6 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 use crate::words::words;
 
 const REFRESH: Duration = Duration::from_secs(5);
@@ -689,7 +688,7 @@ impl SkillsView {
                 .child(
                     div()
                         .flex_none()
-                        .w(pt(DETAIL_LABEL))
+                        .w(px(DETAIL_LABEL))
                         .text_xs()
                         .text_color(theme.muted)
                         .child(said.site),
@@ -747,7 +746,7 @@ impl SkillsView {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .h(pt(BODY_HEAD))
+                    .h(px(BODY_HEAD))
                     .pl_1()
                     .rounded_md()
                     .bg(theme.surface),
@@ -766,7 +765,7 @@ impl SkillsView {
         div()
             .flex()
             .flex_col()
-            .gap(pt(SECTION_GAP))
+            .gap(px(SECTION_GAP))
             .child(
                 div()
                     .flex()
@@ -774,8 +773,8 @@ impl SkillsView {
                     .gap_4()
                     .child(
                         div()
-                            .text_size(pt(14.))
-                            .line_height(pt(21.))
+                            .text_size(px(14.))
+                            .line_height(px(21.))
                             .child(description),
                     )
                     .children(site),
@@ -790,7 +789,7 @@ impl SkillsView {
                         div()
                             .flex()
                             .items_center()
-                            .h(pt(BODY_HEAD))
+                            .h(px(BODY_HEAD))
                             .child(label(said.body_title)),
                     )
                     .child(body)
@@ -871,8 +870,8 @@ impl SkillsView {
                             .px_4()
                             .py_3()
                             .font_family(MONO)
-                            .text_size(pt(12.5))
-                            .line_height(pt(19.))
+                            .text_size(px(12.5))
+                            .line_height(px(19.))
                             .child(prose_in(&entry.text, Some(&self.selection.pen(2 + n)))),
                     )
                 };
@@ -883,7 +882,7 @@ impl SkillsView {
                             .flex_1()
                             .min_w_0()
                             .font_family(MONO)
-                            .text_size(pt(12.5))
+                            .text_size(px(12.5))
                             .child(line(SharedString::from(path.clone())).elide(Elide::Path))
                             .into_any_element(),
                     ],
@@ -931,7 +930,7 @@ fn body_box(theme: &Theme, ring: Option<Hsla>, window: &Window, inner: impl Into
         BODY_RADIUS - width,
         width,
         div()
-            .rounded(pt(BODY_RADIUS) - px(width))
+            .rounded(px(BODY_RADIUS) - px(width))
             .bg(theme.canvas)
             .px_4()
             .py_3()
@@ -951,7 +950,7 @@ fn site_cell(theme: &Theme, mark: &Mark, host: &str) -> gpui::AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(pt(13.))
+                .text_size(px(13.))
                 .child(line(host.to_owned())),
         )
         .into_any_element()

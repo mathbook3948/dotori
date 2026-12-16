@@ -47,14 +47,14 @@ use crate::window::theme::Logo;
 use crate::window::theme::Theme;
 use crate::window::themes::LOGO;
 use crate::window::tokens::TOOLTIP;
-use crate::window::zoom::pt;
 use crate::words::Bit;
 use crate::words::Linked;
 use crate::words::words;
+use gpui::px;
 
 /// `character` standing still on `ground`, as the owner picks among characters.
 pub(crate) fn standing(theme: &Theme, character: Character, ground: Rgba, size: f32) -> Div {
-    div().relative().flex_none().size(pt(size)).child(figure(
+    div().relative().flex_none().size(px(size)).child(figure(
         character,
         theme,
         size,
@@ -82,15 +82,15 @@ pub(crate) fn empty_state(
         .child(
             svg()
                 .path(icon)
-                .size(pt(EMPTY_ICON))
+                .size(px(EMPTY_ICON))
                 .text_color(theme.muted),
         )
-        .child(div().text_size(pt(14.)).line_height(pt(20.)).child(title))
+        .child(div().text_size(px(14.)).line_height(px(20.)).child(title))
         .when(!hint.is_empty(), |empty| {
             empty.child(
                 div()
-                    .text_size(pt(13.))
-                    .line_height(pt(18.))
+                    .text_size(px(13.))
+                    .line_height(px(18.))
                     .text_center()
                     .child(hint),
             )
@@ -118,7 +118,7 @@ pub(crate) fn copy_mark(
         svg()
             .path(if check { CHECK_ICON } else { COPY_ICON })
             .flex_none()
-            .size(pt(size))
+            .size(px(size))
             .text_color(if check { theme.text } else { theme.muted })
     };
     if !turned {
@@ -133,7 +133,7 @@ pub(crate) fn copy_mark(
     div()
         .relative()
         .flex_none()
-        .size(pt(size))
+        .size(px(size))
         .child(mark(!copied).absolute().top_0().left_0().with_animation(
             key("going"),
             CROSS_FADE.animation(),
@@ -166,7 +166,7 @@ pub(crate) fn copy_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(pt(button))
+        .size(px(button))
         .rounded_md()
         .cursor_pointer()
         .hover(|copy| copy.bg(theme.bubble))
@@ -241,7 +241,7 @@ pub(crate) fn value_field<V: 'static>(
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(pt(ICON_BUTTON_SIDE))
+                .size(px(ICON_BUTTON_SIDE))
                 .rounded_md()
                 .cursor_pointer()
                 .hover(|open| open.bg(theme.bubble))
@@ -251,7 +251,7 @@ pub(crate) fn value_field<V: 'static>(
                 .child(
                     svg()
                         .path(OPEN_ICON)
-                        .size(pt(ICON_BUTTON_ICON))
+                        .size(px(ICON_BUTTON_ICON))
                         .text_color(theme.muted),
                 )
                 .in_tab_order(theme)
@@ -356,14 +356,14 @@ pub(crate) fn add_button(theme: &Theme, id: &'static str, label: &'static str) -
         .py_1()
         .rounded_md()
         .cursor_pointer()
-        .text_size(pt(13.))
+        .text_size(px(13.))
         .text_color(theme.muted)
         .hover(|add| add.bg(theme.bubble))
         .child(
             svg()
                 .path(PLUS_ICON)
                 .flex_none()
-                .size(pt(13.))
+                .size(px(13.))
                 .text_color(theme.muted),
         )
         .child(label)
@@ -374,7 +374,7 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
     svg()
         .path(LOCK_ICON)
         .flex_none()
-        .size(pt(size))
+        .size(px(size))
         .text_color(theme.muted)
 }
 
@@ -946,12 +946,12 @@ pub(crate) fn thinking(
     div()
         .flex()
         .items_center()
-        .h(pt(21.))
+        .h(px(21.))
         .child(
             svg()
                 .path(THINKING_ICON)
-                .w(pt(28.))
-                .h(pt(6.))
+                .w(px(28.))
+                .h(px(6.))
                 .text_color(color.into()),
         )
         .with_animation(
@@ -976,7 +976,7 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
         .children(text.split('\n').map(|paragraph| {
             let paragraph = paragraph.replace('\t', "    ");
             if paragraph.trim().is_empty() {
-                return div().h(pt(10.)).into_any_element();
+                return div().h(px(10.)).into_any_element();
             }
             let words = words_keeping_spaces(&paragraph);
             let last = words.len().saturating_sub(1);
@@ -1151,7 +1151,7 @@ impl Render for Tip {
             .flex()
             .flex_col()
             .gap_0p5()
-            .max_w(pt(TOOLTIP))
+            .max_w(px(TOOLTIP))
             .px_2()
             .py_1p5()
             .rounded_md()
@@ -1194,12 +1194,12 @@ pub(crate) fn inked_icon_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(pt(ICON_BUTTON_SIDE))
+        .size(px(ICON_BUTTON_SIDE))
         .rounded_md()
         .cursor_pointer()
         .hover(|button| button.bg(theme.bubble))
         .tooltip(tip(vec![SharedString::new_static(name)]))
-        .child(svg().path(icon).size(pt(ICON_BUTTON_ICON)).text_color(ink))
+        .child(svg().path(icon).size(px(ICON_BUTTON_ICON)).text_color(ink))
 }
 
 /// An icon button with no fill: its `muted` icon takes the text color under the pointer, for
@@ -1219,13 +1219,13 @@ pub(crate) fn glyph_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(pt(ICON_BUTTON_SIDE))
+        .size(px(ICON_BUTTON_SIDE))
         .cursor_pointer()
         .tooltip(tip(vec![SharedString::new_static(name)]))
         .child(
             svg()
                 .path(icon)
-                .size(pt(ICON_BUTTON_ICON))
+                .size(px(ICON_BUTTON_ICON))
                 .text_color(theme.muted)
                 .group_hover(id, move |icon| icon.text_color(text)),
         )
