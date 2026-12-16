@@ -1,8 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.1.4
 
 - Update on the About page downloads the new version, quits dotori, puts the new version in place and starts it again, so nothing has to be replaced by hand. The button fills up as the download goes.
+- The memory page can show what dotori remembers as a graph beside the list, with you in the middle and an icon in each person, place or thing.
+- dotori's words show their Markdown everywhere in the chat window, including what it said on Slack, Discord, or Telegram and a routine's results, and each of those apps gets them in its own formatting. Code stands out from the bubble around it.
+- Joining a PC opens the chat right away, and PCs that joined the same PC link to each other. A chat typed on one PC shows on every linked PC, even when they only reach each other through a third.
+- Linked PCs need to run the same version to work together, so update every PC to 0.1.4.
+- dotori knows which PC you typed on and which PC it is running on.
+- Several tasks can use the browser at once, each in a tab of its own.
+- When you ask dotori to remember something it found on the web, it asks on a card first, and says it kept it only once it did.
+- Connectors that ask before each tool no longer ask before tools that only read, and their cards show the call without raw JSON.
+- Settings > Vault can rename a linked site. A routine now opens a site's login by its address, such as `vault('www.coupang.com')`, rather than by its name.
+- dotori no longer calls you by name in nearly every reply.
+- Closing the memory, routines, or skills card goes back to the conversation instead of the drawer.
+- A long reply no longer runs under the next message, every chat line keeps the same space below it, and hovering your own message shows its time again.
+- Onboarding on a wide window keeps each step centered.
 
 ## 0.1.3
 
