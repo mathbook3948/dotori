@@ -121,13 +121,14 @@ impl Forms {
     pub(crate) async fn run(&self, id: u64, asked: Asked) -> Result<String, String> {
         let vault = Arc::clone(&self.vault);
         match asked {
-            Asked::Secret(asked) => {
-                let (name, login) = (asked.name.clone(), asked.login);
+            Asked::Secret(mut asked) => {
                 let looked = Arc::clone(&vault);
-                let replaces =
-                    tokio::task::spawn_blocking(move || secrets::replaced(&looked, &name, login))
+                let shown = asked.clone();
+                let (shown, replaces) =
+                    tokio::task::spawn_blocking(move || shown.looked_up(&looked))
                         .await
                         .map_err(|error| error.to_string())??;
+                asked.name = shown;
                 let form = Form::Secret {
                     name: asked.name.clone(),
                     hosts: asked.hosts.clone(),
@@ -172,7 +173,7 @@ impl Forms {
         &self,
         id: u64,
         form: Form,
-        keep: impl FnOnce(BTreeMap<String, Secret<String>>) -> Result<Told, String> + Send + 'static,
+        keep: impl FnOnce(BTreeMap<String, Secret<String>>) -> Result<Kept, String> + Send + 'static,
     ) -> Result<String, String> {
         let (closed, said) = match self.ask(id, &form).await {
             Answer::Filled(values) => {
@@ -181,7 +182,13 @@ impl Forms {
                     .map_err(|error| error.to_string())
                     .and_then(|kept| kept);
                 match kept {
-                    Ok(kept) => (Closed::Kept, kept.next(ALREADY_SHOWN_TO_THE_OWNER)),
+                    Ok(Kept { happened, then }) => (
+                        Closed::Kept,
+                        Told::happened(happened).next(match then {
+                            Some(then) => format!("{ALREADY_SHOWN_TO_THE_OWNER} {then}"),
+                            None => String::from(ALREADY_SHOWN_TO_THE_OWNER),
+                        }),
+                    ),
                     Err(why) => (
                         Closed::Failed { why: why.clone() },
                         Told::happened(format!(
@@ -323,6 +330,15 @@ impl SecretAsked {
         Ok(Self { name, hosts, login })
     }
 
+    fn looked_up(&self, vault: &Vault) -> Result<(String, Option<Vec<String>>), String> {
+        if self.login {
+            let origin = format!("https://{}", self.hosts[0]);
+            let name = crate::accounts::label_of(vault, &origin)?;
+            return Ok((name.unwrap_or_else(|| self.name.clone()), None));
+        }
+        Ok((self.name.clone(), secrets::replaced(vault, &self.name)?))
+    }
+
     fn keep(
         &self,
         vault: &Arc<Vault>,
@@ -347,17 +363,24 @@ impl SecretAsked {
         }
     }
 
-    fn kept(&self) -> Told {
+    fn kept(&self) -> Kept {
         let (name, hosts) = (&self.name, self.hosts.join(", "));
         if self.login {
-            Told::happened(format!(
-                "The owner gave an id and password for {name} ({hosts}), and the vault keeps \
-                 them as a linked site."
-            ))
+            Kept {
+                happened: format!(
+                    "The owner gave an id and password for {name} ({hosts}), and the vault \
+                     keeps them as a linked site."
+                ),
+                then: Some(format!("A routine's check opens it as vault('{hosts}').")),
+            }
         } else {
-            Told::happened(format!(
-                "The owner gave the secret {name}, and the vault keeps it to send only to {hosts}."
-            ))
+            Kept {
+                happened: format!(
+                    "The owner gave the secret {name}, and the vault keeps it to send only to \
+                     {hosts}."
+                ),
+                then: None,
+            }
         }
     }
 }
@@ -446,18 +469,26 @@ impl ConnectorAsked {
             })
     }
 
-    fn kept(&self) -> Told {
+    fn kept(&self) -> Kept {
         let waits = if self.ask {
             " Every call to them waits for the owner's OK until they change that in the settings."
         } else {
             ""
         };
-        Told::happened(format!(
-            "The owner added the connector {name} ({address}). Its tools come in a moment.{waits}",
-            name = self.name,
-            address = self.address,
-        ))
+        Kept {
+            happened: format!(
+                "The owner added the connector {name} ({address}). Its tools come in a moment.{waits}",
+                name = self.name,
+                address = self.address,
+            ),
+            then: None,
+        }
     }
+}
+
+struct Kept {
+    happened: String,
+    then: Option<String>,
 }
 
 #[cfg(test)]

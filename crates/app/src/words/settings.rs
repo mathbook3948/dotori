@@ -263,6 +263,8 @@ pub(crate) struct Settings {
     pub(crate) vault_value_again: &'static str,
     /// Why an account's new id was refused: the site has another account with it.
     pub(crate) vault_id_taken: fn(&str) -> String,
+    /// That a linked site needs a name.
+    pub(crate) vault_needs_name: &'static str,
     /// The refusal of a name another connector already has.
     pub(crate) connector_name_taken: fn(&str) -> String,
     /// What a connector that wants its owner to sign in says under its address.
@@ -572,6 +574,7 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_hosts_shape: "api.example.com처럼 주소 이름만 쉼표로 나눠 적어 주세요",
     vault_value_again: "새 주소로 보내려면 값을 다시 넣어 주세요",
     vault_id_taken: |id| format!("이 사이트에 {id} 계정이 이미 있어요"),
+    vault_needs_name: "이름을 넣어 주세요",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 써요"),
     connector_needs_login: "로그인해야 도구를 쓸 수 있어요",
     connector_column: "커넥터",
@@ -874,6 +877,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_hosts_shape: "Write host names only, split by commas, such as api.example.com.",
     vault_value_again: "Give the value again to send it to a new host.",
     vault_id_taken: |id| format!("This site already has an account for {id}."),
+    vault_needs_name: "Enter a name.",
     connector_name_taken: |name| format!("`{name}` is already used."),
     connector_needs_login: "Sign in to use its tools.",
     connector_column: "Connector",

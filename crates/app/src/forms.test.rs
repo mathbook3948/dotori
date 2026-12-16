@@ -149,6 +149,52 @@ async fn a_card_put_off_or_left_empty_keeps_nothing_and_says_so() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[tokio::test]
+async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_account() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    secrets::keep_login(&vault, "장보기", "www.shop.com", "me", "pw").expect("kept");
+    let mut lines = app.published();
+    let running = {
+        let forms = Arc::clone(&forms);
+        tokio::spawn(async move {
+            let asked = Asked::parse(
+                r#"{"what":"secret","name":"shop","hosts":["www.shop.com"],"login":true}"#,
+            )
+            .expect("asked");
+            forms.run(3, asked).await
+        })
+    };
+    let ToWindow::Form { form, .. } = shown(&mut lines).await else {
+        panic!("a form card is shown");
+    };
+    assert_eq!(
+        form,
+        Form::Secret {
+            name: String::from("장보기"),
+            hosts: vec![String::from("www.shop.com")],
+            login: true,
+            replaces: None,
+        }
+    );
+    forms.fill((3, typed(&[(form::ID, "you"), (form::PASSWORD, "pw2")])));
+    let said = running.await.expect("ran").expect("said");
+    assert!(said.contains("vault('www.shop.com')"), "{said}");
+    let named: Vec<(String, Option<String>)> = crate::accounts::sites(&vault)
+        .expect("sites")
+        .into_iter()
+        .map(|site| (site.site, site.id))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (String::from("장보기"), Some(String::from("me"))),
+            (String::from("장보기"), Some(String::from("you")))
+        ]
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn a_card_the_model_asked_for_wrongly_is_refused() {
     for input in [
