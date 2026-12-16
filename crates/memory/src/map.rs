@@ -1,6 +1,7 @@
 //! The memory as a map: facts that still hold, the people, places and things they name, and
 //! which fact names which. A fact that names nothing is about the owner, who is never an
-//! entity, so the map leaves the owner to whoever draws it.
+//! entity, so the map leaves the owner to whoever draws it. An entity named the way the raw
+//! record names one of the owner's PCs is marked as a PC, so whoever draws it can gather them.
 
 use rhizodb::Parameters;
 
@@ -23,6 +24,8 @@ pub struct MapEntity {
     /// `person`, `place` or `thing`, as extraction names them.
     pub kind: String,
     pub name: String,
+    /// Named like a PC the owner typed on.
+    pub pc: bool,
 }
 
 /// How a fact names an entity.
@@ -137,6 +140,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                     id: entity.clone(),
                     kind,
                     name,
+                    pc: false,
                 });
             }
             map.links.push(MapLink {
@@ -145,6 +149,18 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                 naming,
             });
         }
+    }
+    let names: Vec<String> = map
+        .entities
+        .iter()
+        .map(|entity| entity.name.clone())
+        .collect();
+    let pcs = graph::ids(&graph.execute(
+        "UNWIND $names AS name MATCH (r:Record {pc: name}) RETURN DISTINCT r.pc",
+        &Parameters::from([("names", graph::strings(&names))]),
+    )?)?;
+    for entity in &mut map.entities {
+        entity.pc = pcs.contains(&entity.name);
     }
     Ok(map)
 }

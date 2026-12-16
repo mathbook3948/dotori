@@ -36,8 +36,9 @@ const VECTOR_INDEXES: [(&str, &str); 3] = [
     ("fact_vectors", "Fact"),
 ];
 const CHUNKING: i64 = 1;
-const PROPERTY_INDEXES: [(&str, &str, &str); 10] = [
+const PROPERTY_INDEXES: [(&str, &str, &str); 11] = [
     ("record_id", "Record", "id"),
+    ("record_pc", "Record", "pc"),
     ("record_seq", "Record", "seq"),
     ("record_extracted", "Record", "extracted"),
     ("record_vector_n", "Record", "vector_n"),

@@ -1,6 +1,7 @@
 //! The memory as a graph: the owner in the middle, the people, places and things dotori knows
 //! around, and the facts between them as small dots. The owner drags a node to move it, drags
 //! the background or turns the wheel to look around, and zooms with the wheel and Ctrl or Cmd.
+//! The owner's PCs gather around one more node of their own.
 //! A double click on a person, place or thing brings in more of its facts. Choosing a fact tells
 //! the memory page, which shows it beside the graph.
 
@@ -50,6 +51,7 @@ use crate::window::parts::MINUS_ICON;
 use crate::window::parts::PERSON_ICON;
 use crate::window::parts::PIN_ICON;
 use crate::window::parts::PLUS_ICON;
+use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::typeface;
 use crate::window::theme::Theme;
@@ -66,6 +68,7 @@ const FACT_RADIUS: f32 = 5.;
 const OWNER_SPRING: f32 = 90.;
 const ABOUT_SPRING: f32 = 60.;
 const MENTION_SPRING: f32 = 140.;
+const PC_SPRING: f32 = 70.;
 const SETTLING: usize = 900;
 const STEPS_PER_FRAME: usize = 2;
 const LEAST_SCALE: f32 = 0.3;
@@ -111,7 +114,10 @@ impl Kind {
         }
     }
 
-    fn icon(self) -> &'static str {
+    fn icon(self, pc: bool) -> &'static str {
+        if pc {
+            return SCREEN_ICON;
+        }
         match self {
             Self::Person => PERSON_ICON,
             Self::Place => PIN_ICON,
@@ -123,10 +129,13 @@ impl Kind {
 #[derive(Clone, Debug)]
 enum Node {
     Owner,
+    /// Where the owner's PCs meet. Only drawn, never stored.
+    Pcs,
     Entity {
         id: String,
         kind: Kind,
         name: SharedString,
+        pc: bool,
     },
     Fact {
         id: String,
@@ -135,10 +144,16 @@ enum Node {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tie {
+    Names(Naming),
+    Pc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Edge {
-    fact: usize,
+    from: usize,
     to: usize,
-    naming: Naming,
+    tie: Tie,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -345,12 +360,22 @@ impl MapView {
         let named: HashSet<usize> = self
             .edges
             .iter()
-            .filter(|edge| kept[edge.fact])
+            .filter(|edge| matches!(edge.tie, Tie::Names(_)) && kept[edge.from])
             .map(|edge| edge.to)
             .collect();
         for (n, node) in self.nodes.iter().enumerate() {
             if matches!(node, Node::Entity { .. }) && !named.contains(&n) {
                 kept[n] = false;
+            }
+        }
+        let any_pc = self
+            .nodes
+            .iter()
+            .enumerate()
+            .any(|(n, node)| kept[n] && matches!(node, Node::Entity { pc: true, .. }));
+        for (n, node) in self.nodes.iter().enumerate() {
+            if matches!(node, Node::Pcs) {
+                kept[n] = any_pc;
             }
         }
         let numbers = self.layout.keep(&kept);
@@ -364,9 +389,9 @@ impl MapView {
             .iter()
             .filter_map(|edge| {
                 Some(Edge {
-                    fact: numbers[edge.fact]?,
+                    from: numbers[edge.from]?,
                     to: numbers[edge.to]?,
-                    naming: edge.naming,
+                    tie: edge.tie,
                 })
             })
             .collect();
@@ -395,7 +420,12 @@ impl MapView {
                 id: entity.id.clone(),
                 kind: Kind::named(&entity.kind),
                 name: SharedString::from(entity.name.clone()),
+                pc: entity.pc,
             });
+            if entity.pc {
+                let pcs = self.pcs(body);
+                self.tie(body, pcs, Tie::Pc);
+            }
             added = true;
         }
         for fact in &map.facts {
@@ -425,10 +455,10 @@ impl MapView {
             });
             let about_someone = links.iter().any(|(_, naming)| *naming == Naming::About);
             if !about_someone {
-                self.join(body, 0, Naming::About);
+                self.tie(body, 0, Tie::Names(Naming::About));
             }
             for (to, naming) in links {
-                self.join(body, to, naming);
+                self.tie(body, to, Tie::Names(naming));
             }
             added = true;
         }
@@ -450,14 +480,24 @@ impl MapView {
         self.settle_away(cx);
     }
 
-    fn join(&mut self, fact: usize, to: usize, naming: Naming) {
-        let length = match (to, naming) {
+    fn pcs(&mut self, near: usize) -> usize {
+        if let Some(n) = self.nodes.iter().position(|node| matches!(node, Node::Pcs)) {
+            return n;
+        }
+        let body = self.layout.add(OWNER_RADIUS, Some(near));
+        self.nodes.push(Node::Pcs);
+        body
+    }
+
+    fn tie(&mut self, from: usize, to: usize, tie: Tie) {
+        let length = match (to, tie) {
+            (_, Tie::Pc) => PC_SPRING,
             (0, _) => OWNER_SPRING,
-            (_, Naming::About) => ABOUT_SPRING,
-            (_, Naming::Mentions) => MENTION_SPRING,
+            (_, Tie::Names(Naming::About)) => ABOUT_SPRING,
+            (_, Tie::Names(Naming::Mentions)) => MENTION_SPRING,
         };
-        self.layout.link(fact, to, length);
-        self.edges.push(Edge { fact, to, naming });
+        self.layout.link(from, to, length);
+        self.edges.push(Edge { from, to, tie });
     }
 
     fn settle_away(&mut self, cx: &mut Context<Self>) {
@@ -567,7 +607,7 @@ impl MapView {
         let mut near = vec![false; self.nodes.len()];
         near[chosen] = true;
         for edge in &self.edges {
-            if edge.fact == chosen {
+            if edge.from == chosen {
                 near[edge.to] = true;
             }
         }
@@ -704,18 +744,18 @@ impl MapView {
         let unit = self.unit();
         let mut scene = Scene::default();
         for edge in &self.edges {
-            let on_chosen = Some(edge.fact) == self.chosen;
+            let on_chosen = Some(edge.from) == self.chosen;
             let ink = if on_chosen { theme.primary } else { theme.line };
-            let color = if lit(edge.fact) && lit(edge.to) {
+            let color = if lit(edge.from) && lit(edge.to) {
                 ink.into()
             } else {
                 Hsla::from(ink).opacity(DIMMED)
             };
             scene.lines.push(Line {
-                from: self.place(self.layout.at(edge.fact)),
+                from: self.place(self.layout.at(edge.from)),
                 to: self.place(self.layout.at(edge.to)),
                 color,
-                dashed: edge.naming == Naming::Mentions,
+                dashed: edge.tie == Tie::Names(Naming::Mentions),
                 bold: on_chosen,
             });
         }
@@ -723,7 +763,7 @@ impl MapView {
             let at = self.place(self.layout.at(n));
             let radius = self.layout.radius(n) * unit;
             match node {
-                Node::Owner => {
+                Node::Owner | Node::Pcs => {
                     scene.dots.push(Dot {
                         at,
                         radius,
@@ -731,8 +771,13 @@ impl MapView {
                         ring: Some(fade(theme.muted, n)),
                         icon: None,
                     });
+                    let said = &words().memory;
                     scene.labels.push(Label {
-                        text: SharedString::new_static(words().memory.me),
+                        text: SharedString::new_static(if matches!(node, Node::Owner) {
+                            said.me
+                        } else {
+                            said.pcs
+                        }),
                         at,
                         place: Placing::Inside,
                         color: fade(theme.text, n),
@@ -740,14 +785,14 @@ impl MapView {
                         bold: true,
                     });
                 }
-                Node::Entity { kind, name, .. } => {
+                Node::Entity { kind, name, pc, .. } => {
                     scene.dots.push(Dot {
                         at,
                         radius,
                         fill: fade(kind.ink(theme), n),
                         ring: None,
                         icon: (radius >= SMALLEST_ICON_RADIUS)
-                            .then(|| (kind.icon(), fade(theme.on(kind.ink(theme)), n))),
+                            .then(|| (kind.icon(*pc), fade(theme.on(kind.ink(theme)), n))),
                     });
                     scene.labels.push(Label {
                         text: name.clone(),

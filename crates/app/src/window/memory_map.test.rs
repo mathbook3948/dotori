@@ -42,7 +42,7 @@ fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut Test
         let joined: Vec<usize> = view
             .edges
             .iter()
-            .filter(|edge| edge.fact == fact)
+            .filter(|edge| edge.from == fact)
             .map(|edge| edge.to)
             .collect();
         assert_eq!(joined.len(), 1);
@@ -288,7 +288,7 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
             "the rest stays near where it was"
         );
         for edge in &view.edges {
-            assert!(matches!(view.nodes[edge.fact], Node::Fact { .. }));
+            assert!(matches!(view.nodes[edge.from], Node::Fact { .. }));
         }
     });
     let _ = std::fs::remove_dir_all(&root);
@@ -339,8 +339,13 @@ fn a_person_place_or_thing_carries_its_own_drawn_icon(cx: &mut TestAppContext) {
             .collect()
     });
     assert_eq!(icons, [PERSON_ICON], "only 민수, a person, carries an icon");
-    let kinds = [Kind::Person, Kind::Place, Kind::Thing].map(Kind::icon);
-    assert_eq!(kinds.iter().collect::<HashSet<_>>().len(), 3);
+    let kinds = [
+        Kind::Person.icon(false),
+        Kind::Place.icon(false),
+        Kind::Thing.icon(false),
+        Kind::Thing.icon(true),
+    ];
+    assert_eq!(kinds.iter().collect::<HashSet<_>>().len(), 4);
     for icon in kinds {
         assert!(
             crate::window::parts::Assets.load(icon).unwrap().is_some(),
@@ -366,7 +371,7 @@ fn the_owner_stands_in_the_middle_even_with_no_fact_about_them(cx: &mut TestAppC
         assert!(
             view.edges
                 .iter()
-                .all(|edge| edge.fact != fact || edge.to != 0),
+                .all(|edge| edge.from != fact || edge.to != 0),
             "the only fact is about 민수, not the owner"
         );
         let scene = view.scene(&theme);
@@ -470,4 +475,77 @@ fn a_wheel_turned_toward_the_person_with_cmd_zooms_out(cx: &mut TestAppContext) 
         Modifiers::secondary_key(),
     );
     assert!(after < before, "{before} -> {after}");
+}
+
+#[gpui::test]
+fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("map-pcs");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.run_until_parked();
+    let pc = |id: &str, name: &str| dotori_memory::MapEntity {
+        id: id.to_owned(),
+        kind: String::from("thing"),
+        name: name.to_owned(),
+        pc: true,
+    };
+    let fact = |id: &str| dotori_memory::MapFact {
+        id: id.to_owned(),
+        text: String::from("PC에 Rust를 설치했다"),
+    };
+    let about = |fact: &str, entity: &str| dotori_memory::MapLink {
+        fact: fact.to_owned(),
+        entity: entity.to_owned(),
+        naming: Naming::About,
+    };
+    view.update(cx, |view, cx| {
+        view.take(
+            MemoryMap {
+                facts: vec![fact("on-desk"), fact("on-laptop")],
+                entities: vec![pc("desk", "DESKTOP-7Q2"), pc("laptop", "MacBook")],
+                links: vec![about("on-desk", "desk"), about("on-laptop", "laptop")],
+            },
+            None,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let hubs: Vec<usize> = (0..view.nodes.len())
+            .filter(|n| matches!(view.nodes[*n], Node::Pcs))
+            .collect();
+        assert_eq!(hubs.len(), 1);
+        let tied: Vec<usize> = view
+            .edges
+            .iter()
+            .filter(|edge| edge.tie == Tie::Pc && edge.to == hubs[0])
+            .map(|edge| edge.from)
+            .collect();
+        let entity = |id: &str| view.nodes_by_id[&entity_key(id)];
+        assert_eq!(tied, [entity("desk"), entity("laptop")]);
+    });
+
+    view.update(cx, |view, _| {
+        view.drop_gone(&HashSet::from([String::from("on-desk")]));
+    });
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.nodes
+                .iter()
+                .filter(|node| matches!(node, Node::Pcs))
+                .count(),
+            1,
+            "one PC is still on the graph"
+        );
+    });
+    view.update(cx, |view, _| {
+        view.drop_gone(&HashSet::from([String::from("on-laptop")]));
+    });
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes.iter().any(|node| matches!(node, Node::Pcs)));
+        assert!(!view.edges.iter().any(|edge| edge.tie == Tie::Pc));
+    });
+    let _ = std::fs::remove_dir_all(&root);
 }

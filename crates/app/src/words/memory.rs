@@ -33,6 +33,8 @@ pub(crate) struct Memory {
     pub(crate) as_map: &'static str,
     /// The owner, in the middle of the map.
     pub(crate) me: &'static str,
+    /// Where the owner's PCs meet on the map.
+    pub(crate) pcs: &'static str,
     /// The tooltips of the map's zoom buttons.
     pub(crate) zoom_in: &'static str,
     pub(crate) zoom_out: &'static str,
@@ -59,6 +61,7 @@ pub(crate) const KOREAN: Memory = Memory {
     as_list: "목록으로 보기",
     as_map: "그래프로 보기",
     me: "나",
+    pcs: "PC",
     zoom_in: "확대",
     zoom_out: "축소",
     fit: "한눈에 보기",
@@ -96,6 +99,7 @@ pub(crate) const ENGLISH: Memory = Memory {
     as_list: "Show as a list",
     as_map: "Show as a graph",
     me: "Me",
+    pcs: "PCs",
     zoom_in: "Zoom in",
     zoom_out: "Zoom out",
     fit: "Fit to view",
