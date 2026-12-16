@@ -77,6 +77,7 @@ const READ_FACTS_FROM: f32 = 1.6;
 const DIMMED: f32 = 0.3;
 const CLICK_SLACK: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
+const SMALLEST_ICON_RADIUS: f32 = 9.;
 
 /// Tells the memory page which fact the owner chose on the graph, or that they chose none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -742,7 +743,8 @@ impl MapView {
                         radius,
                         fill: fade(kind.ink(theme), n),
                         ring: None,
-                        icon: Some((kind.icon(), fade(theme.surface, n))),
+                        icon: (radius >= SMALLEST_ICON_RADIUS)
+                            .then(|| (kind.icon(), fade(theme.on(kind.ink(theme)), n))),
                     });
                     scene.labels.push(Label {
                         text: name.clone(),

@@ -348,3 +348,40 @@ fn a_person_place_or_thing_carries_its_own_drawn_icon(cx: &mut TestAppContext) {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_subject_icon_stands_out_from_its_circle_in_every_theme_and_look() {
+    for (name, light, dark) in crate::window::themes::THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            for kind in [Kind::Person, Kind::Place, Kind::Thing] {
+                let fill = kind.ink(&theme);
+                let ratio = crate::window::figure::contrast(theme.on(fill), fill);
+                assert!(ratio >= 3., "{name} {look} {kind:?}: {ratio}");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn a_subject_zoomed_far_out_draws_no_icon(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("map-icons-far");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let theme = cx.update(|window, _| Theme::of(window));
+
+    let drawn = view.update(cx, |view, _| {
+        view.following = false;
+        view.camera.scale = LEAST_SCALE;
+        view.scene(&theme)
+            .dots
+            .iter()
+            .filter(|dot| dot.icon.is_some())
+            .count()
+    });
+    assert_eq!(drawn, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
