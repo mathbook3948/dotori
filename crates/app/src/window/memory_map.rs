@@ -79,6 +79,10 @@ const CLICK_SLACK: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
 
+fn wheel_zoom(rise: f32) -> f32 {
+    (rise / 240.).exp()
+}
+
 /// Tells the memory page which fact the owner chose on the graph, or that they chose none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChoseFact(pub(crate) Option<String>);
@@ -634,7 +638,7 @@ impl MapView {
         self.following = false;
         let delta = event.delta.pixel_delta(pt(20.));
         if event.modifiers.secondary() || event.modifiers.control {
-            self.zoom_by((-f32::from(delta.y) / 240.).exp(), event.position);
+            self.zoom_by(wheel_zoom(f32::from(delta.y)), event.position);
         } else {
             let unit = self.unit();
             self.camera.middle.x -= f32::from(delta.x) / unit;
