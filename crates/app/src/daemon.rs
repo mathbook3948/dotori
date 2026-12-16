@@ -1175,7 +1175,9 @@ fn link(
     let copies = Copies::start(Arc::clone(&hub), records.clone());
     let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[BROWSER_JOB]);
     let _ = kept.set(Arc::clone(&keeper));
-    keeper.want(MAIN_JOB, first_run::read(store) != FirstRun::Joined);
+    if first_run::read(store) != FirstRun::Joined {
+        keeper.want(MAIN_JOB, true);
+    }
     let linked = Linked {
         hub,
         keeper: Arc::clone(&keeper),
