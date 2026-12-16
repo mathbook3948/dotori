@@ -4181,3 +4181,63 @@ async fn the_least_used_tab_of_another_run_closes_when_too_many_are_open() {
     );
     assert_eq!(running.tabs.all().len(), MOST_TABS);
 }
+
+const FRAMED_OPENER: &str =
+    "<html><body><iframe src=\"https://other.test/opens\"></iframe></body></html>";
+const OPENS: &str = "<html><body><script>window.opens = () => window.open('about:blank#from-frame');</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_window_a_frame_from_another_site_opens_belongs_to_the_frames_tab() {
+    let site = site(&[("/framed", FRAMED_OPENER), ("/opens", OPENS)]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
+    page.go("https://shop.test/framed").await.expect("opened");
+    let mut frame = None;
+    for _ in 0..50 {
+        frame = running
+            .tabs
+            .found
+            .lock()
+            .expect("unpoisoned")
+            .by_session
+            .iter()
+            .find(|(session, tab)| Arc::ptr_eq(tab, &main) && **session != main.session)
+            .map(|(session, _)| session.clone());
+        if frame.is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    let frame = frame.expect("the other site's frame runs in a process of its own");
+    running
+        .cdp
+        .send(
+            "Runtime.evaluate",
+            json!({ "expression": "window.opens()", "userGesture": true }),
+            Some(&frame),
+        )
+        .await
+        .expect("opened a window");
+
+    let mut opened = Vec::new();
+    for _ in 0..50 {
+        opened = other_pages(&page).await.expect("listed");
+        if !opened.is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        opened.len(),
+        1,
+        "the window is the main tab's and stays open"
+    );
+    time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(other_pages(&page).await.expect("listed"), opened);
+    assert!(popup_of(&browser).is_some(), "the chat window follows it");
+}

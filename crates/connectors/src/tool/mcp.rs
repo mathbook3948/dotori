@@ -154,7 +154,7 @@ impl McpTools {
 
     async fn notify(&self, method: &str) -> Result<(), String> {
         let response = self
-            .post(json!({ "jsonrpc": "2.0", "method": method }))
+            .post_to(&self.url, json!({ "jsonrpc": "2.0", "method": method }))
             .send()
             .await
             .map_err(|error| format!("MCP server unreachable: {error}"))?;
@@ -166,10 +166,6 @@ impl McpTools {
                 response.status()
             ))
         }
-    }
-
-    fn post(&self, body: Value) -> reqwest::RequestBuilder {
-        self.post_to(&self.url, body)
     }
 
     fn post_to(&self, url: &str, body: Value) -> reqwest::RequestBuilder {

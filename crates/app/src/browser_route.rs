@@ -344,12 +344,17 @@ impl BrowserRoute {
                     .to_owned(),
             };
             let ran = if sub_session {
-                let tab =
-                    serde_json::from_value::<Tab>(message.get(TAB).cloned().unwrap_or(Value::Null))
-                        .unwrap_or(Tab::Main);
-                self.local
-                    .run_in(peer_tab(&heard.public_key, &tab), call)
-                    .await
+                let tab = message
+                    .get(TAB)
+                    .cloned()
+                    .and_then(|tab| serde_json::from_value::<Tab>(tab).ok())
+                    .and_then(|tab| peer_tab(&heard.public_key, &tab));
+                match tab {
+                    Some(tab) => self.local.run_in(tab, call).await,
+                    None => Err(ToolError {
+                        detail: String::from("the call named no tab a run may have"),
+                    }),
+                }
             } else {
                 self.here(call).await
             };
@@ -363,16 +368,17 @@ impl BrowserRoute {
     }
 }
 
-fn peer_tab(public_key: &str, tab: &Tab) -> String {
+fn peer_tab(public_key: &str, tab: &Tab) -> Option<String> {
     let pc: String = public_key
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .take(16)
         .collect();
-    match tab {
+    let name = match tab {
         Tab::Run(run) => format!("{pc}-{run}"),
         Tab::Main => pc,
-    }
+    };
+    Tab::run(&name).map(|_| name)
 }
 
 impl Toolbox for BrowserRoute {

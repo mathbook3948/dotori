@@ -286,6 +286,8 @@ pub struct Browser {
     screen: Arc<Screen>,
     shown: Arc<std::sync::Mutex<Option<Shown>>>,
     owner: Mutex<Option<(Arc<OpenTab>, tokio::sync::OwnedMutexGuard<()>)>>,
+    held: watch::Sender<Option<Tab>>,
+    showing: Mutex<()>,
     asking: AtomicU64,
     working: std::sync::Mutex<usize>,
     logins: SharedChallenges,
@@ -437,6 +439,27 @@ pub(crate) struct OpenTab {
 }
 
 impl OpenTab {
+    fn new(tab: Tab, target: String, session: String, frame: String) -> Self {
+        Self {
+            tab,
+            target,
+            session,
+            frame,
+            world: Mutex::new(None),
+            marks: std::sync::Mutex::default(),
+            loader: watch::Sender::new(None),
+            acting: Arc::new(Mutex::new(())),
+            popup: std::sync::Mutex::new(None),
+            chooser: std::sync::Mutex::new(None),
+            shown: AtomicBool::new(false),
+            used: std::sync::Mutex::new(Instant::now()),
+        }
+    }
+
+    fn touch(&self) {
+        *self.used.lock().expect("unpoisoned") = Instant::now();
+    }
+
     fn session_shown(&self) -> String {
         self.popup
             .lock()
@@ -479,7 +502,15 @@ struct Found {
 impl Tabs {
     fn of_session(&self, session: Option<&str>) -> Option<Arc<OpenTab>> {
         let found = self.found.lock().expect("unpoisoned");
-        session.and_then(|session| found.by_session.get(session).cloned())
+        found.by_session.get(session?).cloned()
+    }
+
+    fn left(&self, session: &str) {
+        self.found
+            .lock()
+            .expect("unpoisoned")
+            .by_session
+            .remove(session);
     }
 
     fn of_target(&self, target: &str) -> Option<Arc<OpenTab>> {
@@ -511,11 +542,9 @@ impl Tabs {
             .insert(open.session.clone(), Arc::clone(open));
     }
 
-    fn join(&self, open: &Arc<OpenTab>, target: Option<&str>, session: &str) {
+    fn join(&self, open: &Arc<OpenTab>, target: &str, session: &str) {
         let mut found = self.found.lock().expect("unpoisoned");
-        if let Some(target) = target {
-            found.by_target.insert(target.to_owned(), Arc::clone(open));
-        }
+        found.by_target.insert(target.to_owned(), Arc::clone(open));
         found
             .by_session
             .insert(session.to_owned(), Arc::clone(open));
@@ -634,6 +663,8 @@ impl Browser {
             screen,
             shown: Arc::new(std::sync::Mutex::new(None)),
             owner: Mutex::new(None),
+            held: watch::Sender::new(None),
+            showing: Mutex::new(()),
             asking: AtomicU64::new(0),
             working: std::sync::Mutex::new(0),
             logins: Arc::default(),
@@ -740,17 +771,17 @@ impl Browser {
             return Ok(());
         }
         self.screen.update(json!({ "mode": "waiting" }));
-        let open = match self.shown_tab() {
-            Some(open) => Ok(open),
-            None => self.open(&Tab::Main).await.map(|(_, open)| open),
-        };
-        let open = match open {
-            Ok(open) => open,
+        let tab = self
+            .shown_tab()
+            .map_or(Tab::Main, |shown| shown.tab.clone());
+        let (running, open) = match self.open(&tab).await {
+            Ok(opened) => opened,
             Err(error) => {
                 self.screen.update(json!({ "mode": "idle" }));
                 return Err(error);
             }
         };
+        self.show(&running, &open, true).await;
         let held = tokio::select! {
             held = Arc::clone(&open.acting).lock_owned() => held,
             _ = gave.wait_for(|now| *now != since) => {
@@ -758,25 +789,13 @@ impl Browser {
                 return Ok(());
             }
         };
-        let alive = match self.open(&open.tab).await {
-            Ok((running, now)) if Arc::ptr_eq(&now, &open) => {
-                self.show(&running, &open, true).await;
-                Ok(())
-            }
-            Ok(_) => Err(String::from("the tab closed before the owner took it")),
-            Err(error) => Err(error),
-        };
-        if let Err(error) = alive {
-            drop(held);
-            self.screen.update(json!({ "mode": "idle" }));
-            return Err(error);
-        }
         let mut owner = self.owner.lock().await;
         if *self.gave.borrow() != since {
             drop(held);
             self.screen.update(json!({ "mode": "idle" }));
             return Ok(());
         }
+        self.held.send_replace(Some(open.tab.clone()));
         *owner = Some((open, held));
         drop(owner);
         self.leave_owner_footprint(trail::TAKEOVER).await;
@@ -992,12 +1011,7 @@ impl Browser {
         let (since, _) = *handed.borrow_and_update();
         let mut put_off = self.put_off.subscribe();
         self.asking.store(ask, Ordering::SeqCst);
-        let running = self.running.lock().await.clone();
-        if let Some(running) = running
-            && let Some(main) = running.tabs.of_tab(&Tab::Main)
-        {
-            self.show(&running, &main, true).await;
-        }
+        self.show_main().await;
         self.screen.update(json!({ "asked": reason, "ask": ask }));
         let told = tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
@@ -1034,7 +1048,17 @@ impl Browser {
     fn pinned(&self) -> bool {
         self.card_waits()
             || self.asking.load(Ordering::SeqCst) != 0
-            || self.owner.try_lock().is_ok_and(|owner| owner.is_some())
+            || self.taking.load(Ordering::SeqCst)
+            || self.held.borrow().is_some()
+    }
+
+    async fn show_main(&self) {
+        let running = self.running.lock().await.clone();
+        if let Some(running) = running
+            && let Some(main) = running.tabs.of_tab(&Tab::Main)
+        {
+            self.show(&running, &main, true).await;
+        }
     }
 
     fn shown_tab(&self) -> Option<Arc<OpenTab>> {
@@ -1045,7 +1069,8 @@ impl Browser {
             .map(|shown| Arc::clone(&shown.tab))
     }
 
-    async fn show(&self, running: &Running, open: &Arc<OpenTab>, main: bool) {
+    async fn show(&self, running: &Running, open: &Arc<OpenTab>, force: bool) {
+        let _showing = self.showing.lock().await;
         let before = {
             let mut shown = self.shown.lock().expect("unpoisoned");
             if shown
@@ -1054,8 +1079,8 @@ impl Browser {
             {
                 return;
             }
-            let held = self.owner.try_lock().map_or(true, |owner| owner.is_some());
-            if shown.is_some() && (held || (!main && self.pinned())) {
+            let held = self.held.borrow().is_some();
+            if shown.is_some() && (held || (!force && self.pinned())) {
                 return;
             }
             shown.replace(Shown {
@@ -1101,8 +1126,7 @@ impl Browser {
         } else {
             *working = working.saturating_sub(1);
         }
-        let free = !self.taking.load(Ordering::SeqCst)
-            && self.owner.try_lock().is_ok_and(|owner| owner.is_none());
+        let free = !self.taking.load(Ordering::SeqCst) && self.held.borrow().is_none();
         if free {
             let mode = if *working > 0 { "agent" } else { "idle" };
             self.screen.update(json!({ "mode": mode }));
@@ -1183,6 +1207,7 @@ impl Browser {
         let Some(held) = self.owner.lock().await.take() else {
             return false;
         };
+        self.held.send_replace(None);
         self.unfit().await;
         self.leave_owner_footprint(trail::RETURN).await;
         drop(held);
@@ -1305,6 +1330,7 @@ impl Browser {
     async fn wait_card(&self, id: u64, shown: Value) -> Waited {
         let (answer, answered) = oneshot::channel();
         *self.card.lock().expect("unpoisoned") = Some(Waiting { id, answer });
+        self.show_main().await;
         self.screen.update(json!({ "card": shown }));
         let waited = match time::timeout(CARD_WAIT, answered).await {
             Ok(Ok(answer)) => Waited::Answer(answer),
@@ -2044,14 +2070,15 @@ impl Browser {
                 if let Some(ended) = running.take() {
                     let _ = ended.child.lock().await.kill().await;
                 }
-                *running = Some(Arc::new(self.launch().await?));
+                let launched = Arc::new(self.launch().await?);
+                tokio::spawn(close_idle_tabs(Arc::downgrade(&launched)));
+                *running = Some(launched);
             }
             running
                 .clone()
                 .ok_or_else(|| String::from("the browser is not running"))?
         };
         let open = running.tab(tab).await?;
-        *open.used.lock().expect("unpoisoned") = Instant::now();
         running.close_tabs(false).await;
         Ok((running, open))
     }
@@ -2235,32 +2262,15 @@ impl Browser {
     }
 }
 
-impl OpenTab {
-    fn new(tab: Tab, target: String, session: String, frame: String) -> Self {
-        Self {
-            tab,
-            target,
-            session,
-            frame,
-            world: Mutex::new(None),
-            marks: std::sync::Mutex::default(),
-            loader: watch::Sender::new(None),
-            acting: Arc::new(Mutex::new(())),
-            popup: std::sync::Mutex::new(None),
-            chooser: std::sync::Mutex::new(None),
-            shown: AtomicBool::new(false),
-            used: std::sync::Mutex::new(Instant::now()),
-        }
-    }
-}
-
 impl Running {
     async fn tab(&self, tab: &Tab) -> Result<Arc<OpenTab>, String> {
         if let Some(open) = self.tabs.of_tab(tab) {
+            open.touch();
             return Ok(open);
         }
         let _opening = self.opening.lock().await;
         if let Some(open) = self.tabs.of_tab(tab) {
+            open.touch();
             return Ok(open);
         }
         self.close_tabs(true).await;
@@ -2275,16 +2285,38 @@ impl Running {
             arrived.wait_for(|arrived| arrived.contains_key(&target)),
         )
         .await
-        .map_err(|_| String::from("the browser opened no tab in time"))?
-        .map_err(|_| String::from("the browser closed"))?
-        .get(&target)
-        .cloned()
-        .unwrap_or_default();
-        self.tabs.arrived.send_modify(|arrived| {
-            arrived.remove(&target);
+        .map_err(|_| String::from("the browser opened no tab in time"))
+        .and_then(|seen| {
+            seen.map_err(|_| String::from("the browser closed"))?
+                .get(&target)
+                .cloned()
+                .ok_or_else(|| String::from("the browser opened no tab"))
         });
+        let ready = match session {
+            Ok(session) => self.ready_tab(tab, &target, session).await,
+            Err(error) => Err(error),
+        };
+        self.tabs
+            .arrived
+            .send_if_modified(|arrived| arrived.remove(&target).is_some());
+        if ready.is_err() {
+            self.tabs.gone(&target);
+            let _ = self
+                .cdp
+                .send("Target.closeTarget", json!({ "targetId": target }), None)
+                .await;
+        }
+        ready
+    }
+
+    async fn ready_tab(
+        &self,
+        tab: &Tab,
+        target: &str,
+        session: String,
+    ) -> Result<Arc<OpenTab>, String> {
         let frame = ready_page(&self.cdp, &session, self.agent.as_ref()).await?;
-        let open = Arc::new(OpenTab::new(tab.clone(), target, session, frame));
+        let open = Arc::new(OpenTab::new(tab.clone(), target.to_owned(), session, frame));
         self.tabs.add(&open);
         self.cdp
             .send(
@@ -2296,10 +2328,10 @@ impl Running {
         Ok(open)
     }
 
-    async fn close_tabs(&self, opening: bool) {
+    async fn close_tabs(&self, making_room: bool) {
         let mut open = self.tabs.all();
         let mut closing: Vec<Arc<OpenTab>> = open.extract_if(.., |each| each.idle()).collect();
-        if opening && open.len() >= MOST_TABS {
+        if making_room && open.len() >= MOST_TABS {
             let spare = open
                 .iter()
                 .filter(|each| {
@@ -2321,6 +2353,18 @@ impl Running {
                     None,
                 )
                 .await;
+        }
+    }
+}
+
+async fn close_idle_tabs(running: std::sync::Weak<Running>) {
+    let mut every = time::interval(TAB_IDLE / 2);
+    every.tick().await;
+    loop {
+        every.tick().await;
+        match running.upgrade() {
+            Some(running) if running.cdp.open() => running.close_tabs(false).await,
+            _ => return,
         }
     }
 }
@@ -2515,6 +2559,12 @@ async fn watch(
                 attached(&cdp, &screen, &tabs, session, &params, agent.clone());
                 None
             }
+            Some("Target.detachedFromTarget") => {
+                if let Some(gone) = params.get("sessionId").and_then(Value::as_str) {
+                    tabs.left(gone);
+                }
+                None
+            }
             Some("Target.targetDestroyed") => {
                 let gone = params
                     .get("targetId")
@@ -2568,9 +2618,10 @@ async fn watch(
                         .and_then(Value::as_f64)
                         .unwrap_or(0.0)
                 };
-                let shown = tabs
-                    .of_session(session)
-                    .is_some_and(|open| Some(open.session_shown().as_str()) == session);
+                let shown = tabs.of_session(session).is_some_and(|open| {
+                    open.shown.load(Ordering::SeqCst)
+                        && Some(open.session_shown().as_str()) == session
+                });
                 if shown && let Some(jpeg) = params.get("data").and_then(Value::as_str) {
                     screen.frame(jpeg, meta("deviceWidth"), meta("deviceHeight"));
                 }
@@ -2730,11 +2781,7 @@ fn attached(
         _ => tabs.of_session(parent),
     };
     if let Some(open) = &owner {
-        tabs.join(
-            open,
-            (kind.as_deref() == Some("page")).then_some(target.as_str()),
-            &attached,
-        );
+        tabs.join(open, &target, &attached);
         if kind.as_deref() == Some("page") {
             open.mark_current(|marks, current| {
                 marks.touched.insert(current);
@@ -3319,7 +3366,11 @@ impl BrowserTool {
             return Err(card_waiting());
         }
         let (running, own) = self.browser.open(&tab).await?;
-        let _acting = own.acting.lock().await;
+        let mut held = self.browser.held.subscribe();
+        let _acting = tokio::select! {
+            acting = own.acting.lock() => acting,
+            _ = held.wait_for(|held| held.as_ref() == Some(&tab)) => return Err(owner_holds()),
+        };
         self.browser.show(&running, &own, false).await;
         let page = Page {
             running: &running,
@@ -3378,6 +3429,14 @@ impl BrowserTool {
             Err(_) if broken => self.browser.forget().await,
             Err(error) if error.contains("not found") => {
                 running.tabs.gone(&own.target);
+                let _ = running
+                    .cdp
+                    .send(
+                        "Target.closeTarget",
+                        json!({ "targetId": own.target }),
+                        None,
+                    )
+                    .await;
             }
             _ => {}
         }
