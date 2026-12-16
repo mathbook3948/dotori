@@ -168,8 +168,25 @@ impl Harness {
         self.feed(Event::Shutdown { handing_off: false });
     }
 
+    fn model_answers_holding_words(&mut self, actions: Vec<Action>) {
+        let call = self.call_in_flight();
+        self.feed(Event::ModelDone {
+            call,
+            result: Ok(ModelReply {
+                actions,
+                trace: None,
+                unsent: None,
+            }),
+            holds_words: true,
+        });
+    }
+
     fn answer(&mut self, call: CallId, result: Result<ModelReply, ModelError>) {
-        self.feed(Event::ModelDone { call, result });
+        self.feed(Event::ModelDone {
+            call,
+            result,
+            holds_words: false,
+        });
     }
 
     fn feed(&mut self, event: Event) {
@@ -924,6 +941,111 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
         h.state.conversation.last(),
         Some(Entry::DeliveryFailed { text, .. }) if text == "hi"
     ));
+}
+
+fn not_delivered(conversation: &[Entry]) -> Vec<&str> {
+    conversation
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::DeliveryFailed { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn why_not_delivered(conversation: &[Entry]) -> Vec<&str> {
+    conversation
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::DeliveryFailed { detail, .. } => Some(detail.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn words_beside_a_call_that_does_not_hold_them_go_at_once() {
+    let mut h = Harness::new();
+    h.owner_says("read the notes");
+    let thread = h.thread_of("read the notes");
+
+    h.model_answers(vec![say(thread, "I'll look"), use_tool("t1")]);
+
+    assert_eq!(
+        h.deliveries()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>(),
+        vec!["I'll look"]
+    );
+}
+
+#[test]
+fn held_words_go_once_every_call_beside_them_went_through() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1"), use_tool("t2")]);
+
+    assert!(h.deliveries().is_empty());
+    h.tool_returns(Ok(String::from("kept")));
+    assert!(h.deliveries().is_empty(), "one call still runs");
+    h.tool_returns(Ok(String::from("kept")));
+
+    assert_eq!(
+        h.deliveries()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>(),
+        vec!["Kept it"]
+    );
+    assert!(not_delivered(&h.state.conversation).is_empty());
+}
+
+#[test]
+fn held_words_beside_a_failed_call_are_not_sent_and_the_model_hears_why() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
+
+    h.tool_returns(Err(ToolError {
+        detail: String::from("not kept"),
+    }));
+
+    assert!(h.deliveries().is_empty());
+    assert_eq!(not_delivered(h.the_model_call()), vec!["Kept it"]);
+    assert_eq!(why_not_delivered(&h.state.conversation), vec![FAILED]);
+}
+
+#[test]
+fn held_words_beside_a_call_that_only_asked_the_owner_are_not_sent() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
+
+    h.tool_asks_the_owner();
+
+    assert!(h.deliveries().is_empty());
+    assert!(h.model_calls().is_empty(), "the card says it all");
+    assert_eq!(not_delivered(&h.state.conversation), vec!["Kept it"]);
+    assert_eq!(why_not_delivered(&h.state.conversation), vec![ASKED]);
+}
+
+#[test]
+fn held_words_are_not_sent_when_dotori_stops_before_the_calls_end() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
+
+    h.shut_down();
+    h.tool_returns(Ok(String::from("kept")));
+
+    assert!(h.stopped());
+    assert!(h.deliveries().is_empty());
+    assert_eq!(not_delivered(&h.state.conversation), vec!["Kept it"]);
 }
 
 #[test]

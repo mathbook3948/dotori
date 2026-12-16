@@ -135,7 +135,7 @@ fn returned(id: &str) -> Entry {
 }
 
 fn asked(conversation: &[Entry]) -> bool {
-    owner_asked(conversation).is_some()
+    owner_turn(conversation).is_some_and(|(_, outside)| !outside)
 }
 
 #[tokio::test]
@@ -800,6 +800,21 @@ impl Granting {
         }
     }
 
+    async fn asked(&mut self) -> (u64, String, String) {
+        loop {
+            let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
+                .await
+                .expect("in time")
+                .expect("published");
+            if let Ok(dotori_connectors::channel::app::ToWindow::Ask {
+                id, tool, input, ..
+            }) = serde_json::from_str(&published.line)
+            {
+                return (id, tool, input);
+            }
+        }
+    }
+
     async fn outcome(&mut self) -> confirm::Outcome {
         tokio::time::timeout(Duration::from_secs(5), self.outcomes.recv())
             .await
@@ -953,4 +968,108 @@ fn facts_and_instructions_are_written_in_the_language_dotori_speaks() {
     assert!(add_fact_description(Language::English).contains("Write the fact in English "));
     assert!(edit_instructions_description(Language::Korean).contains("Write `to` in Korean;"));
     assert!(edit_instructions_description(Language::English).contains("Write `to` in English;"));
+}
+
+#[tokio::test]
+async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_card() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    kept(&granting.tools, heard(Role::Owner)).await;
+    let searched = [heard(Role::Owner), acted("search_web", "w"), returned("w")];
+    granting.tools.turn.heard(&searched);
+    let fact = call(
+        ADD_FACT,
+        json!({
+            "text": "회사 주소는 서울 강서구 마곡중앙5로 22 9층이다",
+            "about": [{ "kind": "place", "name": "회사" }]
+        }),
+    );
+    assert!(granting.tools.waits_for_owner(&fact));
+    assert!(granting.tools.holds_words(&fact));
+
+    let waiting = granting.tools.run(fact.clone()).await.expect("asked").text;
+
+    assert!(waiting.contains("waits for the owner's OK"), "{waiting}");
+    let (id, tool, input) = granting.asked().await;
+    assert_eq!(
+        (tool.as_str(), input.as_str()),
+        (ADD_FACT, fact.input.as_str())
+    );
+    let nothing = granting
+        .tools
+        .memory
+        .search_facts(String::from("회사 주소"), 10)
+        .await
+        .expect("searched");
+    assert!(
+        nothing.facts.is_empty(),
+        "nothing is kept before the owner allows it"
+    );
+    let asking = Arc::clone(&granting.tools.leave.as_ref().expect("leave").asking);
+    granting.tools.turn.heard(&[]);
+
+    let outcome = asking.decide(id, true).await.expect("decided");
+
+    assert!(outcome.text.contains("Kept as fact"), "{}", outcome.text);
+    let record = granting
+        .tools
+        .store
+        .heard("app", "m")
+        .await
+        .expect("looked")
+        .expect("recorded");
+    let found = granting
+        .tools
+        .memory
+        .search_facts(String::from("회사 주소"), 10)
+        .await
+        .expect("searched");
+    assert_eq!(found.facts.len(), 1);
+    assert_eq!(found.facts[0].evidence, [record]);
+    assert_eq!(found.facts[0].valid_from_ms, 1_767_225_600_000);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_fact_declined_on_its_card_is_not_kept() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    kept(&granting.tools, heard(Role::Owner)).await;
+    granting
+        .tools
+        .turn
+        .heard(&[heard(Role::Owner), acted("search_web", "w"), returned("w")]);
+
+    granting
+        .tools
+        .run(call(ADD_FACT, json!({ "text": "회사 주소는 마곡이다" })))
+        .await
+        .expect("asked");
+    let (id, _, _) = granting.asked().await;
+    let asking = Arc::clone(&granting.tools.leave.as_ref().expect("leave").asking);
+    let outcome = asking.decide(id, false).await.expect("decided");
+
+    assert_eq!(outcome.text, confirm::DECLINED);
+    let found = granting
+        .tools
+        .memory
+        .search_facts(String::from("회사 주소"), 10)
+        .await
+        .expect("searched");
+    assert!(found.facts.is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
+    let tools = tools(&folder(), Arc::new(Nothing));
+    tools.turn.heard(&[heard(Role::Owner)]);
+
+    for name in CHANGES {
+        assert!(tools.holds_words(&call(name, json!({}))), "{name}");
+        assert!(!tools.waits_for_owner(&call(name, json!({}))), "{name}");
+    }
+    for name in [LIST_ROUTINES, LIST_VAULT, "search_web"] {
+        assert!(!tools.holds_words(&call(name, json!({}))), "{name}");
+    }
 }

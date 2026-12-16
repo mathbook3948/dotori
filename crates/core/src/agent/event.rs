@@ -28,9 +28,11 @@ pub(crate) enum Event {
         at: SystemTime,
         host: Option<String>,
     },
+    /// `holds_words` says whether a call of the reply holds back the words beside it.
     ModelDone {
         call: CallId,
         result: Result<ModelReply, ModelError>,
+        holds_words: bool,
     },
     Gathered(GatherId),
     SummaryDone {

@@ -318,6 +318,31 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_pc_that_does_not_want_a_free_job_leaves_it_until_it_wants_it_again() {
+        let Pair {
+            folders,
+            a: a_keeper,
+            b: b_keeper,
+            ..
+        } = pair("unwanted").await;
+        b_keeper.want("main", false);
+
+        a_keeper.release_all();
+        time::sleep(RENEW * 2).await;
+        assert!(!b_keeper.holds("main"));
+
+        b_keeper.want("main", true);
+        until("b takes the job once it wants it", || {
+            b_keeper.holds("main")
+        })
+        .await;
+
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
     async fn a_pc_that_slept_links_again_and_leaves_the_job_with_the_pc_that_kept_it() {
         let pair = pair("slept").await;
         let a_key = pair.a.hub.own().to_owned();

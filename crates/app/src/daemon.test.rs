@@ -368,6 +368,47 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
 }
 
 #[tokio::test]
+async fn a_pc_that_joined_another_serves_at_once_and_its_model_says_what_is_missing() {
+    let home = home_needing_a_key("joined-serves");
+    first_run::write(&PcStore::new(&home), FirstRun::Joined).expect("joined");
+    let vault = Vault::without_keychain(&home.root);
+    let asked = AtomicBool::new(false);
+    let mut stop = future::pending::<Result<(), String>>();
+    let mut quit = future::pending::<()>();
+
+    let started = time::timeout(
+        Duration::from_secs(1),
+        model_when_set_up(
+            &home,
+            &vault,
+            Some(|| asked.store(true, Ordering::SeqCst)),
+            &mut stop,
+            &mut quit,
+        ),
+    )
+    .await
+    .expect("started at once")
+    .expect("no error");
+
+    let Keyed::Ready(_, model) = started else {
+        panic!("stopped instead of starting");
+    };
+    let summary = dotori_core::llm::SummaryRequest {
+        previous: None,
+        conversation: Vec::new(),
+        time_zone: None,
+        branch: None,
+    };
+    assert!(model.summarize(summary).await.is_err());
+    assert!(
+        !asked.load(Ordering::SeqCst),
+        "no window walks a PC that joined another"
+    );
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Joined);
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[tokio::test]
 async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_rest() {
     let home = home_needing_a_key("lease-talk");
     first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");
@@ -391,12 +432,14 @@ async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_re
         "linked"
     );
 
-    first_run::write(&PcStore::new(&home), FirstRun::Done).expect("done");
-    send.send(from("leases")).expect("sent");
-    assert_eq!(
-        rest.recv().await.expect("passed on").message["kind"],
-        "leases"
-    );
+    for state in [FirstRun::Joined, FirstRun::Done] {
+        first_run::write(&PcStore::new(&home), state).expect("serving");
+        send.send(from("leases")).expect("sent");
+        assert_eq!(
+            rest.recv().await.expect("passed on").message["kind"],
+            "leases"
+        );
+    }
     let _ = fs::remove_dir_all(&home.root);
 }
 

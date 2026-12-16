@@ -70,6 +70,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
         (
+            "chat.asking_to_remember",
+            (chat.asking_to_remember)("Dotori"),
+        ),
+        (
+            "chat.asking_to_change_instructions",
+            (chat.asking_to_change_instructions)("Dotori"),
+        ),
+        (
             "chat.skill_origin_note",
             (chat.skill_origin_note)("https://example.com"),
         ),
@@ -157,8 +165,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("onboarding.openai_key_use", (onboarding.openai_key_use)()),
         ("onboarding.elsewhere_hint", (onboarding.elsewhere_hint)()),
         ("onboarding.join_failed", (onboarding.join_failed)()),
-        ("onboarding.joined", (onboarding.joined)("laptop")),
-        ("onboarding.received", (onboarding.received)("laptop")),
         (
             "onboarding.join_here_failed",
             (onboarding.join_here_failed)("locked"),

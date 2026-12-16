@@ -174,8 +174,8 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
 /// completes, with the app channel open for windows. It calls `ready` once windows can connect.
 /// Until first run is done it waits, and calls `onboard` once so a window can walk the owner
 /// through it. An install with a model key from before first run was kept counts as done. It links
-/// with the other PCs before it waits, so a PC that joined another can take the model and its key
-/// from there.
+/// with the other PCs before it waits. A PC that joined another serves at once, without a model
+/// until it takes the model and its key from there.
 pub(crate) async fn serve(
     home: Home,
     lock: Exclusive,
@@ -500,6 +500,7 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    let main_keeper: Arc<OnceLock<Arc<Keeper>>> = Arc::default();
     let _live = Following(tokio::spawn(live::follow(Followed {
         home: home.clone(),
         vault: Arc::clone(&vault),
@@ -510,6 +511,7 @@ pub(crate) async fn serve(
         relayed_at,
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
+        keeper: Arc::clone(&main_keeper),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -564,7 +566,7 @@ pub(crate) async fn serve(
         port: address.port(),
         token,
     };
-    let (records, linked, heard) = link(peers, records, &app);
+    let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
     let screen = ScreenRelay::new(store.clone());
     if let Some(linked) = &linked {
         screen.link(linked.clone());
@@ -1084,18 +1086,24 @@ async fn model_when_set_up(
     loop {
         let settings = Settings::load(&home.settings())?;
         let model = match settings.model(vault::lookup(vault)) {
-            Ok(model) => Some(model),
-            Err(ModelError::MissingKey { .. }) => None,
+            Ok(model) => Ok(model),
+            Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),
         };
         let first_run = first_run::read(&store);
         match (model, first_run) {
-            (Some(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
-            (Some(model), FirstRun::Unbegun) => {
+            (Ok(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
+            (Ok(model), FirstRun::Unbegun | FirstRun::Joined) => {
                 first_run::write(&store, FirstRun::Done)?;
                 return Ok(Keyed::Ready(Box::new(settings), model));
             }
-            (None, FirstRun::Unbegun) => {
+            (Err(missing), FirstRun::Joined) => {
+                return Ok(Keyed::Ready(
+                    Box::new(settings),
+                    live::unbuilt(missing.to_string()),
+                ));
+            }
+            (Err(_), FirstRun::Unbegun) => {
                 first_run::write(&store, FirstRun::At(Step::Welcome))?;
             }
             _ => {}
@@ -1126,11 +1134,13 @@ fn take_shared(
     let (rest, passed) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Some(heard) = heard.recv().await {
-            let joining = first_run::read(&store) != FirstRun::Done;
+            let first_run = first_run::read(&store);
+            let joining = first_run != FirstRun::Done;
             if settings.take_heard(&heard, joining) || vault::take_heard(&vault, &heard) {
                 continue;
             }
-            if joining && lease_talk(&heard) {
+            let serving = matches!(first_run, FirstRun::Joined | FirstRun::Done);
+            if !serving && lease_talk(&heard) {
                 continue;
             }
             if rest.send(heard).is_err() {
@@ -1155,13 +1165,19 @@ fn link(
     peers: Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)>,
     records: SqliteStore,
     app: &Arc<AppChannel>,
+    kept: &OnceLock<Arc<Keeper>>,
+    store: &PcStore,
 ) -> (Arc<dyn RecordStore>, Option<Linked>, Option<Hearing>) {
     let Some((hub, heard)) = peers else {
         return (Arc::new(records), None, None);
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[MAIN_JOB, BROWSER_JOB]);
+    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[BROWSER_JOB]);
+    let _ = kept.set(Arc::clone(&keeper));
+    if first_run::read(store) != FirstRun::Joined {
+        keeper.want(MAIN_JOB, true);
+    }
     let linked = Linked {
         hub,
         keeper: Arc::clone(&keeper),

@@ -168,7 +168,12 @@ impl Theme {
     /// The words on the owner's message, which is filled with `primary`: `text` or `surface`,
     /// whichever stands further from it.
     pub(crate) fn on_primary(&self) -> Rgba {
-        self.inks().0
+        self.on(self.primary)
+    }
+
+    /// The color of a mark drawn on `fill`: `text` or `surface`, whichever stands further from it.
+    pub(crate) fn on(&self, fill: Rgba) -> Rgba {
+        self.inks_on(fill).0
     }
 
     /// The mark under words selected in the owner's message, at the strength of `selection`:
@@ -188,7 +193,11 @@ impl Theme {
     }
 
     fn inks(&self) -> (Rgba, Rgba) {
-        if contrast(self.text, self.primary) >= contrast(self.surface, self.primary) {
+        self.inks_on(self.primary)
+    }
+
+    fn inks_on(&self, fill: Rgba) -> (Rgba, Rgba) {
+        if contrast(self.text, fill) >= contrast(self.surface, fill) {
             (self.text, self.surface)
         } else {
             (self.surface, self.text)

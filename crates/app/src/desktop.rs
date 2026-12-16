@@ -917,6 +917,10 @@ impl Toolbox for WithDesktop {
         }
         self.rest.waits_for_owner(call)
     }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.waits_for_owner(call) || self.rest.holds_words(call)
+    }
 }
 
 /// Serves one request as the helper process, refusing to start without the memory cap or where

@@ -308,7 +308,7 @@ impl Book {
 pub struct Keeper {
     hub: Arc<Hub>,
     book: Mutex<Book>,
-    wanted: BTreeSet<String>,
+    wanted: Mutex<BTreeSet<String>>,
     told: Mutex<BTreeSet<String>>,
     stopping: AtomicBool,
     holders: Mutex<BTreeMap<String, watch::Sender<Option<String>>>>,
@@ -324,13 +324,24 @@ impl Keeper {
         let keeper = Arc::new(Self {
             hub,
             book: Mutex::new(Book::new(own, Moment::now())),
-            wanted: wanted.iter().map(|job| (*job).to_owned()).collect(),
+            wanted: Mutex::new(wanted.iter().map(|job| (*job).to_owned()).collect()),
             told: Mutex::new(BTreeSet::new()),
             stopping: AtomicBool::new(false),
             holders: Mutex::new(holders),
         });
         tokio::spawn(Arc::clone(&keeper).keep());
         keeper
+    }
+
+    /// Starts or stops claiming `job` when it is free. A job this PC holds stays held until it
+    /// lapses or is released.
+    pub fn want(&self, job: &str, wanted: bool) {
+        let mut jobs = self.wanted.lock().expect("unpoisoned");
+        if wanted {
+            jobs.insert(job.to_owned());
+        } else {
+            jobs.remove(job);
+        }
     }
 
     /// Who holds `job`, now and as it changes. Any job can be watched, also one this PC does
@@ -533,7 +544,7 @@ impl Keeper {
                 self.hub.approved().is_empty()
             };
             if !self.stopping.load(Ordering::SeqCst) {
-                for job in &self.wanted {
+                for job in self.wanted.lock().expect("unpoisoned").iter() {
                     book.claim(job, now, everyone_told);
                 }
             }
