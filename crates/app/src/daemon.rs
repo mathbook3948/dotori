@@ -47,7 +47,6 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
-use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use serde_json::json;
 
@@ -337,7 +336,7 @@ pub(crate) async fn serve(
         Err(_) => (settings.clone(), None),
     };
     let hidden = vault::secret_names(&relay_settings, &vault);
-    let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+    let logins = vault::connector_logins(&vault, &store);
     let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
@@ -432,6 +431,15 @@ pub(crate) async fn serve(
     let connected = Arc::new(tokio::sync::Mutex::new(connected));
     {
         let connected = Arc::clone(&connected);
+        tokio::spawn(async move {
+            loop {
+                time::sleep(crate::tools::FRESH_LOOK).await;
+                connected.lock().await.keep_fresh().await;
+            }
+        });
+    }
+    {
+        let connected = Arc::clone(&connected);
         let guarded = Arc::clone(&guarded);
         let own = Arc::clone(&own);
         let store = store.clone();
@@ -476,7 +484,7 @@ pub(crate) async fn serve(
             tokio::spawn(async move {
                 let mut connected = connected.lock().await;
                 let hidden = vault::secret_names(&settings, &vault);
-                let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+                let logins = vault::connector_logins(&vault, &store);
                 let (wanted, wrong) =
                     settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
