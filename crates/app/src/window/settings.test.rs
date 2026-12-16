@@ -1778,10 +1778,10 @@ fn code_typed(view: &Entity<SettingsView>, cx: &mut VisualTestContext, code: &st
 }
 
 #[gpui::test]
-fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
+fn a_pc_that_joins_another_opens_the_chat_at_once_without_waiting_for_its_settings(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("join", model_here());
+    let (home, root) = onboarding_home("join", key_absent());
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1796,16 +1796,8 @@ fn the_greeting_joins_an_existing_pc_and_starts_chatting_once_its_model_is_here(
     code_typed(&view, cx, &a_code());
     click(cx, "next");
 
-    assert_eq!(
-        joining(&view, cx),
-        Some(onboarding::Joining::Joined {
-            name: String::from("laptop"),
-            ready: true,
-        })
-    );
-    assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-    click(cx, "next");
-    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
+    assert!(view.read_with(cx, |view, _| view.chat_opening));
+    assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Joined);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1878,67 +1870,6 @@ fn a_join_that_failed_on_this_pc_says_so_instead_of_blaming_the_other(cx: &mut T
                 (words().onboarding.join_here_failed)("the book is locked")
             ))
         )))
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn setting_up_here_after_a_join_shows_the_settings_that_arrived(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-reload", key_absent());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx
-        .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
-    view.update(cx, |view, _| view.joiner = joined_laptop);
-    cx.run_until_parked();
-    click(cx, "join-pc");
-    code_typed(&view, cx, &a_code());
-    click(cx, "next");
-    written(
-        &home,
-        json!({"model": {"provider": "anthropic", "model": "arrived"}}),
-    );
-
-    click(cx, "set-up-here");
-
-    let shown = view.read_with(cx, |view, cx| view.model.read(cx).text().to_owned());
-    assert_eq!(shown, "arrived");
-    assert_eq!(walked(&view, cx), Some(Step::Key));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn joined_before_the_model_arrives_holds_the_chat_and_can_set_up_here_instead(
-    cx: &mut TestAppContext,
-) {
-    let (home, root) = onboarding_home("join-waiting", key_absent());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx
-        .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
-    view.update(cx, |view, _| {
-        view.joiner = joined_laptop;
-        view.open_chat = |_, _| panic!("the chat waits for the model");
-    });
-    cx.run_until_parked();
-    click(cx, "join-pc");
-    code_typed(&view, cx, &a_code());
-    click(cx, "next");
-    assert_eq!(
-        joining(&view, cx),
-        Some(onboarding::Joining::Joined {
-            name: String::from("laptop"),
-            ready: false,
-        })
-    );
-
-    click(cx, "next");
-    assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-
-    click(cx, "set-up-here");
-    assert_eq!(joining(&view, cx), None);
-    assert_eq!(walked(&view, cx), Some(Step::Key));
-    assert_eq!(
-        first_run::read(&PcStore::new(&home)),
-        FirstRun::At(Step::Key)
     );
     let _ = std::fs::remove_dir_all(&root);
 }

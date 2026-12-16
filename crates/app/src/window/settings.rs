@@ -907,7 +907,7 @@ impl SettingsView {
         let step = match first_run::read(&PcStore::new(&home)) {
             FirstRun::At(Step::Sandbox) if !linux => Step::Elsewhere,
             FirstRun::At(step) => step,
-            FirstRun::Unbegun | FirstRun::Done => Step::Welcome,
+            FirstRun::Unbegun | FirstRun::Joined | FirstRun::Done => Step::Welcome,
         };
         let mut view = Self::opened(home.clone(), settings, Some(step), window, cx);
         if linux {

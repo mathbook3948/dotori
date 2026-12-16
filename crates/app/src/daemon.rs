@@ -174,8 +174,8 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
 /// completes, with the app channel open for windows. It calls `ready` once windows can connect.
 /// Until first run is done it waits, and calls `onboard` once so a window can walk the owner
 /// through it. An install with a model key from before first run was kept counts as done. It links
-/// with the other PCs before it waits, so a PC that joined another can take the model and its key
-/// from there.
+/// with the other PCs before it waits. A PC that joined another serves at once, without a model
+/// until it takes the model and its key from there.
 pub(crate) async fn serve(
     home: Home,
     lock: Exclusive,
@@ -1084,18 +1084,24 @@ async fn model_when_set_up(
     loop {
         let settings = Settings::load(&home.settings())?;
         let model = match settings.model(vault::lookup(vault)) {
-            Ok(model) => Some(model),
-            Err(ModelError::MissingKey { .. }) => None,
+            Ok(model) => Ok(model),
+            Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),
         };
         let first_run = first_run::read(&store);
         match (model, first_run) {
-            (Some(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
-            (Some(model), FirstRun::Unbegun) => {
+            (Ok(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
+            (Ok(model), FirstRun::Unbegun | FirstRun::Joined) => {
                 first_run::write(&store, FirstRun::Done)?;
                 return Ok(Keyed::Ready(Box::new(settings), model));
             }
-            (None, FirstRun::Unbegun) => {
+            (Err(missing), FirstRun::Joined) => {
+                return Ok(Keyed::Ready(
+                    Box::new(settings),
+                    live::unbuilt(missing.to_string()),
+                ));
+            }
+            (Err(_), FirstRun::Unbegun) => {
                 first_run::write(&store, FirstRun::At(Step::Welcome))?;
             }
             _ => {}
@@ -1126,11 +1132,13 @@ fn take_shared(
     let (rest, passed) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Some(heard) = heard.recv().await {
-            let joining = first_run::read(&store) != FirstRun::Done;
+            let first_run = first_run::read(&store);
+            let joining = first_run != FirstRun::Done;
             if settings.take_heard(&heard, joining) || vault::take_heard(&vault, &heard) {
                 continue;
             }
-            if joining && lease_talk(&heard) {
+            let serving = matches!(first_run, FirstRun::Joined | FirstRun::Done);
+            if !serving && lease_talk(&heard) {
                 continue;
             }
             if rest.send(heard).is_err() {

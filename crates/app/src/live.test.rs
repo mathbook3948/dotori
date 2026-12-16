@@ -261,3 +261,31 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_as_do_the_tools_that_alw
         "the tools that always ask still do"
     );
 }
+
+#[test]
+fn a_pc_that_joined_another_finishes_first_run_once_what_it_took_makes_a_model() {
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let joined = followed("live-joined", None, &reloads);
+    let store = PcStore::new(&joined.home);
+    first_run::write(&store, FirstRun::Joined).expect("joined");
+
+    kept_at(
+        &joined.home.settings(),
+        json!({"model": {"provider": "anthropic"}}),
+    );
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    assert_eq!(first_run::read(&store), FirstRun::Joined, "no key came yet");
+
+    kept_at(&joined.home.settings(), settings());
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    assert_eq!(first_run::read(&store), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&joined.home.root);
+}

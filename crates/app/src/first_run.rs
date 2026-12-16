@@ -1,6 +1,6 @@
 //! How far the owner got through first run, kept in this PC's store so it outlives a restart.
-//! The daemon waits until first run is done, and the onboarding window opens again at the step
-//! the owner had not finished.
+//! The daemon waits until first run is done or this PC joined another, and the onboarding window
+//! opens again at the step the owner had not finished.
 
 use crate::pc_store::PcStore;
 
@@ -60,10 +60,13 @@ pub(crate) enum FirstRun {
     Unbegun,
     /// The owner reached this step and has not finished it.
     At(Step),
+    /// This PC joined one the owner already uses and has not yet taken a model from it.
+    Joined,
     Done,
 }
 
 const DONE: &str = "done";
+const JOINED: &str = "joined";
 
 /// What `store` keeps. A state that cannot be read or makes no sense starts over at the greeting.
 pub(crate) fn read(store: &PcStore) -> FirstRun {
@@ -71,6 +74,9 @@ pub(crate) fn read(store: &PcStore) -> FirstRun {
         Ok(Some(text)) => {
             if text == DONE {
                 return FirstRun::Done;
+            }
+            if text == JOINED {
+                return FirstRun::Joined;
             }
             FirstRun::At(
                 Step::ALL
@@ -89,6 +95,7 @@ pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     let text = match state {
         FirstRun::Unbegun => return Ok(()),
         FirstRun::At(step) => step.code(),
+        FirstRun::Joined => JOINED,
         FirstRun::Done => DONE,
     };
     store.set_first_run(text)

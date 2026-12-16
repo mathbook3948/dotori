@@ -157,8 +157,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("onboarding.openai_key_use", (onboarding.openai_key_use)()),
         ("onboarding.elsewhere_hint", (onboarding.elsewhere_hint)()),
         ("onboarding.join_failed", (onboarding.join_failed)()),
-        ("onboarding.joined", (onboarding.joined)("laptop")),
-        ("onboarding.received", (onboarding.received)("laptop")),
         (
             "onboarding.join_here_failed",
             (onboarding.join_here_failed)("locked"),

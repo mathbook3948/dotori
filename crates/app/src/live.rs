@@ -2,7 +2,8 @@
 //! in the settings window, or one another PC sent, applies without starting dotori again. The
 //! model changes for the next reply, and a changed chat channel swaps into its slot under the
 //! running main session. The language and the name are taken before the model is built, so the
-//! model's instructions speak the language just chosen.
+//! model's instructions speak the language just chosen. A PC that joined another finishes first
+//! run once the settings and the key it took from there make a model.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
@@ -31,10 +32,13 @@ use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
+use crate::first_run;
+use crate::first_run::FirstRun;
 use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
 use crate::memory_search;
+use crate::pc_store::PcStore;
 use crate::settings::Asked;
 use crate::settings::DISCORD_KEY;
 use crate::settings::SLACK_APP_KEY;
@@ -101,6 +105,11 @@ impl Model for LiveModel {
 }
 
 struct Unbuilt(String);
+
+/// A model that answers every call with `detail`, for settings that make none yet.
+pub(crate) fn unbuilt(detail: String) -> Arc<dyn Model> {
+    Arc::new(Unbuilt(detail))
+}
 
 impl Model for Unbuilt {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
@@ -184,12 +193,14 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     let built = |made: Result<Arc<dyn Model>, crate::settings::ModelError>| {
         made.unwrap_or_else(|error| {
             eprintln!("dotori: the settings do not make a model: {error}");
-            Arc::new(Unbuilt(error.to_string())) as Arc<dyn Model>
+            unbuilt(error.to_string())
         })
     };
-    followed
-        .main
-        .swap(built(settings.model(vault::lookup(&followed.vault))));
+    let made = settings.model(vault::lookup(&followed.vault));
+    if made.is_ok() {
+        finish_joining(&followed.home);
+    }
+    followed.main.swap(built(made));
     followed
         .sub_sessions
         .swap((followed.build_sub_sessions)(settings));
@@ -204,6 +215,16 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
         && reload
     {
         reload_servers(settings.clone());
+    }
+}
+
+fn finish_joining(home: &Home) {
+    let store = PcStore::new(home);
+    if first_run::read(&store) != FirstRun::Joined {
+        return;
+    }
+    if let Err(error) = first_run::write(&store, FirstRun::Done) {
+        eprintln!("dotori: first run is not kept as done: {error}");
     }
 }
 
