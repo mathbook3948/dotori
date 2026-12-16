@@ -354,3 +354,29 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_fact_chosen_on_the_graph_shows_its_records_beside_it(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map-panel");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("memory-map").is_some());
+    view.update(cx, |view, cx| view.choose(id.clone(), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        let picked = view.picked.as_ref().expect("the chosen fact");
+        let detail = picked.detail.as_ref().expect("its records");
+        assert_eq!(detail.records.len(), 1);
+        let map = view.map.as_ref().expect("the graph").read(cx);
+        assert_eq!(map.chosen_fact(), Some(id.clone()));
+    });
+    assert!(cx.debug_bounds("memory-map-panel").is_some());
+
+    view.update(cx, |view, cx| view.show_as(Shown::List, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert_eq!(view.facts.len(), 1));
+    let _ = std::fs::remove_dir_all(&root);
+}

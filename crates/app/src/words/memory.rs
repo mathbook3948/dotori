@@ -28,6 +28,17 @@ pub(crate) struct Memory {
     /// The names of the memory table's columns: the fact, and the day dotori learned it.
     pub(crate) fact_column: &'static str,
     pub(crate) learned_column: &'static str,
+    /// The tooltips of the buttons that show the memory as a list or as a map.
+    pub(crate) as_list: &'static str,
+    pub(crate) as_map: &'static str,
+    /// The owner, in the middle of the map.
+    pub(crate) me: &'static str,
+    /// The tooltips of the map's zoom buttons.
+    pub(crate) zoom_in: &'static str,
+    pub(crate) zoom_out: &'static str,
+    pub(crate) fit: &'static str,
+    /// The tooltip of the button that closes a fact on the map.
+    pub(crate) close_fact: &'static str,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
@@ -45,6 +56,13 @@ pub(crate) const KOREAN: Memory = Memory {
     erase: "지우기",
     fact_column: "기억",
     learned_column: "알게 된 날",
+    as_list: "목록으로 보기",
+    as_map: "그래프로 보기",
+    me: "나",
+    zoom_in: "확대",
+    zoom_out: "축소",
+    fit: "한눈에 보기",
+    close_fact: "닫기",
     overview: |records, facts| {
         if records == 0 {
             String::from("아직 읽은 기록이 없어요")
@@ -75,6 +93,13 @@ pub(crate) const ENGLISH: Memory = Memory {
     erase: "Erase",
     fact_column: "Memory",
     learned_column: "Learned",
+    as_list: "Show as a list",
+    as_map: "Show as a graph",
+    me: "Me",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
+    fit: "Fit to view",
+    close_fact: "Close",
     overview: |records, facts| {
         if records == 0 {
             String::from("Nothing is read yet.")
