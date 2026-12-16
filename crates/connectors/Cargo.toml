@@ -31,6 +31,7 @@ sha2 = "0.11"
 snow = "0.10.3"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros", "process", "fs"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
+unicode-width = "0.2.3"
 uuid = { version = "1.29.3", features = ["v7"] }
 
 [target.'cfg(unix)'.dependencies]

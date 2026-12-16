@@ -161,7 +161,7 @@ fn a_reply_cannot_ping_anyone() {
 }
 
 #[test]
-fn a_long_reply_splits_at_line_breaks() {
+fn a_long_reply_splits_between_blocks() {
     let line = "가".repeat(100);
     let text = vec![line.as_str(); 50].join("\n");
     let split = pieces(&text);

@@ -193,7 +193,7 @@ fn a_place_names_its_channel_and_the_message_to_answer() {
 }
 
 #[test]
-fn long_replies_break_at_lines_and_blank_text_sends_nothing() {
+fn long_replies_break_between_blocks_and_blank_text_sends_nothing() {
     let line = format!("{}\n", "가".repeat(1500));
     let parts = pieces(&line.repeat(3));
     assert_eq!(parts.len(), 3);

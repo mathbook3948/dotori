@@ -1,0 +1,515 @@
+use super::*;
+
+const BYTES: Measure = Measure {
+    char: char::len_utf8,
+    line: 0,
+};
+
+fn plain(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        bold: false,
+        code: false,
+    }
+}
+
+fn bold(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        bold: true,
+        code: false,
+    }
+}
+
+fn code(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        bold: false,
+        code: true,
+    }
+}
+
+#[test]
+fn a_reply_with_a_list_is_split_into_its_lines_and_items() {
+    let shown =
+        blocks("오늘은 일정이 있어요.\n\n- 10:00 리뷰\n  * 회의실 A\n2. 치과\n\n\n끝이에요.\n\n");
+
+    assert_eq!(
+        shown,
+        [
+            Block::Line(vec![
+                vec![plain("오늘은")],
+                vec![plain("일정이")],
+                vec![plain("있어요.")]
+            ]),
+            Block::Gap,
+            Block::Item {
+                depth: 0,
+                mark: String::from("•"),
+                words: vec![vec![plain("10:00")], vec![plain("리뷰")]],
+            },
+            Block::Item {
+                depth: 1,
+                mark: String::from("•"),
+                words: vec![vec![plain("회의실")], vec![plain("A")]],
+            },
+            Block::Item {
+                depth: 0,
+                mark: String::from("2."),
+                words: vec![vec![plain("치과")]],
+            },
+            Block::Gap,
+            Block::Line(vec![vec![plain("끝이에요.")]]),
+        ]
+    );
+}
+
+#[test]
+fn fenced_code_keeps_its_lines_and_an_open_fence_runs_to_the_end() {
+    assert_eq!(
+        blocks("이렇게요.\n```rust\nfn main() {\n    run();\n}\n```\n## 다음"),
+        [
+            Block::Line(vec![vec![plain("이렇게요.")]]),
+            Block::Code(vec![
+                String::from("fn main() {"),
+                String::from("    run();"),
+                String::from("}"),
+            ]),
+            Block::Heading(vec![vec![plain("다음")]]),
+        ]
+    );
+    assert_eq!(
+        blocks("```\n- 목록 아님"),
+        [Block::Code(vec![String::from("- 목록 아님")])]
+    );
+}
+
+#[test]
+fn bold_and_code_marks_style_their_words_and_a_lone_mark_stays() {
+    assert_eq!(
+        words("**치과**에 `git status` 실행"),
+        [
+            vec![bold("치과"), plain("에")],
+            vec![code("git status")],
+            vec![plain("실행")],
+        ]
+    );
+    assert_eq!(
+        words("2 ** 3 = 8"),
+        [
+            vec![plain("2")],
+            vec![plain("**")],
+            vec![plain("3")],
+            vec![plain("=")],
+            vec![plain("8")],
+        ]
+    );
+    assert_eq!(words("a  b"), [vec![plain("a")], vec![], vec![plain("b")]]);
+}
+
+#[test]
+fn a_line_that_only_looks_like_a_list_or_heading_stays_a_line() {
+    assert_eq!(
+        blocks("#태그\n-1도\n2026. 11월"),
+        [
+            Block::Line(vec![vec![plain("#태그")]]),
+            Block::Line(vec![vec![plain("-1도")]]),
+            Block::Line(vec![vec![plain("2026.")], vec![plain("11월")]]),
+        ]
+    );
+}
+
+#[test]
+fn bold_marks_inside_code_are_not_counted_and_a_one_line_fence_is_text() {
+    assert_eq!(
+        words("`a**b` 와 **굵게**"),
+        [vec![code("a**b")], vec![plain("와")], vec![bold("굵게")]]
+    );
+    assert_eq!(
+        blocks("```ls -la```\n다음 줄"),
+        [
+            Block::Line(vec![vec![code("ls -la")]]),
+            Block::Line(vec![vec![plain("다음")], vec![plain("줄")]]),
+        ]
+    );
+    assert_eq!(blocks("```"), [Block::Line(vec![vec![plain("```")]])]);
+    assert_eq!(blocks("```\n\n"), [Block::Line(vec![vec![plain("```")]])]);
+}
+
+#[test]
+fn only_ascii_spaces_indent_an_item_and_an_empty_heading_stays_a_line() {
+    assert_eq!(
+        blocks("\u{3000}- 항목\n#   "),
+        [
+            Block::Line(vec![vec![plain("\u{3000}-")], vec![plain("항목")]]),
+            Block::Line(vec![vec![plain("#")]]),
+        ]
+    );
+}
+
+#[test]
+fn a_table_reads_its_header_alignments_and_rows() {
+    assert_eq!(
+        blocks(
+            "비교해 봤어요.\n\n| 카드 | 월 $100 | 비고 |\n|:---|---:|:-:|\n| **착붙** | 1만 원 | `한도` 있음 |\n| 기본 | 2,600원 |\n\n끝."
+        ),
+        [
+            Block::Line(vec![vec![plain("비교해")], vec![plain("봤어요.")]]),
+            Block::Gap,
+            Block::Table {
+                columns: vec![Align::Start, Align::End, Align::Center],
+                head: vec![
+                    vec![vec![plain("카드")]],
+                    vec![vec![plain("월")], vec![plain("$100")]],
+                    vec![vec![plain("비고")]],
+                ],
+                rows: vec![
+                    vec![
+                        vec![vec![bold("착붙")]],
+                        vec![vec![plain("1만")], vec![plain("원")]],
+                        vec![vec![code("한도")], vec![plain("있음")]],
+                    ],
+                    vec![vec![vec![plain("기본")]], vec![vec![plain("2,600원")]]],
+                ],
+            },
+            Block::Gap,
+            Block::Line(vec![vec![plain("끝.")]]),
+        ]
+    );
+}
+
+#[test]
+fn a_table_ends_at_the_first_line_without_a_cell_and_drops_cells_past_its_header() {
+    assert_eq!(
+        blocks("a | b\n-|-\n1 | 2 | 3\n다음 줄"),
+        [
+            Block::Table {
+                columns: vec![Align::Start, Align::Start],
+                head: vec![vec![vec![plain("a")]], vec![vec![plain("b")]]],
+                rows: vec![vec![vec![vec![plain("1")]], vec![vec![plain("2")]]]],
+            },
+            Block::Line(vec![vec![plain("다음")], vec![plain("줄")]]),
+        ]
+    );
+}
+
+#[test]
+fn an_escaped_pipe_stays_in_its_cell() {
+    assert_eq!(
+        blocks("| 식 | 뜻 |\n|---|---|\n| a \\| b | 또는 |"),
+        [Block::Table {
+            columns: vec![Align::Start, Align::Start],
+            head: vec![vec![vec![plain("식")]], vec![vec![plain("뜻")]]],
+            rows: vec![vec![
+                vec![vec![plain("a")], vec![plain("|")], vec![plain("b")]],
+                vec![vec![plain("또는")]],
+            ]],
+        }]
+    );
+}
+
+#[test]
+fn pipes_without_a_matching_rule_under_them_stay_lines() {
+    assert_eq!(
+        blocks("| a | b |\n|---|\n| 1 | 2 |"),
+        [
+            Block::Line(vec![
+                vec![plain("|")],
+                vec![plain("a")],
+                vec![plain("|")],
+                vec![plain("b")],
+                vec![plain("|")],
+            ]),
+            Block::Line(vec![vec![plain("|---|")]]),
+            Block::Line(vec![
+                vec![plain("|")],
+                vec![plain("1")],
+                vec![plain("|")],
+                vec![plain("2")],
+                vec![plain("|")],
+            ]),
+        ]
+    );
+    assert_eq!(
+        blocks("a | b\n|:-:-|---|"),
+        [
+            Block::Line(vec![vec![plain("a")], vec![plain("|")], vec![plain("b")]]),
+            Block::Line(vec![vec![plain("|:-:-|---|")]]),
+        ]
+    );
+}
+
+#[test]
+fn a_table_inside_a_fence_stays_code() {
+    assert_eq!(
+        blocks("```\n| a |\n|---|\n```"),
+        [Block::Code(vec![
+            String::from("| a |"),
+            String::from("|---|")
+        ])]
+    );
+}
+
+#[test]
+fn each_block_knows_the_lines_it_came_from() {
+    let lines: Vec<_> =
+        spans("\n제목\n\n\n```\nlet a;\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n끝\n\n")
+            .into_iter()
+            .map(|span| span.lines)
+            .collect();
+
+    assert_eq!(lines, [1..2, 2..4, 4..7, 7..10, 10..11]);
+}
+
+#[test]
+fn an_open_fence_spans_its_code_and_not_the_blank_lines_after_it() {
+    let shown = spans("```\nlet a;\n\n");
+
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].lines, 0..2);
+}
+
+#[test]
+fn a_message_that_fits_is_one_piece_as_written() {
+    let text = "**옮긴 것**\n- 날씨 18건\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+
+    assert_eq!(pieces(text, 100, BYTES), [text]);
+}
+
+#[test]
+fn pieces_part_between_blocks_and_drop_the_blank_lines_at_the_cut() {
+    let text = "첫 줄이에요.\n\n둘째 줄이에요.";
+    let most = "첫 줄이에요.".len() + 3;
+
+    assert_eq!(
+        pieces(text, most, BYTES),
+        ["첫 줄이에요.", "둘째 줄이에요."]
+    );
+}
+
+#[test]
+fn fenced_code_cut_in_two_is_closed_and_opened_again() {
+    let text = "```rust\nlet a = 1;\nlet b = 2;\nlet c = 3;\n```";
+
+    let cut = pieces(text, 30, BYTES);
+
+    assert_eq!(
+        cut,
+        [
+            "```rust\nlet a = 1;\n```",
+            "```rust\nlet b = 2;\n```",
+            "```rust\nlet c = 3;\n```"
+        ]
+    );
+    assert!(cut.iter().all(|piece| piece.len() <= 30));
+}
+
+#[test]
+fn a_table_cut_in_two_repeats_its_header() {
+    let text = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |";
+
+    assert_eq!(
+        pieces(text, 30, BYTES),
+        [
+            "| a | b |\n|---|---|\n| 1 | 2 |",
+            "| a | b |\n|---|---|\n| 3 | 4 |"
+        ]
+    );
+}
+
+#[test]
+fn a_line_longer_than_a_piece_is_cut_where_it_reaches_the_most() {
+    let long = "나".repeat(25);
+
+    let cut = pieces(&long, 10, Measure::CHARS);
+
+    assert_eq!(cut, ["나".repeat(10), "나".repeat(10), "나".repeat(5)]);
+}
+
+#[test]
+fn plain_words_drop_their_marks_and_keep_their_spaces() {
+    assert_eq!(super::plain(&words("월 **$100**  `a b`")), "월 $100  a b");
+}
+
+mod properties {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
+    use super::*;
+
+    const MARKUP_HEAVY: &str = "[ a-z가-힣`*#•\\-.)0-9\t\r\n|:\\\\]{0,120}";
+
+    fn every_run(blocks: &[Block]) -> Vec<&Run> {
+        blocks
+            .iter()
+            .flat_map(|block| match block {
+                Block::Line(words) | Block::Heading(words) | Block::Item { words, .. } => {
+                    words.iter().flatten().collect()
+                }
+                Block::Table { head, rows, .. } => std::iter::once(head)
+                    .chain(rows)
+                    .flatten()
+                    .flatten()
+                    .flatten()
+                    .collect(),
+                Block::Gap | Block::Code(_) => Vec::new(),
+            })
+            .collect()
+    }
+
+    proptest! {
+        #[test]
+        fn rendering_any_string_never_panics(text in any::<String>()) {
+            let _ = blocks(&text);
+        }
+
+        #[test]
+        fn rendering_marks_in_any_order_never_panics(text in MARKUP_HEAVY) {
+            let _ = blocks(&text);
+        }
+
+        #[test]
+        fn a_reply_never_starts_or_ends_with_a_gap_nor_repeats_one(text in MARKUP_HEAVY) {
+            let shown = blocks(&text);
+            prop_assert!(!matches!(shown.first(), Some(Block::Gap)));
+            prop_assert!(!matches!(shown.last(), Some(Block::Gap)));
+            prop_assert!(!shown
+                .windows(2)
+                .any(|pair| pair[0] == Block::Gap && pair[1] == Block::Gap));
+        }
+
+        #[test]
+        fn an_item_never_hangs_deeper_than_the_limit(text in MARKUP_HEAVY) {
+            for block in blocks(&text) {
+                if let Block::Item { depth, .. } = block {
+                    prop_assert!(depth <= MAX_DEPTH);
+                }
+            }
+        }
+
+        #[test]
+        fn text_without_marks_is_one_plain_paragraph_with_the_same_text(
+            text in "[a-z가-힣][a-z가-힣 ,.!?]{0,60}",
+        ) {
+            let shown = blocks(&text);
+            prop_assert_eq!(shown.len(), 1);
+            let Block::Line(words) = &shown[0] else {
+                return Err(TestCaseError::fail(format!("not a line: {shown:?}")));
+            };
+            prop_assert_eq!(super::super::plain(words), text.trim_end());
+            prop_assert!(every_run(&shown).iter().all(|run| !run.bold && !run.code));
+        }
+
+        #[test]
+        fn a_mark_without_its_pair_stays_as_written(
+            before in "[a-z가-힣 ]{0,20}",
+            after in "[a-z가-힣 ]{0,20}",
+            mark in prop_oneof![Just("`"), Just("**")],
+        ) {
+            let line = format!("x{before}{mark}{after}y");
+            let shown = words(&line);
+            prop_assert_eq!(super::super::plain(&shown), line);
+            prop_assert!(shown.iter().flatten().all(|run| !run.bold && !run.code));
+        }
+
+        #[test]
+        fn a_particle_stays_in_the_word_of_the_code_it_follows(
+            span in "[a-z][a-z ]{0,10}",
+            particle in "[가-힣]{1,3}",
+        ) {
+            let shown = words(&format!("`{span}`{particle}"));
+            prop_assert_eq!(shown, vec![vec![code(&span), plain(&particle)]]);
+        }
+
+        #[test]
+        fn no_row_of_a_table_has_more_cells_than_its_header(text in MARKUP_HEAVY) {
+            for block in blocks(&text) {
+                if let Block::Table { columns, head, rows } = block {
+                    prop_assert!(!columns.is_empty());
+                    prop_assert_eq!(head.len(), columns.len());
+                    prop_assert!(rows.iter().all(|row| row.len() <= columns.len()));
+                }
+            }
+        }
+
+        #[test]
+        fn a_table_keeps_the_text_of_every_cell(
+            rows in vec(vec("[a-z가-힣]{1,6}( [a-z가-힣]{1,6}){0,2}", 3), 2..6),
+        ) {
+            let line = |cells: &Vec<String>| format!("| {} |", cells.join(" | "));
+            let mut text = vec![line(&rows[0]), String::from("|---|:-:|--:|")];
+            text.extend(rows[1..].iter().map(line));
+            let shown = blocks(&text.join("\n"));
+            let [Block::Table { head, rows: body, .. }] = shown.as_slice() else {
+                return Err(TestCaseError::fail(format!("not one table: {shown:?}")));
+            };
+            let read: Vec<Vec<String>> = std::iter::once(head)
+                .chain(body)
+                .map(|row| row.iter().map(|cell| super::super::plain(cell)).collect())
+                .collect();
+            prop_assert_eq!(read, rows);
+        }
+
+        #[test]
+        fn fenced_code_keeps_every_line_as_written(
+            lines in vec("[a-z0-9 #*\\-]{0,12}", 1..6),
+        ) {
+            let text = format!("```\n{}\n```", lines.join("\n"));
+            prop_assert_eq!(blocks(&text), vec![Block::Code(lines)]);
+        }
+
+        #[test]
+        fn every_piece_fits_and_none_is_blank(
+            lines in vec(MARKUP_HEAVY, 0..12),
+            most in 1usize..80,
+        ) {
+            let text = lines.join("\n");
+            let count = |text: &str| text.chars().count();
+            for piece in pieces(&text, most, Measure::CHARS) {
+                prop_assert!(count(&piece) <= most, "{piece:?} is over {most}");
+                prop_assert!(!piece.trim().is_empty());
+            }
+        }
+
+        #[test]
+        fn every_piece_fits_when_lines_cost_too(
+            lines in vec(MARKUP_HEAVY, 0..12),
+            most in 8usize..80,
+        ) {
+            let text = lines.join("\n");
+            let measure = Measure { char: char::len_utf16, line: 3 };
+            for piece in pieces(&text, most, measure) {
+                let size = piece.split('\n').map(|line| measure.of(line) + 1).sum::<usize>() - 1;
+                prop_assert!(size <= most, "{piece:?} is {size}, over {most}");
+            }
+        }
+
+        #[test]
+        fn a_message_that_fits_is_sent_as_written_without_its_blank_ends(
+            lines in vec(MARKUP_HEAVY, 0..6),
+        ) {
+            let text = lines.join("\n");
+            let shown = pieces(&text, usize::MAX, BYTES);
+            let kept: Vec<&str> = text.split('\n').map(|line| line.trim_end_matches('\r')).collect();
+            let first = kept.iter().position(|line| !line.trim().is_empty());
+            let last = kept.iter().rposition(|line| !line.trim().is_empty());
+            match (first, last) {
+                (Some(first), Some(last)) => prop_assert_eq!(shown, vec![kept[first..=last].join("\n")]),
+                _ => prop_assert!(shown.is_empty()),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_frame_that_leaves_no_room_for_a_line_is_dropped() {
+    let measure = Measure {
+        char: char::len_utf8,
+        line: 3,
+    };
+    let text = "```abcdefgh\nxy\n```";
+
+    let cut = pieces(text, 24, measure);
+
+    assert_eq!(cut, ["```abcdefgh\nxy", "```"]);
+}

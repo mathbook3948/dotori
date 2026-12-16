@@ -3477,3 +3477,43 @@ fn the_composer_on_one_line_is_a_pill(cx: &mut TestAppContext) {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn dotoris_words_sent_to_another_channel_are_drawn_from_their_markdown(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let said = |who: &str, text: &str| {
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("discord"),
+            place: String::from("dm"),
+            who: String::from(who),
+            text: String::from(text),
+            at: 0,
+        })
+    };
+    for update in [
+        Update::Connected,
+        said("owner", "**별표** 그대로"),
+        said("dotori", "**옮긴 것**\n- 날씨 리포트"),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.selection.bounds_of("**별표**").is_some(),
+            "the owner's words show as typed"
+        );
+        assert!(
+            view.selection.bounds_of("옮긴").is_some()
+                && view.selection.bounds_of("**옮긴").is_none(),
+            "dotori's bold loses its marks"
+        );
+        assert!(
+            view.selection.bounds_of("-").is_none() && view.selection.bounds_of("날씨").is_some(),
+            "dotori's list item is drawn with its own mark"
+        );
+    });
+}

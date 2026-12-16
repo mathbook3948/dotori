@@ -7,6 +7,7 @@ pub mod channel;
 pub mod conversation;
 pub mod id;
 pub mod llm;
+pub mod markdown;
 pub mod message;
 pub mod record;
 pub mod runtime;

@@ -476,7 +476,12 @@ impl Channel for SlackChannel {
             let channel = channel.as_str();
             for piece in envelope::pieces(content.as_str()) {
                 self.api
-                    .say(channel, thread, &envelope::escaped(piece))
+                    .say(
+                        channel,
+                        thread,
+                        &envelope::escaped(&piece),
+                        envelope::said(&piece),
+                    )
                     .await
                     .map_err(|error| ChannelError {
                         detail: error.detail(),

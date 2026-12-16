@@ -3,7 +3,6 @@
 //! answers each in its chat. Nobody else is heard.
 
 use std::fmt;
-use std::mem;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,6 +17,8 @@ use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::markdown;
+use dotori_core::markdown::Measure;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
@@ -55,6 +56,7 @@ use crate::channel::link::Pace;
 use crate::channel::naming::Kept;
 use crate::channel::naming::RoomName;
 use crate::channel::room::Rooms;
+use crate::channel::written;
 
 /// The channel id of Telegram.
 pub const TELEGRAM: &str = "telegram";
@@ -67,6 +69,8 @@ const POLL_MARGIN: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(30);
 const STEADY: Duration = Duration::from_secs(30);
 const PIECE: usize = 4000;
+const RICH_PIECE: usize = 30_000;
+const RICH_LINE: usize = 120;
 const TITLE_FRESH: Duration = Duration::from_secs(10 * 60);
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
@@ -790,36 +794,15 @@ pub(crate) fn target(place: &str, owner: i64) -> Option<(i64, Option<i64>)> {
     }
 }
 
-/// Splits `text` into messages Telegram takes, counted as Telegram counts, at line breaks where
-/// it can. Blank text gives no message.
+/// Splits `text` into rich messages Telegram takes, between blocks where it can. Each line counts
+/// as if it were long, so a message of many short lines stays under Telegram's count of blocks
+/// as well. Blank text gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<String> {
-    let units = |text: &str| text.encode_utf16().count();
-    let mut pieces = Vec::new();
-    let mut current = String::new();
-    for line in text.split_inclusive('\n') {
-        if units(&current) + units(line) > PIECE && !current.is_empty() {
-            pieces.push(mem::take(&mut current));
-        }
-        let mut rest = line;
-        while units(rest) > PIECE {
-            let mut counted = 0;
-            let cut = rest
-                .char_indices()
-                .find(|(_, c)| {
-                    counted += c.len_utf16();
-                    counted > PIECE
-                })
-                .map_or(rest.len(), |(at, _)| at);
-            pieces.push(rest[..cut].to_owned());
-            rest = &rest[cut..];
-        }
-        current.push_str(rest);
-    }
-    if !current.trim().is_empty() {
-        pieces.push(current);
-    }
-    pieces.retain(|piece| !piece.trim().is_empty());
-    pieces
+    let measure = Measure {
+        char: char::len_utf16,
+        line: RICH_LINE,
+    };
+    markdown::pieces(text, RICH_PIECE, measure)
 }
 
 impl Channel for TelegramChannel {
@@ -844,8 +827,7 @@ impl Channel for TelegramChannel {
             for (n, piece) in pieces(content.as_str()).into_iter().enumerate() {
                 let mut body = json!({
                     "chat_id": chat,
-                    "text": piece,
-                    "link_preview_options": { "is_disabled": true },
+                    "rich_message": { "markdown": written::telegram(&piece) },
                 });
                 if n == 0
                     && let Some(message) = answering
@@ -853,7 +835,7 @@ impl Channel for TelegramChannel {
                     body["reply_parameters"] =
                         json!({ "message_id": message, "allow_sending_without_reply": true });
                 }
-                self.call("sendMessage", body, TIMEOUT)
+                self.call("sendRichMessage", body, TIMEOUT)
                     .await
                     .map_err(failed)?;
             }

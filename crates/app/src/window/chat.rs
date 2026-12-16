@@ -1316,7 +1316,7 @@ impl ChatView {
                                 .py_2p5()
                                 .rounded_2xl()
                                 .raised(theme)
-                                .child(rich(text, theme, &pen)),
+                                .child(written(text, Writer::Dotori, theme, &pen)),
                         )
                         .max_w(relative(0.85)),
                     )
@@ -1456,7 +1456,7 @@ impl ChatView {
                     .py_2()
                     .rounded_xl()
                     .card(theme)
-                    .child(prose_in(text, Some(pen))),
+                    .child(written(text, Writer::Dotori, theme, pen)),
             )
         }
         .max_w(relative(0.8));
@@ -3475,7 +3475,22 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
         .rounded_2xl()
         .bg(theme.primary)
         .text_color(theme.on_primary())
-        .child(prose_in(text, Some(pen)))
+        .child(written(text, Writer::Person, theme, pen))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Writer {
+    /// dotori, which writes its light Markdown wherever its words go.
+    Dotori,
+    /// The owner or someone in a channel, whose words show as typed.
+    Person,
+}
+
+fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
+    match writer {
+        Writer::Dotori => rich(text, theme, pen),
+        Writer::Person => prose_in(text, Some(pen)),
+    }
 }
 
 fn turn(line: impl IntoElement) -> Div {
