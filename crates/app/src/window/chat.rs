@@ -1581,7 +1581,9 @@ impl ChatView {
         let skill = asked::skill_card(tool, input);
         let (fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
         let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
-            key == dotori_connectors::tool::basic::PURPOSE || key == crate::forget::FACTS_SHOWN
+            key == dotori_connectors::tool::basic::PURPOSE
+                || key == crate::forget::FACTS_SHOWN
+                || key == crate::forget::COUNTED
         });
         let (related, rest): (Vec<_>, Vec<_>) = if erase {
             (rest, Vec::new())
@@ -1685,22 +1687,29 @@ impl ChatView {
             )
         });
         let footer = match (decided, self.ran.get(&id)) {
-            (Some(Some(true)), Some(text)) => div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .children(came_view(theme, came(tool, text), pen)),
-            (Some(Some(true)), None) => div().child(thinking(theme.muted, ("card-working", id))),
-            (Some(Some(false)), _) => pill(theme.muted, theme.canvas, words().chat.declined),
-            (Some(None), _) => pill(theme.warn, theme.warn_soft, asked::lapsed()),
-            (None, _) if clicked => div().child(thinking(theme.muted, ("card-working", id))),
-            (None, _) => div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().min_w_0().children(toggle))
-                .child(button("decline", words().chat.decline, false, cx))
-                .child(button("allow", words().chat.allow, true, cx)),
+            (Some(Some(true)), Some(text)) => {
+                let came = came_view(theme, came(tool, text), pen);
+                if came.is_empty() {
+                    None
+                } else {
+                    Some(div().flex().flex_col().gap_1p5().children(came))
+                }
+            }
+            (Some(Some(true)), None) => {
+                Some(div().child(thinking(theme.muted, ("card-working", id))))
+            }
+            (Some(Some(false)), _) => Some(pill(theme.muted, theme.canvas, words().chat.declined)),
+            (Some(None), _) => Some(pill(theme.warn, theme.warn_soft, asked::lapsed())),
+            (None, _) if clicked => Some(div().child(thinking(theme.muted, ("card-working", id)))),
+            (None, _) => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().children(toggle))
+                    .child(button("decline", words().chat.decline, false, cx))
+                    .child(button("allow", words().chat.allow, true, cx)),
+            ),
         };
         div().flex().child(
             div()
@@ -1894,7 +1903,7 @@ impl ChatView {
                             )
                         })
                 })
-                .child(footer),
+                .children(footer),
         )
     }
 
@@ -2342,13 +2351,13 @@ impl ChatView {
             .overflow_hidden()
             .bg(theme.surface)
             .cursor_pointer()
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)))
             .children(shown_picture.map(|picture| {
                 img(ImageSource::Render(picture))
                     .size_full()
                     .object_fit(ObjectFit::Contain)
-            }));
+            }))
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)));
         preview.style().aspect_ratio = Some(16. / 10.);
         Some(
             card(theme.warn_soft)

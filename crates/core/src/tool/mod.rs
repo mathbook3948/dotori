@@ -204,6 +204,10 @@ pub struct ToolSpec {
 pub struct ToolOutput {
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// Whether the call now waits for the owner to answer a card, so it has not run yet. The
+    /// record keeps it, so a window that shows an earlier conversation again knows the card
+    /// whatever `text` said.
+    pub waits_for_owner: bool,
 }
 
 impl From<String> for ToolOutput {
@@ -211,6 +215,7 @@ impl From<String> for ToolOutput {
         Self {
             text,
             attachments: Vec::new(),
+            waits_for_owner: false,
         }
     }
 }

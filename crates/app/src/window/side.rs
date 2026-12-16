@@ -265,8 +265,6 @@ pub(crate) fn drawer(
         .text_size(px(SMALL.0))
         .line_height(px(SMALL.1))
         .hover(|row| row.bg(theme.bubble))
-        .in_tab_order(theme)
-        .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)))
         .child(
             svg()
                 .path(SETTINGS_ICON)
@@ -274,7 +272,9 @@ pub(crate) fn drawer(
                 .size(px(13.))
                 .text_color(theme.muted),
         )
-        .child(words().common.settings);
+        .child(words().common.settings)
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)));
     let sheet = div()
         .id("side")
         .debug_selector(|| String::from("side"))
@@ -368,8 +368,6 @@ fn section(
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted)
         .hover(|title| title.bg(theme.bubble))
-        .in_tab_order(theme)
-        .on_click(cx.listener(open))
         .child(
             svg()
                 .path(icon)
@@ -384,7 +382,9 @@ fn section(
                 .flex_none()
                 .size(px(12.))
                 .text_color(theme.muted),
-        );
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(open));
     let nothing = rows.is_empty().then(|| {
         div()
             .debug_selector(move || format!("{id}-empty"))
@@ -406,9 +406,9 @@ fn section(
             .text_size(px(SMALL.0))
             .line_height(px(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
+            .child(row)
             .in_tab_order(theme)
             .on_click(cx.listener(open))
-            .child(row)
     });
     div()
         .flex()

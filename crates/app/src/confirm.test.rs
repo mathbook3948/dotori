@@ -91,7 +91,7 @@ async fn a_listed_call_waits_and_runs_only_once_the_owner_allows_it() {
 
     let waited = asking.run(call("mail__send")).await.expect("waits");
 
-    assert_eq!(waited, ToolOutput::from(waiting()));
+    assert_eq!(waited, waiting());
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
     let ToWindow::Ask {
         id, tool, input, ..
@@ -253,7 +253,7 @@ async fn a_server_that_asks_lets_a_tool_it_marks_as_only_reading_run_at_once() {
     assert!(asking.waits_for_owner(&call("mail__send")));
     assert_eq!(
         asking.run(call("mail__send")).await.expect("waits"),
-        ToolOutput::from(waiting())
+        waiting()
     );
 }
 
@@ -460,10 +460,7 @@ async fn an_upload_waits_for_the_owner_and_runs_with_the_tools_only_the_main_ses
     };
 
     assert!(waits.waits_for_owner(&call(UPLOAD)));
-    assert_eq!(
-        waits.run(call(UPLOAD)).await.expect("waits"),
-        waiting().into()
-    );
+    assert_eq!(waits.run(call(UPLOAD)).await.expect("waits"), waiting());
     assert_eq!(owner.0.load(Ordering::SeqCst), 0);
     let ToWindow::Ask { id, tool, .. } = shown(&published.recv().await.expect("asked").line) else {
         panic!("an ask first");
@@ -479,4 +476,24 @@ async fn an_upload_waits_for_the_owner_and_runs_with_the_tools_only_the_main_ses
     );
     assert_eq!(owner.0.load(Ordering::SeqCst), 1);
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_call_the_record_kept_before_outputs_were_marked_still_waited() {
+    let unmarked = Told::happened(
+        "This waits for the owner's OK, as the owner set it or as it always does: the chat window \
+         asks with 허락 and 거절, and so does Slack, Telegram or Discord when the owner asked there.",
+    )
+    .next(
+        "The card shows the owner all of the call, so do not describe it or guess its result. \
+         What the owner decides, and the result if it ran, arrive on the `decision` channel. Do \
+         not call it again.",
+    );
+
+    assert!(waited(&ToolOutput::from(unmarked)));
+    assert!(waited(&waiting()));
+    assert!(
+        !waited(&ToolOutput::from(waiting().text)),
+        "the mark, not the words"
+    );
 }
