@@ -6110,9 +6110,11 @@ fn newer_release(installer: bool) -> Release {
         version: String::from("9.0.0"),
         page: String::from("https://github.com/acme/dotori/releases/tag/v9.0.0"),
         installer: installer.then(|| Installer {
+            kind: crate::releases::Kind::MacDisk,
             name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
             url: String::from("https://example.com/dotori.dmg"),
             sums: String::from("https://example.com/SHA256SUMS"),
+            size: 100,
         }),
     }
 }
@@ -6125,7 +6127,11 @@ fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.update(cx, |view, _| {
         view.ask_releases = |_| Some(newer_release(true));
-        view.fetch_installer = |folder, installer| Ok(folder.join(&installer.name));
+        view.install = |_, _, installer, got| {
+            got(installer.size / 2);
+            Ok(Updated::Restarting)
+        };
+        view.open_file = |_, _| panic!("nothing is left for the owner to open");
     });
 
     click(cx, "section-about");
@@ -6140,7 +6146,49 @@ fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         view.read_with(cx, |view, _| view.newer.clone()),
-        Newer::Out(newer_release(true), Fetch::Opened)
+        Newer::Out(newer_release(true), Fetch::Updating)
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.got.load(Ordering::Relaxed)),
+        50
+    );
+    assert!(cx.debug_bounds("about-update-filled").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_update_button_fills_as_far_as_the_download_got() {
+    assert_eq!(filled(0, 200), 0.);
+    assert_eq!(filled(50, 200), 0.25);
+    assert_eq!(filled(300, 200), 1.);
+    assert_eq!(filled(50, 0), 0.);
+}
+
+#[gpui::test]
+fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &mut TestAppContext) {
+    static OPENED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    let (home, root) = onboarding_home("about-by-hand", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        view.ask_releases = |_| Some(newer_release(true));
+        view.install = |_, _, _, _| Ok(Updated::ByHand(PathBuf::from("/tmp/dotori.dmg")));
+        view.open_file = |path, _| *OPENED.lock().expect("unpoisoned") = Some(path.to_owned());
+    });
+
+    click(cx, "section-about");
+    cx.run_until_parked();
+    click(cx, "about-update");
+    cx.run_until_parked();
+
+    assert_eq!(
+        OPENED.lock().expect("unpoisoned").as_deref(),
+        Some(Path::new("/tmp/dotori.dmg"))
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.newer.clone()),
+        Newer::Out(newer_release(true), Fetch::Ready)
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -6182,7 +6230,7 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.update(cx, |view, _| {
         view.ask_releases = |_| Some(newer_release(true));
-        view.fetch_installer = |_, _| Err(Unfetched::Failed(String::from("offline")));
+        view.install = |_, _, _, _| Err(Unfetched::Failed(String::from("offline")));
     });
 
     click(cx, "section-about");
@@ -6205,7 +6253,7 @@ fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut T
     cx.run_until_parked();
     view.update(cx, |view, _| {
         view.ask_releases = |_| Some(newer_release(true));
-        view.fetch_installer = |_, _| Err(Unfetched::Unverified);
+        view.install = |_, _, _, _| Err(Unfetched::Unverified);
         view.open_file = |_, _| panic!("an unverified installer is never opened");
     });
 
@@ -6233,7 +6281,7 @@ fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext)
     cx.run_until_parked();
     view.update(cx, |view, _| {
         view.ask_releases = |_| Some(newer_release(false));
-        view.fetch_installer = |_, _| panic!("no installer is fetched");
+        view.install = |_, _, _, _| panic!("nothing is installed");
     });
 
     click(cx, "section-about");

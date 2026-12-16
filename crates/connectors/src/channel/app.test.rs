@@ -652,6 +652,24 @@ async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
 }
 
 #[tokio::test]
+async fn a_window_asks_dotori_to_quit_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let asked = channel.quit_asked();
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Quit).expect("json");
+    assert_eq!(line, r#"{"kind":"quit"}"#);
+
+    send(&mut window.write, &line).await.expect("sent");
+
+    time::timeout(WAIT, asked).await.expect("asked in time");
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn a_try_from_somewhere_other_than_a_window_is_heard_like_a_windows() {
     let (channel, _address, _inbox) = start().await;
     let mut retries = channel.retries();
