@@ -716,3 +716,48 @@ fn connectors_that_mean_something_on_one_pc_stay_there() {
         "a connector that turned into a program here leaves the other PCs"
     );
 }
+
+#[test]
+fn changing_a_connector_kept_on_one_pc_leaves_another_pcs_shared_one_of_that_name() {
+    let desk = pc("own-desk");
+    let laptop = pc("own-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![program("github")],
+            ..Settings::default()
+        },
+    );
+    swap(&desk, &laptop);
+    let mut added = Settings::load(&laptop.settings).expect("loaded");
+    added
+        .mcp
+        .push(connector("github", "https://api.githubcopilot.com/mcp"));
+    save(&laptop, &added);
+    swap(&desk, &laptop);
+
+    let mut changed = Settings::load(&desk.settings).expect("loaded");
+    changed.mcp[0].ask = true;
+    save(&desk, &changed);
+    swap(&desk, &laptop);
+
+    assert_eq!(
+        connectors_of(&laptop),
+        vec![connector("github", "https://api.githubcopilot.com/mcp")]
+    );
+}
+
+#[test]
+fn addresses_on_this_pc_are_told_in_every_spelling() {
+    for address in [
+        "http://localhost:3000/mcp",
+        "http://LOCALHOST./mcp",
+        "http://127.0.0.2/mcp",
+        "http://[::1]:9/mcp",
+        "http://[::ffff:127.0.0.1]/mcp",
+        "http://0.0.0.0/mcp",
+    ] {
+        assert!(!connector("x", address).shared(), "{address}");
+    }
+    assert!(connector("x", "https://mcp.notion.com/mcp").shared());
+}

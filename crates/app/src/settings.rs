@@ -362,11 +362,15 @@ fn on_this_pc(address: &str) -> bool {
     else {
         return true;
     };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.');
     host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| {
+            let ip = ip.to_canonical();
+            ip.is_loopback() || ip.is_unspecified()
+        })
 }
 
 /// The Telegram channel: the owner's numeric user id.
@@ -1608,29 +1612,24 @@ fn stamp_connectors(
     old: Option<&str>,
     new: Option<&Value>,
 ) -> rusqlite::Result<()> {
-    let listed = |value: Option<Value>| -> BTreeMap<String, Value> {
+    let listed = |value: Option<Value>| -> BTreeMap<String, RelaySettings> {
         value
-            .and_then(|value| match value {
-                Value::Array(connectors) => Some(connectors),
-                _ => None,
-            })
+            .and_then(|value| serde_json::from_value::<Vec<RelaySettings>>(value).ok())
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|connector| {
-                let name = connector.get("name")?.as_str()?.to_owned();
-                Some((name, connector))
-            })
+            .map(|connector| (connector.name.clone(), connector))
             .collect()
     };
     let old = listed(old.and_then(|old| serde_json::from_str(old).ok()));
     let new = listed(new.cloned());
     let names: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     for name in names {
-        if old.get(name) == new.get(name) {
+        let (before, after) = (old.get(name), new.get(name));
+        if before == after || !before.into_iter().chain(after).any(RelaySettings::shared) {
             continue;
         }
         let key = connector_time(name);
-        let before: i64 = connection
+        let stamped: i64 = connection
             .query_row(
                 "SELECT changed_ms FROM part_times WHERE name = ?1",
                 [&key],
@@ -1638,7 +1637,7 @@ fn stamp_connectors(
             )
             .optional()?
             .unwrap_or(0);
-        keep_time(connection, &key, now_ms().max(before.saturating_add(1)))?;
+        keep_time(connection, &key, now_ms().max(stamped.saturating_add(1)))?;
     }
     Ok(())
 }
