@@ -14,7 +14,7 @@ use crate::window::tokens::GROUP_INSET;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::LABEL;
 use crate::window::tokens::PAGE;
-use crate::window::zoom::pt;
+use gpui::px;
 
 /// The line height of the settings window's text.
 pub(super) const LINE: f32 = 21.;
@@ -57,7 +57,7 @@ pub(super) fn row_beside(
         div()
             .flex()
             .items_center()
-            .min_h(pt(FIELD_HEIGHT))
+            .min_h(px(FIELD_HEIGHT))
             .gap_5()
             .child(name(label))
             .child(div().flex_1().min_w_0().flex().justify_end().child(control)),
@@ -126,7 +126,7 @@ fn noted(theme: &Theme, line: Div, notes: impl IntoIterator<Item = Note>) -> Div
 
 fn name(label: impl IntoElement) -> Div {
     div()
-        .w(pt(LABEL))
+        .w(px(LABEL))
         .flex_none()
         .font_weight(FontWeight::MEDIUM)
         .child(label)
@@ -140,20 +140,20 @@ pub(super) fn group(theme: &Theme, block: Div, opens: bool, closes: bool) -> Div
         .border_color(theme.line)
         .border_l_1()
         .border_r_1()
-        .px(pt(GROUP_INSET))
+        .px(px(GROUP_INSET))
         .when(opens, |block| {
             block
                 .border_t_1()
-                .rounded_tl(pt(GROUP_RADIUS))
-                .rounded_tr(pt(GROUP_RADIUS))
-                .pt(pt(GROUP_INSET))
+                .rounded_tl(px(GROUP_RADIUS))
+                .rounded_tr(px(GROUP_RADIUS))
+                .pt(px(GROUP_INSET))
         })
         .when(closes, |block| {
             block
                 .border_b_1()
-                .rounded_bl(pt(GROUP_RADIUS))
-                .rounded_br(pt(GROUP_RADIUS))
-                .pb(pt(GROUP_INSET))
+                .rounded_bl(px(GROUP_RADIUS))
+                .rounded_br(px(GROUP_RADIUS))
+                .pb(px(GROUP_INSET))
         })
 }
 
@@ -161,15 +161,15 @@ pub(super) fn group(theme: &Theme, block: Div, opens: bool, closes: bool) -> Div
 pub(super) fn seam(theme: &Theme) -> Div {
     div()
         .w_full()
-        .max_w(pt(PAGE))
+        .max_w(px(PAGE))
         .mx_auto()
         .bg(theme.raised)
         .border_color(theme.line)
         .border_l_1()
         .border_r_1()
-        .px(pt(GROUP_INSET))
+        .px(px(GROUP_INSET))
         .py_4()
-        .child(div().h(pt(1.)).bg(theme.line))
+        .child(div().h(px(1.)).bg(theme.line))
 }
 
 /// Rows of one group card, each one setting, split by the card's lines.
@@ -177,7 +177,7 @@ pub(super) fn rows(theme: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
     let mut list = div().flex().flex_col();
     for (n, row) in rows.into_iter().enumerate() {
         if n > 0 {
-            list = list.child(div().my_4().h(pt(1.)).bg(theme.line));
+            list = list.child(div().my_4().h(px(1.)).bg(theme.line));
         }
         list = list.child(row);
     }
@@ -187,7 +187,7 @@ pub(super) fn rows(theme: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
 /// The look of a group card on its own: the fill and line every group of a settings page has.
 pub(super) fn card(theme: &Theme) -> Div {
     div()
-        .rounded(pt(GROUP_RADIUS))
+        .rounded(px(GROUP_RADIUS))
         .bg(theme.raised)
         .border_1()
         .border_color(theme.line)
@@ -195,7 +195,7 @@ pub(super) fn card(theme: &Theme) -> Div {
 
 /// A group card that holds `rows` with the card's room around them.
 pub(super) fn filled(theme: &Theme, rows: impl IntoElement) -> Div {
-    card(theme).p(pt(GROUP_INSET)).child(rows)
+    card(theme).p(px(GROUP_INSET)).child(rows)
 }
 
 /// A group under its name: `title` and what the group is for above the card, on the left, and

@@ -29,8 +29,8 @@ use crate::window::input::TextInput;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;
 use crate::window::tokens::FIELD_TALL;
-use crate::window::zoom::pt;
 use crate::words::words;
+use gpui::px;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -161,7 +161,7 @@ impl SettingsView {
             cx,
             &state.field,
             state.refused.is_some(),
-            Some(pt(FIELD_TALL)),
+            Some(px(FIELD_TALL)),
         )
         .on_action(cx.listener(|view, _: &Submit, window, cx| {
             view.instructions

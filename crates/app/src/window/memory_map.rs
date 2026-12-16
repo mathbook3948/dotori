@@ -55,7 +55,6 @@ use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::typeface;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 use crate::words::words;
 
 const LATEST: u64 = 60;
@@ -555,11 +554,11 @@ impl MapView {
         let Some((low, high)) = self.layout.extent() else {
             return;
         };
-        let room = |length: Pixels| (f32::from(length) - 2. * f32::from(pt(FIT_MARGIN))).max(1.);
+        let room = |length: Pixels| (f32::from(length) - 2. * f32::from(px(FIT_MARGIN))).max(1.);
         let wide = (high.x - low.x).max(1.);
         let tall = (high.y - low.y).max(1.);
         let scale = (room(self.bounds.size.width) / wide).min(room(self.bounds.size.height) / tall)
-            / f32::from(pt(1.));
+            / f32::from(px(1.));
         self.camera = Camera {
             middle: Spot::new((low.x + high.x) / 2., (low.y + high.y) / 2.),
             scale: scale.clamp(LEAST_SCALE, 1.),
@@ -576,7 +575,7 @@ impl MapView {
     }
 
     fn unit(&self) -> f32 {
-        f32::from(pt(1.)) * self.camera.scale
+        f32::from(px(1.)) * self.camera.scale
     }
 
     fn spot(&self, at: Point<Pixels>) -> Spot {
@@ -676,7 +675,7 @@ impl MapView {
 
     fn wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
         self.following = false;
-        let delta = event.delta.pixel_delta(pt(20.));
+        let delta = event.delta.pixel_delta(px(20.));
         if event.modifiers.secondary() || event.modifiers.control {
             self.zoom_by(wheel_zoom(f32::from(delta.y)), event.position);
         } else {
@@ -692,8 +691,8 @@ impl MapView {
         let said = &words().memory;
         div()
             .absolute()
-            .right(pt(16.))
-            .bottom(pt(16.))
+            .right(px(16.))
+            .bottom(px(16.))
             .flex()
             .flex_col()
             .gap_0p5()
@@ -796,7 +795,7 @@ impl MapView {
                     });
                     scene.labels.push(Label {
                         text: name.clone(),
-                        at: point(at.x, at.y + px(radius) + pt(4.)),
+                        at: point(at.x, at.y + px(radius) + px(4.)),
                         place: Placing::Below,
                         color: fade(theme.text, n),
                         size: 13. * self.camera.scale.clamp(0.8, 1.4),
@@ -826,7 +825,7 @@ impl MapView {
                     if shows {
                         scene.labels.push(Label {
                             text: clipped(text),
-                            at: point(at.x + px(radius) + pt(6.), at.y),
+                            at: point(at.x + px(radius) + px(6.), at.y),
                             place: Placing::Right,
                             color: fade(if found { theme.text } else { theme.muted }, n),
                             size: 12. * self.camera.scale.clamp(0.9, 1.3),
@@ -903,10 +902,10 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
         let at = match strokes.iter().position(|(known, _)| *known == style) {
             Some(at) => at,
             None => {
-                let width = if line.bold { pt(2.) } else { pt(1.25) };
+                let width = if line.bold { px(2.) } else { px(1.25) };
                 let mut builder = PathBuilder::stroke(width);
                 if line.dashed {
-                    builder = builder.dash_array(&[pt(4.), pt(4.)]);
+                    builder = builder.dash_array(&[px(4.), px(4.)]);
                 }
                 strokes.push((style, builder));
                 strokes.len() - 1
@@ -931,7 +930,7 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
             bounds,
             Corners::all(radius),
             dot.fill,
-            if dot.ring.is_some() { pt(1.5) } else { pt(0.) },
+            if dot.ring.is_some() { px(1.5) } else { px(0.) },
             dot.ring.unwrap_or_default(),
             BorderStyle::Solid,
         ));
@@ -955,7 +954,7 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
         if label.bold {
             font.weight = FontWeight::SEMIBOLD;
         }
-        let size = pt(label.size);
+        let size = px(label.size);
         let line = window.text_system().shape_line(
             label.text.clone(),
             size,

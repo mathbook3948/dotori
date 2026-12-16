@@ -26,8 +26,8 @@ use crate::window::parts::MINIMIZE_ICON;
 use crate::window::parts::RESTORE_ICON;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 use crate::words::words;
+use gpui::px;
 
 const RESIZE_MARGIN: f32 = 6.;
 const MAC: bool = cfg!(target_os = "macos");
@@ -43,12 +43,11 @@ const MAC_SYSTEM_BUTTON_HEIGHT: f32 = 14.;
 const TRAFFIC_LIGHTS_LEFT: f32 = 16.;
 
 /// Where macOS draws its close, minimize and zoom buttons: on the center line of the strip's
-/// buttons. The strip grows with the windows' zoom and the system's buttons keep their own size,
-/// so only the strip's height is in points.
+/// buttons.
 pub(crate) fn traffic_lights() -> Point<Pixels> {
     point(
-        pt(TRAFFIC_LIGHTS_LEFT),
-        (pt(TOP_HEIGHT) - Pixels::from(MAC_SYSTEM_BUTTON_HEIGHT)) / 2.,
+        px(TRAFFIC_LIGHTS_LEFT),
+        px((TOP_HEIGHT - MAC_SYSTEM_BUTTON_HEIGHT) / 2.),
     )
 }
 
@@ -121,7 +120,7 @@ impl Frame {
                 )
             })
         };
-        let margin = pt(RESIZE_MARGIN);
+        let margin = px(RESIZE_MARGIN);
         root.relative()
             .children(edge(
                 div().top_0().left_0().right_0().h(margin),
@@ -186,9 +185,9 @@ impl Frame {
         };
         div()
             .flex_none()
-            .h(pt(TOP_HEIGHT))
-            .pt(pt(STRIP_RESIZE_EDGE))
-            .px(pt(STRIP_RESIZE_EDGE))
+            .h(px(TOP_HEIGHT))
+            .pt(px(STRIP_RESIZE_EDGE))
+            .px(px(STRIP_RESIZE_EDGE))
             .child(
                 div()
                     .size_full()
@@ -196,9 +195,9 @@ impl Frame {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pl(pt(TOP_LEFT - STRIP_RESIZE_EDGE
+                    .pl(px(TOP_LEFT - STRIP_RESIZE_EDGE
                         + if MAC && self.leading { LEADING_GAP } else { 0. }))
-                    .pr(pt(BUTTON_INSET - STRIP_RESIZE_EDGE))
+                    .pr(px(BUTTON_INSET - STRIP_RESIZE_EDGE))
                     .child(
                         div()
                             .id("top")
@@ -290,7 +289,7 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
 }
 
 fn resize_edge(at: Point<Pixels>, size: Size<Pixels>, tiling: Tiling) -> Option<ResizeEdge> {
-    let near = pt(RESIZE_MARGIN);
+    let near = px(RESIZE_MARGIN);
     let left = !tiling.left && at.x < near;
     let right = !tiling.right && at.x > size.width - near;
     let top = !tiling.top && at.y < near;

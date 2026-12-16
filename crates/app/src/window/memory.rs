@@ -58,7 +58,6 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 use crate::words::words;
 
 const LIST: u64 = 60;
@@ -472,7 +471,7 @@ impl MemoryView {
         div()
             .debug_selector(|| "memory-map-panel".to_owned())
             .flex_none()
-            .w(pt(PANEL))
+            .w(px(PANEL))
             .h_full()
             .flex()
             .flex_col()
@@ -485,8 +484,8 @@ impl MemoryView {
                     .child(
                         div().flex().flex_col().flex_1().min_w_0().pt_1().child(
                             div()
-                                .text_size(pt(15.))
-                                .line_height(pt(LINE))
+                                .text_size(px(15.))
+                                .line_height(px(LINE))
                                 .child(prose(&text)),
                         ),
                     )
@@ -540,8 +539,8 @@ impl MemoryView {
         let text = div()
             .flex_1()
             .min_w_0()
-            .text_size(pt(15.))
-            .line_height(pt(LINE))
+            .text_size(px(15.))
+            .line_height(px(LINE))
             .child(fact_text(open.as_ref(), &fact.text))
             .into_any_element();
         let row = Row::new(
@@ -677,13 +676,13 @@ fn fact_text(open: Option<&Folded<'_, Open>>, text: &str) -> AnyElement {
     let cut = cut(text, 1. - shown);
     let Some(open) = open else {
         return div()
-            .h(pt(LINE))
+            .h(px(LINE))
             .overflow_hidden()
             .child(cut)
             .into_any_element();
     };
     let head = &open.item.head;
-    let line = pt(LINE);
+    let line = px(LINE);
     let tall = px(head.get()).max(line);
     div()
         .h(line + (tall - line) * shown)
@@ -733,9 +732,9 @@ fn nothing_yet(theme: &Theme) -> impl IntoElement {
 fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
     let mut meta = div()
         .flex()
-        .gap_x(pt(8.))
-        .text_size(pt(11.))
-        .line_height(pt(14.))
+        .gap_x(px(8.))
+        .text_size(px(11.))
+        .line_height(px(14.))
         .text_color(theme.muted);
     if let Some(channel) = record
         .channel
@@ -752,8 +751,8 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
         .py_1()
         .child(
             div()
-                .text_size(pt(20.))
-                .line_height(pt(20.))
+                .text_size(px(20.))
+                .line_height(px(20.))
                 .text_color(theme.muted)
                 .child("“"),
         )
@@ -766,8 +765,8 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(pt(13.))
-                        .line_height(pt(18.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
                         .child(prose(record.text.as_deref().unwrap_or(""))),
                 )
                 .child(meta),
