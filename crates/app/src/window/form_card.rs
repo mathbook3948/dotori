@@ -22,7 +22,7 @@ use crate::window::parts::outcome;
 use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::sign_in;
-use crate::window::zoom::pt;
+use gpui::px;
 
 /// A form card as this window holds it: what it asks, the fields the owner types into, and how
 /// far it got.
@@ -102,7 +102,7 @@ fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
         Form::Connector { .. } => svg()
             .path(PLUG_ICON)
             .flex_none()
-            .size(pt(14.))
+            .size(px(14.))
             .text_color(theme.muted),
         Form::Secret { .. } | Form::Grant { .. } => lock(theme, 14.),
     }
@@ -313,7 +313,7 @@ impl ChatView {
             .flex_col()
             .gap_3()
             .w_full()
-            .max_w(pt(FORM))
+            .max_w(px(FORM))
             .p_5()
             .rounded_xl()
             .bg(theme.surface)
@@ -468,7 +468,7 @@ impl ChatView {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .text_base()
-                                                .line_height(pt(24.))
+                                                .line_height(px(24.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .child(SharedString::from(title)),
                                         ),

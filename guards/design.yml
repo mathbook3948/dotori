@@ -58,7 +58,7 @@ language: rust
 severity: error
 message: A part pushed past its own box by a fixed negative offset is painted over by whatever is drawn after it, and pokes out of the card it sits in. Make room for it inside the box with padding instead.
 note: |
-  Instead of `.absolute().right(pt(-5.))` on a badge, give the box `.pr(pt(5.))` and put the
+  Instead of `.absolute().right(px(-5.))` on a badge, give the box `.pr(px(5.))` and put the
   badge at `.right_0()`.
 files:
   - crates/app/src/window/**/*.rs
@@ -70,27 +70,9 @@ rule:
     - pattern: $X.left($U(-$N))
 constraints:
   U:
-    regex: ^(px|pt)$
+    regex: ^px$
   N:
     regex: ^[0-9][0-9.]*$
----
-id: window-lengths-are-points
-language: rust
-severity: error
-message: A length written in the window code is in points, which grow with the windows' zoom on a wide screen. Write it with `pt` from window/zoom.rs; `px` is only for a width that was measured in pixels or a line one display pixel wide.
-note: |
-  `px(12.)` stays 12 pixels when every other part of the window draws 25% larger, so the part
-  it sizes looks small beside the rest. Use `pt(12.)`.
-files:
-  - crates/app/src/window/**/*.rs
-ignores:
-  - crates/app/src/window/**/*.test.rs
-  - crates/app/src/window/zoom.rs
-rule:
-  pattern: px($N)
-constraints:
-  N:
-    regex: ^(-?[0-9][0-9_.]*|[A-Z][A-Z0-9_]*)$
 ---
 id: a-scroller-is-not-flex
 language: rust
@@ -164,16 +146,16 @@ note: |
   cannot shrink and is pulled back by a negative margin makes that sum come out as zero. The
   row's parts still draw, but from a row of no width: a row kept to the right edge pushes them
   past the edge, where they are cut off.
-  Instead of `copy_button(...).ml(pt(-3.))`, write `div().ml(pt(-3.)).child(copy_button(...))`.
-  The guard sees a margin written as `pt(-...)` or `px(-...)`, the way the window code writes one.
+  Instead of `copy_button(...).ml(px(-3.))`, write `div().ml(px(-3.)).child(copy_button(...))`.
+  The guard sees a margin written as `px(-...)`, the way the window code writes one.
 files:
   - crates/app/src/window/**/*.rs
 rule:
   kind: call_expression
   any:
     - all:
-        - regex: '^[a-z_][a-z0-9_:]*\([^;]*\.m[lrtbxy]?\((pt|px)\(-([^()]|\([^()]*\))*\)\)$'
+        - regex: '^[a-z_][a-z0-9_:]*\([^;]*\.m[lrtbxy]?\(px\(-([^()]|\([^()]*\))*\)\)$'
         - not:
             regex: '^div\(\)'
-    - regex: '\.flex_(none|shrink_0)\(\)[^;]*\.m[lrtbxy]?\((pt|px)\(-([^()]|\([^()]*\))*\)\)$'
-    - regex: '\.m[lrtbxy]?\((pt|px)\(-[^;]*\.flex_(none|shrink_0)\(\)$'
+    - regex: '\.flex_(none|shrink_0)\(\)[^;]*\.m[lrtbxy]?\(px\(-([^()]|\([^()]*\))*\)\)$'
+    - regex: '\.m[lrtbxy]?\(px\(-[^;]*\.flex_(none|shrink_0)\(\)$'

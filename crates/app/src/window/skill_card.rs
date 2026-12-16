@@ -20,8 +20,8 @@ use crate::window::select::Pen;
 use crate::window::theme::Theme;
 use crate::window::wheel::Scroller;
 use crate::window::wheel::Wheels;
-use crate::window::zoom::pt;
 use crate::words::words;
+use gpui::px;
 
 const BODY_HEIGHT: f32 = 260.;
 const PART_HEIGHT: f32 = 150.;
@@ -45,7 +45,7 @@ fn bounded(wheels: &Wheels, id: String, theme: &Theme, fill: gpui::Rgba, height:
     wheels
         .scroller(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
-        .max_h(pt(height))
+        .max_h(px(height))
         .px_3()
         .py_2()
         .rounded_lg()
@@ -56,8 +56,8 @@ fn bounded(wheels: &Wheels, id: String, theme: &Theme, fill: gpui::Rgba, height:
 fn code(text: &str, pen: &Pen) -> Div {
     div()
         .font_family(MONO)
-        .text_size(pt(12.5))
-        .line_height(pt(19.))
+        .text_size(px(12.5))
+        .line_height(px(19.))
         .child(prose_in(text, Some(pen)))
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn skill_view(
             div()
                 .min_w_0()
                 .font_family(MONO)
-                .text_size(pt(12.5))
+                .text_size(px(12.5))
                 .child(line(SharedString::from(source.clone()))),
         ));
     }
@@ -121,7 +121,7 @@ pub(crate) fn skill_view(
             chat.skill_file_field,
             div()
                 .font_family(MONO)
-                .text_size(pt(12.5))
+                .text_size(px(12.5))
                 .child(SharedString::from(edit.file.clone())),
         ));
         if !edit.old.is_empty() {
@@ -214,7 +214,7 @@ fn file_row(theme: &Theme, id: u64, n: usize, path: &str, shown: Option<Shown>) 
                 .flex_1()
                 .min_w_0()
                 .font_family(MONO)
-                .text_size(pt(12.5))
+                .text_size(px(12.5))
                 .child(line(SharedString::from(path.to_owned())).elide(Elide::Path)),
         )
         .children(shown.map(|shown| {
