@@ -3690,3 +3690,27 @@ fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_
         assert!(!view.shows_to_latest());
     });
 }
+
+#[gpui::test]
+fn the_bar_beside_a_long_conversation_takes_it_to_the_first_line(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = long_conversation(500, cx);
+    let (x, bottom) = cx.update(|window, _| {
+        let size = window.viewport_size();
+        (size.width - px(3.), size.height)
+    });
+    let bar = view.read_with(cx, |view, _| view.scroll.bounds());
+    let low = bar.bottom() - px(8.);
+    assert!(low < bottom);
+
+    cx.simulate_mouse_down(point(x, low), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(point(x, bar.top()), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(point(x, bar.top()), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.scroll.list().logical_scroll_top().item_ix, 0);
+        assert!(!view.wheel.held());
+    });
+}

@@ -157,6 +157,7 @@ use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
+use crate::window::wheel::Track;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
 use crate::window::when::Mark;
@@ -3074,24 +3075,31 @@ impl Render for ChatView {
             .flex_col()
             .on_action(cx.listener(Self::submit))
             .child(
-                div().flex_1().min_h_0().flex().justify_center().child(
-                    div()
-                        .h_full()
-                        .w_full()
-                        .max_w(pt(column))
-                        .relative()
-                        .child(
-                            AnyView::from(self.rows.clone())
-                                .cached(StyleRefinement::default().size_full()),
-                        )
-                        .children(working_at.map(|top| {
-                            div()
-                                .absolute()
-                                .left(pt(EDGE))
-                                .top(top)
-                                .child(self.working.clone())
-                        })),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .h_full()
+                            .w_full()
+                            .max_w(pt(column))
+                            .relative()
+                            .child(
+                                AnyView::from(self.rows.clone())
+                                    .cached(StyleRefinement::default().size_full()),
+                            )
+                            .children(working_at.map(|top| {
+                                div()
+                                    .absolute()
+                                    .left(pt(EDGE))
+                                    .top(top)
+                                    .child(self.working.clone())
+                            })),
+                    )
+                    .child(self.wheel.bar(Track::Own)),
             )
             .child(
                 div().flex().justify_center().child(

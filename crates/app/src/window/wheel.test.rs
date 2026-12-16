@@ -1,6 +1,7 @@
 use gpui::Context;
 use gpui::ListAlignment;
 use gpui::Modifiers;
+use gpui::MouseButton;
 use gpui::Render;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -43,6 +44,7 @@ impl Render for Listed {
                 })
                 .size_full(),
             )
+            .child(self.wheel.bar(Track::Own))
     }
 }
 
@@ -215,4 +217,93 @@ fn a_list_glides_up_over_items_it_measures_on_the_way_as_far_as_the_wheel_turned
     assert!(down.is_empty(), "the list went back down by {down:?}");
     let line = cx.update(|window, _| window.line_height());
     assert_eq!(start - read_at(&state), line * 36.);
+}
+
+fn press(cx: &mut VisualTestContext, y: f32) {
+    cx.simulate_mouse_down(point(px(395.), px(y)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn drag(cx: &mut VisualTestContext, y: f32) {
+    cx.simulate_mouse_move(point(px(395.), px(y)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn release(cx: &mut VisualTestContext, y: f32) {
+    cx.simulate_mouse_up(point(px(395.), px(y)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_bar_takes_a_part_from_end_to_end_where_the_pointer_drags_it(cx: &mut TestAppContext) {
+    let wheel = Wheel::new();
+    let cx = opened(
+        cx,
+        Rows {
+            wheel: wheel.clone(),
+        },
+    );
+    assert!(
+        wheel.span().is_some(),
+        "the rows are taller than the window"
+    );
+
+    press(cx, 398.);
+    assert!(wheel.held());
+    assert_eq!(wheel.offset().y, -wheel.max_offset().height);
+
+    drag(cx, 2.);
+    assert_eq!(wheel.offset().y, px(0.));
+
+    release(cx, 2.);
+    assert!(!wheel.held());
+    drag(cx, 398.);
+    assert_eq!(wheel.offset().y, px(0.), "a bar let go moves nothing");
+}
+
+#[gpui::test]
+fn a_press_beside_the_bar_leaves_the_part(cx: &mut TestAppContext) {
+    let wheel = Wheel::new();
+    let cx = opened(
+        cx,
+        Rows {
+            wheel: wheel.clone(),
+        },
+    );
+
+    cx.simulate_mouse_down(
+        point(px(200.), px(398.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(!wheel.held());
+    assert_eq!(wheel.offset().y, px(0.));
+}
+
+#[gpui::test]
+fn a_bar_moves_a_list_by_its_items_measured_or_not(cx: &mut TestAppContext) {
+    let state = ListState::new(400, ListAlignment::Top, px(200.));
+    let wheel = Wheel::over(state.clone());
+    let cx = opened(
+        cx,
+        Listed {
+            wheel: wheel.clone(),
+        },
+    );
+
+    press(cx, 200.);
+    release(cx, 200.);
+    let middle = state.logical_scroll_top().item_ix;
+    assert!(
+        (180..=220).contains(&middle),
+        "the middle of the bar is the middle of the items: {middle}"
+    );
+
+    press(cx, 398.);
+    drag(cx, 2.);
+    release(cx, 2.);
+    assert_eq!(state.logical_scroll_top().item_ix, 0);
+    assert_eq!(wheel.offset().y, px(0.));
 }
