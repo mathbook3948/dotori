@@ -64,3 +64,13 @@ valid:
 invalid:
   - 'fn choose(cx: &mut App) { let chosen = cx.prompt_for_paths(options); }'
   - 'fn choose(cx: &mut App) { let chosen = cx.prompt_for_new_path(folder, None); }'
+---
+id: a-pulled-part-can-shrink
+valid:
+  - 'fn shown() -> Div { div().ml(pt(-3.)).child(copy_button(theme, "copy", false, false, 20., 14.)) }'
+  - 'fn shown() -> Div { div().id("more").flex().gap_1().ml(pt(-6.)).px_1p5() }'
+  - 'fn shown() -> Div { div().flex_none().ml(pt(3.)) }'
+invalid:
+  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(pt(-3.)) }'
+  - 'fn shown() -> Div { div().flex().flex_none().size(pt(20.)).ml(pt(-3.)) }'
+  - 'fn shown() -> Div { div().mr(pt(-6.)).flex_shrink_0() }'
