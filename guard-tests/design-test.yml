@@ -74,3 +74,4 @@ invalid:
   - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(pt(-3.)) }'
   - 'fn shown() -> Div { div().flex().flex_none().size(pt(20.)).ml(pt(-3.)) }'
   - 'fn shown() -> Div { div().mr(pt(-6.)).flex_shrink_0() }'
+  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(pt(-(BUTTON - ICON) / 2.)).in_tab_order(theme).on_click(copy) }'

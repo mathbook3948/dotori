@@ -165,14 +165,15 @@ note: |
   row's parts still draw, but from a row of no width: a row kept to the right edge pushes them
   past the edge, where they are cut off.
   Instead of `copy_button(...).ml(pt(-3.))`, write `div().ml(pt(-3.)).child(copy_button(...))`.
+  The guard sees a margin written as `pt(-...)` or `px(-...)`, the way the window code writes one.
 files:
   - crates/app/src/window/**/*.rs
 rule:
   kind: call_expression
   any:
     - all:
-        - regex: '^[a-z_][a-z0-9_:]*\([^;]*\.m[lrtbxy]?\((pt|px)\(-[^;]*\)$'
+        - regex: '^[a-z_][a-z0-9_:]*\([^;]*\.m[lrtbxy]?\((pt|px)\(-([^()]|\([^()]*\))*\)\)$'
         - not:
             regex: '^div\(\)'
-    - regex: '\.flex_(none|shrink_0)\(\)[^;]*\.m[lrtbxy]?\((pt|px)\(-[^;]*\)$'
+    - regex: '\.flex_(none|shrink_0)\(\)[^;]*\.m[lrtbxy]?\((pt|px)\(-([^()]|\([^()]*\))*\)\)$'
     - regex: '\.m[lrtbxy]?\((pt|px)\(-[^;]*\.flex_(none|shrink_0)\(\)$'
