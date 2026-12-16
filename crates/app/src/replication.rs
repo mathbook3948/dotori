@@ -2,8 +2,9 @@
 //! writes the graph and tells the others when it moved. Every other PC asks it for the changes
 //! after its own place, one question at a time, or takes a whole copy in parts when its graph
 //! cannot follow. A PC that takes over the main session first takes what it can from the PC
-//! that ran it, then writes the graph itself. A PC that took a whole copy in place of a graph it
-//! wrote passes what it wrote there to the PC that writes the graph, which makes it again.
+//! that ran it, then writes the graph itself. What a PC owes the PC that writes the graph, the
+//! owner's edits on its memory page and what it wrote in a graph it then took a whole copy in
+//! place of, it passes on at once and after every answer, until that PC says it took them.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -174,6 +175,13 @@ impl Replication {
                     }
                 }
                 _ = every.tick() => {}
+                () = self.memory.owing() => {
+                    let source = self.lock().source.clone();
+                    if let Some(source) = source {
+                        self.pass_redo(&source).await;
+                    }
+                    continue;
+                }
             }
             let main = holder.borrow_and_update().clone();
             match main {

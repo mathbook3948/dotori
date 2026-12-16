@@ -11,6 +11,7 @@ use rhizodb::Value;
 use rhizodb::WriteTransaction;
 
 use super::Memory;
+use super::Redo;
 use super::facts::FoundFact;
 use super::facts::now_ms;
 use super::graph;
@@ -95,9 +96,26 @@ impl Memory {
     }
 
     /// Takes the absorbed fact `id` back out of the fact that absorbed it: it holds again, with
-    /// what it absorbed itself. Says whether `id` was absorbed.
+    /// what it absorbed itself. Says whether `id` was absorbed. On a PC that does not write the
+    /// graph, the split goes to the PC that does, and comes back with its graph.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
+        if let Some(copy) = self.elsewhere(&mut state)? {
+            let keep = graph::ids(&copy.execute(
+                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
+                &Parameters::from([("id", id)]),
+            )?)?;
+            let split = !keep.is_empty();
+            self.owe(
+                keep.into_iter()
+                    .map(|keep| Redo::SplitFact {
+                        keep,
+                        id: id.to_owned(),
+                    })
+                    .collect(),
+            )?;
+            return Ok(split);
+        }
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
         let keep = graph::ids(

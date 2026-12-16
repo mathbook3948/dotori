@@ -111,6 +111,7 @@ pub struct Memory {
     holds_the_right: RwLock<Option<HoldsTheRight>>,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
+    owes: tokio::sync::Notify,
     state: Mutex<State>,
 }
 
@@ -213,6 +214,7 @@ impl Memory {
             meaning_ready: AtomicBool::new(false),
             filling: AtomicBool::new(false),
             wake_fill: Arc::new(tokio::sync::Notify::new()),
+            owes: tokio::sync::Notify::new(),
             state: Mutex::new(State {
                 graph: None,
                 analyzer: Analyzer::default(),

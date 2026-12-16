@@ -33,6 +33,7 @@ use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const WAIT: Duration = Duration::from_secs(60);
+const PASSED_ON: Duration = Duration::from_secs(15);
 
 struct Pc {
     name: String,
@@ -327,6 +328,76 @@ async fn the_main_pcs_facts_reach_the_other_pc_which_finds_them_and_writes_nothi
         !holds_bytes(&other.folder, "민지와 회의는 내일 3시"),
         "the other PC's graph files let the erased fact go"
     );
+}
+
+#[tokio::test]
+async fn what_the_owner_erases_and_splits_on_the_other_pc_is_made_by_the_main_pc_and_reaches_both()
+{
+    let (a, b) = pair("edits-a", "edits-b").await;
+    let (main, other) = main_of(&a, &b).await;
+    let said = record_on(main, "아이스 커피 좋아하고 주말엔 부산 가").await;
+    let kept = main
+        .memory
+        .add_fact(fact("커피는 아이스로 마신다", &said))
+        .await
+        .expect("added");
+    let absorbed = main
+        .memory
+        .add_fact(fact("아이스 커피를 마신다", &said))
+        .await
+        .expect("added");
+    let erased = main
+        .memory
+        .add_fact(fact("주말에 부산 간다", &said))
+        .await
+        .expect("added");
+    main.memory
+        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed");
+    eventually("the facts reach the other PC", || async {
+        finds(other, "부산", "주말에 부산 간다").await
+            && other
+                .memory
+                .facts(std::slice::from_ref(&absorbed))
+                .is_ok_and(|facts| facts.first().is_some_and(|fact| fact.valid_to_ms.is_some()))
+    })
+    .await;
+
+    let asked = Instant::now();
+    assert!(other.memory.erase_fact(&erased).expect("passed on"));
+    assert!(other.memory.split_fact(&absorbed).expect("passed on"));
+    eventually("the main PC makes both edits", || async {
+        !finds(main, "부산", "주말에 부산 간다").await
+            && main
+                .memory
+                .kept_apart(vec![kept.clone(), absorbed.clone()])
+                .await
+                .is_ok_and(|apart| apart.len() == 1)
+    })
+    .await;
+    assert!(
+        asked.elapsed() < PASSED_ON,
+        "the edits went to the main PC at once, not at its next answer"
+    );
+
+    for pc in [main, other] {
+        eventually("the erase reaches both PCs", || async {
+            !finds(pc, "부산", "주말에 부산 간다").await
+        })
+        .await;
+        eventually("the split reaches both PCs", || async {
+            pc.memory
+                .kept_apart(vec![kept.clone(), absorbed.clone()])
+                .await
+                .is_ok_and(|apart| apart.len() == 1)
+        })
+        .await;
+    }
+    eventually("the other PC owes nothing more", || async {
+        other.memory.redo_owed(10).is_ok_and(|owed| owed.is_empty())
+    })
+    .await;
 }
 
 #[tokio::test]
