@@ -165,16 +165,16 @@ use form_card::FormCard;
 use jiff::civil::Date;
 
 const BOTTOM_SLACK: f32 = 8.;
-const TURN_SPACE: f32 = 18.;
+const TURN_SPACE: f32 = 36.;
 const RECORDS_FIRST: usize = 5;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
 const CHANNEL_ICON: f32 = 12.;
 const ROOM_SKELETON: f32 = 120.;
-const META_TOP: f32 = 2.;
 const META_BUTTON: f32 = 20.;
 const META_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
+const META_TOP: f32 = TURN_SPACE - META_BUTTON - META_GAP;
 const STATUS_HEIGHT: f32 = 20.;
 const SEND_SIDE: f32 = 34.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
@@ -1095,9 +1095,10 @@ impl ChatView {
         match self.scroll.item(n) {
             Item::Top => div().h(pt(HEAD + TURN_SPACE)),
             Item::Line(n) => div().px(pt(EDGE)).children(self.row(&theme, n, window, cx)),
-            Item::Card => div()
-                .px(pt(EDGE))
-                .children(self.browser_card(&theme, window, cx)),
+            Item::Card => div().px(pt(EDGE)).children(
+                self.browser_card(&theme, window, cx)
+                    .map(|card| turn(card, None, Edge::Start)),
+            ),
             Item::Bottom => div().h(pt(BOTTOM_GAP
                 + if self.shows_working() {
                     WORKING_ROW
@@ -1210,22 +1211,6 @@ impl ChatView {
         .detach();
     }
 
-    fn under(
-        &self,
-        theme: &Theme,
-        n: usize,
-        text: Option<&str>,
-        mark: &Mark,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        div()
-            .flex()
-            .h(pt(META_TOP + META_BUTTON + META_GAP))
-            .items_start()
-            .pt(pt(META_TOP))
-            .children(self.meta(theme, n, text, mark, cx))
-    }
-
     fn line(
         &self,
         theme: &Theme,
@@ -1236,7 +1221,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pen = self.selection.pen(n);
-        let row = match event {
+        let (body, hover) = match event {
             ToWindow::BrowserAt { .. }
             | ToWindow::Named { .. }
             | ToWindow::Live
@@ -1250,97 +1235,111 @@ impl ChatView {
             | ToWindow::Quitting => {
                 return None;
             }
-            ToWindow::Form { id, .. } => return self.form_card(theme, *id, window, cx),
+            ToWindow::Form { id, .. } => {
+                return self
+                    .form_card(theme, *id, window, cx)
+                    .map(|card| turn(card, None, Edge::Start).into_any_element());
+            }
             ToWindow::ModelFailed {
                 failure, detail, ..
-            } => {
+            } => (
                 if self.failure_card() == Some(n) {
                     self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
                 } else {
                     failure_line(theme, mark)
-                }
-            }
+                },
+                None,
+            ),
             ToWindow::Ask {
                 id, tool, input, ..
-            } => div()
-                .flex()
-                .flex_col()
-                .child(self.ask_card(theme, (*id, tool, input), &pen, cx))
-                .child({
-                    let copied = match self.decided.get(id) {
+            } => (
+                self.ask_card(theme, (*id, tool, input), &pen, cx),
+                Some(Hover {
+                    copy: match self.decided.get(id) {
                         Some(Some(true)) => self
                             .ran
                             .get(id)
                             .map(|text| came(tool, text).copied())
                             .filter(|copied| !copied.is_empty()),
                         _ => None,
-                    };
-                    self.under(theme, n, copied.as_deref(), mark, cx)
+                    },
+                    edge: Edge::Start,
                 }),
-            ToWindow::Owner { text, files, .. } => div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap_2()
-                .when(!files.is_empty(), |line| {
-                    line.child(
-                        self.sent_chips(theme, n, files, Edge::End, cx)
+            ),
+            ToWindow::Owner { text, files, .. } => (
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap_2()
+                    .when(!files.is_empty(), |line| {
+                        line.child(
+                            self.sent_chips(theme, n, files, Edge::End, cx)
+                                .max_w(relative(0.8)),
+                        )
+                    })
+                    .when(!text.trim().is_empty(), |line| {
+                        line.child(
+                            hug(
+                                ("owner", n),
+                                text,
+                                Edge::End,
+                                owner_bubble(theme, text, &pen),
+                            )
                             .max_w(relative(0.8)),
-                    )
-                })
-                .when(!text.trim().is_empty(), |line| {
-                    line.child(
-                        hug(
-                            ("owner", n),
-                            text,
-                            Edge::End,
-                            owner_bubble(theme, text, &pen),
                         )
-                        .max_w(relative(0.8)),
-                    )
-                })
-                .child(self.under(theme, n, Some(text), mark, cx).justify_end()),
-            ToWindow::Reply { text, files, .. } => div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_2()
-                .when(!text.trim().is_empty(), |line| {
-                    line.child(
-                        hug(
-                            ("reply", n),
-                            text,
-                            Edge::Start,
-                            div()
-                                .px(pt(REPLY_PAD))
-                                .py_2p5()
-                                .rounded_2xl()
-                                .raised(theme)
-                                .child(written(text, Writer::Dotori, theme, &pen)),
-                        )
-                        .max_w(relative(0.85)),
-                    )
-                })
-                .when(!files.is_empty(), |line| {
-                    line.child(
-                        self.sent_chips(theme, n, files, Edge::Start, cx)
+                    }),
+                Some(Hover {
+                    copy: Some(text.clone()),
+                    edge: Edge::End,
+                }),
+            ),
+            ToWindow::Reply { text, files, .. } => (
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .when(!text.trim().is_empty(), |line| {
+                        line.child(
+                            hug(
+                                ("reply", n),
+                                text,
+                                Edge::Start,
+                                div()
+                                    .px(pt(REPLY_PAD))
+                                    .py_2p5()
+                                    .rounded_2xl()
+                                    .raised(theme)
+                                    .child(written(text, Writer::Dotori, theme, &pen)),
+                            )
                             .max_w(relative(0.85)),
-                    )
-                })
-                .child(self.under(theme, n, Some(text), mark, cx)),
+                        )
+                    })
+                    .when(!files.is_empty(), |line| {
+                        line.child(
+                            self.sent_chips(theme, n, files, Edge::Start, cx)
+                                .max_w(relative(0.85)),
+                        )
+                    }),
+                Some(Hover {
+                    copy: Some(text.clone()),
+                    edge: Edge::Start,
+                }),
+            ),
             ToWindow::Traffic {
                 channel,
                 place,
                 text,
                 ..
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
-                self.card_result(theme, Shown::read(text)?.0)
+                (self.card_result(theme, Shown::read(text)?.0), None)
             }
             ToWindow::Traffic { channel, text, .. }
                 if channel == DECISION && form::Came::read(text).is_some() =>
             {
                 let (came, _) = form::Came::read(text)?;
-                turn(form_card::came_chip(theme, &came.form, &came.closed))
+                (form_card::came_chip(theme, &came.form, &came.closed), None)
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
                 return None;
@@ -1351,22 +1350,38 @@ impl ChatView {
                 who,
                 text,
                 ..
-            } => self.traffic(theme, n, (channel, place, who, text), mark, &pen, cx),
+            } => self.traffic(theme, n, (channel, place, who, text), &pen),
+        };
+        let (meta, edge) = match hover {
+            Some(hover) => (
+                self.meta(theme, n, hover.copy.as_deref(), mark, cx),
+                hover.edge,
+            ),
+            None => (None, Edge::Start),
         };
         Some(
             pen.seal(
-                row.id(("line", n))
-                    .debug_selector(move || format!("line-{n}"))
-                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                        if *hovered {
-                            view.hovered = Some(n);
-                            view.leaving.remove(&n);
-                        } else if view.hovered == Some(n) {
-                            view.hovered = None;
-                            view.let_go(n, cx);
-                        }
-                        cx.notify();
-                    })),
+                turn(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .debug_selector(move || format!("body-{n}"))
+                        .child(body),
+                    meta,
+                    edge,
+                )
+                .id(("line", n))
+                .debug_selector(move || format!("line-{n}"))
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    if *hovered {
+                        view.hovered = Some(n);
+                        view.leaving.remove(&n);
+                    } else if view.hovered == Some(n) {
+                        view.hovered = None;
+                        view.let_go(n, cx);
+                    }
+                    cx.notify();
+                })),
             )
             .into_any_element(),
         )
@@ -1377,12 +1392,10 @@ impl ChatView {
         theme: &Theme,
         n: usize,
         (channel, place, who, text): (&str, &str, &str, &str),
-        mark: &Mark,
         pen: &Pen,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> (Div, Option<Hover>) {
         if channel == DECISION {
-            return self.decided_row(theme, n, (place, text), mark, pen, cx);
+            return decided_row(theme, (place, text), pen);
         }
         let routine = channel == ROUTINE;
         let mine = who != "dotori" && !routine;
@@ -1460,8 +1473,7 @@ impl ChatView {
             )
         }
         .max_w(relative(0.8));
-        let under = self.under(theme, n, Some(text), mark, cx);
-        div()
+        let body = div()
             .flex()
             .flex_col()
             .gap_1()
@@ -1473,8 +1485,12 @@ impl ChatView {
                 } else {
                     traffic.child(div().flex().child(bubble))
                 }
-            })
-            .child(if mine { under.justify_end() } else { under })
+            });
+        let hover = Hover {
+            copy: Some(text.to_owned()),
+            edge: if mine { Edge::End } else { Edge::Start },
+        };
+        (body, Some(hover))
     }
 
     fn room(&self, channel: &str, place: &str) -> Awaited<Option<&RoomName>> {
@@ -1497,56 +1513,6 @@ impl ChatView {
             }
             _ => None,
         })?
-    }
-
-    fn decided_row(
-        &self,
-        theme: &Theme,
-        n: usize,
-        (tool, text): (&str, &str),
-        mark: &Mark,
-        pen: &Pen,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let came = came(tool, text);
-        let copied = came.copied();
-        let (icon, said, tone) = decided_heading(&came);
-        let ink = match tone {
-            Tone::Warn => theme.warn,
-            Tone::Danger => theme.danger,
-            Tone::Ok | Tone::Quiet => theme.muted,
-        };
-        let gave = came_outputs(theme, came, pen);
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(pt(20.))
-                    .text_size(pt(13.))
-                    .text_color(ink)
-                    .child(
-                        svg()
-                            .path(icon)
-                            .flex_none()
-                            .size(pt(ROW_ICON))
-                            .text_color(ink),
-                    )
-                    .child(said),
-            )
-            .when(!gave.is_empty(), |row| {
-                row.child(div().pt_1p5().flex().flex_col().gap_1p5().children(gave))
-            })
-            .child(self.under(
-                theme,
-                n,
-                (!copied.is_empty()).then_some(copied.as_str()),
-                mark,
-                cx,
-            ))
     }
 
     fn ask_card(
@@ -1983,45 +1949,39 @@ impl ChatView {
         div()
             .flex()
             .flex_col()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .rounded_xl()
+            .bg(theme.danger_soft)
+            .lifted(theme)
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_3()
-                    .px_4()
-                    .py_3()
-                    .rounded_xl()
-                    .bg(theme.danger_soft)
-                    .lifted(theme)
+                    .items_center()
+                    .gap_2()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(
-                                svg()
-                                    .path(ERROR_ICON)
-                                    .flex_none()
-                                    .size(pt(ROW_ICON))
-                                    .text_color(theme.danger),
-                            )
-                            .child(chat.no_answer),
+                        svg()
+                            .path(ERROR_ICON)
+                            .flex_none()
+                            .size(pt(ROW_ICON))
+                            .text_color(theme.danger),
                     )
-                    .child(div().child((chat.failure_reason)(failure)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(button(main, true, cx))
-                            .children(quiet.map(|remedy| button(remedy, false, cx)))
-                            .child(div().flex_1())
-                            .child(toggle),
-                    )
-                    .children(raw),
+                    .child(chat.no_answer),
             )
-            .child(div().h(pt(META_TOP + META_BUTTON + META_GAP)))
+            .child(div().child((chat.failure_reason)(failure)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(button(main, true, cx))
+                    .children(quiet.map(|remedy| button(remedy, false, cx)))
+                    .child(div().flex_1())
+                    .child(toggle),
+            )
+            .children(raw)
     }
 
     fn browser_open(&self, cx: &App) -> bool {
@@ -2181,7 +2141,6 @@ impl ChatView {
                 .gap_3()
                 .px_4()
                 .py_3()
-                .mb(pt(TURN_SPACE))
                 .rounded_xl()
                 .bg(fill)
                 .lifted(theme)
@@ -2507,7 +2466,6 @@ impl ChatView {
                 let later = self.screen.clone();
                 div()
                     .flex()
-                    .mb(pt(TURN_SPACE))
                     .child(
                         div()
                             .id(("fill-card", id))
@@ -2634,7 +2592,6 @@ impl ChatView {
                     .gap_3()
                     .px_4()
                     .py_3()
-                    .mb(pt(TURN_SPACE))
                     .rounded_xl()
                     .bg(theme.warn_soft)
                     .border_t_1()
@@ -2741,7 +2698,7 @@ impl ChatView {
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
         let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words));
         let chat = &words().chat;
-        let shown = match shown {
+        match shown {
             Shown::Pressed {
                 pressed: label,
                 link: true,
@@ -2783,8 +2740,7 @@ impl ChatView {
             Shown::Closed { title, .. } => chip((chat.lapsed)(&title)),
             Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
             Shown::Declined { site } => chip((chat.login_declined)(&site)),
-        };
-        turn(shown)
+        }
     }
 
     fn status(&self) -> Option<String> {
@@ -3493,20 +3449,76 @@ fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     }
 }
 
-fn turn(line: impl IntoElement) -> Div {
-    div().w_full().pb(pt(TURN_SPACE)).child(line)
+fn decided_row(theme: &Theme, (tool, text): (&str, &str), pen: &Pen) -> (Div, Option<Hover>) {
+    let came = came(tool, text);
+    let copied = came.copied();
+    let (icon, said, tone) = decided_heading(&came);
+    let ink = match tone {
+        Tone::Warn => theme.warn,
+        Tone::Danger => theme.danger,
+        Tone::Ok | Tone::Quiet => theme.muted,
+    };
+    let gave = came_outputs(theme, came, pen);
+    let body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(pt(20.))
+                .text_size(pt(13.))
+                .text_color(ink)
+                .child(
+                    svg()
+                        .path(icon)
+                        .flex_none()
+                        .size(pt(ROW_ICON))
+                        .text_color(ink),
+                )
+                .child(said),
+        )
+        .when(!gave.is_empty(), |row| {
+            row.child(div().pt_1p5().flex().flex_col().gap_1p5().children(gave))
+        });
+    let hover = Hover {
+        copy: (!copied.is_empty()).then_some(copied),
+        edge: Edge::Start,
+    };
+    (body, Some(hover))
+}
+
+struct Hover {
+    copy: Option<String>,
+    edge: Edge,
+}
+
+fn turn(body: impl IntoElement, meta: Option<AnyElement>, edge: Edge) -> Div {
+    div().w_full().flex().flex_col().child(body).child(
+        div()
+            .flex()
+            .h(pt(TURN_SPACE))
+            .pt(pt(META_TOP))
+            .items_start()
+            .when(edge == Edge::End, Styled::justify_end)
+            .children(meta),
+    )
 }
 
 fn day_line(theme: &Theme, day: &str) -> impl IntoElement {
-    div()
-        .flex()
-        .justify_center()
-        .pb(pt(TURN_SPACE))
-        .text_size(pt(12.))
-        .line_height(pt(16.))
-        .text_color(theme.muted)
-        .font_weight(FontWeight::MEDIUM)
-        .child(SharedString::from(day.to_owned()))
+    turn(
+        div()
+            .flex()
+            .justify_center()
+            .text_size(pt(12.))
+            .line_height(pt(16.))
+            .text_color(theme.muted)
+            .font_weight(FontWeight::MEDIUM)
+            .child(SharedString::from(day.to_owned())),
+        None,
+        Edge::Start,
+    )
 }
 
 /// How a line about a decided call reads: calm, done, worth a look, or failed.
@@ -3606,39 +3618,33 @@ enum Remedy {
 
 fn failure_line(theme: &Theme, mark: &Mark) -> Div {
     div()
+        .debug_selector(|| String::from("failure-line"))
         .flex()
-        .flex_col()
+        .items_center()
+        .gap_1p5()
+        .h(pt(20.))
+        .text_xs()
         .child(
             div()
-                .debug_selector(|| String::from("failure-line"))
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .h(pt(20.))
-                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.danger)
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.danger)
-                        .child(
-                            svg()
-                                .path(ERROR_ICON)
-                                .flex_none()
-                                .size(pt(ROW_ICON))
-                                .text_color(theme.danger),
-                        )
-                        .child(words().chat.no_answer),
+                    svg()
+                        .path(ERROR_ICON)
+                        .flex_none()
+                        .size(pt(ROW_ICON))
+                        .text_color(theme.danger),
                 )
-                .children(mark.time.as_ref().map(|time| {
-                    div()
-                        .text_color(theme.muted)
-                        .child(SharedString::from(format!("\u{b7} {time}")))
-                })),
+                .child(words().chat.no_answer),
         )
-        .child(div().h(pt(META_TOP + META_BUTTON + META_GAP - 2.)))
+        .children(mark.time.as_ref().map(|time| {
+            div()
+                .text_color(theme.muted)
+                .child(SharedString::from(format!("\u{b7} {time}")))
+        }))
 }
 
 fn came_view(theme: &Theme, came: Came, pen: &Pen) -> Vec<AnyElement> {

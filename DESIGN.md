@@ -279,7 +279,7 @@ spacing:
   md: 12px
   lg: 16px
   xl: 20px
-  turn: 18px
+  turn: 36px
   group: 32px
   rise: 6px
   slide: 28px
@@ -421,7 +421,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The owner's message is on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
 - Everything on dotori's side of the conversation, replies, cards, results and other channels' lines, starts at the left edge of the conversation column.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
-- The conversation keeps `spacing.turn` between turns and `spacing.xl` around its edge.
+- The conversation keeps `spacing.turn` below every turn, whatever it is: a message, a tool line, a card, what came of a card or a day's date. What shows under a message on hover, its time and copy button, sits in that space, so no line keeps room of its own. The conversation keeps `spacing.xl` around its edge.
 - Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
 - A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
 - A settings section is built from groups: a group card holds rows, one setting per row, with a `line` between rows. A group's name and what it is for sit above its card in `title` and `caption` `muted`, with an action for the whole group, such as adding, at their right. Settings that need no name of their own share one card. A list is a group whose card is its table, and an empty list is a card that says so in `muted`. Groups sit `spacing.group` apart, so a group's name always sits nearer its own card than the card above it.
