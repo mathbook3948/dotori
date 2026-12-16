@@ -1090,7 +1090,15 @@ async fn run_check(
 ) -> Result<dotori_mcp::routine::Checked, String> {
     let state: Map<String, Value> = serde_json::from_str(&routine.run.state).unwrap_or_default();
     let secrets = grants::secrets_for(vault, &routine.meta.vault_names, source)?;
-    dotori_mcp::routine::check(source, &state, web, secrets.as_ref(), now_ms).await
+    dotori_mcp::routine::check(
+        source,
+        &state,
+        web,
+        secrets.as_ref(),
+        &dotori_mcp::routine::NoCheckTools,
+        now_ms,
+    )
+    .await
 }
 
 async fn stop(
@@ -1244,9 +1252,16 @@ pub(crate) async fn try_check(
     web: &dyn Web,
     secrets: &dyn Secrets,
 ) -> Result<String, String> {
-    let checked = dotori_mcp::routine::check(source, &Map::new(), web, secrets, now_ms())
-        .await
-        .map_err(|error| format!("the check failed when tried: {error}"))?;
+    let checked = dotori_mcp::routine::check(
+        source,
+        &Map::new(),
+        web,
+        secrets,
+        &dotori_mcp::routine::NoCheckTools,
+        now_ms(),
+    )
+    .await
+    .map_err(|error| format!("the check failed when tried: {error}"))?;
     let mut said = match &checked.fired {
         Some(fired) => {
             format!("Tried the check: it returned {fired}, so the routine would run now with that.")
