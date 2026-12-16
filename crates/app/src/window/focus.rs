@@ -21,12 +21,12 @@ use gpui::WindowId;
 use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
+use gpui::px;
 use gpui::quad;
 
 use crate::window::theme::Theme;
 use crate::window::tokens::MD_RADIUS;
 use crate::window::tokens::RING;
-use crate::window::zoom::pt;
 
 #[cfg(test)]
 #[path = "focus.test.rs"]
@@ -141,7 +141,7 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized
     fn in_tab_order(mut self, theme: &Theme) -> Self {
         let color = theme.primary;
         let set = self.style().corner_radii.clone();
-        let or_md = |corner: Option<AbsoluteLength>| corner.unwrap_or(pt(MD_RADIUS).into());
+        let or_md = |corner: Option<AbsoluteLength>| corner.unwrap_or(px(MD_RADIUS).into());
         let corners = Corners {
             top_left: or_md(set.top_left),
             top_right: or_md(set.top_right),
@@ -168,7 +168,7 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized
                                         .to_pixels(window.rem_size())
                                         .clamp_radii_for_quad_size(bounds.size),
                                     gpui::transparent_black(),
-                                    pt(RING),
+                                    px(RING),
                                     color,
                                     BorderStyle::Solid,
                                 ));

@@ -26,7 +26,7 @@ use crate::window::motion::BUSY;
 use crate::window::motion::IDLE;
 use crate::window::motion::SETTLE;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
+use gpui::px;
 
 /// The character's picture, `size` wide on the fill `ground` picks from the theme, which knows
 /// whether dotori works and moves to match.
@@ -151,7 +151,7 @@ impl Render for Head {
         div()
             .flex_none()
             .relative()
-            .size(pt(self.size))
+            .size(px(self.size))
             .child(shadow(&theme, pose, self.size))
             .child(figure::figure(
                 character,
@@ -171,10 +171,10 @@ fn shadow(theme: &Theme, pose: Pose, size: f32) -> Div {
     let center = 256. + pose.dx;
     div()
         .absolute()
-        .left(pt(center * unit - width / 2.))
-        .top(pt(453.5 * unit - height / 2.))
-        .w(pt(width))
-        .h(pt(height))
+        .left(px(center * unit - width / 2.))
+        .top(px(453.5 * unit - height / 2.))
+        .w(px(width))
+        .h(px(height))
         .rounded_full()
         .bg(gpui::Hsla::from(theme.text).opacity(0.1 * kept * pose.ground))
 }

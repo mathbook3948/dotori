@@ -3,7 +3,6 @@ use std::hash::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::window::zoom::pt;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AvailableSpace;
@@ -77,7 +76,7 @@ pub(crate) struct Hug {
 impl Edge {
     fn shift(self, room: Pixels, width: Pixels) -> Pixels {
         match self {
-            Edge::Start => pt(0.),
+            Edge::Start => px(0.),
             Edge::End => room - width,
         }
     }
@@ -173,7 +172,7 @@ impl Element for Hug {
             && (fitted.content, fitted.room, fitted.rem, fitted.scale) == key
         {
             let width = window.layout_bounds(laid.fit).size.width;
-            window.with_element_offset(point(self.edge.shift(room, width), pt(0.)), |window| {
+            window.with_element_offset(point(self.edge.shift(room, width), px(0.)), |window| {
                 self.child.prepaint(window, cx);
             });
             return;
@@ -213,7 +212,7 @@ impl Element for Hug {
             ((), Some(fitted))
         });
         layout_at(f32::from(width), window, cx);
-        window.with_element_offset(point(self.edge.shift(room, width), pt(0.)), |window| {
+        window.with_element_offset(point(self.edge.shift(room, width), px(0.)), |window| {
             self.child.prepaint(window, cx);
         });
         window.defer(cx, |window, _| window.refresh());

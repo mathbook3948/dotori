@@ -17,21 +17,12 @@ invalid:
 ---
 id: nothing-drawn-past-its-box
 valid:
-  - 'fn shown() -> Div { div().relative().pr(pt(5.)).child(div().absolute().right_0()) }'
-  - 'fn shown(shown: f32) -> Div { div().relative().top(pt(-14. * (1. - shown))) }'
+  - 'fn shown() -> Div { div().relative().pr(px(5.)).child(div().absolute().right_0()) }'
+  - 'fn shown(shown: f32) -> Div { div().relative().top(px(-14. * (1. - shown))) }'
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
-  - 'fn shown() -> Div { div().absolute().top(pt(-2.)) }'
-  - 'fn shown() -> Div { div().absolute().inset(pt(-RING)) }'
----
-id: window-lengths-are-points
-valid:
-  - 'fn shown() -> Div { div().p(pt(12.)).w(pt(SIDEBAR)) }'
-  - 'fn shown(width: f32) -> Div { div().w(px(width)) }'
-  - 'fn shown() -> Div { div().px(pt(12.)) }'
-invalid:
-  - 'fn shown() -> Div { div().p(px(12.)) }'
-  - 'fn shown() -> Div { div().w(px(SIDEBAR)) }'
+  - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'
+  - 'fn shown() -> Div { div().absolute().inset(px(-RING)) }'
 ---
 id: a-scroller-is-not-flex
 valid:
@@ -68,11 +59,11 @@ invalid:
 ---
 id: a-pulled-part-can-shrink
 valid:
-  - 'fn shown() -> Div { div().ml(pt(-3.)).child(copy_button(theme, "copy", false, false, 20., 14.)) }'
-  - 'fn shown() -> Div { div().id("more").flex().gap_1().ml(pt(-6.)).px_1p5() }'
-  - 'fn shown() -> Div { div().flex_none().ml(pt(3.)) }'
+  - 'fn shown() -> Div { div().ml(px(-3.)).child(copy_button(theme, "copy", false, false, 20., 14.)) }'
+  - 'fn shown() -> Div { div().id("more").flex().gap_1().ml(px(-6.)).px_1p5() }'
+  - 'fn shown() -> Div { div().flex_none().ml(px(3.)) }'
 invalid:
-  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(pt(-3.)) }'
-  - 'fn shown() -> Div { div().flex().flex_none().size(pt(20.)).ml(pt(-3.)) }'
-  - 'fn shown() -> Div { div().mr(pt(-6.)).flex_shrink_0() }'
-  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(pt(-(BUTTON - ICON) / 2.)).in_tab_order(theme).on_click(copy) }'
+  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(px(-3.)) }'
+  - 'fn shown() -> Div { div().flex().flex_none().size(px(20.)).ml(px(-3.)) }'
+  - 'fn shown() -> Div { div().mr(px(-6.)).flex_shrink_0() }'
+  - 'fn shown() -> Div { copy_button(theme, "copy", false, false, 20., 14.).ml(px(-(BUTTON - ICON) / 2.)).in_tab_order(theme).on_click(copy) }'

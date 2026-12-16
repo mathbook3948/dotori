@@ -10,7 +10,7 @@ pub struct SubSessionSpec {
     /// An absolute folder on this PC the work is about, which the sub-session works in.
     pub folder: Option<String>,
     /// The id of the provider the main session named. Without one, the first provider of the
-    /// PC running the main session runs it.
+    /// only PC that has any runs it.
     pub provider: Option<String>,
     /// The PC that runs it, as the PC running the main session wrote it down when it handed the
     /// job out. A job from before PCs were written down has none, and its PC is the one that

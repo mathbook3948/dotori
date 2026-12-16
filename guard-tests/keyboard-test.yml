@@ -7,4 +7,4 @@ invalid:
   - 'fn shown() -> Div { div().id("open").in_tab_order(theme).on_click(open).child(picture()) }'
   - 'fn shown() -> Div { div().id("open").in_tab_order(theme).children(pictures()) }'
   - 'fn shown() -> Div { div().id("open").in_tab_order(theme).rounded_full() }'
-  - 'fn shown() -> Div { div().id("open").in_tab_order(theme).on_click(open).rounded(pt(MD)) }'
+  - 'fn shown() -> Div { div().id("open").in_tab_order(theme).on_click(open).rounded(px(MD)) }'
