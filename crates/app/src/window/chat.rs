@@ -2351,13 +2351,13 @@ impl ChatView {
             .overflow_hidden()
             .bg(theme.surface)
             .cursor_pointer()
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)))
             .children(shown_picture.map(|picture| {
                 img(ImageSource::Render(picture))
                     .size_full()
                     .object_fit(ObjectFit::Contain)
-            }));
+            }))
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)));
         preview.style().aspect_ratio = Some(16. / 10.);
         Some(
             card(theme.warn_soft)
