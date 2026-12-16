@@ -71,16 +71,6 @@ const STEPS_PER_FRAME: usize = 2;
 const LEAST_SCALE: f32 = 0.3;
 const MOST_SCALE: f32 = 3.;
 const ZOOM_STEP: f32 = 1.25;
-
-/// How much a wheel turn of `rise` pixels with Ctrl or Cmd scales the map.
-///
-/// GPUI gives a positive `rise` when the wheel turns away from the person, or
-/// the fingers push up with the system's scroll direction, the same turn that
-/// scrolls a page back toward its top. Browsers, maps and drawing apps zoom in
-/// on that turn, so a positive rise grows the map and a negative one shrinks it.
-fn wheel_zoom(rise: f32) -> f32 {
-    (rise / 240.).exp()
-}
 const FIT_MARGIN: f32 = 56.;
 const FACT_LABEL_CHARS: usize = 16;
 const READ_FACTS_FROM: f32 = 1.6;
@@ -88,6 +78,10 @@ const DIMMED: f32 = 0.3;
 const CLICK_SLACK: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
+
+fn wheel_zoom(rise: f32) -> f32 {
+    (rise / 240.).exp()
+}
 
 /// Tells the memory page which fact the owner chose on the graph, or that they chose none.
 #[derive(Clone, Debug, PartialEq, Eq)]
