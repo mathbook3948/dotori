@@ -21,10 +21,10 @@ fix: $RECV.in_tab_order(theme).on_click($$$ARGS)
 id: a-ring-is-drawn-last
 language: rust
 severity: error
-message: A child added after `.in_tab_order(theme)` is drawn over the focus ring, which lies just inside the control's edge. Add every child first, then put the control in the tab order.
+message: The focus ring lies just inside the control's edge, on the corners the control has when `.in_tab_order(theme)` runs. A child added after it is drawn over the ring, and corners given after it leave the ring on other corners. Add every child and the corners first, then put the control in the tab order.
 note: |
-  Instead of `div().id("open").in_tab_order(theme).on_click(open).child(picture)`, write
-  `div().id("open").child(picture).in_tab_order(theme).on_click(open)`.
+  Instead of `div().id("open").in_tab_order(theme).on_click(open).child(picture).rounded_lg()`,
+  write `div().id("open").rounded_lg().child(picture).in_tab_order(theme).on_click(open)`.
 files:
   - crates/app/src/window/**/*.rs
 utils:
@@ -48,7 +48,7 @@ rule:
     all:
       - has:
           field: field
-          regex: ^(child|children)$
+          regex: ^(child|children|rounded.*)$
       - has:
           field: value
           matches: ringed

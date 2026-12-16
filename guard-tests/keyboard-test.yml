@@ -2,6 +2,9 @@ id: a-ring-is-drawn-last
 valid:
   - 'fn shown() -> Div { div().id("open").child(picture()).in_tab_order(theme).on_click(open) }'
   - 'fn shown() -> Div { div().child(button().in_tab_order(theme)).child(note()) }'
+  - 'fn shown() -> Div { div().id("open").rounded_full().in_tab_order(theme).on_click(open) }'
 invalid:
   - 'fn shown() -> Div { div().id("open").in_tab_order(theme).on_click(open).child(picture()) }'
   - 'fn shown() -> Div { div().id("open").in_tab_order(theme).children(pictures()) }'
+  - 'fn shown() -> Div { div().id("open").in_tab_order(theme).rounded_full() }'
+  - 'fn shown() -> Div { div().id("open").in_tab_order(theme).on_click(open).rounded(pt(MD)) }'
