@@ -711,6 +711,29 @@ async fn a_try_stops_before_a_tool_that_changes_things_and_says_which() {
 }
 
 #[tokio::test]
+async fn a_try_that_stopped_fetches_nothing_more() {
+    let web = prices(1);
+    let tried = check(
+        r#"async function check({ fetch, tools }) {
+  try { await tools.act_on_desktop({ element: 1 }); } catch (error) {}
+  try { await fetch("https://quotes.example/after", { method: "POST" }); } catch (error) {}
+}"#,
+        &Map::new(),
+        &web,
+        &NoSecrets,
+        &toolbox(&["act_on_desktop"]),
+        0,
+    )
+    .await
+    .expect("ran");
+    assert_eq!(tried.stopped_before.as_deref(), Some("act_on_desktop"));
+    assert!(
+        web.asked.lock().expect("unpoisoned").is_empty(),
+        "nothing went out after the stop"
+    );
+}
+
+#[tokio::test]
 async fn a_placeholder_from_the_vault_goes_into_fetch_and_never_into_a_tool() {
     let tools = toolbox(&["read_desktop"]);
     for arguments in [

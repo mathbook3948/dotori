@@ -337,6 +337,11 @@ struct Routine<'a> {
 
 impl Routine<'_> {
     async fn fetch(&self, args: &[Value]) -> Result<Value, String> {
+        if let Some(tool) = self.stopped_before() {
+            return Err(format!(
+                "the try stopped before `{tool}`; nothing is fetched after it"
+            ));
+        }
         if self.fetches.fetch_add(1, Ordering::SeqCst) >= FETCHES {
             return Err(format!("a check fetches at most {FETCHES} times a run"));
         }
