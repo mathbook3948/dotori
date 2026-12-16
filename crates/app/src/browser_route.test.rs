@@ -12,6 +12,12 @@ impl Toolbox for Echo {
     }
 }
 
+impl InTab for Echo {
+    fn run_in(&self, _tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        self.run(call)
+    }
+}
+
 fn call(name: &str) -> ToolCall {
     ToolCall {
         id: ToolCallId::new("1"),
@@ -94,6 +100,21 @@ mod linked {
         }
     }
 
+    impl InTab for Named {
+        fn run_in(
+            &self,
+            tab: String,
+            call: ToolCall,
+        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            Box::pin(async move {
+                Ok(ToolOutput::from(format!(
+                    "{} ran {} in tab {tab} with {}",
+                    self.0, call.name, call.input
+                )))
+            })
+        }
+    }
+
     fn config(name: &str, listen: bool) -> HubConfig {
         let folder: PathBuf =
             std::env::temp_dir().join(format!("dotori-route-{name}-{}", std::process::id()));
@@ -120,14 +141,14 @@ mod linked {
     async fn start_with(
         config: HubConfig,
         wanted: &[&str],
-        local: Arc<dyn Toolbox>,
+        local: Arc<dyn InTab>,
         running_job: Option<String>,
     ) -> (Arc<BrowserRoute>, Linked) {
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let own = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
         let linked = Linked { hub, keeper, own };
-        let route = BrowserRoute::new(Arc::clone(&local), local);
+        let route = BrowserRoute::new(Arc::clone(&local), local as Arc<dyn Toolbox>);
         route.link(
             linked.clone(),
             Arc::new(move |key: String| {
@@ -227,6 +248,16 @@ mod linked {
                 self.0.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(ToolOutput::from("acted"))
             })
+        }
+    }
+
+    impl InTab for Slow {
+        fn run_in(
+            &self,
+            _tab: String,
+            call: ToolCall,
+        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            self.run(call)
         }
     }
 
@@ -335,10 +366,11 @@ mod linked {
         (a_route, a)
     }
 
-    fn browse(name: &str) -> Browse {
+    fn browse(name: &str, run: &str) -> Browse {
         Browse {
             name: name.to_owned(),
             arguments: json!({ "code": "1" }),
+            tab: Tab::Run(run.to_owned()),
         }
     }
 
@@ -346,13 +378,30 @@ mod linked {
     async fn a_sub_sessions_browser_call_runs_on_the_browsers_pc_while_its_pc_runs_a_job() {
         let (a_route, _a) = browser_on_b("relay", true).await;
 
-        let ran = a_route.for_sub_session(browse("run_in_browser")).await;
-        let owner_only = a_route.for_sub_session(browse("fill")).await;
+        let ran = a_route
+            .for_sub_session(browse("run_in_browser", "first"))
+            .await
+            .expect("ran");
+        let other = a_route
+            .for_sub_session(browse("run_in_browser", "second"))
+            .await
+            .expect("ran");
+        let owner_only = a_route.for_sub_session(browse("fill", "first")).await;
 
+        let tab = |said: &str| {
+            said.strip_prefix("B ran run_in_browser in tab ")
+                .and_then(|rest| rest.strip_suffix(r#" with {"code":"1"}"#))
+                .map(str::to_owned)
+                .expect("ran in a tab on B")
+        };
+        assert!(tab(&ran).ends_with("-first"), "{ran}");
+        assert!(tab(&other).ends_with("-second"), "{other}");
         assert_eq!(
-            ran,
-            Ok(String::from(r#"B ran run_in_browser with {"code":"1"}"#))
+            tab(&ran).strip_suffix("-first"),
+            tab(&other).strip_suffix("-second"),
+            "both runs are named by A"
         );
+        assert!(Tab::run(&tab(&ran)).is_some(), "{ran}");
         assert!(owner_only.is_err(), "{owner_only:?}");
     }
 
@@ -361,7 +410,7 @@ mod linked {
         let (a_route, _a) = browser_on_b("no-job", false).await;
 
         let refused = a_route
-            .for_sub_session(browse("run_in_browser"))
+            .for_sub_session(browse("run_in_browser", "first"))
             .await
             .expect_err("refused");
 

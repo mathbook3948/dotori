@@ -22,6 +22,7 @@ use gpui::Styled;
 use gpui::Window;
 use gpui::point;
 use gpui::px;
+use gpui::relative;
 use gpui::size;
 
 /// Which edge of its room a [`hug`] keeps to when it is narrower than the room.
@@ -40,6 +41,13 @@ pub(crate) enum Edge {
 /// The hug itself always takes the whole room, so its room never depends on `child`: a box as
 /// wide as its words is rounded to the display's pixels, and at a scale such as 125% that can
 /// round below what the words take, so the last word breaks onto a line of its own.
+///
+/// `child` is drawn as the window's layout placed it, at the width found, so what follows the hug
+/// always starts below all of `child`. The width is found with layouts of `child` alone, and
+/// those see the room rounded to the display's pixels, up to half a pixel narrower than the room
+/// the window's layout gave: a line that just fits there breaks in them. So the width found only
+/// reaches the window's layout in the next frame, and the frame that finds it draws `child` as
+/// its layouts placed it.
 pub(crate) fn hug(
     id: impl Into<ElementId>,
     content: impl Hash,
@@ -66,6 +74,23 @@ pub(crate) struct Hug {
     child: AnyElement,
 }
 
+impl Edge {
+    fn shift(self, room: Pixels, width: Pixels) -> Pixels {
+        match self {
+            Edge::Start => pt(0.),
+            Edge::End => room - width,
+        }
+    }
+}
+
+/// What a [`Hug`] asked the window's layout for: the box `child` sits in at the width found last,
+/// the pieces placed in `child`, and that width.
+pub(crate) struct Laid {
+    fit: LayoutId,
+    placed: Vec<LayoutId>,
+    fitted: Option<Fitted>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Fitted {
     content: u64,
@@ -90,7 +115,7 @@ impl IntoElement for Hug {
 }
 
 impl Element for Hug {
-    type RequestLayoutState = Vec<LayoutId>;
+    type RequestLayoutState = Laid;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -103,15 +128,31 @@ impl Element for Hug {
 
     fn request_layout(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let (child, placed) = placing(|| self.child.request_layout(window, cx));
+        let id = id.expect("a hug has an id");
+        let fitted = window.with_element_state(id, |kept: Option<Option<Fitted>>, _| {
+            let fitted = kept.flatten();
+            (fitted, fitted)
+        });
+        let mut fit = Style::default();
+        if let Some(fitted) = fitted {
+            fit.size.width = fitted.width.into();
+            fit.max_size.width = relative(1.).into();
+        }
+        let fit = window.request_layout(fit, [child], cx);
         let mut style = Style::default();
         style.refine(&self.style);
-        (window.request_layout(style, [child], cx), placed)
+        let laid = Laid {
+            fit,
+            placed,
+            fitted,
+        };
+        (window.request_layout(style, [fit], cx), laid)
     }
 
     fn prepaint(
@@ -119,7 +160,7 @@ impl Element for Hug {
         id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        placed: &mut Self::RequestLayoutState,
+        laid: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
@@ -127,6 +168,17 @@ impl Element for Hug {
         let content = self.content;
         let rem = window.rem_size();
         let scale = window.scale_factor();
+        let key = (content, room, rem, scale);
+        if let Some(fitted) = laid.fitted
+            && (fitted.content, fitted.room, fitted.rem, fitted.scale) == key
+        {
+            let width = window.layout_bounds(laid.fit).size.width;
+            window.with_element_offset(point(self.edge.shift(room, width), pt(0.)), |window| {
+                self.child.prepaint(window, cx);
+            });
+            return;
+        }
+        let placed = &laid.placed;
         let child = &mut self.child;
         let mut layout_at = |width: f32, window: &mut Window, cx: &mut App| {
             let space = size(
@@ -144,23 +196,13 @@ impl Element for Hug {
                 })
                 .collect::<Vec<_>>()
         };
+        let wide = layout_at(f32::from(room), window, cx);
+        let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
+        let width = px(narrowest(f32::from(room), reach, |width| {
+            same(&layout_at(width, window, cx), &wide)
+        }));
         let id = id.expect("a hug has an id");
-        let width = window.with_element_state(id, |fitted: Option<Fitted>, window| {
-            let width = match fitted {
-                Some(fitted)
-                    if (fitted.content, fitted.room, fitted.rem, fitted.scale)
-                        == (content, room, rem, scale) =>
-                {
-                    fitted.width
-                }
-                _ => {
-                    let wide = layout_at(f32::from(room), window, cx);
-                    let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
-                    px(narrowest(f32::from(room), reach, |width| {
-                        same(&layout_at(width, window, cx), &wide)
-                    }))
-                }
-            };
+        window.with_element_state(id, |_: Option<Option<Fitted>>, _| {
             let fitted = Fitted {
                 content,
                 room,
@@ -168,16 +210,13 @@ impl Element for Hug {
                 scale,
                 width,
             };
-            (width, fitted)
+            ((), Some(fitted))
         });
         layout_at(f32::from(width), window, cx);
-        let shift = match self.edge {
-            Edge::Start => pt(0.),
-            Edge::End => room - width,
-        };
-        window.with_element_offset(point(shift, pt(0.)), |window| {
+        window.with_element_offset(point(self.edge.shift(room, width), pt(0.)), |window| {
             self.child.prepaint(window, cx);
         });
+        window.defer(cx, |window, _| window.refresh());
     }
 
     fn paint(

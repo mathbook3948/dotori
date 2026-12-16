@@ -242,8 +242,8 @@ pub(crate) fn attached(block: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "The owner's instructions, in the owner's own words. Keep them in every reply. To change \
-         them, use `edit_instructions` when the owner asks.\n{block}"
+        "The owner's instructions, in the owner's own words. They hold until the owner changes \
+         them. To change them, use `edit_instructions` when the owner asks.\n{block}"
     ))
 }
 

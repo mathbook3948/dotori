@@ -453,6 +453,10 @@ impl AssetSource for Assets {
             SharedString::new_static(SPINNER_ICON),
             SharedString::new_static(PLUS_ICON),
             SharedString::new_static(MENU_ICON),
+            SharedString::new_static(MINUS_ICON),
+            SharedString::new_static(LIST_ICON),
+            SharedString::new_static(GRAPH_ICON),
+            SharedString::new_static(FIT_ICON),
         ])
     }
 }
@@ -503,6 +507,14 @@ pub(crate) const SCREEN_ICON: &str = "icons/screen.svg";
 pub(crate) const PLUG_ICON: &str = "icons/plug.svg";
 /// The plus that adds a row to a list.
 pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
+/// A minus, for zooming out.
+pub(crate) const MINUS_ICON: &str = "icons/minus.svg";
+/// Lines, for showing something as a list.
+pub(crate) const LIST_ICON: &str = "icons/list.svg";
+/// Joined dots, for showing something as a graph.
+pub(crate) const GRAPH_ICON: &str = "icons/graph.svg";
+/// Four corners, for fitting everything in view.
+pub(crate) const FIT_ICON: &str = "icons/fit.svg";
 /// The mark of KakaoTalk, for the Kakao PlayMCP connector.
 pub(crate) const KAKAO_ICON: &str = "icons/kakaotalk.svg";
 /// The mark of Notion, for the connector of the same name.
@@ -588,7 +600,23 @@ pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 /// Two bars, for the chat window's menu.
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
-const ICONS: [(&str, &str); 60] = [
+const ICONS: [(&str, &str); 64] = [
+    (
+        MINUS_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg>"#,
+    ),
+    (
+        LIST_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>"#,
+    ),
+    (
+        GRAPH_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.4 6.4l7.2.9M6.8 8.4l2.3 7.2M16.5 10.1l-4.9 6"/></svg>"#,
+    ),
+    (
+        FIT_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>"#,
+    ),
     (
         MENU_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M6 9h12M6 15h12"/></svg>"#,

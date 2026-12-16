@@ -22,6 +22,23 @@ fn config() -> BrowserConfig {
     }
 }
 
+async fn held_tab() -> (Arc<OpenTab>, tokio::sync::OwnedMutexGuard<()>) {
+    let tab = Arc::new(OpenTab::new(
+        Tab::Main,
+        String::from("target"),
+        String::from("session"),
+        String::from("frame"),
+    ));
+    let acting = Arc::clone(&tab.acting).lock_owned().await;
+    (tab, acting)
+}
+
+fn popup_of(browser: &Browser) -> Option<(String, String)> {
+    browser
+        .shown_tab()
+        .and_then(|shown| shown.popup.lock().expect("unpoisoned").clone())
+}
+
 fn browser() -> Arc<Browser> {
     Browser::new(config())
 }
@@ -79,12 +96,16 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 async fn in_page(running: &Running, expression: &str) -> Value {
+    let main = running
+        .tabs
+        .of_tab(&Tab::Main)
+        .expect("the main tab is open");
     running
         .cdp
         .send(
             "Runtime.evaluate",
             json!({ "expression": expression, "returnByValue": true, "awaitPromise": true }),
-            Some(&running.session),
+            Some(&main.session),
         )
         .await
         .expect("evaluated")
@@ -144,13 +165,19 @@ const LOADING: &str = "data:text/html,<html><body>\
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_click_waits_until_nothing_covers_its_element() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go(LOADING)
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go(LOADING)
+    .await
+    .expect("opened");
     let driver = Driver {
-        page: Page { running: &running },
+        page: Page {
+            running: &running,
+            tab: &main,
+        },
     };
     let body = String::from(
         "for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Next' }).click();\n\
@@ -188,13 +215,19 @@ const WRAPPED: &str = "data:text/html,<html><body>\
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_click_lands_on_a_wrapped_link_and_a_box_already_checked_is_left_alone() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go(WRAPPED)
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go(WRAPPED)
+    .await
+    .expect("opened");
     let driver = Driver {
-        page: Page { running: &running },
+        page: Page {
+            running: &running,
+            tab: &main,
+        },
     };
     let outcome = run_code(
         &driver,
@@ -221,11 +254,17 @@ const SHOP: &str = "data:text/html,<html><head><title>Shop</title></head><body>\
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_playwright_script_fills_clicks_and_reads_the_page() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    let page = Page { running: &running };
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
     page.go(SHOP).await.expect("opened");
     let driver = Driver {
-        page: Page { running: &running },
+        page: Page {
+            running: &running,
+            tab: &main,
+        },
     };
     let body = String::from(
         "await page.getByLabel('Name').fill('도토리');\n\
@@ -298,14 +337,14 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
     assert_eq!(
         used_profile(&browser).join("DevToolsActivePort").exists(),
         cfg!(windows),
         "only Windows opens a DevTools port another program could find"
     );
     if cfg!(target_os = "linux")
-        && let Some(id) = running.child.id()
+        && let Some(id) = running.child.lock().await.id()
     {
         let environment = std::fs::read(format!("/proc/{id}/environ")).expect("environment");
         assert!(
@@ -314,7 +353,10 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
         );
     }
     let cdp = Arc::clone(&running.cdp);
-    let page = Page { running: &running };
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
     page.go(FORM).await.expect("opened");
     let shown = page.snapshot().await.expect("read");
     assert!(shown.contains("Title: Form"), "{shown}");
@@ -365,7 +407,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     let second = Browser::new(config.clone());
     drop(
         second
-            .page()
+            .open(&Tab::Main)
             .await
             .expect("the browser of an owner that is gone made way"),
     );
@@ -377,8 +419,11 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_page_sees_no_automation_and_no_trace_of_dotori() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    let page = Page { running: &running };
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
     page.go(FORM).await.expect("opened");
     page.snapshot().await.expect("read");
 
@@ -536,7 +581,7 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
             .is_err(),
         "a browser the owner never took is not handed back"
     );
-    *browser.owner.lock().await = Some(Arc::clone(&browser.acting).lock_owned().await);
+    *browser.owner.lock().await = Some(held_tab().await);
     asks.send(Ask::Give).expect("sent");
 
     let said = time::timeout(Duration::from_secs(5), asked)
@@ -599,7 +644,7 @@ async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so
             .is_err()
     );
 
-    *browser.owner.lock().await = Some(Arc::clone(&browser.acting).lock_owned().await);
+    *browser.owner.lock().await = Some(held_tab().await);
     asks.send(Ask::Watch(false)).expect("sent");
 
     let said = time::timeout(Duration::from_secs(5), asked)
@@ -665,9 +710,15 @@ const PICKS: &str = "data:text/html,<html><body style=\"margin:0\">\
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_select_or_date_under_the_owners_click_becomes_a_picker() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    Page { running: &running }.go(PICKS).await.expect("opened");
-    let (cdp, session) = (Arc::clone(&running.cdp), running.session.clone());
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go(PICKS)
+    .await
+    .expect("opened");
+    let (cdp, session) = (Arc::clone(&running.cdp), main.session.clone());
     drop(running);
 
     let select = in_world(&cdp, &session, &format!("({PICKABLE})(50, 25)"))
@@ -712,19 +763,16 @@ async fn a_select_or_date_under_the_owners_click_becomes_a_picker() {
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_window_the_page_opens_is_followed_until_it_closes() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    let (cdp, session) = (Arc::clone(&running.cdp), running.session.clone());
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let (cdp, session) = (Arc::clone(&running.cdp), main.session.clone());
     drop(running);
-    let popup = || {
-        browser
-            .shown
-            .lock()
-            .expect("unpoisoned")
-            .as_ref()
-            .and_then(|shown| shown.popup.clone())
-    };
+    let popup = || popup_of(&browser);
 
-    Page { running: &browser.page().await.expect("running") }
+    let (running, main) = browser.open(&Tab::Main).await.expect("running");
+    Page {
+        running: &running,
+        tab: &main,
+    }
         .go("data:text/html,<a href=\"about:blank\" target=\"_blank\" style=\"position:absolute;left:0;top:0;width:200px;height:50px;display:block\">log in</a>")
         .await
         .expect("opened");
@@ -772,9 +820,9 @@ async fn a_window_the_page_opens_is_followed_until_it_closes() {
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_popup_to_a_refused_address_never_loads_it() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    let (cdp, session) = (Arc::clone(&running.cdp), running.session.clone());
-    Page { running: &running }
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let (cdp, session) = (Arc::clone(&running.cdp), main.session.clone());
+    Page { running: &running, tab: &main }
         .go("data:text/html,<a href=\"http://127.0.0.1:9/secret\" target=\"_blank\" style=\"position:absolute;left:0;top:0;width:200px;height:50px;display:block\">open</a>")
         .await
         .expect("opened");
@@ -790,12 +838,7 @@ async fn a_popup_to_a_refused_address_never_loads_it() {
     }
     let mut popup = None;
     for _ in 0..50 {
-        popup = browser
-            .shown
-            .lock()
-            .expect("unpoisoned")
-            .as_ref()
-            .and_then(|shown| shown.popup.clone());
+        popup = popup_of(&browser);
         if popup.is_some() {
             break;
         }
@@ -883,7 +926,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     let a_logins = Arc::new(HeldLogins::default());
     let a = made("a", Arc::clone(&a_logins));
     {
-        let running = a.page().await.expect("a started");
+        let (running, _) = a.open(&Tab::Main).await.expect("a started");
         running
             .cdp
             .send(
@@ -916,7 +959,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     let b_logins = Arc::new(HeldLogins::default());
     b_logins.carry(copied.clone());
     let b = made("b", Arc::clone(&b_logins));
-    let running = b.page().await.expect("b started");
+    let (running, _) = b.open(&Tab::Main).await.expect("b started");
     let cookies = running
         .cdp
         .send("Storage.getCookies", json!({}), None)
@@ -981,8 +1024,11 @@ const FRAMED: &str = "data:text/html,<html><head><title>Framed</title></head><bo
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    let page = Page { running: &running };
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
     page.go(FRAMED).await.expect("opened");
     page.settle().await.expect("settled");
 
@@ -1002,9 +1048,9 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
     let site = site(&[]).await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
-    let running = browser.page().await.expect("started");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
     let cdp = Arc::clone(&running.cdp);
-    let session = running.session.clone();
+    let session = main.session.clone();
     let going = tokio::spawn(async move {
         cdp.send(
             "Page.navigate",
@@ -1048,7 +1094,10 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
         .await
         .expect("answered");
     going.await.expect("joined").expect("navigated");
-    let page = Page { running: &running };
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
     page.settle().await.expect("settled");
 
     let body = page
@@ -1084,7 +1133,8 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
         heard,
     );
     let mode = |browser: &Browser| browser.screen.state.lock().expect("unpoisoned")["mode"].clone();
-    let acting = Arc::clone(&browser.acting).lock_owned().await;
+    let (_, main) = browser.open(&Tab::Main).await.expect("running");
+    let acting = Arc::clone(&main.acting).lock_owned().await;
 
     asks.send(Ask::Take).expect("sent");
     for _ in 0..50 {
@@ -1101,7 +1151,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
 
     assert!(browser.owner.lock().await.is_none());
     assert_eq!(mode(&browser), "idle");
-    assert!(browser.acting.try_lock().is_ok());
+    assert!(main.acting.try_lock().is_ok());
 
     asks.send(Ask::Take).expect("sent");
     for _ in 0..200 {
@@ -1137,11 +1187,14 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
     );
     let mode = |browser: &Browser| browser.screen.state.lock().expect("unpoisoned")["mode"].clone();
     let laid_out = async |browser: &Browser| {
-        let running = browser.page().await.expect("running");
-        Page { running: &running }
-            .evaluate("[innerWidth, innerHeight, devicePixelRatio]")
-            .await
-            .expect("measured")
+        let (running, main) = browser.open(&Tab::Main).await.expect("running");
+        Page {
+            running: &running,
+            tab: &main,
+        }
+        .evaluate("[innerWidth, innerHeight, devicePixelRatio]")
+        .await
+        .expect("measured")
     };
     asks.send(Ask::Take).expect("sent");
     for _ in 0..200 {
@@ -1507,8 +1560,14 @@ impl Watched {
     }
 
     async fn open(&self, url: &str) {
-        let running = self.browser.page().await.expect("started");
-        Page { running: &running }.go(url).await.expect("opened");
+        let (running, main) = self.browser.open(&Tab::Main).await.expect("started");
+        Page {
+            running: &running,
+            tab: &main,
+        }
+        .go(url)
+        .await
+        .expect("opened");
     }
 
     async fn read(&self) -> String {
@@ -1519,8 +1578,17 @@ impl Watched {
     }
 
     async fn in_page(&self, expression: &str) -> Value {
-        let running = self.browser.page().await.expect("running");
+        let (running, _) = self.browser.open(&Tab::Main).await.expect("running");
         in_page(&running, expression).await
+    }
+
+    fn chooser(&self) -> Option<Value> {
+        self.browser
+            .running
+            .try_lock()
+            .ok()
+            .and_then(|running| running.as_ref()?.tabs.of_tab(&Tab::Main))
+            .and_then(|main| chooser(&main))
     }
 
     fn call(
@@ -1896,15 +1964,13 @@ async fn no_code_runs_while_a_card_waits_or_on_a_page_dotori_typed_into() {
         .await;
     shown.await.expect("joined").expect("closed");
     {
-        let running = window.browser.page().await.expect("running");
-        let page = Page { running: &running };
+        let (running, main) = window.browser.open(&Tab::Main).await.expect("running");
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
         let (_, loader) = page.document().await.expect("a document");
-        running
-            .marks
-            .lock()
-            .expect("unpoisoned")
-            .sealed
-            .insert(loader);
+        main.marks.lock().expect("unpoisoned").sealed.insert(loader);
     }
     let sealed = window
         .call(
@@ -2218,19 +2284,18 @@ async fn another_window_refuses_a_card_until_read_page_reloads_and_one_opened_du
     window.open("https://shop.test/login").await;
     window.read().await;
     let open_another = |browser: Arc<Browser>| async move {
-        let running = browser.page().await.expect("running");
-        running
-            .cdp
-            .send("Target.createTarget", json!({ "url": "about:blank" }), None)
-            .await
-            .expect("another window");
+        let (running, main) = browser.open(&Tab::Main).await.expect("running");
+        open_window(&running, &main).await;
     };
     let pages = |browser: Arc<Browser>| async move {
-        let running = browser.page().await.expect("running");
-        other_pages(&Page { running: &running })
-            .await
-            .expect("pages")
-            .len()
+        let (running, main) = browser.open(&Tab::Main).await.expect("running");
+        other_pages(&Page {
+            running: &running,
+            tab: &main,
+        })
+        .await
+        .expect("pages")
+        .len()
     };
     open_another(Arc::clone(&window.browser)).await;
     assert_eq!(pages(Arc::clone(&window.browser)).await, 1);
@@ -2702,11 +2767,14 @@ return { sum: a + b, keys, next: new Counter(1).next(), second, merged, replaced
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn ordinary_javascript_runs_beside_the_page() {
     let browser = browser();
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go(PAGE_FOR_JS)
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go(PAGE_FOR_JS)
+    .await
+    .expect("opened");
     drop(running);
     let tools = browser.tools();
     let result = tools[0]
@@ -3504,11 +3572,14 @@ async fn a_passkey_request_is_turned_down_on_the_page_its_frames_and_its_windows
     ])
     .await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go("https://shop.test/passkey")
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go("https://shop.test/passkey")
+    .await
+    .expect("opened");
 
     let said = time::timeout(Duration::from_secs(10), in_page(&running, "both()"))
         .await
@@ -3521,7 +3592,7 @@ async fn a_passkey_request_is_turned_down_on_the_page_its_frames_and_its_windows
             .send(
                 "Input.dispatchMouseEvent",
                 json!({ "type": kind, "x": 20, "y": 20, "button": "left", "clickCount": 1 }),
-                Some(&running.session),
+                Some(&main.session),
             )
             .await
             .expect("clicked");
@@ -3570,11 +3641,14 @@ async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
     ])
     .await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go("https://shop.test/sign-in")
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go("https://shop.test/sign-in")
+    .await
+    .expect("opened");
     let ended = |expression: &'static str| {
         let running = &running;
         async move {
@@ -3618,20 +3692,26 @@ async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
         &site.folder,
         Some(site.chrome_with_every_feature()),
     ));
-    let running = browser.page().await.expect("started");
-    Page { running: &running }
-        .go("https://shop.test/sign-in")
-        .await
-        .expect("opened");
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go("https://shop.test/sign-in")
+    .await
+    .expect("opened");
     let said = time::timeout(Duration::from_secs(10), in_page(&running, "account()"))
         .await
         .expect("the chooser closed");
     assert_eq!(said, "NetworkError");
 
-    Page { running: &running }
-        .go("https://shop.test/fedcm-page")
-        .await
-        .expect("opened");
+    Page {
+        running: &running,
+        tab: &main,
+    }
+    .go("https://shop.test/fedcm-page")
+    .await
+    .expect("opened");
     let mut told = Value::Null;
     for _ in 0..100 {
         told = in_page(&running, "window.told").await;
@@ -3794,7 +3874,7 @@ async fn files_go_to_an_input_its_label_and_the_chooser_a_button_opens() {
             .await,
         "one:first.txt/5;many:first.txt/5,second.txt/3;labeled:second.txt/3;hid:first.txt/5;"
     );
-    assert!(window.browser.chooser().is_none());
+    assert!(window.chooser().is_none());
 }
 
 #[tokio::test]
@@ -3950,10 +4030,7 @@ async fn a_chooser_opened_by_a_frame_of_another_host_takes_no_file() {
         .await
         .expect("joined")
         .expect("clicked");
-    assert!(
-        window.browser.chooser().is_some(),
-        "the frame opened a chooser"
-    );
+    assert!(window.chooser().is_some(), "the frame opened a chooser");
     let refused = window
         .call(UPLOAD, json!({ "files": [first], "site": "shop.test" }))
         .await
@@ -3961,4 +4038,233 @@ async fn a_chooser_opened_by_a_frame_of_another_host_takes_no_file() {
         .expect_err("another host");
 
     assert!(refused.contains("would go to up.shop.test"), "{refused}");
+}
+
+async fn open_window(running: &Running, tab: &OpenTab) {
+    running
+        .cdp
+        .send(
+            "Runtime.evaluate",
+            json!({ "expression": "window.open('about:blank#opened', '_blank', 'noopener')", "userGesture": true }),
+            Some(&tab.session),
+        )
+        .await
+        .expect("opened a window");
+}
+
+fn titled(title: &str) -> String {
+    format!("data:text/html,<html><head><title>{title}</title></head><body>{title}</body></html>")
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn two_runs_browse_at_once_each_in_a_tab_of_its_own() {
+    let browser = browser();
+    let run = Tab::Run(String::from("mail"));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let (_, other) = browser.open(&run).await.expect("a tab of its own");
+    assert!(!Arc::ptr_eq(&main, &other));
+    for (tab, title) in [(&main, "Main"), (&other, "Mail")] {
+        Page {
+            running: &running,
+            tab,
+        }
+        .go(&titled(title))
+        .await
+        .expect("opened");
+    }
+    let tools = browser.tools();
+    let (code, read) = (&tools[0], &tools[1]);
+
+    let slow = code.call_in(
+        run.clone(),
+        json!({ "code": "await page.waitForTimeout(3000); return await page.title();" }),
+    );
+    let quick = async {
+        let started = Instant::now();
+        let read = read.call_in(Tab::Main, json!({})).await;
+        (read, started.elapsed())
+    };
+    let (slow, (quick, took)) = tokio::join!(slow, quick);
+
+    let quick = quick.expect("read");
+    assert!(quick.contains("Title: Main"), "{quick}");
+    assert!(
+        took < Duration::from_secs(2),
+        "the main session did not wait for the other run: {took:?}"
+    );
+    let slow = slow.expect("ran");
+    assert!(slow.starts_with("Returned: Mail"), "{slow}");
+    let again = read
+        .call_in(run, json!({}))
+        .await
+        .expect("read the other tab");
+    assert!(again.contains("Title: Mail"), "{again}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_tab_closes_only_the_windows_its_own_page_opened() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let (_, other) = browser
+        .open(&Tab::Run(String::from("mail")))
+        .await
+        .expect("a tab of its own");
+    let page = |tab| Page {
+        running: &running,
+        tab,
+    };
+    page(&other).go(&titled("Mail")).await.expect("opened");
+    open_window(&running, &other).await;
+    let mut opened = Vec::new();
+    for _ in 0..50 {
+        opened = other_pages(&page(&other)).await.expect("listed");
+        if !opened.is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(opened.len(), 1, "the other tab's window is its own");
+    assert!(
+        other_pages(&page(&main)).await.expect("listed").is_empty(),
+        "another run's tab and window are not the main tab's"
+    );
+
+    assert!(!browser.close_others(&page(&main)).await.expect("closed"));
+    assert_eq!(
+        other_pages(&page(&other)).await.expect("listed"),
+        opened,
+        "closing the main tab's windows leaves other tabs alone"
+    );
+    assert!(browser.close_others(&page(&other)).await.expect("closed"));
+    assert!(other_pages(&page(&other)).await.expect("listed").is_empty());
+    assert_eq!(
+        page(&other).evaluate("document.title").await.expect("read"),
+        json!("Mail")
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_least_used_tab_of_another_run_closes_when_too_many_are_open() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let mut runs = Vec::new();
+    for n in 1..MOST_TABS {
+        let run = Tab::Run(format!("run-{n}"));
+        browser.open(&run).await.expect("opened");
+        runs.push(run);
+    }
+    let (_, newest) = browser.open(&runs[0]).await.expect("used again");
+
+    browser
+        .open(&Tab::Run(String::from("one-more")))
+        .await
+        .expect("opened past the most");
+
+    assert!(
+        running
+            .tabs
+            .of_tab(&Tab::Main)
+            .is_some_and(|tab| Arc::ptr_eq(&tab, &main))
+    );
+    assert!(
+        running
+            .tabs
+            .of_tab(&runs[0])
+            .is_some_and(|tab| Arc::ptr_eq(&tab, &newest))
+    );
+    assert!(
+        running.tabs.of_tab(&runs[1]).is_none(),
+        "the least used tab closed"
+    );
+    assert_eq!(running.tabs.all().len(), MOST_TABS);
+}
+
+const FRAMED_OPENER: &str =
+    "<html><body><iframe src=\"https://other.test/opens\"></iframe></body></html>";
+const OPENS: &str = "<html><body><script>window.opens = () => window.open('about:blank#from-frame');</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_window_a_frame_from_another_site_opens_belongs_to_the_frames_tab() {
+    let site = site(&[("/framed", FRAMED_OPENER), ("/opens", OPENS)]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page {
+        running: &running,
+        tab: &main,
+    };
+    page.go("https://shop.test/framed").await.expect("opened");
+    let mut frame = None;
+    for _ in 0..50 {
+        frame = running
+            .tabs
+            .found
+            .lock()
+            .expect("unpoisoned")
+            .by_session
+            .iter()
+            .find(|(session, tab)| Arc::ptr_eq(tab, &main) && **session != main.session)
+            .map(|(session, _)| session.clone());
+        if frame.is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    let frame = frame.expect("the other site's frame runs in a process of its own");
+    running
+        .cdp
+        .send(
+            "Runtime.evaluate",
+            json!({ "expression": "window.opens()", "userGesture": true }),
+            Some(&frame),
+        )
+        .await
+        .expect("opened a window");
+
+    let mut opened = Vec::new();
+    for _ in 0..50 {
+        opened = other_pages(&page).await.expect("listed");
+        if !opened.is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        opened.len(),
+        1,
+        "the window is the main tab's and stays open"
+    );
+    time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(other_pages(&page).await.expect("listed"), opened);
+    assert!(popup_of(&browser).is_some(), "the chat window follows it");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_window_stays_on_the_tab_the_owner_holds() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let run = Tab::Run(String::from("mail"));
+    let (_, other) = browser.open(&run).await.expect("a tab of its own");
+    browser.show(&running, &other, false).await;
+    browser.held.send_replace(Some(run.clone()));
+
+    browser.show_main().await;
+    browser.show(&running, &main, true).await;
+
+    assert!(
+        browser
+            .shown_tab()
+            .is_some_and(|shown| Arc::ptr_eq(&shown, &other))
+    );
+    browser.held.send_replace(None);
+    browser.show_main().await;
+    assert!(
+        browser
+            .shown_tab()
+            .is_some_and(|shown| Arc::ptr_eq(&shown, &main))
+    );
 }

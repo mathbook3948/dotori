@@ -136,7 +136,9 @@ async fn a_browser_tool_runs_here_while_this_pc_holds_the_browser_and_else_throu
 
     let here = tool.call(json!({ "url": "a" })).await;
     holds.store(false, std::sync::atomic::Ordering::SeqCst);
-    let there = tool.call(json!({ "url": "b" })).await;
+    let there = tool
+        .call_in(Tab::Run(String::from("run")), json!({ "url": "b" }))
+        .await;
 
     assert_eq!(here, Ok(String::from("read here")));
     assert_eq!(there, Ok(String::from("ran read_page on the browser's PC")));
@@ -145,6 +147,7 @@ async fn a_browser_tool_runs_here_while_this_pc_holds_the_browser_and_else_throu
         [Browse {
             name: String::from("read_page"),
             arguments: json!({ "url": "b" }),
+            tab: Tab::Run(String::from("run")),
         }]
     );
 }

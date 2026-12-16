@@ -261,12 +261,25 @@ pub(crate) struct ChatView {
     showing: Showing,
 }
 
-/// What the chat window shows: the conversation, or a page it turned to.
+/// What the chat window shows: the conversation, a page it turned to, or a card over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Showing {
     Chat,
+    /// A page in the conversation's place. Leaving it finds the drawer as it was.
     Settings,
+    /// A modal card over the conversation, such as the memory, the routines or the skills.
+    /// Closing it leaves to the bare conversation, never to the drawer it came from.
     Kept,
+}
+
+impl Showing {
+    /// Whether leaving this goes back to a drawer that was open when it opened.
+    pub(crate) fn returns_to_drawer(self) -> bool {
+        match self {
+            Self::Settings => true,
+            Self::Chat | Self::Kept => false,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -440,7 +453,8 @@ impl ChatView {
             self.keep_settings(cx);
         }
         if self.showing == Showing::Chat && showing != Showing::Chat {
-            self.drawer_behind = self.drawer.is_some_and(|drawer| drawer.opens());
+            self.drawer_behind =
+                showing.returns_to_drawer() && self.drawer.is_some_and(|drawer| drawer.opens());
         }
         self.showing = showing;
         if showing != Showing::Chat {
