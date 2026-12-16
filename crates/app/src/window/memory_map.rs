@@ -73,6 +73,7 @@ const FACT_LABEL_CHARS: usize = 16;
 const READ_FACTS_FROM: f32 = 1.6;
 const DIMMED: f32 = 0.3;
 const FAR_FADE: f32 = 0.45;
+const RESHAPE_FROM: f32 = 0.2;
 const CLICK_SLACK: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
@@ -464,7 +465,11 @@ impl MapView {
         let size = self.bounds.size;
         let room = |length: Pixels| (f32::from(length) - 2. * FIT_MARGIN).max(1.);
         let view = (room(size.width), room(size.height));
-        if !self.stale && self.arranged_for == Some(view) {
+        let same_shape = self.arranged_for.is_some_and(|(wide, tall)| {
+            let (before, now) = (wide / tall, view.0 / view.1);
+            (now / before - 1.).abs() < RESHAPE_FROM
+        });
+        if !self.stale && same_shape {
             return;
         }
         let homes = self.homes();

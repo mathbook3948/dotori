@@ -467,3 +467,29 @@ fn a_wheel_turned_toward_the_person_with_cmd_zooms_out(cx: &mut TestAppContext) 
     );
     assert!(after < before, "{before} -> {after}");
 }
+
+#[gpui::test]
+fn resizing_the_window_a_little_keeps_the_map_where_it_is(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map-resize");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let (fact, before) = view.read_with(cx, |view, _| {
+        let fact = fact_node(view, &id);
+        (fact, view.layout.at(fact))
+    });
+    view.update(cx, |view, _| view.layout.shift(fact, 40., 0., &[]));
+    cx.simulate_resize(size(px(900.), px(650.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.layout.at(fact), Spot::new(before.x + 40., before.y));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
