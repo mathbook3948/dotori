@@ -24,8 +24,9 @@
 - 다른 프로그램은 모두 `crates/native`가 만든 명령으로 시작해서 Windows에서 콘솔 창 없이 띄운다.
 - 프로그램은 `crates/native`의 `spawn`과 `spawn_async`로만 시작하고, 끝까지 기다릴 때는 같은 곳의 `status`와 `output`을 쓴다.
 - 다른 곳에서 명령을 직접 만들거나 시작하지 못하게 clippy의 `disallowed-methods`가 막고, 테스트와 xtask만 예외다.
-- 모델이 곧바로 실행할 수 있는 파일은 `writing` 안에서 열고, 쓰고, 닫는다. 디스크 동기화는 `writing` 밖에서 `sync_written`으로 한다.
-- Windows는 자식에게 표시한 핸들만 넘기므로 `writing`이 기다리지 않는다.
+- 모델이 곧바로 실행할 수 있는 파일은 `writing` 안에서 열고, 쓰고, 닫는다.
+- 그 파일의 디스크 동기화는 `writing` 밖에서 `sync_written`으로 한다.
+- Windows에서는 `writing`이 프로그램 시작을 막지 않는다.
 - `writing`이 도는 동안에는 어떤 프로그램도 시작하지 않아서, 자식 프로세스가 쓰는 중인 파일을 물려받지 않는다.
 - cmd와 PowerShell은 창 프로그램이 끝나기를 기다리지 않아서, 터미널 명령의 출력이 프롬프트 뒤에 찍히고 종료 코드가 남지 않는다.
 - 앱은 Windows에서만 창 핸들을 묻는다.
