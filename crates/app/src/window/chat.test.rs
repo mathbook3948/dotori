@@ -3249,6 +3249,51 @@ fn a_wheel_turn_builds_only_the_lines_in_sight_however_long_the_conversation(
 }
 
 #[gpui::test]
+fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, _wired) = long_conversation(500, cx);
+    let above_the_end = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.scroll.max_offset().height + view.scroll.offset().y
+        })
+    };
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    let start = above_the_end(cx);
+    let mut last = start;
+    let mut back = Vec::new();
+    for _ in 0..12 {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+            ..Default::default()
+        });
+        for _ in 0..3 {
+            std::thread::sleep(crate::window::motion::WHEEL.duration / 10);
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let now = above_the_end(cx);
+            if now < last {
+                back.push(last - now);
+            }
+            last = now;
+        }
+    }
+    for _ in 0..20 {
+        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+
+    let line = cx.update(|window, _| window.line_height());
+    assert!(
+        back.is_empty(),
+        "the conversation went back down by {back:?}"
+    );
+    assert_eq!(above_the_end(cx) - start, line * 36.);
+}
+
+#[gpui::test]
 fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
     let (view, cx, _wired) = long_conversation(20, cx);
     let (at, offset) = view.read_with(cx, |view, _| {
