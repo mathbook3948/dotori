@@ -933,13 +933,6 @@ pub(crate) async fn serve(
         if linked.is_some() {
             eprintln!("dotori: this PC runs the assistant now");
         }
-        for _ in 0..50 {
-            if route.runs_agent() {
-                break;
-            }
-            time::sleep(Duration::from_millis(20)).await;
-        }
-        route.hand_waiting(&app).await;
         let ended = tokio::select! {
             () = lost(linked.as_ref()) => Ended::Lost,
             stopped = &mut stop => Ended::Stopped(stopped),

@@ -248,6 +248,13 @@ impl PcsView {
         cx.notify();
     }
 
+    fn name_of(&self, key: &str) -> String {
+        self.book.find(key).map_or_else(
+            || shown_name("", key),
+            |peer| shown_name(&peer.name, &peer.device),
+        )
+    }
+
     fn revoke(&mut self, cx: &mut Context<Self>) {
         PcStore::new(&self.home).close_invite();
         self.close_invite();
@@ -517,7 +524,10 @@ impl PcsView {
                 let seen = self.seen.peers.get(&peer.public_key);
                 let (state, color) = match seen {
                     Some(seen) => match seen.state {
-                        LinkState::Linked => (String::from(words.connected), theme.ok),
+                        LinkState::Linked => match &seen.via {
+                            Some(via) => ((words.connected_through)(&self.name_of(via)), theme.ok),
+                            None => (String::from(words.connected), theme.ok),
+                        },
                         LinkState::Dropped => {
                             ((words.dropped)(now().saturating_sub(seen.at)), theme.muted)
                         }

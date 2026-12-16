@@ -1,3 +1,4 @@
+use dotori_secret::Secret;
 use std::sync::Mutex as StdMutex;
 
 use dotori_core::id::ExternalMessageId;
@@ -47,14 +48,17 @@ fn said(text: &str) -> Incoming {
 async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
-    route.to_agent(Arc::clone(&agent) as Arc<dyn Inbox>);
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
     route.push(said("다음")).await.expect("pushed");
     route.elsewhere();
     route.push(said("나중")).await.expect("kept");
 
-    assert_eq!(agent.texts(), ["다음"]);
+    assert_eq!(agent.texts(), ["먼저", "다음"]);
     let waiting: Vec<String> = route
         .waiting
         .lock()
@@ -62,7 +66,46 @@ async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
         .iter()
         .map(|(content, _, _)| content.as_str().to_owned())
         .collect();
-    assert_eq!(waiting, ["먼저", "나중"]);
+    assert_eq!(waiting, ["나중"]);
+}
+
+struct Slow {
+    kept: Kept,
+    route: Arc<Route>,
+}
+
+impl Inbox for Slow {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        let first = self.kept.0.lock().expect("unpoisoned").is_empty();
+        let pushed = self.kept.push(incoming);
+        Box::pin(async move {
+            pushed.await?;
+            if first {
+                let _ = self.route.push(said("그사이")).await;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn words_said_while_the_waiting_ones_are_handed_over_follow_them_to_the_agent() {
+    let route = Route::new(None, String::from("집"));
+    let agent = Arc::new(Slow {
+        kept: Kept::default(),
+        route: Arc::clone(&route),
+    });
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route.push(said("먼저")).await.expect("kept");
+    route.push(said("다음")).await.expect("kept");
+
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    route.push(said("나중")).await.expect("pushed");
+
+    assert_eq!(agent.kept.texts(), ["먼저", "다음", "그사이", "나중"]);
+    assert!(route.waiting.lock().expect("unpoisoned").is_empty());
 }
 
 #[tokio::test]
@@ -88,7 +131,10 @@ async fn words_that_wait_keep_the_time_they_were_said() {
 async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
-    route.to_agent(Arc::clone(&agent) as Arc<dyn Inbox>);
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
     let mut elsewhere = said("저기서");
     elsewhere.pc = Some(String::from("회사"));
 
@@ -108,12 +154,12 @@ async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
 async fn words_that_waited_name_the_pc_they_were_typed_on() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
-    let (app, _) =
-        AppChannel::bind(dotori_secret::Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
-    route.to_agent(Arc::clone(&agent) as Arc<dyn Inbox>);
-    route.hand_waiting(&app).await;
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
 
     assert_eq!(
         agent.held(),
@@ -124,8 +170,7 @@ async fn words_that_waited_name_the_pc_they_were_typed_on() {
 #[tokio::test]
 async fn the_main_session_names_this_pc_as_its_host() {
     let route = Route::new(None, String::from("집"));
-    let (app, _) =
-        AppChannel::bind(dotori_secret::Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
     let app = Arc::new(app);
     let (rooms, _screen) = RoomCards::new(Arc::clone(&app));
     let agent = AgentApp {
@@ -496,10 +541,12 @@ mod two_pcs {
 
     #[tokio::test]
     async fn words_typed_on_another_pc_reach_the_main_session_with_that_pc_named() {
-        let pcs = two_pcs(app(), app(), &[]).await;
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
         let agent = Arc::new(Kept::default());
         pcs.main_route
-            .to_agent(Arc::clone(&agent) as Arc<dyn Inbox>);
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
 
         pcs.later_route.push(said("회사에서")).await.expect("sent");
         pcs.main_route.push(said("집에서")).await.expect("pushed");
@@ -519,4 +566,43 @@ mod two_pcs {
             ]
         );
     }
+}
+
+struct LetsGo {
+    kept: Kept,
+    route: Arc<Route>,
+}
+
+impl Inbox for LetsGo {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        self.route.elsewhere();
+        self.kept.push(incoming)
+    }
+}
+
+#[tokio::test]
+async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay_for_the_next() {
+    let route = Route::new(None, String::from("집"));
+    let agent = Arc::new(LetsGo {
+        kept: Kept::default(),
+        route: Arc::clone(&route),
+    });
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route.push(said("먼저")).await.expect("kept");
+    route.push(said("다음")).await.expect("kept");
+
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    route.push(said("나중")).await.expect("kept");
+
+    assert_eq!(agent.kept.texts(), ["먼저"]);
+    let waiting: Vec<String> = route
+        .waiting
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .map(|(content, _, _)| content.as_str().to_owned())
+        .collect();
+    assert_eq!(waiting, ["다음", "나중"]);
 }

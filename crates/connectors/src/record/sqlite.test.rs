@@ -111,7 +111,7 @@ async fn a_record_keeps_its_number_its_pc_and_columns_for_search() {
             audience: None,
             at: None,
             host: None,
-            pc: None,
+            pc: Some(String::from("회사 PC")),
         },
     };
     store.append(vec![record(heard)]).await.expect("appended");
@@ -166,6 +166,14 @@ async fn a_record_keeps_its_number_its_pc_and_columns_for_search() {
             String::from("내일 회의는 3시"),
         )
     );
+    let pc: String = connection
+        .query_row(
+            "SELECT json_extract(line, '$.entry.message.pc') FROM records",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the PC, where memory reads it");
+    assert_eq!(pc, "회사 PC");
 }
 
 #[tokio::test]

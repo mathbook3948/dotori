@@ -469,3 +469,237 @@ async fn a_pc_that_answers_a_pc_of_another_version_lists_it_as_such() {
     .await;
     assert!(a_hub.linked().is_empty());
 }
+
+async fn heard_kind(heard: &mut mpsc::UnboundedReceiver<Heard>, kind: &str) -> Heard {
+    time::timeout(Duration::from_secs(10), async {
+        loop {
+            let heard = heard.recv().await.expect("still hearing");
+            if heard.message["kind"] == kind {
+                return heard;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{kind} heard in time"))
+}
+
+fn reaches(hub: &Hub, other: &Pc) -> bool {
+    let key = hex(&other.config.identity.public);
+    hub.linked().iter().any(|(linked, _)| *linked == key)
+}
+
+async fn chain(middle: &Pc, one: &Pc, two: &Pc) -> [(Arc<Hub>, mpsc::UnboundedReceiver<Heard>); 3] {
+    let started = Hub::start(middle.config.clone()).await.expect("started");
+    let address = started.0.listening().expect("listening").to_string();
+    joined(middle, one, &address).await;
+    joined(middle, two, &address).await;
+    let one_started = Hub::start(one.config.clone()).await.expect("started");
+    let two_started = Hub::start(two.config.clone()).await.expect("started");
+    until("the two ends reach each other through the middle", || {
+        reaches(&one_started.0, two) && reaches(&two_started.0, one)
+    })
+    .await;
+    [started, one_started, two_started]
+}
+
+#[tokio::test]
+async fn two_pcs_that_cannot_link_talk_through_one_that_links_both() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, mut middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let one_key = hex(&one.config.identity.public);
+    let two_key = hex(&two.config.identity.public);
+
+    one_hub.broadcast(&json!({ "kind": "to everyone" }));
+    let heard = heard_kind(&mut two_heard, "to everyone").await;
+    assert_eq!(heard.public_key, one_key);
+    assert_eq!(heard.device, "one");
+    assert_eq!(
+        heard_kind(&mut middle_heard, "to everyone")
+            .await
+            .public_key,
+        one_key
+    );
+
+    assert!(one_hub.send(&two_key, json!({ "kind": "to two" })));
+    assert_eq!(
+        heard_kind(&mut two_heard, "to two").await.public_key,
+        one_key
+    );
+    let seen = one.config.keep.seen();
+    assert_eq!(seen.peers[&two_key].state, LinkState::Linked);
+    assert_eq!(
+        seen.peers[&two_key].via,
+        Some(hex(&middle.config.identity.public))
+    );
+    assert_eq!(seen.peers[&hex(&middle.config.identity.public)].via, None);
+    drop(middle_hub);
+}
+
+#[tokio::test]
+async fn a_message_meant_for_one_pc_is_not_heard_by_the_pcs_that_pass_it_on() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (_middle_hub, mut middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+
+    assert!(one_hub.send(
+        &hex(&two.config.identity.public),
+        json!({ "kind": "to two" })
+    ));
+    heard_kind(&mut two_heard, "to two").await;
+    one_hub.broadcast(&json!({ "kind": "after" }));
+    let next = heard_kind(&mut middle_heard, "after").await;
+
+    assert_eq!(next.message["kind"], "after");
+    while let Ok(heard) = middle_heard.try_recv() {
+        assert_ne!(heard.message["kind"], "to two");
+    }
+}
+
+#[tokio::test]
+async fn a_pc_reached_through_another_is_lost_when_the_pc_between_loses_it() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+
+    middle
+        .config
+        .keep
+        .edit_book(&mut |book| book.remove(&two_key, now() + 1))
+        .expect("saved");
+
+    until("one no longer reaches two", || !reaches(&one_hub, &two)).await;
+    assert!(!one_hub.send(&two_key, json!({ "kind": "lost" })));
+    until("one sees two dropped", || {
+        one.config.keep.seen().peers[&two_key].state == LinkState::Dropped
+    })
+    .await;
+    drop(middle_hub);
+}
+
+#[tokio::test]
+async fn a_message_comes_once_when_two_ways_lead_to_a_pc() {
+    let (middle, one, two) = (pc("middle", true), pc("one", true), pc("two", false));
+    let [
+        (_middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let one_address = one_hub.listening().expect("listening").to_string();
+    approve(two.config.keep.as_ref(), &one, Some(one_address));
+    approve(one.config.keep.as_ref(), &two, None);
+    let one_key = hex(&one.config.identity.public);
+    until("one and two link", || {
+        two_hub.linked().iter().any(|(key, _)| *key == one_key)
+            && two.config.keep.seen().peers[&one_key].via.is_none()
+    })
+    .await;
+
+    for n in 0..20 {
+        one_hub.broadcast(&json!({ "kind": "counted", "n": n }));
+    }
+    let mut counted = Vec::new();
+    while counted.len() < 20 {
+        counted.push(heard_kind(&mut two_heard, "counted").await.message["n"].clone());
+    }
+    time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(counted, (0..20).map(|n| json!(n)).collect::<Vec<_>>());
+    while let Ok(heard) = two_heard.try_recv() {
+        assert_ne!(heard.message["kind"], "counted", "heard twice");
+    }
+}
+
+#[tokio::test]
+async fn an_offer_to_a_pc_reached_through_another_is_left_out_without_room_and_the_lines_stay() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+
+    assert!(one_hub.offer(&two_key, &json!({ "kind": "roomy" }), usize::MAX));
+    heard_kind(&mut two_heard, "roomy").await;
+    assert!(!one_hub.offer(&two_key, &json!({ "kind": "cramped" }), 1));
+    assert!(one_hub.send(&two_key, json!({ "kind": "after" })));
+    heard_kind(&mut two_heard, "after").await;
+    while let Ok(heard) = two_heard.try_recv() {
+        assert_ne!(heard.message["kind"], "cramped");
+    }
+
+    assert!(reaches(&middle_hub, &two));
+}
+
+#[tokio::test]
+async fn a_pc_reached_through_another_gets_a_new_number_when_it_comes_back_the_same_way() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (_middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+    let before = one_hub.line_of(&two_key).expect("reached");
+
+    two_hub.hang_up_all();
+
+    until("one reaches two again under a new number", || {
+        one_hub
+            .line_of(&two_key)
+            .is_some_and(|number| number != before)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn lines_that_end_together_leave_every_pc_with_the_lines_there_are() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let middle_key = hex(&middle.config.identity.public);
+    let told = |hub: &Hub| {
+        hub.routes
+            .lock()
+            .expect("unpoisoned")
+            .all()
+            .into_iter()
+            .find(|lines| lines.pc == middle_key)
+            .map(|lines| lines.linked)
+    };
+
+    for _ in 0..3 {
+        middle_hub.hang_up_all();
+        until("the ends link to the middle again", || {
+            middle_hub.lines.lock().expect("unpoisoned").len() == 2
+        })
+        .await;
+    }
+
+    let there: BTreeSet<String> = middle_hub
+        .lines
+        .lock()
+        .expect("unpoisoned")
+        .keys()
+        .cloned()
+        .collect();
+    until("both ends know the middle's lines as they are", || {
+        told(&one_hub).as_ref() == Some(&there) && told(&two_hub).as_ref() == Some(&there)
+    })
+    .await;
+    assert!(reaches(&one_hub, &two) && reaches(&two_hub, &one));
+}
