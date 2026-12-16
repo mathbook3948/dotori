@@ -1092,6 +1092,55 @@ fn a_message_shows_its_copy_action_while_the_pointer_rests_on_it(cx: &mut TestAp
     view.read_with(cx, |view, _| assert_eq!(view.copied, Some(0)));
 }
 
+#[gpui::test]
+fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let at = 1_765_000_000_000;
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Owner {
+            files: Vec::new(),
+            text: String::from("안녕"),
+            at,
+        }),
+        Update::Event(ToWindow::Reply {
+            files: Vec::new(),
+            text: String::from("반가워요."),
+            at,
+        }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    for (n, [line, time, copy]) in [
+        (0, ["line-0", "time-0", "copy-0"]),
+        (1, ["line-1", "time-1", "copy-1"]),
+    ] {
+        point_at(&view, cx, Some(n));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let line = cx.debug_bounds(line).expect("the line is drawn");
+        let time = cx.debug_bounds(time).expect("its time shows");
+        let copy = cx.debug_bounds(copy).expect("its copy button shows");
+        assert!(
+            time.left() >= line.left() && time.right() <= line.right(),
+            "line {n}: the time {time:?} is inside its line {line:?}"
+        );
+        assert!(
+            copy.right() <= time.left(),
+            "line {n}: the copy button {copy:?} sits before the time {time:?}"
+        );
+    }
+    let owner = cx.debug_bounds("line-0").expect("drawn");
+    let time = cx.debug_bounds("time-0").expect("shown");
+    assert_eq!(
+        time.right(),
+        owner.right(),
+        "the owner's time ends where the owner's bubble ends"
+    );
+}
+
 fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),

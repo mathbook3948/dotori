@@ -1148,22 +1148,24 @@ impl ChatView {
         }
         let turned = self.turned == Some(n);
         let copy = text.map(str::to_owned).map(|text| {
-            copy_button(
-                theme,
-                format!("copy-{n}"),
-                copied,
-                turned,
-                META_BUTTON,
-                META_ICON,
+            div().ml(pt(-(META_BUTTON - META_ICON) / 2.)).child(
+                copy_button(
+                    theme,
+                    format!("copy-{n}"),
+                    copied,
+                    turned,
+                    META_BUTTON,
+                    META_ICON,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.copy(n, text.clone(), cx);
+                })),
             )
-            .ml(pt(-(META_BUTTON - META_ICON) / 2.))
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                view.copy(n, text.clone(), cx);
-            }))
         });
         let time = mark.time.clone().map(|time| {
             div()
+                .debug_selector(move || format!("time-{n}"))
                 .text_size(pt(12.))
                 .line_height(pt(16.))
                 .text_color(theme.muted)
