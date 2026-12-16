@@ -70,8 +70,9 @@ pub(crate) const GROUP_RADIUS: f32 = 12.;
 pub(crate) const GROUP_INSET: f32 = 20.;
 /// `spacing.group`: the room between two groups of a settings page.
 pub(crate) const GROUP_GAP: f32 = 32.;
-/// `rounded.md`: the corners of the ring around a control the keys brought the focus to.
-pub(crate) const RING_RADIUS: f32 = 8.;
+/// `rounded.md`: the corners of a button or a field inside a card, and of the ring around a
+/// control the keys reached that has no corners of its own.
+pub(crate) const MD_RADIUS: f32 = 8.;
 
 /// `feature`: the tiles of what the greeting says dotori can do, and the icon drawn on them.
 pub(crate) struct Feature {

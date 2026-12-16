@@ -28,8 +28,8 @@ impl Render for Form {
                 div()
                     .id("press")
                     .debug_selector(|| String::from("press"))
-                    .in_tab_order(&theme)
                     .child("press")
+                    .in_tab_order(&theme)
                     .on_click(cx.listener(|form, _, _, _| form.pressed = true)),
             )
     }
@@ -139,4 +139,13 @@ fn the_keys_ring_only_the_window_they_moved_in(cx: &mut TestAppContext) {
         .update_window(other, |_, window, _| keyed(window))
         .expect("open");
     assert!(!elsewhere);
+}
+
+#[gpui::test]
+fn the_ring_lies_inside_its_control(cx: &mut TestAppContext) {
+    let (_, cx) = form(cx);
+
+    let control = cx.debug_bounds("press").unwrap();
+    let ring = cx.debug_bounds("tab-ring").unwrap();
+    assert_eq!(ring, control);
 }

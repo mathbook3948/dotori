@@ -22,6 +22,7 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
   - 'fn shown() -> Div { div().absolute().top(pt(-2.)) }'
+  - 'fn shown() -> Div { div().absolute().inset(pt(-RING)) }'
 ---
 id: window-lengths-are-points
 valid:

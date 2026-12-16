@@ -17,3 +17,38 @@ constraints:
     not:
       regex: \.in_tab_order\(
 fix: $RECV.in_tab_order(theme).on_click($$$ARGS)
+---
+id: a-ring-is-drawn-last
+language: rust
+severity: error
+message: A child added after `.in_tab_order(theme)` is drawn over the focus ring, which lies just inside the control's edge. Add every child first, then put the control in the tab order.
+note: |
+  Instead of `div().id("open").in_tab_order(theme).on_click(open).child(picture)`, write
+  `div().id("open").child(picture).in_tab_order(theme).on_click(open)`.
+files:
+  - crates/app/src/window/**/*.rs
+utils:
+  ringed:
+    kind: call_expression
+    has:
+      field: function
+      kind: field_expression
+      any:
+        - has:
+            field: field
+            regex: ^in_tab_order$
+        - has:
+            field: value
+            matches: ringed
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: field_expression
+    all:
+      - has:
+          field: field
+          regex: ^(child|children)$
+      - has:
+          field: value
+          matches: ringed
