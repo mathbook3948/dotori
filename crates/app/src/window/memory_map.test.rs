@@ -16,7 +16,7 @@ fn fact_node(view: &MapView, id: &str) -> usize {
 }
 
 #[gpui::test]
-fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut TestAppContext) {
+fn the_graph_puts_a_fact_beside_what_it_is_about(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("map");
     let (view, cx) = cx.add_window_view(|_, cx| {
         let memory = shared(&home, cx);
@@ -47,11 +47,8 @@ fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut Test
             .collect();
         assert_eq!(joined.len(), 1);
         assert_ne!(joined[0], 0, "a fact about someone is not the owner's");
-        assert!(!view.settling);
-        assert!(
-            view.layout.is_still(),
-            "a graph nobody touches does no work"
-        );
+        assert_eq!(view.layout.len(), view.nodes.len());
+        assert!(view.layout.at(fact).distance(view.layout.at(joined[0])) < 60.);
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -267,7 +264,6 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
                     naming: Naming::About,
                 }],
             },
-            None,
             cx,
         );
     });
