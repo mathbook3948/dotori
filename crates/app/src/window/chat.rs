@@ -1637,22 +1637,29 @@ impl ChatView {
             )
         });
         let footer = match (decided, self.ran.get(&id)) {
-            (Some(Some(true)), Some(text)) => div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .children(came_view(theme, came(tool, text), pen)),
-            (Some(Some(true)), None) => div().child(thinking(theme.muted, ("card-working", id))),
-            (Some(Some(false)), _) => pill(theme.muted, theme.canvas, words().chat.declined),
-            (Some(None), _) => pill(theme.warn, theme.warn_soft, asked::lapsed()),
-            (None, _) if clicked => div().child(thinking(theme.muted, ("card-working", id))),
-            (None, _) => div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().min_w_0().children(toggle))
-                .child(button("decline", words().chat.decline, false, cx))
-                .child(button("allow", words().chat.allow, true, cx)),
+            (Some(Some(true)), Some(text)) => {
+                let came = came_view(theme, came(tool, text), pen);
+                if came.is_empty() {
+                    None
+                } else {
+                    Some(div().flex().flex_col().gap_1p5().children(came))
+                }
+            }
+            (Some(Some(true)), None) => {
+                Some(div().child(thinking(theme.muted, ("card-working", id))))
+            }
+            (Some(Some(false)), _) => Some(pill(theme.muted, theme.canvas, words().chat.declined)),
+            (Some(None), _) => Some(pill(theme.warn, theme.warn_soft, asked::lapsed())),
+            (None, _) if clicked => Some(div().child(thinking(theme.muted, ("card-working", id)))),
+            (None, _) => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().children(toggle))
+                    .child(button("decline", words().chat.decline, false, cx))
+                    .child(button("allow", words().chat.allow, true, cx)),
+            ),
         };
         div().flex().child(
             div()
@@ -1846,7 +1853,7 @@ impl ChatView {
                             )
                         })
                 })
-                .child(footer),
+                .children(footer),
         )
     }
 
