@@ -94,33 +94,34 @@ impl Route {
         })
     }
 
-    fn to_agent(&self, inbox: Arc<dyn Inbox>) {
-        *self.target.lock().expect("unpoisoned") = Target::Agent(inbox);
-    }
-
-    /// Hands the words that waited to the agent, once it runs here.
-    pub(crate) async fn hand_waiting(&self, app: &AppChannel) {
-        let inbox = match &*self.target.lock().expect("unpoisoned") {
-            Target::Agent(inbox) => Arc::clone(inbox),
-            Target::Elsewhere => return,
-        };
+    /// Hands the words that waited to the agent, oldest first, and then sends it every word as
+    /// it comes. Words said while the waiting ones are handed over wait behind them, so none is
+    /// lost or passes an older one.
+    pub(crate) async fn hand_to(&self, inbox: Arc<dyn Inbox>, app: &AppChannel) {
         let own = self.linked.as_ref().map(|linked| linked.own.clone());
-        let waiting: Vec<Said> = self.waiting.lock().expect("unpoisoned").drain(..).collect();
-        for (content, origin, at) in waiting {
-            let incoming = match origin {
-                Some(origin) if Some(&origin) != own.as_ref() => {
-                    app.heard_elsewhere(content, origin, at)
+        loop {
+            let waiting: Vec<Said> = {
+                let mut target = self.target.lock().expect("unpoisoned");
+                let waiting: Vec<Said> =
+                    self.waiting.lock().expect("unpoisoned").drain(..).collect();
+                if waiting.is_empty() {
+                    *target = Target::Agent(Arc::clone(&inbox));
+                    return;
                 }
-                _ => Some(app.incoming(content, at)),
+                waiting
             };
-            if let Some(incoming) = incoming {
-                let _ = inbox.push(incoming).await;
+            for (content, origin, at) in waiting {
+                let incoming = match origin {
+                    Some(origin) if Some(&origin) != own.as_ref() => {
+                        app.heard_elsewhere(content, origin, at)
+                    }
+                    _ => Some(app.incoming(content, at)),
+                };
+                if let Some(incoming) = incoming {
+                    let _ = inbox.push(incoming).await;
+                }
             }
         }
-    }
-
-    pub(crate) fn runs_agent(&self) -> bool {
-        matches!(&*self.target.lock().expect("unpoisoned"), Target::Agent(_))
     }
 
     pub(crate) fn elsewhere(&self) {
@@ -183,11 +184,31 @@ impl Route {
         }
     }
 
-    /// Passes on words the owner said on the PC `origin` that reached this PC when it no longer
-    /// ran the main session, or did not run the agent yet.
-    pub(crate) fn forward(&self, content: Content, origin: String, at: Option<SystemTime>) {
-        self.wait(content, Some(origin), at);
-        self.flush();
+    /// Takes words the owner said on the PC `origin`: to the agent here while it runs here and
+    /// this PC holds the main session, or else on to the PC that does, waiting until one does.
+    pub(crate) async fn take_said(
+        &self,
+        app: &AppChannel,
+        main_here: bool,
+        content: Content,
+        origin: String,
+        at: Option<SystemTime>,
+    ) {
+        let inbox = {
+            let target = self.target.lock().expect("unpoisoned");
+            match &*target {
+                Target::Agent(inbox) if main_here => Arc::clone(inbox),
+                _ => {
+                    self.wait(content, Some(origin), at);
+                    drop(target);
+                    self.flush();
+                    return;
+                }
+            }
+        };
+        if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
+            let _ = inbox.push(incoming).await;
+        }
     }
 
     fn wait(&self, content: Content, origin: Option<String>, at: Option<SystemTime>) {
@@ -201,17 +222,24 @@ impl Route {
 
 impl Inbox for Route {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
-        let agent = match &*self.target.lock().expect("unpoisoned") {
-            Target::Agent(inbox) => Some(Arc::clone(inbox)),
-            Target::Elsewhere => None,
+        let agent = {
+            let target = self.target.lock().expect("unpoisoned");
+            match &*target {
+                Target::Agent(inbox) => Some(Arc::clone(inbox)),
+                Target::Elsewhere => {
+                    self.wait(incoming.content.clone(), None, incoming.at);
+                    None
+                }
+            }
         };
         Box::pin(async move {
-            if let Some(inbox) = agent {
-                return inbox.push(incoming).await;
+            match agent {
+                Some(inbox) => inbox.push(incoming).await,
+                None => {
+                    self.flush();
+                    Ok(())
+                }
             }
-            self.wait(incoming.content, None, incoming.at);
-            self.flush();
-            Ok(())
         })
     }
 }
@@ -231,8 +259,10 @@ impl Channel for AgentApp {
     }
 
     fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
-        self.route.to_agent(inbox);
-        Box::pin(future::pending())
+        Box::pin(async move {
+            self.route.hand_to(inbox, &self.app).await;
+            future::pending().await
+        })
     }
 
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
@@ -370,13 +400,9 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .get("at")
                 .and_then(Value::as_u64)
                 .map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
-            if linked.runs_main() && route.runs_agent() {
-                if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
-                    let _ = route.push(incoming).await;
-                }
-            } else {
-                route.forward(content, origin, at);
-            }
+            route
+                .take_said(app, linked.runs_main(), content, origin, at)
+                .await;
             true
         }
         Some("retry") => {

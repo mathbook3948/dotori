@@ -142,6 +142,23 @@ impl Window {
         .unwrap_or_else(|_| panic!("{what} in time"))
     }
 
+    async fn greeted(&mut self) {
+        let (mut live, mut greeted) = (false, false);
+        self.until("the backlog to end and the first greeting", |event| {
+            match event {
+                ToWindow::Live => live = true,
+                ToWindow::Traffic {
+                    channel, who, text, ..
+                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
+                    greeted = true;
+                }
+                _ => {}
+            }
+            (live && greeted).then_some(())
+        })
+        .await;
+    }
+
     async fn reply(&mut self, expected: &str) {
         self.until(&format!("the reply {expected:?}"), |event| match event {
             ToWindow::Reply { text, .. } if text == expected => Some(()),
@@ -322,21 +339,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         home: home.clone(),
     };
     let mut window = Window::open(&home).await;
-    let (mut live, mut greeted) = (false, false);
-    window
-        .until("the backlog to end and the first greeting", |event| {
-            match event {
-                ToWindow::Live => live = true,
-                ToWindow::Traffic {
-                    channel, who, text, ..
-                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
-                    greeted = true;
-                }
-                _ => {}
-            }
-            (live && greeted).then_some(())
-        })
-        .await;
+    window.greeted().await;
 
     window
         .say("내일 오전 10시 30분에 치과 예약 있어. 아침 8시에 알려 줘")
@@ -912,11 +915,7 @@ async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
         home: first.clone(),
     };
     let mut window = Window::open(&first).await;
-    window
-        .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
-        })
-        .await;
+    window.greeted().await;
     window.say("안녕").await;
     window.reply(model::OTHER).await;
 

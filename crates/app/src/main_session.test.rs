@@ -1,3 +1,4 @@
+use dotori_secret::Secret;
 use std::sync::Mutex as StdMutex;
 
 use dotori_core::id::ExternalMessageId;
@@ -36,14 +37,17 @@ fn said(text: &str) -> Incoming {
 async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
     let route = Route::new(None);
     let agent = Arc::new(Kept::default());
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
-    route.to_agent(Arc::clone(&agent) as Arc<dyn Inbox>);
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
     route.push(said("다음")).await.expect("pushed");
     route.elsewhere();
     route.push(said("나중")).await.expect("kept");
 
-    assert_eq!(*agent.0.lock().expect("unpoisoned"), ["다음"]);
+    assert_eq!(*agent.0.lock().expect("unpoisoned"), ["먼저", "다음"]);
     let waiting: Vec<String> = route
         .waiting
         .lock()
@@ -51,7 +55,49 @@ async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
         .iter()
         .map(|(content, _, _)| content.as_str().to_owned())
         .collect();
-    assert_eq!(waiting, ["먼저", "나중"]);
+    assert_eq!(waiting, ["나중"]);
+}
+
+struct Slow {
+    kept: Kept,
+    route: Arc<Route>,
+}
+
+impl Inbox for Slow {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        let first = self.kept.0.lock().expect("unpoisoned").is_empty();
+        let pushed = self.kept.push(incoming);
+        Box::pin(async move {
+            pushed.await?;
+            if first {
+                let _ = self.route.push(said("그사이")).await;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn words_said_while_the_waiting_ones_are_handed_over_follow_them_to_the_agent() {
+    let route = Route::new(None);
+    let agent = Arc::new(Slow {
+        kept: Kept::default(),
+        route: Arc::clone(&route),
+    });
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route.push(said("먼저")).await.expect("kept");
+    route.push(said("다음")).await.expect("kept");
+
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    route.push(said("나중")).await.expect("pushed");
+
+    assert_eq!(
+        *agent.kept.0.lock().expect("unpoisoned"),
+        ["먼저", "다음", "그사이", "나중"]
+    );
+    assert!(route.waiting.lock().expect("unpoisoned").is_empty());
 }
 
 #[tokio::test]
